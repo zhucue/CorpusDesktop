@@ -4,12 +4,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link } from "react-router";
 import { MAX_PAGE_SIZE, api, errorText, type Evidence, type EvidenceInput, type Job, type Page } from "../../api";
 import { knowledgeHref } from "../../features/knowledge/data";
+import { DemoGuard } from "../../features/demo/demo";
 import { EVIDENCE_MIME, NotePicker, basketNoteText, evidenceMarkdown, writeEvidenceToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
 import { isActiveJob, quietJobs, useJob, useJobCreated } from "../../lib/data";
 import { JobDownloadLink, useJobDownload } from "../../lib/download";
 import { cpSlice } from "../annot/spans";
 import { reducedMotion } from "../../theme/motion";
 import { Tip } from "../common";
+import { useMainNarrow } from "../shell/shell";
 import { Icon } from "../Icon";
 import { evidenceIcon } from "../iconSets";
 import { MethodAppendix } from "./MethodAppendix";
@@ -212,21 +214,23 @@ export function PinButton({ input, className, label }: { input: EvidenceInput; c
   if (!ev) return null;
   const on = !!ev.find(input);
   return (
-    <button
-      ref={ref}
-      type="button"
-      className={`pin-btn ${on ? "on" : ""} ${className ?? ""}`}
-      aria-label={on ? "移出证据篮" : "钉住到证据篮"}
-      title={on ? "移出证据篮" : "钉住到证据篮"}
-      aria-pressed={on}
-      onClick={(e) => {
-        e.stopPropagation();
-        ev.toggle(input, ref.current);
-      }}
-    >
-      <Icon name="pin" />
-      {label && <span className="act-l">{on ? "已钉" : "钉住"}</span>}
-    </button>
+    <DemoGuard action="evidence">
+      <button
+        ref={ref}
+        type="button"
+        className={`pin-btn ${on ? "on" : ""} ${className ?? ""}`}
+        aria-label={on ? "移出证据篮" : "钉住到证据篮"}
+        title={on ? "移出证据篮" : "钉住到证据篮"}
+        aria-pressed={on}
+        onClick={(e) => {
+          e.stopPropagation();
+          ev.toggle(input, ref.current);
+        }}
+      >
+        <Icon name="pin" />
+        {label && <span className="act-l">{on ? "已钉" : "钉住"}</span>}
+      </button>
+    </DemoGuard>
   );
 }
 
@@ -335,6 +339,7 @@ function useBasketExport(projectId: string) {
 
 export function EvidenceBasket({ projectId, open, onToggle }: { projectId: string; open: boolean; onToggle: () => void }) {
   const ev = useEvidence();
+  const narrow = useMainNarrow();
   const { message } = App.useApp();
   const exportJob = useBasketExport(projectId);
   const [clearing, setClearing] = useState(false);
@@ -404,11 +409,13 @@ export function EvidenceBasket({ projectId, open, onToggle }: { projectId: strin
                 </span>
                 <EvidenceBody it={it} />
                 <span style={{ gridColumn: 3, gridRow: 1 }}>
-                  <Tip title="移出证据篮">
-                    <button className="pin-btn" type="button" aria-label="移出证据篮" onClick={() => ev.remove(it.id)}>
-                      <Icon name="x" />
-                    </button>
-                  </Tip>
+                  <DemoGuard action="evidence">
+                    <Tip title="移出证据篮">
+                      <button className="pin-btn" type="button" aria-label="移出证据篮" onClick={() => ev.remove(it.id)}>
+                        <Icon name="x" />
+                      </button>
+                    </Tip>
+                  </DemoGuard>
                 </span>
               </div>
             ))
@@ -422,42 +429,56 @@ export function EvidenceBasket({ projectId, open, onToggle }: { projectId: strin
           )}
         </div>
         <div className="dp-foot">
-          <button className="btn xs" type="button" disabled={!n} onClick={() => setPicking(true)}>
-            <Icon name="note" size={14} />
-            加入笔记
-          </button>
-          <button className="btn xs" type="button" disabled={!n || exportJob.busy} onClick={() => exportJob.start("xlsx")}>
-            <Icon name="download" size={14} />
-            XLSX
-          </button>
-          <button className="btn xs" type="button" disabled={!n || exportJob.busy} onClick={() => exportJob.start("docx")}>
-            <Icon name="download" size={14} />
-            DOCX
-          </button>
-          <button className="btn xs" type="button" disabled={!n} onClick={() => setAppendix(true)}>
-            <Icon name="filetext" size={14} />
-            生成方法附录
-          </button>
+          <DemoGuard action="evidence">
+            <button className="btn xs" type="button" disabled={!n} onClick={() => setPicking(true)}>
+              <Icon name="note" size={14} />
+              加入笔记
+            </button>
+          </DemoGuard>
+          <DemoGuard action="export">
+            <button className="btn xs" type="button" disabled={!n || exportJob.busy} onClick={() => exportJob.start("xlsx")}>
+              <Icon name="download" size={14} />
+              XLSX
+            </button>
+          </DemoGuard>
+          <DemoGuard action="export">
+            <button className="btn xs" type="button" disabled={!n || exportJob.busy} onClick={() => exportJob.start("docx")}>
+              <Icon name="download" size={14} />
+              DOCX
+            </button>
+          </DemoGuard>
+          <DemoGuard action="evidence">
+            <button className="btn xs" type="button" disabled={!n} onClick={() => setAppendix(true)}>
+              <Icon name="filetext" size={14} />
+              生成方法附录
+            </button>
+          </DemoGuard>
           <div className="grow" />
-          <ClearButton disabled={!ev.total || clearing} onConfirm={clearMine} projectId={projectId} />
+          <DemoGuard action="evidence">
+            <ClearButton disabled={!ev.total || clearing} onConfirm={clearMine} projectId={projectId} />
+          </DemoGuard>
         </div>
       </div>
       {appendix && <MethodAppendix projectId={projectId} evidence onClose={() => setAppendix(false)} />}
       <NotePicker open={picking} projectId={projectId} title={`加入笔记 · ${n} 条证据`} defaultTitle="证据摘录" onClose={() => setPicking(false)} onPick={toNote} />
-      <button
-        ref={ev.capsuleRef}
-        className="capsule"
-        type="button"
-        aria-expanded={open}
-        aria-controls="ev-panel"
-        onClick={onToggle}
-      >
-        <Icon name="basket" />
-        证据篮
-        <span className="cnt bump" key={ev.bump}>
-          {ev.total}
-        </span>
-      </button>
+      {/* label and count in their own elements: the narrow layout keeps only the icon and the badge, and names it in a tip */}
+      <Tip title={narrow ? `证据篮（${ev.total} 条）` : null}>
+        <button
+          ref={ev.capsuleRef}
+          className="capsule"
+          type="button"
+          aria-expanded={open}
+          aria-controls="ev-panel"
+          aria-label={narrow ? `证据篮（${ev.total} 条）` : undefined}
+          onClick={onToggle}
+        >
+          <Icon name="basket" />
+          <span className="cap-lbl">证据篮</span>
+          <span className="cnt bump" key={ev.bump}>
+            {ev.total}
+          </span>
+        </button>
+      </Tip>
     </div>
   );
 }

@@ -13,32 +13,12 @@ import { useAgentHealth } from "../assistant/useAgentChat";
 import { TOOL_COUNT } from "../../components/global/tools";
 import { ACCEPT, languageOptions, uploadFiles } from "../corpora/UploadDialog";
 import { MAX_PROJECT_NAME } from "../settings/project";
+import { pickQuery, queryCandidates } from "./pickQuery";
 import "./onboarding.css";
 
 const STEPS = ["创建项目", "导入语料", "第一次检索", "试试助手", "完成"];
 const UPLOAD = "__upload__";
 const DEFAULT_PROJECT = "我的研究项目";
-
-/** Prefill candidates, most instructive first; the last ones hit in almost any text of the language. */
-function queryCandidates(language: string | undefined): string[] {
-  return language === "en"
-    ? ["translate/v", "translation", "language", "people", "the"]
-    : ["翻译/v +文化", "翻译", "文化", "语言", "我们", "的"];
-}
-
-/** First candidate with a hit in the corpus (one-row searches), so the first search is never empty. */
-async function pickQuery(corpusId: string, language: string | undefined): Promise<string> {
-  const cands = queryCandidates(language);
-  for (const q of cands) {
-    try {
-      const r = await api.post<SearchResult>("/search", { scope: { corpus_id: corpusId }, query: q, context: { unit: "char", size: 10 }, sort: "position", page: 1, page_size: 1 });
-      if (r.items.length > 0 || r.counts.hits > 0) return q;
-    } catch {
-      /* try the next one */
-    }
-  }
-  return cands[0];
-}
 
 /** " · 索引更新 3 天前" from meta.indexed_at; nothing when unknown (the index hash means nothing to users). */
 function indexedText(c: Corpus): string {
@@ -160,7 +140,8 @@ export default function Onboarding() {
   // Prefill a query that hits in the chosen corpus; follows a corpus change until the user types.
   const prefill = useQuery({
     queryKey: ["onboarding-prefill", activeCorpusId],
-    queryFn: () => pickQuery(activeCorpusId!, corpus.data?.language),
+    // every request failed: the first candidate, to edit as usual (contracts/p12.md §7.2)
+    queryFn: () => pickQuery(activeCorpusId!, corpus.data?.language).catch(() => queryCandidates(corpus.data?.language)[0]),
     enabled: !!activeCorpusId && ready,
     staleTime: Infinity,
     meta: { background: true },

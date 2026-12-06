@@ -5,21 +5,8 @@ import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
 import { COLUMN_TIPS, num, rowLabel, SIGNED_COLUMNS } from "./columns";
+import { methodLabels } from "./methodLabels";
 
-export const methodLabels: Record<StatResult["method"], string> = {
-  frequency: "频次",
-  ngrams: "n-gram",
-  collocations: "搭配",
-  keywords: "关键词",
-  distribution: "分布",
-  breakdown: "命中分解",
-  translations: "译法",
-  text_metrics: "文本指标",
-  vocab_profile: "词汇等级",
-  compare: "对比",
-  word_sketch: "词汇画像",
-  sketch_diff: "近义词对比",
-};
 
 /**
  * URL of the search page for a stat row ("回到例句"): ?q=查询式&scope=<JSON>[&layers=<JSON>][&aligned=<JSON {op, query}>].

@@ -11,6 +11,8 @@ import { fmt, normalizeEmail } from "../../lib/format";
 import { LlmUsageCard, PasswordCard, PrivacyCard } from "./AccountPanels";
 import { AdminAudit, AdminFeedback, AdminJobs, AdminProjects, AdminSystemPanel, AdminUsage } from "./AdminPanels";
 import { AuditTable } from "./audit";
+import { useDemoInfo } from "../demo/demo";
+import { demoStateReady, useFreshOnOpen } from "./AdminDemo";
 import { MAX_PROJECT_NAME } from "./project";
 import Users from "./Users";
 import "./settings.css";
@@ -54,6 +56,10 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
   const { message } = App.useApp();
   const [name, setName] = useState(project.name);
   const [deleting, setDeleting] = useState(false);
+  // deleting the demo project stops the demo: the sentence needs the demo state as of now (contracts/p12.md §7.2)
+  const demo = useDemoInfo(false);
+  useFreshOnOpen(demo, deleting);
+  const isDemoProject = demo.data?.open === true && demo.data.project_id === project.id;
   const usage = useQuery({
     queryKey: ["project-usage", project.id],
     queryFn: () => api.get<ProjectUsage>(`/projects/${project.id}/usage`),
@@ -132,7 +138,8 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
         onCancel={() => setDeleting(false)}
         okText="删除"
         cancelText="取消"
-        okButtonProps={{ danger: true, loading: remove.isPending, disabled: !usage.data }}
+        // the demo sentence must be known before deleting (contracts/p12.md §7.1)
+        okButtonProps={{ danger: true, loading: remove.isPending || demo.isFetching, disabled: !usage.data || !demoStateReady(demo) }}
         onOk={() => remove.mutate()}
         destroyOnHidden
         width={440}
@@ -157,6 +164,12 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
               </table>
             )
           )}
+          {isDemoProject && <span className="sm">该项目是示例项目，操作后将不再公开。</span>}
+          <ErrorAlert error={demo.error}>
+            <button className="btn xs" type="button" disabled={demo.isFetching} onClick={() => void demo.refetch()}>
+              重试
+            </button>
+          </ErrorAlert>
           <ErrorAlert error={usage.error ?? remove.error} />
         </div>
       </Modal>

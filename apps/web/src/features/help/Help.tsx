@@ -20,6 +20,7 @@ import {
   ROLE_ROWS,
   SECTIONS,
 } from "./content";
+import { useIsDemo } from "../demo/demo";
 import "./help.css";
 
 type Style = "gbt7714" | "apa";
@@ -257,6 +258,8 @@ function ErrorsSection() {
 }
 
 function HelpBody({ projectId }: { projectId?: string }) {
+  // the demo visitor has no settings page (contracts/p12.md §7.1)
+  const isDemo = useIsDemo();
   const body: Record<string, React.ReactNode> = {
     query: <QuerySection projectId={projectId} />,
     import: <ImportSection />,
@@ -265,7 +268,7 @@ function HelpBody({ projectId }: { projectId?: string }) {
     privacy: (
       <>
         <KvTable rows={PRIVACY_ROWS} />
-        {projectId && (
+        {projectId && !isDemo && (
           <Link className="btn s" to={`/p/${projectId}/settings?tab=privacy`}>
             <Icon name="shield" size={14} />
             设置 · 数据与隐私

@@ -14,6 +14,7 @@ import { LabelPanel } from "./LabelPanel";
 import { graphOf, isPending, keyCommand, labelValue, nextPending, sourceText, tokenViews, type Command, type TokView } from "./model";
 import { controlKey, scrollWithin, typingTarget, useEditorFocus } from "./Stream";
 import { DiffTab, StatsTab } from "./Tabs";
+import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 
 export const statusView: Record<AnnotStatus, { label: string; cls: string }> = {
   suggested: { label: "建议", cls: "t-run" },
@@ -27,6 +28,19 @@ export { sourceText };
 type Tab = "edit" | "diff" | "stats";
 
 /** Three-column review workspace for one layer: document and sentence stream, editor (tabs), current item and labels. */
+/**
+ * Demo visitor: an annotation shortcut answers like a click on the button it stands for (the 登录后可标注 popover
+ * beside it, contracts/p12.md §1.2). Label keys and R stand for 修改.
+ */
+export const DEMO_KEYS: Record<string, string> = {
+  confirm: "annot-confirm",
+  edit: "annot-edit",
+  label: "annot-edit",
+  relation: "annot-edit",
+  reject: "annot-reject",
+  confirmSentence: "annot-sentence",
+};
+
 export default function Workspace({
   layer,
   projectId,
@@ -40,6 +54,7 @@ export default function Workspace({
   readOnlyNote?: string;
   leftTop?: React.ReactNode;
 }) {
+  const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const docs = useLayerDocs(layer.id);
@@ -158,6 +173,7 @@ export default function Workspace({
   }
 
   function run(cmd: Command) {
+    if (isDemo && DEMO_KEYS[cmd.type] && promptDemo(DEMO_KEYS[cmd.type])) return;
     switch (cmd.type) {
       case "token": {
         const i = views.findIndex((v) => v.index === curTok);
@@ -419,19 +435,25 @@ export default function Workspace({
               )}
             </dl>
             <div className={`act ${layer.kind === "dep" ? "two" : ""}`}>
-              <button className="btn ok" type="button" disabled={!canAnnotate} onClick={() => run({ type: "confirm" })}>
-                <Icon name="check" size={14} />
-                确认<span className="kbd">Enter</span>
-              </button>
-              <button className="btn" type="button" disabled={!canAnnotate} onClick={() => run({ type: "edit" })}>
-                <Icon name="edit" size={14} />
-                修改<span className="kbd">E</span>
-              </button>
-              {layer.kind === "pos" && (
-                <button className="btn danger" type="button" disabled={!canAnnotate} onClick={() => run({ type: "reject" })}>
-                  <Icon name="x" size={14} />
-                  拒绝<span className="kbd">Del</span>
+              <DemoGuard action="annotate">
+                <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={() => run({ type: "confirm" })}>
+                  <Icon name="check" size={14} />
+                  确认<span className="kbd">Enter</span>
                 </button>
+              </DemoGuard>
+              <DemoGuard action="annotate">
+                <button className="btn" type="button" data-demo-key="annot-edit" disabled={!canAnnotate && !isDemo} onClick={() => run({ type: "edit" })}>
+                  <Icon name="edit" size={14} />
+                  修改<span className="kbd">E</span>
+                </button>
+              </DemoGuard>
+              {layer.kind === "pos" && (
+                <DemoGuard action="annotate">
+                  <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={() => run({ type: "reject" })}>
+                    <Icon name="x" size={14} />
+                    拒绝<span className="kbd">Del</span>
+                  </button>
+                </DemoGuard>
               )}
             </div>
             <div className="remain">
@@ -439,18 +461,20 @@ export default function Workspace({
               <span className="num">{pendingHere}</span>
               <span className="small muted">处待确认</span>
               <div className="grow" />
-              <Tip title="整句确认（Shift+Enter）">
-                <button className="btn xs" type="button" disabled={!canAnnotate || pendingHere === 0} onClick={() => run({ type: "confirmSentence" })}>
-                  整句确认
-                </button>
-              </Tip>
+              <DemoGuard action="annotate">
+                <Tip title="整句确认（Shift+Enter）">
+                  <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || pendingHere === 0} onClick={() => run({ type: "confirmSentence" })}>
+                    整句确认
+                  </button>
+                </Tip>
+              </DemoGuard>
               <Popconfirm title="本句回到预标值？" okText="重置" cancelText="取消" onConfirm={() => s && resetSentence(s)} disabled={!canAnnotate}>
                 <button className="btn xs ghost" type="button" disabled={!canAnnotate}>
                   重置
                 </button>
               </Popconfirm>
             </div>
-            {!canAnnotate && <div className="small muted">{readOnlyNote}</div>}
+            {!canAnnotate && !isDemo && <div className="small muted">{readOnlyNote}</div>}
           </>
         ) : (
           <span className="small muted">选择一个词</span>

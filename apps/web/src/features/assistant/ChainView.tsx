@@ -5,6 +5,7 @@ import { errorText, type ToolCall } from "../../api";
 import { ResultContext } from "../../components/results/cards";
 import { knowledgeHref } from "../knowledge/data";
 import { NotePicker, writeToNote, type NoteTarget } from "../knowledge/NotePicker";
+import { DemoGuard } from "../demo/demo";
 import { Icon } from "../../components/Icon";
 import { TOOL_VIEW } from "../../components/global/tools";
 import { reducedMotion } from "../../theme/motion";
@@ -153,6 +154,7 @@ export function chainLabel(m: ChainMessage, now: number): { text: string; live: 
   const chars = thinkingChars(m);
   const charText = chars ? ` · ${fmtChars(chars)}` : "";
   if (m.status === "stopped") return { text: `已停止 · ${n} 次工具调用`, live: false, meta: "", tool: null };
+  if (m.status === "cancelled") return { text: `已取消 · ${n} 次工具调用`, live: false, meta: "", tool: null };
   if (m.status === "error") return { text: `出错 · ${n} 次工具调用`, live: false, meta: "", tool: null };
   if (isThinking(m)) {
     const running = m.tools.find((t) => t.state === "running");
@@ -388,28 +390,32 @@ function NoteActions({ m, noteTitle }: { m: ChainMessage; noteTitle: string }) {
 
   return (
     <>
-      <button
-        className="btn xs"
-        type="button"
-        disabled={saving}
-        onClick={async () => {
-          setSaving(true);
-          try {
-            await write({ newTitle: noteTitle });
-          } catch (e) {
-            message.error(errorText(e));
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        <Icon name="note" size={14} />
-        保存为笔记
-      </button>
-      <button className="btn xs" type="button" onClick={() => setPicking(true)}>
-        <Icon name="plus" size={14} />
-        插入到笔记
-      </button>
+      <DemoGuard action="knowledge">
+        <button
+          className="btn xs"
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await write({ newTitle: noteTitle });
+            } catch (e) {
+              message.error(errorText(e));
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          <Icon name="note" size={14} />
+          保存为笔记
+        </button>
+      </DemoGuard>
+      <DemoGuard action="knowledge">
+        <button className="btn xs" type="button" onClick={() => setPicking(true)}>
+          <Icon name="plus" size={14} />
+          插入到笔记
+        </button>
+      </DemoGuard>
       <NotePicker open={picking} projectId={projectId} title="插入到笔记" defaultTitle={noteTitle} onClose={() => setPicking(false)} onPick={write} />
     </>
   );
@@ -434,10 +440,10 @@ export function AiMessage({
       <ThinkingChain m={m} />
       <Answer m={m} />
       <ConfirmCard m={m} onConfirm={onConfirm} />
-      {m.status === "stopped" && !chainShown && (
+      {(m.status === "stopped" || m.status === "cancelled") && !chainShown && (
         <div className="ans-stopped">
           <Icon name="stop" size={14} />
-          已停止
+          {m.status === "cancelled" ? "已取消" : "已停止"}
         </div>
       )}
       {m.status !== "running" && (content || onRegenerate) && (

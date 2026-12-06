@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError, api, errorCodeHint, errorText, type User } from "../../api";
 import { Icon } from "../../components/Icon";
+import { useDemoInfo } from "../demo/demo";
 import { safeNext } from "./next";
 import "./login.css";
 
@@ -17,6 +18,7 @@ export default function Login() {
   const pwRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const [missing, setMissing] = useState(false);
+  const demo = useDemoInfo();
   const login = useMutation({
     mutationFn: () => api.post<User>("/auth/login", { email: email.trim(), password }),
     onSuccess: (user) => {
@@ -112,6 +114,15 @@ export default function Login() {
             )}
           </button>
         </form>
+        {demo.data?.open && (
+          <div className="login-demo" style={{ ["--i" as string]: 3 }}>
+            <div className="or-sep">或</div>
+            <Link className="btn demo-entry" to="/demo">
+              浏览示例项目
+              <Icon name="right" size={14} />
+            </Link>
+          </div>
+        )}
       </main>
     </div>
   );

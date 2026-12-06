@@ -10,6 +10,7 @@ import { useEvidence } from "../../components/global/evidence";
 import { Icon, type IconName } from "../../components/Icon";
 import { useJobCreated } from "../../lib/data";
 import { fmtShortTime } from "../../lib/format";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useAutosave, type SaveState } from "./autosave";
 import { createNote, knowledgeHref, locatorText, useKbDocument } from "./data";
 import { EVIDENCE_MIME, evidenceMarkdown, evidenceRef } from "./NotePicker";
@@ -56,6 +57,7 @@ const saveLabel: Record<SaveState, string> = { saved: "已保存", dirty: "未�
 
 /** Title + Markdown body with 1 s autosave, explicit 保存, preview, refs and export. */
 export function NoteEditor({ note, editable }: { note: KbDocument; editable: boolean }) {
+  const isDemo = useIsDemo();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
@@ -198,10 +200,12 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
             </Dropdown>
           )}
           <div className="seg-mini" role="tablist" aria-label="视图">
-            {editable && (
-              <button type="button" role="tab" aria-selected={!preview} onClick={() => setPreview(false)}>
-                编辑
-              </button>
+            {(editable || isDemo) && (
+              <DemoGuard action="knowledge">
+                <button type="button" role="tab" aria-selected={!preview} onClick={() => setPreview(false)}>
+                  编辑
+                </button>
+              </DemoGuard>
             )}
             <button type="button" role="tab" aria-selected={preview} onClick={() => setPreview(true)}>
               预览
@@ -269,14 +273,18 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
           )}
           <div className="grow" />
           <span className="small muted">更新于 {fmtShortTime(note.updated_at)}</span>
-          <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("docx")}>
-            <Icon name="download" size={14} />
-            DOCX
-          </button>
-          <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("md")}>
-            <Icon name="download" size={14} />
-            Markdown
-          </button>
+          <DemoGuard action="export">
+            <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("docx")}>
+              <Icon name="download" size={14} />
+              DOCX
+            </button>
+          </DemoGuard>
+          <DemoGuard action="export">
+            <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("md")}>
+              <Icon name="download" size={14} />
+              Markdown
+            </button>
+          </DemoGuard>
           {editable && (
             <Popconfirm title="删除这篇笔记？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
               <button className="btn s ghost danger" type="button" aria-label="删除笔记">
@@ -346,14 +354,17 @@ export default function NotesTab({
     },
     onError: (e) => message.error(errorText(e)),
   });
+  const isDemo = useIsDemo();
   return (
     <section className="kb-split">
       <div className="card" style={{ padding: 10 }}>
-        {editable && (
-          <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} disabled={create.isPending} onClick={() => create.mutate()}>
-            <Icon name="plus" size={14} />
-            新建笔记
-          </button>
+        {(editable || isDemo) && (
+          <DemoGuard action="knowledge">
+            <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} disabled={create.isPending} onClick={() => create.mutate()}>
+              <Icon name="plus" size={14} />
+              新建笔记
+            </button>
+          </DemoGuard>
         )}
         {notes.length === 0 && <Empty icon="notebookpen" text="暂无笔记" />}
         {notes.map((n) => (

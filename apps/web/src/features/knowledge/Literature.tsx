@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { kbDocIcon } from "../../components/iconSets";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtBytes, fmtShortTime, fmtTime } from "../../lib/format";
+import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 import { SendNotice, useModelHost } from "./SendNotice";
 import {
   ACCEPT_KB,
@@ -145,6 +146,7 @@ export function ImportCard({ projectId, docs, editable }: { projectId: string; d
   const [recent, setRecent] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const reimport = useReimport(projectId);
+  const isDemo = useIsDemo();
 
   const done = (list: KbDocument[]) => {
     for (const d of list) if (d.job_id) importJobs.set(d.id, d.job_id);
@@ -200,31 +202,37 @@ export function ImportCard({ projectId, docs, editable }: { projectId: string; d
         <h2>导入</h2>
       </div>
       <div className="card-pad col gap-12">
-        {editable ? (
+        {editable || isDemo ? (
           <>
-            <label
-              className={`dropzone ${drag ? "drag" : ""}`}
-              htmlFor="kb-file"
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDrag(true);
-              }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDrag(false);
-                pick(e.dataTransfer.files);
-              }}
-            >
-              {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={20} />}
-              <b style={{ fontWeight: 600, color: "var(--text)" }}>拖入文件或点击选择</b>
-              <span className="small muted">PDF · DOCX · Markdown · TXT，单个 ≤ 50 MB</span>
-              <input id="kb-file" ref={input} type="file" className="sr-only" multiple accept={ACCEPT_KB} onChange={(e) => pick(e.target.files)} />
-            </label>
+            <DemoGuard action="knowledge">
+              <label
+                className={`dropzone ${drag ? "drag" : ""}`}
+                htmlFor="kb-file"
+                data-demo-key="kb-import"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDrag(true);
+                }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDrag(false);
+                  // demo visitor: a dropped file answers like a click on the zone (登录后可编辑知识库)
+                  if (isDemo) promptDemo("kb-import");
+                  else pick(e.dataTransfer.files);
+                }}
+              >
+                {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={20} />}
+                <b style={{ fontWeight: 600, color: "var(--text)" }}>拖入文件或点击选择</b>
+                <span className="small muted">PDF · DOCX · Markdown · TXT，单个 ≤ 50 MB</span>
+                <input id="kb-file" ref={input} type="file" className="sr-only" multiple accept={ACCEPT_KB} disabled={isDemo} onChange={(e) => pick(e.target.files)} />
+              </label>
+            </DemoGuard>
             <form
               className="row"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (isDemo) return;
                 const u = url.trim();
                 if (!/^https?:\/\/\S+$/i.test(u)) {
                   message.error("请输入以 http:// 或 https:// 开头的网页链接");
@@ -237,9 +245,11 @@ export function ImportCard({ projectId, docs, editable }: { projectId: string; d
                 网页链接
               </label>
               <input className="input s" id="kb-url" placeholder="或粘贴网页链接" value={url} onChange={(e) => setUrl(e.target.value)} />
-              <button className="btn s" type="submit" disabled={!url.trim() || addUrl.isPending}>
-                添加
-              </button>
+              <DemoGuard action="knowledge">
+                <button className="btn s" type="submit" disabled={!url.trim() || addUrl.isPending}>
+                  添加
+                </button>
+              </DemoGuard>
             </form>
           </>
         ) : (

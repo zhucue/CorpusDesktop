@@ -15,7 +15,6 @@
 .res.res-dist { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 .res-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
 .head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; }
-.tip-wrap { display: inline-flex; }
 .stat-scroll { max-height: 640px; overflow: auto; }
 .stat-tbl td, .stat-tbl th { padding: 9px 12px; white-space: nowrap; }
 .stat-tbl thead th { position: sticky; top: 0; z-index: 1; }

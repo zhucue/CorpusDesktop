@@ -24,8 +24,9 @@ import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, type KwicMark, type KwicRow } from "../../components/results/Kwic";
 import { cpLength, labelColor } from "../../components/annot/spans";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
-import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
+import { describeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { useExportJob } from "../../lib/exportJob";
 import { posLegend } from "../../lib/pos";
@@ -44,6 +45,8 @@ import { sortNote, useCountPoll, type SearchCounts, type SearchPage } from "./co
 import { withCondition } from "./condition";
 import { AlignedInput, BreakdownMenu, hasPosition, isAlignedError, parseAlignedParam, POSITION_OFF, SampleDialog, TranslationsButton } from "./SearchTools";
 import SemanticSearch from "./SemanticSearch";
+import { DemoGuard, useIsDemo } from "../demo/demo";
+import { useDemoLanding } from "../demo/landing";
 import "./search.css";
 
 const PAGE_SIZE = 50;
@@ -310,9 +313,11 @@ function DistributionCard({
           disabled={!!off}
         />
         {(selected !== field || !!error) && (
-          <button className="btn xs" type="button" disabled={running || !!off} title={off} onClick={onRun}>
-            计算分布
-          </button>
+          <DemoGuard action="statsCompute">
+            <button className="btn xs" type="button" disabled={running || !!off} title={off} onClick={onRun}>
+              计算分布
+            </button>
+          </DemoGuard>
         )}
         {picked != null && rows?.[picked] && (
           <span className="filter-chip">
@@ -484,7 +489,9 @@ export default function Search() {
   const [posOn, setPosOn] = useState(false);
   const [legend, setLegend] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(projectId));
+  // history per account and project (contracts/p12.md §7.1)
+  const me = useMe().data;
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(me, projectId));
   const [saving, setSaving] = useState(false);
   const [distBase, setDistBase] = useState<{ query: string; scope: SearchScope; aligned?: SearchRequest["aligned"] } | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
@@ -596,7 +603,7 @@ export default function Search() {
   // History keeps the final hit count.
   useEffect(() => {
     if (!req || !counts?.complete || picked != null) return;
-    setHistory(pushHistory(projectId, { query: req.query, scope: req.scope, scopeName: info.name, hits: counts.hits, at: new Date().toISOString() }));
+    setHistory(pushHistory(me, projectId, { query: req.query, scope: req.scope, scopeName: info.name, hits: counts.hits, at: new Date().toISOString() }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [counts?.complete, counts?.hits, req?.query]);
 
@@ -689,7 +696,7 @@ export default function Search() {
       if (next.aligned) p.aligned = JSON.stringify(next.aligned);
       lastParams.current = new URLSearchParams(p).toString();
       setParams(p, { replace: true });
-      setHistory(pushHistory(projectId, { query: q, scope: sc, scopeName: describeScope(sc, allCorpora, allSubs).name, hits: null, at: new Date().toISOString() }));
+      setHistory(pushHistory(me, projectId, { query: q, scope: sc, scopeName: describeScope(sc, allCorpora, allSubs).name, hits: null, at: new Date().toISOString() }));
     }
   }
 
@@ -727,6 +734,16 @@ export default function Search() {
     if (effective) run({ query: q, scope: effective, layers: urlLayers, aligned: urlAligned });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+
+  // Demo visitors land on the project's latest saved query; without one the page stays empty (contracts/p12.md §7.3).
+  const isDemo = useIsDemo();
+  const bare = !params.get("q") && !params.get("scope");
+  const landing = useDemoLanding(projectId, isDemo && bare && !req);
+  useEffect(() => {
+    const l = landing.saved;
+    if (l && bare && !req) setParams({ q: l.query, scope: JSON.stringify(l.scope) }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landing.saved]);
 
   // The project scope changed elsewhere (palette, breadcrumb, header picker): a temporary filter no longer applies.
   const shellScopeKey = JSON.stringify(shell.scope ?? null);
@@ -929,10 +946,14 @@ export default function Search() {
               }}
               width={220}
             />
-            <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={shownMode === "semantic" || !query.trim() || !scope || !!tempScope}>
-              <Icon name="plus" size={14} />
-              <span className="lbl">保存查询</span>
-            </button>
+            <DemoGuard action="saveQuery">
+              <BarLabel label="保存查询">
+                <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={shownMode === "semantic" || !query.trim() || !scope || !!tempScope}>
+                  <Icon name="plus" size={14} />
+                  <span className="lbl">保存查询</span>
+                </button>
+              </BarLabel>
+            </DemoGuard>
           </>
         }
       />
@@ -1082,6 +1103,14 @@ export default function Search() {
           )}
         </section>
 
+        {landing.error && bare && !req && (
+          <ErrorAlert error={landing.error}>
+            <button className="btn xs" type="button" disabled={landing.retrying} onClick={landing.retry}>
+              重试
+            </button>
+          </ErrorAlert>
+        )}
+
         {(result || search.isFetching) && (
           <CountsCards
             counts={counts}
@@ -1195,42 +1224,56 @@ export default function Search() {
                     {sortNote(result, counts)}
                   </span>
                 )}
-                <BreakdownMenu projectId={projectId} req={toolReq} fields={distFields} />
-                {(parallel || !!req?.aligned) && <TranslationsButton projectId={projectId} req={toolReq} />}
-                <Tip title={hasPosition(req?.scope) ? POSITION_OFF : counts?.complete ? "从全部命中中抽样并逐条编码" : "计数完成后可抽样"}>
-                  <button className="btn s" type="button" disabled={!req || !counts?.complete || !counts.hits || hasPosition(req.scope)} onClick={() => setSampling(true)}>
-                    <Icon name="pen" size={14} />
-                    抽样编码
-                  </button>
-                </Tip>
-                <Tip title={exportTip("导出 CSV")}>
-                  <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("csv")}>
-                    <Icon name="download" size={14} />
-                    CSV
-                  </button>
-                </Tip>
-                <Tip title={exportTip("导出 XLSX")}>
-                  <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("xlsx")}>
-                    <Icon name="download" size={14} />
-                    XLSX
-                  </button>
-                </Tip>
-                <Dropdown
-                  disabled={!req || exporter.busy || hasPosition(req.scope)}
-                  trigger={["click"]}
-                  menu={{
-                    items: [
-                      { key: "csv", label: "CSV" },
-                      { key: "xlsx", label: "XLSX" },
-                    ],
-                    onClick: ({ key }) => tidyExport(key as "csv" | "xlsx"),
-                  }}
-                >
-                  <button className="btn s" type="button" disabled={!req || exporter.busy || hasPosition(req.scope)} title={hasPosition(req?.scope) ? POSITION_OFF : undefined}>
-                    <Icon name="download" size={14} />
-                    导出整洁数据
-                  </button>
-                </Dropdown>
+                <DemoGuard action="statsCompute">
+                  <BreakdownMenu projectId={projectId} req={toolReq} fields={distFields} />
+                </DemoGuard>
+                {(parallel || !!req?.aligned) && (
+                  <DemoGuard action="statsCompute">
+                    <TranslationsButton projectId={projectId} req={toolReq} />
+                  </DemoGuard>
+                )}
+                <DemoGuard action="sample">
+                  <Tip title={hasPosition(req?.scope) ? POSITION_OFF : counts?.complete ? "从全部命中中抽样并逐条编码" : "计数完成后可抽样"}>
+                    <button className="btn s" type="button" disabled={!req || !counts?.complete || !counts.hits || hasPosition(req.scope)} onClick={() => setSampling(true)}>
+                      <Icon name="pen" size={14} />
+                      抽样编码
+                    </button>
+                  </Tip>
+                </DemoGuard>
+                <DemoGuard action="export">
+                  <Tip title={exportTip("导出 CSV")}>
+                    <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("csv")}>
+                      <Icon name="download" size={14} />
+                      CSV
+                    </button>
+                  </Tip>
+                </DemoGuard>
+                <DemoGuard action="export">
+                  <Tip title={exportTip("导出 XLSX")}>
+                    <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("xlsx")}>
+                      <Icon name="download" size={14} />
+                      XLSX
+                    </button>
+                  </Tip>
+                </DemoGuard>
+                <DemoGuard action="export">
+                  <Dropdown
+                    disabled={!req || exporter.busy || hasPosition(req.scope)}
+                    trigger={["click"]}
+                    menu={{
+                      items: [
+                        { key: "csv", label: "CSV" },
+                        { key: "xlsx", label: "XLSX" },
+                      ],
+                      onClick: ({ key }) => tidyExport(key as "csv" | "xlsx"),
+                    }}
+                  >
+                    <button className="btn s" type="button" disabled={!req || exporter.busy || hasPosition(req.scope)} title={hasPosition(req?.scope) ? POSITION_OFF : undefined}>
+                      <Icon name="download" size={14} />
+                      导出整洁数据
+                    </button>
+                  </Dropdown>
+                </DemoGuard>
               </div>
               <ErrorAlert error={parseBad || alignedError ? null : search.error} style={{ margin: 16 }} />
               {pollError ? <ErrorAlert error={pollError} style={{ margin: 16 }} /> : null}

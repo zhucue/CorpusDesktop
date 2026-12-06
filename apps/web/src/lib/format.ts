@@ -75,3 +75,16 @@ export function fmtVersion(v: number | string | null | undefined): string {
 
 /** Accounts are matched on the trimmed, lower-case address (the backend stores it that way). */
 export const normalizeEmail = (v: string | undefined) => (v ?? "").trim().toLowerCase();
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** 2026-12-13 18:00 (local time). */
+export function fmtMinute(s: string): string {
+  const d = new Date(s);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** 12-13 18:00 (local time). */
+export function fmtMonthMinute(s: string): string {
+  return fmtMinute(s).slice(5);
+}

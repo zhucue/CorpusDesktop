@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { Icon, type IconName } from "../../components/Icon";
 import { kbIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarLabel } from "../../components/shell/barLabel";
 import { canEdit, useProject, useProjectId } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { useKbDocument, useKbDocuments, useTerms, type KbTab } from "./data";
@@ -11,6 +12,7 @@ import KbSearch from "./KbSearch";
 import { DocDrawer, DocTable, ImportCard } from "./Literature";
 import NotesTab from "./Notes";
 import TermsTab, { useTermExport } from "./Terms";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./knowledge.css";
 
 const TABS: [KbTab, string, IconName][] = [
@@ -26,6 +28,8 @@ export default function Knowledge() {
   const editable = canEdit(project.data);
   // services/api/kb.py EDIT: owner / editor / annotator import literature and write notes
   const canAdd = !!project.data && project.data.role !== "viewer";
+  // demo visitors see the write entries and are told to sign in (contracts/p12.md §7.1)
+  const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
   const docs = useKbDocuments(projectId);
   const all = docs.data ?? [];
@@ -81,15 +85,23 @@ export default function Knowledge() {
         crumbs={1}
         actions={
           <>
-            <button className="btn s" type="button" disabled={exportTerms.isPending} onClick={() => exportTerms.mutate("tbx")}>
-              <Icon name="download" size={14} />
-              <span className="lbl">导出术语表</span>
-            </button>
-            {canAdd && (
-              <button className="btn s p" type="button" onClick={goImport}>
-                <Icon name="upload" size={14} />
-                <span className="lbl">导入</span>
-              </button>
+            <DemoGuard action="export">
+              <BarLabel label="导出术语表">
+                <button className="btn s" type="button" disabled={exportTerms.isPending} onClick={() => exportTerms.mutate("tbx")}>
+                  <Icon name="download" size={14} />
+                  <span className="lbl">导出术语表</span>
+                </button>
+              </BarLabel>
+            </DemoGuard>
+            {(canAdd || isDemo) && (
+              <DemoGuard action="knowledge">
+                <BarLabel label="导入">
+                  <button className="btn s p" type="button" onClick={goImport}>
+                    <Icon name="upload" size={14} />
+                    <span className="lbl">导入</span>
+                  </button>
+                </BarLabel>
+              </DemoGuard>
             )}
           </>
         }

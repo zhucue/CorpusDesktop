@@ -10,6 +10,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { useShell } from "../../components/shell/shell";
 import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
 import { dayGroup, fmt, fmtRelative, fmtShortTime } from "../../lib/format";
+import { useDemoInfo, useIsDemo } from "../demo/demo";
 import "./assistant.css";
 import AssistantPanel, { HealthNotice } from "./AssistantPanel";
 import { ToolList } from "./ToolList";
@@ -100,6 +101,57 @@ function SessionList({ projectId, current }: { projectId: string; current: strin
   );
 }
 
+/** Demo visitor: only the chosen conversations, by title; no 新对话, no delete. */
+function DemoSessionList({ projectId, current }: { projectId: string; current: string | null }) {
+  const navigate = useNavigate();
+  const info = useDemoInfo();
+  const convs = info.data?.conversations ?? [];
+  return (
+    <nav className="convs" aria-label="会话">
+      <ErrorAlert error={info.error} />
+      {info.isSuccess && convs.length === 0 && <Empty icon="messages" text="暂无演示对话" />}
+      {convs.map((c) => (
+        <div
+          key={c.id}
+          className={`list-item conv ${c.id === current ? "on" : ""}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate(`/p/${projectId}/assistant/${c.id}`)}
+          onKeyDown={(e) => e.key === "Enter" && navigate(`/p/${projectId}/assistant/${c.id}`)}
+        >
+          <span className="li-title ellipsis">{c.title || "未命名对话"}</span>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** Demo visitor (contracts/p12.md §1.2): a chosen conversation in full, read only. */
+function DemoAssistantPage() {
+  const projectId = useProjectId();
+  const { sessionId } = useParams();
+  const shell = useShell();
+  const info = useDemoInfo();
+  const convs = info.data?.conversations ?? [];
+  const current = convs.find((c) => c.id === sessionId)?.id ?? convs[0]?.id ?? null;
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const onItems = useCallback((x: ChatItem[]) => setItems(x), []);
+  return (
+    <div className="asst-page">
+      <PageHeader title="助手" />
+      <div className="asst">
+        <DemoSessionList projectId={projectId} current={current} />
+        <section className="chat-col" aria-label="对话">
+          {info.isPending ? null : (
+            <AssistantPanel demo projectId={projectId} sessionId={current} scope={shell.scope} scopeLabel={shell.scopeInfo.name} onItems={onItems} />
+          )}
+        </section>
+        <Rail projectId={projectId} scope={shell.scope} items={items} />
+      </div>
+    </div>
+  );
+}
+
 function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | null; items: ChatItem[] }) {
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
@@ -175,6 +227,10 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
 }
 
 export default function AssistantPage() {
+  return useIsDemo() ? <DemoAssistantPage /> : <MemberAssistantPage />;
+}
+
+function MemberAssistantPage() {
   const projectId = useProjectId();
   const { sessionId } = useParams();
   const navigate = useNavigate();

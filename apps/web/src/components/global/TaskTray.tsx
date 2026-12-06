@@ -1,3 +1,4 @@
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
@@ -5,9 +6,11 @@ import type { Job } from "../../api";
 import { isActiveJob, quietJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
 import { fmt } from "../../lib/format";
-import { Empty, Progress, Sparkline } from "../common";
+import { Empty, Progress, Sparkline, Tip } from "../common";
 import { Icon } from "../Icon";
-import { jobKindIcon } from "../iconSets";
+import { jobKindIcon, pageIcon } from "../iconSets";
+import { useMainNarrow } from "../shell/shell";
+import { DemoGuard } from "../../features/demo/demo";
 
 export const jobKindLabels: Record<string, string> = {
   import: "导入",
@@ -61,6 +64,8 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
   const me = useMe();
   const builtin = useBuiltinJobs(!!me.data?.is_admin);
   const { notification } = App.useApp();
+  const qc = useQueryClient();
+  const narrow = useMainNarrow();
   // Platform admins also see built-in corpus jobs, newest first together with the project's.
   const items = useMemo(() => {
     const own = jobs.data?.items ?? [];
@@ -87,9 +92,14 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
             message: `${title}完成`,
             description:
               hasDownload(j) ? (
-                <JobDownloadLink jobId={j.id} filename={j.result?.filename}>
-                  下载 {j.result?.filename ?? ""}
-                </JobDownloadLink>
+                // notices render outside the app's query provider; the guard reads the session from it
+                <QueryClientProvider client={qc}>
+                  <DemoGuard action="export">
+                    <JobDownloadLink jobId={j.id} filename={j.result?.filename}>
+                      下载 {j.result?.filename ?? ""}
+                    </JobDownloadLink>
+                  </DemoGuard>
+                </QueryClientProvider>
               ) : (
                 <Link to={`/p/${projectId}/jobs`}>查看任务</Link>
               ),
@@ -116,6 +126,8 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
       : 100;
   const shown = [...running, ...items.filter((j) => !isActiveJob(j)).slice(0, Math.max(0, 4 - running.length))];
   const anyFailed = items.slice(0, 5).some((j) => j.state === "failed");
+  const capLabel = running.length ? `${running.length} 个任务运行中` : "任务";
+  const capTip = running.length && withTotal.length ? `${capLabel}（${Math.round(pct)}%）` : capLabel;
 
   return (
     <div className="dock-item">
@@ -138,9 +150,11 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
                     const l = jobLink(j, projectId);
                     const t = jobTitle(j);
                     return l.href ? (
-                      <JobDownloadLink className="grow ellipsis" jobId={j.id} filename={j.result?.filename} title={t}>
-                        {t}
-                      </JobDownloadLink>
+                      <DemoGuard action="export">
+                        <JobDownloadLink className="grow ellipsis" jobId={j.id} filename={j.result?.filename} title={t}>
+                          {t}
+                        </JobDownloadLink>
+                      </DemoGuard>
                     ) : (
                       <Link className="grow ellipsis" to={l.to!} title={t}>
                         {t}
@@ -163,15 +177,20 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
           })}
         </div>
       </div>
-      <button className="capsule" type="button" aria-expanded={open} aria-controls="tray-panel" onClick={onToggle}>
-        {(running.length > 0 || anyFailed) && (
-          <svg className={`ring ${anyFailed && !running.length ? "err" : ""}`} viewBox="0 0 24 24" aria-hidden>
-            <circle className="bg" cx="12" cy="12" r="9" />
-            <circle className="fg" cx="12" cy="12" r="9" pathLength={100} strokeDasharray={100} strokeDashoffset={(100 - pct).toFixed(1)} />
-          </svg>
-        )}
-        <span>{running.length ? `${running.length} 个任务运行中` : "任务"}</span>
-      </button>
+      {/* main-narrow: only the ring (or the tasks icon when idle); the label moves to the tooltip (contracts/p12.md §3.2) */}
+      <Tip title={narrow ? capTip : null}>
+        <button className="capsule" type="button" aria-expanded={open} aria-controls="tray-panel" aria-label={narrow ? capTip : undefined} onClick={onToggle}>
+          {running.length > 0 || anyFailed ? (
+            <svg className={`ring ${anyFailed && !running.length ? "err" : ""}`} viewBox="0 0 24 24" aria-hidden>
+              <circle className="bg" cx="12" cy="12" r="9" />
+              <circle className="fg" cx="12" cy="12" r="9" pathLength={100} strokeDasharray={100} strokeDashoffset={(100 - pct).toFixed(1)} />
+            </svg>
+          ) : (
+            <Icon name={pageIcon.jobs} className="cap-ic" />
+          )}
+          <span className="cap-lbl">{capLabel}</span>
+        </button>
+      </Tip>
     </div>
   );
 }

@@ -2,7 +2,8 @@ import type { AgentMessage, MessagePart, ToolCall } from "../../api";
 import { TOOL_VIEW } from "../../components/global/tools";
 import type { SseEvent } from "./sse";
 
-export type ChainStatus = "running" | "done" | "stopped" | "error";
+/** stopped: the user stopped the run; cancelled: the run was cut off where a demo snapshot was taken. */
+export type ChainStatus = "running" | "done" | "stopped" | "cancelled" | "error";
 
 /** Assistant message as rendered: built from SSE events while running, or from a stored Message. */
 export interface ChainMessage {

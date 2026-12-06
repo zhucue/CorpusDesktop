@@ -6,9 +6,11 @@ import { api, errorText, type Corpus, type CorpusMeta, type Job } from "../../ap
 import { ErrorAlert, RelTime, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { fmt } from "../../lib/format";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./corpora.css";
 import CorpusDrawer from "./CorpusDrawer";
 import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
@@ -36,6 +38,8 @@ export default function Corpora() {
   const [creatingBuiltin, setCreatingBuiltin] = useState(false);
   const editable = canEdit(project.data);
   const isAdmin = !!me.data?.is_admin;
+  // demo visitors see 新建子库 / 上传语料 and are told to sign in (contracts/p12.md §1.2)
+  const isDemo = useIsDemo();
 
   const items = corpora.data?.items ?? [];
   const own = items.filter((c) => c.project_id !== null);
@@ -99,22 +103,32 @@ export default function Corpora() {
               ]}
             />
             {isAdmin && (
-              <button className="btn s" type="button" onClick={() => setCreatingBuiltin(true)}>
-                <Icon name="plus" size={14} />
-                <span className="lbl">新建内置语料</span>
-              </button>
+              <BarLabel label="新建内置语料">
+                <button className="btn s" type="button" onClick={() => setCreatingBuiltin(true)}>
+                  <Icon name="plus" size={14} />
+                  <span className="lbl">新建内置语料</span>
+                </button>
+              </BarLabel>
             )}
-            {editable && (
-              <button className="btn s" type="button" onClick={() => setCreatingSub(true)} disabled={!items.some((c) => c.status === "ready" || c.status === "stale")}>
-                <Icon name="filter" size={14} />
-                <span className="lbl">新建子库</span>
-              </button>
+            {(editable || isDemo) && (
+              <DemoGuard action="upload">
+                <BarLabel label="新建子库">
+                  <button className="btn s" type="button" onClick={() => setCreatingSub(true)} disabled={!items.some((c) => c.status === "ready" || c.status === "stale")}>
+                    <Icon name="filter" size={14} />
+                    <span className="lbl">新建子库</span>
+                  </button>
+                </BarLabel>
+              </DemoGuard>
             )}
-            {canUpload && (
-              <button className="btn s p" type="button" onClick={() => setUploading(true)}>
-                <Icon name="upload" size={14} />
-                上传语料
-              </button>
+            {(canUpload || isDemo) && (
+              <DemoGuard action="upload">
+                <BarLabel label="上传语料">
+                  <button className="btn s p" type="button" onClick={() => setUploading(true)}>
+                    <Icon name="upload" size={14} />
+                    <span className="lbl">上传语料</span>
+                  </button>
+                </BarLabel>
+              </DemoGuard>
             )}
           </>
         }

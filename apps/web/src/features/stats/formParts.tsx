@@ -1,6 +1,7 @@
 import { Form } from "antd";
 import type { Scope } from "../../api";
 import { Icon } from "../../components/Icon";
+import { DemoGuard } from "../demo/demo";
 
 export type Body = Record<string, unknown>;
 
@@ -47,10 +48,12 @@ export function ParamsCard({
   return (
     <Form form={form} className="card params" layout="vertical" onFinish={onSubmit} requiredMark={false}>
       <div className="params-fields">{children}</div>
-      <button className="btn p params-run" type="submit" disabled={running || blocked}>
-        {running ? <span className="spin" /> : <Icon name="play" size={14} />}
-        计算
-      </button>
+      <DemoGuard action="statsCompute">
+        <button className="btn p params-run" type="submit" disabled={running || blocked}>
+          {running ? <span className="spin" /> : <Icon name="play" size={14} />}
+          计算
+        </button>
+      </DemoGuard>
     </Form>
   );
 }

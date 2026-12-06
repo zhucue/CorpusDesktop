@@ -1,7 +1,21 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Scope } from "../../api";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
 import { useProjectScope } from "../../lib/scope";
+
+function onResize(cb: () => void) {
+  window.addEventListener("resize", cb);
+  return () => window.removeEventListener("resize", cb);
+}
+
+/** Viewport width, as the CSS breakpoints see it (contracts/p12.md §3.2). */
+export function useViewportWidth(): number {
+  return useSyncExternalStore(onResize, () => window.innerWidth, () => 1440);
+}
+
+/** The main column is narrower than 760 px (`main-narrow` on the shell root): capsules and count cards go compact. */
+export const MainNarrowContext = createContext(false);
+export const useMainNarrow = () => useContext(MainNarrowContext);
 
 /** What the assistant drawer should know about the page it was opened from. */
 export interface AssistantContext {

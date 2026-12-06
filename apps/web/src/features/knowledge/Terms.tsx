@@ -10,6 +10,7 @@ import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDebounced } from "../../lib/useDebounced";
 import { languageOptions } from "../corpora/UploadDialog";
 import { useTermUpdated, useTerms } from "./data";
@@ -485,6 +486,7 @@ export default function TermsTab({
   const [current, setCurrent] = useState<Term | null>(null);
   const jobCreated = useJobCreated();
   const exportJob = useTermExport(projectId);
+  const isDemo = useIsDemo();
   const dq = useDebounced(q.trim(), 300);
   useEffect(() => setQ(initialQ), [initialQ]);
   useEffect(() => setPage(1), [dq, status, language]);
@@ -517,34 +519,40 @@ export default function TermsTab({
         <Select size="small" allowClear placeholder="语言" style={{ width: 110 }} value={language} onChange={setLanguage} options={languageOptions} aria-label="语言" />
         <div className="grow" />
         {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} />}
-        {editable && (
+        {(editable || isDemo) && (
           <>
-            <button className="btn s" type="button" onClick={() => setExtracting(true)} disabled={!!extractJob}>
-              <Icon name="spark" size={14} />
-              抽取
-            </button>
-            <button className="btn s" type="button" onClick={() => setCreating(true)}>
-              <Icon name="plus" size={14} />
-              新建术语
-            </button>
+            <DemoGuard action="knowledge">
+              <button className="btn s" type="button" onClick={() => setExtracting(true)} disabled={!!extractJob}>
+                <Icon name="spark" size={14} />
+                抽取
+              </button>
+            </DemoGuard>
+            <DemoGuard action="knowledge">
+              <button className="btn s" type="button" onClick={() => setCreating(true)}>
+                <Icon name="plus" size={14} />
+                新建术语
+              </button>
+            </DemoGuard>
           </>
         )}
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [
-              { key: "csv", label: "CSV" },
-              { key: "xlsx", label: "XLSX" },
-              { key: "tbx", label: "TBX" },
-            ],
-            onClick: ({ key }) => exportJob.mutate(key as "csv" | "xlsx" | "tbx"),
-          }}
-        >
-          <button className="btn s" type="button" disabled={exportJob.isPending}>
-            <Icon name="download" size={14} />
-            导出
-          </button>
-        </Dropdown>
+        <DemoGuard action="export">
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                { key: "csv", label: "CSV" },
+                { key: "xlsx", label: "XLSX" },
+                { key: "tbx", label: "TBX" },
+              ],
+              onClick: ({ key }) => exportJob.mutate(key as "csv" | "xlsx" | "tbx"),
+            }}
+          >
+            <button className="btn s" type="button" disabled={exportJob.isPending}>
+              <Icon name="download" size={14} />
+              导出
+            </button>
+          </Dropdown>
+        </DemoGuard>
       </div>
       <ErrorAlert error={terms.error} style={{ margin: 16 }} />
       <Table<Term>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, errorText, type Hit, type Term } from "../../api";
 import { Icon } from "../../components/Icon";
 import { useDebounced } from "../../lib/useDebounced";
+import { DemoGuard } from "../demo/demo";
 import { useTerms } from "./data";
 
 /** KWIC row action: pick a term and add the hit as one of its corpus examples. */
@@ -61,9 +62,11 @@ export default function TermExampleButton({ projectId, hit, source }: { projectI
             options={(terms.data?.items ?? []).map((t) => ({ value: t.id, label: `${t.term}${t.translations?.[0] ? ` / ${t.translations[0].text}` : ""}` }))}
             aria-label="术语"
           />
-          <button className="btn xs p" type="button" disabled={!termId || add.isPending} onClick={() => termId && add.mutate(termId)}>
-            加入
-          </button>
+          <DemoGuard action="knowledge">
+            <button className="btn xs p" type="button" disabled={!termId || add.isPending} onClick={() => termId && add.mutate(termId)}>
+              加入
+            </button>
+          </DemoGuard>
         </div>
       }
     >

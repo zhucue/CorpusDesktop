@@ -83,3 +83,9 @@
 .tool-items li.used { color: var(--accent-text); }
 .tool-confirm { font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; line-height: 18px; }
 .tool-pop .ant-popover-inner { max-height: 60vh; overflow: auto; }
+/* demo visitor (contracts/p12.md §1.2): conversation chips under the read-only conversation */
+.asst-drawer .demo-sub { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); flex-shrink: 0; }
+.demo-chips { display: flex; gap: 6px; padding: 8px 14px; overflow-x: auto; flex-shrink: 0; }
+.demo-chip { display: inline-flex; align-items: center; max-width: 180px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; flex-shrink: 0; transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast); }
+.demo-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.demo-chip.on { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent-text); font-weight: 500; }

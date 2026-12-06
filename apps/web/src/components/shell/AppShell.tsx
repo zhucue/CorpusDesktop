@@ -1,9 +1,12 @@
 import { useIsFetching, useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { Dropdown, Spin, type MenuProps } from "antd";
+import { Dropdown, Spin, Tooltip, type MenuProps } from "antd";
+import { LogIn, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "../../api";
+import { DemoGuard, GetAccountDialog, useEndDemo, useIsDemo } from "../../features/demo/demo";
 import { useCorpora, useMe, useProject, useProjectId, useProjects, useSubcorpora } from "../../lib/data";
+import { readJson, writeJson } from "../../lib/storage";
 import { useTheme } from "../../theme/theme";
 import { Avatar, Monogram, Tip } from "../common";
 import { ErrorBoundary } from "../common/ErrorBoundary";
@@ -13,8 +16,9 @@ import KeysOverlay from "../global/KeysOverlay";
 import { TaskTray } from "../global/TaskTray";
 import { Icon, type IconName } from "../Icon";
 import { pageIcon } from "../iconSets";
-import { FeedbackButton } from "./Feedback";
-import { pageKey, ShellProvider, useShell } from "./shell";
+import { FeedbackButton, FeedbackDialog } from "./Feedback";
+import { BarStepContext } from "./barLabel";
+import { MainNarrowContext, pageKey, ShellProvider, useShell, useViewportWidth } from "./shell";
 
 const AssistantDrawer = lazy(() => import("../../features/assistant/AssistantDrawer"));
 
@@ -37,14 +41,109 @@ function typing(t: EventTarget | null): boolean {
   return t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable='true']");
 }
 
-function NavList({ items, projectId }: { items: [string, string, IconName][]; projectId: string }) {
+/** B16 tooltip on the right of the 60 px icon rail; nothing while the sidebar shows its labels. */
+function RailTip({ title, show, children }: { title: React.ReactNode; show: boolean; children: React.ReactElement }) {
+  return (
+    <Tooltip title={show ? title : null} placement="right" mouseEnterDelay={0.3}>
+      {children}
+    </Tooltip>
+  );
+}
+
+const SIDEBAR_KEY = "sidebar-collapsed";
+/** Opening the assistant below this width folds an expanded sidebar for the time the drawer is open (contracts/p12.md §3.3, §七 1). */
+const FOLD_WITH_ASSISTANT = 1440;
+/** Below this width the sidebar starts folded when the user has not chosen (§3.3 rule 3). */
+const FOLD_BY_DEFAULT = 1120;
+
+/**
+ * Sidebar state: the user's choice (button or `[`) is kept in localStorage; opening the assistant below 1440 folds an
+ * expanded sidebar without touching that choice, and a toggle while the drawer is open holds until it closes.
+ */
+function useSideCollapse(drawer: boolean, vw: number): { collapsed: boolean; toggle: () => void } {
+  const [pref, setPref] = useState<boolean | null>(() => {
+    const v = readJson<unknown>(SIDEBAR_KEY, null);
+    return typeof v === "boolean" ? v : null;
+  });
+  const [whileDrawer, setWhileDrawer] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!drawer) setWhileDrawer(null);
+  }, [drawer]);
+  const base = pref ?? vw < FOLD_BY_DEFAULT;
+  const collapsed = drawer ? (whileDrawer ?? (vw < FOLD_WITH_ASSISTANT || base)) : base;
+  const toggle = () => {
+    const next = !collapsed;
+    setPref(next);
+    writeJson(SIDEBAR_KEY, next);
+    if (drawer) setWhileDrawer(next);
+  };
+  return { collapsed, toggle };
+}
+
+/** Main column width, measured: below 760 the capsules and count cards go compact (§3.2 `main-narrow`). */
+function useMeasureNarrow(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 760));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return narrow;
+}
+
+/**
+ * Topbar compaction by the width the bar actually has (side, drawer and page actions all change it), not by the
+ * viewport. Cumulative steps, styled as `fit-1` … `fit-6` on the bar:
+ * 1 palette trigger as an icon · 2 has-asst rule: tools into 更多, tighter spacing, scope select ≤ 140 · 3 page-action
+ * labels hidden · 4 crumbs hidden, 助手 as an icon, tighter page controls · 5 every page button as an icon · 6 page
+ * title hidden. The open drawer sets step 2 as the floor (§3.2). The bar steps up while it overflows and back down once
+ * the width it needed is there again.
+ */
+const BAR_STEPS = 6;
+const STEP_CLASS = Array.from({ length: BAR_STEPS + 1 }, (_, n) => Array.from({ length: n }, (_, i) => ` fit-${i + 1}`).join(""));
+function useBarFit(floor: number) {
+  const ref = useRef<HTMLElement>(null);
+  const [level, setLevel] = useState(0);
+  const need = useRef<number[]>([]);
+  const step = Math.max(level, floor);
+  const fit = useRef(() => {});
+  useLayoutEffect(() => {
+    fit.current = () => {
+      const el = ref.current;
+      if (!el) return;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        if (step < BAR_STEPS) {
+          need.current[step] = el.scrollWidth;
+          setLevel(step + 1);
+        }
+      } else if (step > floor && el.clientWidth >= (need.current[step - 1] ?? 0)) setLevel(step - 1);
+    };
+    fit.current();
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => fit.current());
+    ro.observe(el);
+    const actions = el.querySelector(".tb-actions");
+    if (actions) ro.observe(actions);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, step] as const;
+}
+
+const glyph = { className: "ic", size: 16, strokeWidth: 2, "aria-hidden": true } as const;
+
+function NavList({ items, projectId, collapsed }: { items: [string, string, IconName][]; projectId: string; collapsed: boolean }) {
   const page = usePageId();
   const ref = useRef<HTMLElement>(null);
   const [ink, setInk] = useState<{ y: number; h: number } | null>(null);
   useLayoutEffect(() => {
     const a = ref.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
     setInk(a ? { y: a.offsetTop, h: a.offsetHeight } : null);
-  }, [page]);
+  }, [page, collapsed]);
   return (
     <nav className="nav" ref={ref} aria-label={items.length > 1 ? "主导航" : "设置"}>
       <span
@@ -53,24 +152,31 @@ function NavList({ items, projectId }: { items: [string, string, IconName][]; pr
         style={{ opacity: ink ? 1 : 0, transform: `translateY(${ink?.y ?? 0}px)`, height: ink?.h ?? 40 }}
       />
       {items.map(([key, label, icon]) => (
-        <NavLink key={key} to={`/p/${projectId}/${key}`} aria-current={page === key ? "page" : undefined}>
-          <Icon name={icon} size={18} />
-          {label}
-        </NavLink>
+        <RailTip key={key} title={label} show={collapsed}>
+          <NavLink to={`/p/${projectId}/${key}`} aria-current={page === key ? "page" : undefined} aria-label={label}>
+            <Icon name={icon} size={18} />
+            <span className="nav-txt">{label}</span>
+          </NavLink>
+        </RailTip>
       ))}
     </nav>
   );
 }
 
-function SideNav() {
+const ROLE_LABEL = { owner: "负责人", editor: "编辑者", annotator: "标注者", viewer: "查看者" } as const;
+
+function SideNav({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const projectId = useProjectId();
   const project = useProject();
   const me = useMe();
+  const demo = useIsDemo();
+  const endDemo = useEndDemo();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { openPalette } = useShell();
   const name = project.data?.name ?? "";
-  const roleLabel = { owner: "负责人", editor: "编辑者", annotator: "标注者", viewer: "查看者" }[project.data?.role ?? "viewer"];
+  const roleLabel = ROLE_LABEL[project.data?.role ?? "viewer"];
+  const who = me.data?.display_name || me.data?.email || "";
 
   async function logout() {
     try {
@@ -83,37 +189,86 @@ function SideNav() {
 
   return (
     <aside className="side">
-      <Link className="brand" to={`/p/${projectId}/corpora`}>
-        <span className="brand-mark">
-          <Icon name="hash" />
-        </span>
-        语料研究平台
-      </Link>
-      <button className="btn project-switch" type="button" onClick={() => openPalette("项目")} aria-label="切换项目">
-        <span className="row" style={{ gap: 8, minWidth: 0 }}>
-          <Monogram name={name || "项目"} size="lg" />
-          <span className="ellipsis">{name}</span>
-        </span>
-        <Icon name="down" size={14} />
-      </button>
-      <NavList items={NAV} projectId={projectId} />
-      <div className="side-spacer" />
-      <NavList items={[["settings", "设置", pageIcon.settings]]} projectId={projectId} />
-      <div className="me">
-        <Avatar name={me.data?.display_name || me.data?.email || "?"} />
-        <div className="sm grow" style={{ minWidth: 0 }}>
-          <div className="ellipsis" style={{ fontWeight: 500 }}>
-            {me.data?.display_name || me.data?.email}
-          </div>
-          <div className="muted small">{roleLabel}</div>
-        </div>
-        <Tip title="退出登录">
-          <button className="btn ghost icon" type="button" aria-label="退出登录" onClick={logout}>
-            <Icon name="logout" />
+      <div className="side-head">
+        <RailTip title="语料研究平台" show={collapsed}>
+          <Link className="brand" to={`/p/${projectId}/corpora`} aria-label="语料研究平台">
+            <span className="brand-mark">
+              <Icon name="hash" />
+            </span>
+            <span className="brand-txt">语料研究平台</span>
+          </Link>
+        </RailTip>
+        <RailTip title={collapsed ? "展开侧栏（[）" : "收起侧栏（[）"} show>
+          <button className="btn ghost icon side-toggle" type="button" aria-label={collapsed ? "展开侧栏" : "收起侧栏"} aria-expanded={!collapsed} onClick={onToggle}>
+            {collapsed ? <PanelLeftOpen {...glyph} /> : <PanelLeftClose {...glyph} />}
           </button>
-        </Tip>
+        </RailTip>
       </div>
+      <RailTip title={`${name} · 切换项目`} show={collapsed}>
+        <span className="ps-host">
+          <DemoGuard action="switchProject">
+            <button className="btn project-switch" type="button" onClick={() => openPalette("项目")} aria-label="切换项目">
+              <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Monogram name={name || "项目"} size="lg" />
+                <span className="ellipsis ps-name">{name}</span>
+              </span>
+              <Icon name="down" size={14} className="ps-chev" />
+            </button>
+          </DemoGuard>
+        </span>
+      </RailTip>
+      <NavList items={NAV} projectId={projectId} collapsed={collapsed} />
+      <div className="side-spacer" />
+      {!demo && <NavList items={[["settings", "设置", pageIcon.settings]]} projectId={projectId} collapsed={collapsed} />}
+      {demo ? (
+        <div className="me">
+          <span className="grow sm muted me-info">未登录</span>
+          <RailTip title="登录" show={collapsed}>
+            <button className="btn s me-login" type="button" aria-label="登录" onClick={() => void endDemo()}>
+              <LogIn {...glyph} className="ic me-login-ic" />
+              <span className="me-info">登录</span>
+            </button>
+          </RailTip>
+        </div>
+      ) : (
+        <div className="me">
+          <RailTip title={`${who} · ${roleLabel}`} show={collapsed}>
+            <span className="me-av">
+              <Avatar name={who || "?"} />
+            </span>
+          </RailTip>
+          <div className="sm grow me-info" style={{ minWidth: 0 }}>
+            <div className="ellipsis" style={{ fontWeight: 500 }}>
+              {who}
+            </div>
+            <div className="muted small">{roleLabel}</div>
+          </div>
+          <Tip title="退出登录">
+            <button className="btn ghost icon me-out" type="button" aria-label="退出登录" onClick={logout}>
+              <Icon name="logout" />
+            </button>
+          </Tip>
+        </div>
+      )}
     </aside>
+  );
+}
+
+/** Demo visitors (contracts/p12.md §1.2): full-width bar above the shell, 36 px (`--banner-h`). */
+function DemoBanner() {
+  const endDemo = useEndDemo();
+  const [account, setAccount] = useState(false);
+  return (
+    <div className="demo-bar">
+      <span className="grow">示例项目，只能浏览和检索</span>
+      <button className="btn xs ghost" type="button" onClick={() => setAccount(true)}>
+        获取账号
+      </button>
+      <button className="btn xs p" type="button" onClick={() => void endDemo()}>
+        登录
+      </button>
+      <GetAccountDialog open={account} onClose={() => setAccount(false)} />
+    </div>
   );
 }
 
@@ -170,15 +325,21 @@ function useCrumbMenu(group: CrumbGroup): { items: MenuProps["items"]; selected:
 
 function Crumb({ group, label, last, placeholder, mono }: { group: CrumbGroup; label: string; last: boolean; placeholder?: boolean; mono?: boolean }) {
   const menu = useCrumbMenu(group);
+  const demo = useIsDemo();
+  const button = (
+    <button type="button" className={`crumb ${last ? "last" : ""} ${placeholder ? "placeholder" : ""}`} aria-haspopup="menu" aria-label={`切换${group}：${label}`}>
+      {mono && <Monogram name={label || "项目"} />}
+      <span>{label}</span>
+    </button>
+  );
+  // The demo visitor has one project: switching is gated like the sidebar's project button.
+  if (demo && group === "项目") return <DemoGuard action="switchProject">{button}</DemoGuard>;
   return (
     <Dropdown
       trigger={["click"]}
       menu={{ items: menu.items, selectable: true, selectedKeys: menu.selected, onClick: ({ key }) => menu.pick(key), style: { maxHeight: 360, overflowY: "auto" } }}
     >
-      <button type="button" className={`crumb ${last ? "last" : ""} ${placeholder ? "placeholder" : ""}`} aria-haspopup="menu" aria-label={`切换${group}：${label}`}>
-        {mono && <Monogram name={label || "项目"} />}
-        <span>{label}</span>
-      </button>
+      {button}
     </Dropdown>
   );
 }
@@ -222,26 +383,48 @@ export function PageHeader({
   const { mode, toggle } = useTheme();
   const { projectId, openPalette, openKeys, assistantOpen, setAssistantOpen } = useShell();
   const page = usePageId();
+  const demo = useIsDemo();
   const [spun, setSpun] = useState(false);
+  const drawer = assistantOpen && page !== "assistant";
+  const [barRef, step] = useBarFit(drawer ? 2 : 0);
+  const trigger = (
+    <button className="cmdk-trigger" type="button" onClick={() => openPalette("")} aria-label="打开命令面板">
+      <Icon name="search" size={14} />
+      <span className="grow">搜索或跳转</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+  );
   return (
-    <header className={`topbar ${busy || fetching + mutating > 0 ? "busy" : ""}`}>
+    <header ref={barRef} className={`topbar${STEP_CLASS[step]}${busy || fetching + mutating > 0 ? " busy" : ""}`}>
       <h1>{title}</h1>
       {crumbs > 0 && <ScopeCrumbs depth={crumbs === 1 ? 1 : 3} />}
       <div className="grow" />
-      {actions && <div className="tb-actions">{actions}</div>}
+      {actions && (
+        <BarStepContext.Provider value={step}>
+          <div className="tb-actions">{actions}</div>
+        </BarStepContext.Provider>
+      )}
       {page !== "assistant" && (
-        <button className={`btn s ${assistantOpen ? "on" : "soft"}`} type="button" onClick={() => setAssistantOpen(!assistantOpen)} aria-pressed={assistantOpen}>
-          <Icon name="spark" size={14} />
-          助手
-        </button>
+        <Tip title={step >= 4 ? "助手" : null}>
+          <button
+            className={`btn s ${assistantOpen ? "on" : "soft"}`}
+            type="button"
+            onClick={() => setAssistantOpen(!assistantOpen)}
+            aria-pressed={assistantOpen}
+            aria-label="助手"
+          >
+            <Icon name="spark" size={14} />
+            <span className="lbl">助手</span>
+          </button>
+        </Tip>
       )}
       <div className="tb-tools">
-        <button className="cmdk-trigger" type="button" onClick={() => openPalette("")} aria-label="打开命令面板">
-          <Icon name="search" size={14} />
-          <span className="grow">搜索或跳转</span>
-          <kbd>Ctrl K</kbd>
-        </button>
-        <FeedbackButton />
+        {step >= 1 ? <Tip title="搜索或跳转（Ctrl K）">{trigger}</Tip> : trigger}
+        {step >= 2 ? (
+          <MoreMenu demo={demo} />
+        ) : (
+          <>
+        {!demo && <FeedbackButton />}
         <Tip title="帮助">
           <Link className={`btn ghost icon ${page === "help" ? "on" : ""}`} to={`/p/${projectId}/help`} aria-label="帮助">
             <Icon name="bookopen" />
@@ -265,10 +448,58 @@ export function PageHeader({
             <Icon name={mode === "dark" ? "moon" : "sun"} />
           </button>
         </Tip>
+          </>
+        )}
       </div>
       <div className="topbar-prog" aria-hidden />
     </header>
   );
+}
+
+
+/** 更多 (⋯) from step 2 of the bar (always while the assistant drawer is open): 反馈问题 (not in the demo), 帮助, 快捷键, 切换深色模式. */
+function MoreMenu({ demo }: { demo: boolean }) {
+  const { projectId, openKeys } = useShell();
+  const { mode, toggle } = useTheme();
+  const navigate = useNavigate();
+  const [feedback, setFeedback] = useState(false);
+  const items: MenuProps["items"] = [
+    ...(demo ? [] : [{ key: "feedback", label: "反馈问题", icon: <Icon name="feedback" size={14} /> }]),
+    { key: "help", label: "帮助", icon: <Icon name="bookopen" size={14} /> },
+    { key: "keys", label: "快捷键", icon: <Icon name="keyboard" size={14} /> },
+    { key: "theme", label: "切换深色模式", icon: <Icon name={mode === "dark" ? "moon" : "sun"} size={14} /> },
+  ];
+  const pick = (key: string) => {
+    if (key === "feedback") setFeedback(true);
+    else if (key === "help") navigate(`/p/${projectId}/help`);
+    else if (key === "keys") openKeys();
+    else if (key === "theme") toggle();
+  };
+  return (
+    <>
+      <Tip title="更多">
+        <span className="tip-host">
+          <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items, onClick: ({ key }) => pick(key) }}>
+            <button className="btn ghost icon" type="button" aria-label="更多" aria-haspopup="menu">
+              <Icon name="more" />
+            </button>
+          </Dropdown>
+        </span>
+      </Tip>
+      {!demo && <FeedbackDialog open={feedback} onClose={() => setFeedback(false)} />}
+    </>
+  );
+}
+
+/**
+ * Below 1440 the inspector is an overlay (app.css); Esc closes it through its own close button, unless the key
+ * belongs to a dialog, menu or dropdown.
+ */
+function closeOverlayInspector(e: KeyboardEvent) {
+  if (e.defaultPrevented || window.innerWidth >= 1440) return;
+  if (e.target instanceof Element && e.target.closest(".ant-modal-root, .ant-drawer, .ant-dropdown, .ant-popover, .ant-select")) return;
+  const close = document.querySelector<HTMLButtonElement>(".main .inspector .card-head button[aria-label^='关闭']");
+  if (close && close.offsetParent !== null) close.click();
 }
 
 function ShellFrame() {
@@ -276,7 +507,15 @@ function ShellFrame() {
   const page = usePageId();
   const loc = useLocation();
   const shell = useShell();
+  const demo = useIsDemo();
+  const vw = useViewportWidth();
   const [panel, setPanel] = useState<"tray" | "ev" | null>(null);
+  const drawer = shell.assistantOpen && page !== "assistant";
+  const side = useSideCollapse(drawer, vw);
+  const mainRef = useRef<HTMLElement>(null);
+  const narrow = useMeasureNarrow(mainRef);
+  const toggleSide = useRef(side.toggle);
+  toggleSide.current = side.toggle;
 
   useEffect(() => {
     if (!panel) return;
@@ -289,7 +528,10 @@ function ShellFrame() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPanel(null);
+      if (e.key === "Escape") {
+        setPanel(null);
+        closeOverlayInspector(e);
+      }
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "/") {
         const f = document.querySelector<HTMLElement>("[data-slash]");
@@ -297,34 +539,41 @@ function ShellFrame() {
           e.preventDefault();
           f.focus();
         }
+      } else if (e.key === "[") {
+        e.preventDefault();
+        toggleSide.current();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const cls = ["app", drawer && "has-asst", side.collapsed && "side-collapsed", narrow && "main-narrow", demo && "demo"].filter(Boolean).join(" ");
   return (
-    <div className={`app ${shell.assistantOpen && page !== "assistant" ? "has-asst" : ""}`}>
-      <SideNav />
-      <main className="main">
-        <ErrorBoundary key={pageKey(loc.pathname)} resetKey={loc.pathname}>
-          <Suspense fallback={<Spin style={{ margin: 80 }} />}>
-            <Outlet />
+    <MainNarrowContext.Provider value={narrow}>
+      {demo && <DemoBanner />}
+      <div className={cls}>
+        <SideNav collapsed={side.collapsed} onToggle={side.toggle} />
+        <main className="main" ref={mainRef}>
+          <ErrorBoundary key={pageKey(loc.pathname)} resetKey={loc.pathname}>
+            <Suspense fallback={<Spin style={{ margin: 80 }} />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+        {drawer && (
+          <Suspense fallback={null}>
+            <AssistantDrawer onClose={() => shell.setAssistantOpen(false)} />
           </Suspense>
-        </ErrorBoundary>
-      </main>
-      {shell.assistantOpen && page !== "assistant" && (
-        <Suspense fallback={null}>
-          <AssistantDrawer onClose={() => shell.setAssistantOpen(false)} />
-        </Suspense>
-      )}
-      <div className="dock">
-        <TaskTray projectId={projectId} open={panel === "tray"} onToggle={() => setPanel(panel === "tray" ? null : "tray")} />
-        {EVIDENCE_PAGES.includes(page) && (
-          <EvidenceBasket projectId={projectId} open={panel === "ev"} onToggle={() => setPanel(panel === "ev" ? null : "ev")} />
         )}
+        <div className="dock">
+          <TaskTray projectId={projectId} open={panel === "tray"} onToggle={() => setPanel(panel === "tray" ? null : "tray")} />
+          {EVIDENCE_PAGES.includes(page) && (
+            <EvidenceBasket projectId={projectId} open={panel === "ev"} onToggle={() => setPanel(panel === "ev" ? null : "ev")} />
+          )}
+        </div>
       </div>
-    </div>
+    </MainNarrowContext.Provider>
   );
 }
 

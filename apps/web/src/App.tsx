@@ -21,6 +21,8 @@ const Settings = lazy(() => import("./features/settings/Settings"));
 const Onboarding = lazy(() => import("./features/onboarding/Onboarding"));
 const Help = lazy(() => import("./features/help/Help"));
 const HelpStandalone = lazy(() => import("./features/help/Help").then((m) => ({ default: m.HelpStandalone })));
+const DemoEntry = lazy(() => import("./features/demo/DemoEntry"));
+const InvitePage = lazy(() => import("./features/invite/InvitePage"));
 
 export { useMe };
 
@@ -52,6 +54,16 @@ function RequireAuth({ children, password }: { children: React.ReactNode; passwo
 
 const Fallback = <Spin style={{ display: "block", marginTop: 120 }} />;
 
+/**
+ * Pages the demo visitor does not get (contracts/p12.md §1.2, §7.1): onboarding, settings, password. By default
+ * /demo, which takes them to the demo project's search page (or says the demo closed).
+ */
+function NoDemo({ children, to = "/demo" }: { children: React.ReactNode; to?: string }) {
+  const me = useMe();
+  if (me.data?.is_demo) return <Navigate to={to} replace />;
+  return <>{children}</>;
+}
+
 export default function App() {
   const { pathname } = useLocation();
   // Login, project list and onboarding reset per path; pages in the shell have their own boundary around the Outlet.
@@ -67,10 +79,28 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route
+        path="/demo"
+        element={
+          <Suspense fallback={Fallback}>
+            <DemoEntry />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/invite/:token"
+        element={
+          <Suspense fallback={Fallback}>
+            <InvitePage />
+          </Suspense>
+        }
+      />
+      <Route
         path="/password"
         element={
           <RequireAuth password>
-            <ChangePassword />
+            <NoDemo>
+              <ChangePassword />
+            </NoDemo>
           </RequireAuth>
         }
       />
@@ -86,9 +116,11 @@ function AppRoutes() {
         path="/onboarding"
         element={
           <RequireAuth>
-            <Suspense fallback={Fallback}>
-              <Onboarding />
-            </Suspense>
+            <NoDemo>
+              <Suspense fallback={Fallback}>
+                <Onboarding />
+              </Suspense>
+            </NoDemo>
           </RequireAuth>
         }
       />
@@ -122,7 +154,14 @@ function AppRoutes() {
         <Route path="assistant" element={<Assistant />} />
         <Route path="assistant/:sessionId" element={<Assistant />} />
         <Route path="jobs" element={<Jobs />} />
-        <Route path="settings" element={<Settings />} />
+        <Route
+          path="settings"
+          element={
+            <NoDemo to="../search">
+              <Settings />
+            </NoDemo>
+          }
+        />
         <Route path="help" element={<Help />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -7,6 +7,7 @@ import { Icon } from "../../components/Icon";
 import { useShell } from "../../components/shell/shell";
 import { useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 
 export function filterText(filter: Filter): string {
   return Object.entries(filter)
@@ -48,6 +49,7 @@ export default function Subcorpora({
     onError: (e) => message.error(errorText(e)),
   });
   const items = list.data?.items ?? [];
+  const isDemo = useIsDemo();
 
   return (
     <section className="card" aria-label="子库">
@@ -58,10 +60,12 @@ export default function Subcorpora({
       <ErrorAlert error={list.error} style={{ margin: 16 }} />
       {list.isSuccess && items.length === 0 && (
         <Empty icon="filter" text="暂无子库">
-          {editable && (
-            <button className="btn s" type="button" onClick={() => setCreating(true)}>
-              新建子库
-            </button>
+          {(editable || isDemo) && (
+            <DemoGuard action="upload">
+              <button className="btn s" type="button" onClick={() => setCreating(true)}>
+                新建子库
+              </button>
+            </DemoGuard>
           )}
         </Empty>
       )}

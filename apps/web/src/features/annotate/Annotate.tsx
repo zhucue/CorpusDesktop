@@ -7,6 +7,7 @@ import { Empty, ErrorAlert, exportTip, Skeleton, Tip } from "../../components/co
 import { Icon } from "../../components/Icon";
 import { layerIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJob, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
@@ -18,6 +19,7 @@ import { KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import AlignWorkspace from "./AlignWorkspace";
 import SpanWorkspace from "./SpanWorkspace";
 import Workspace from "./Workspace";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./annotate.css";
 
 const FORMAT_NAMES: Record<string, string> = { conllu: "CoNLL-U", brat: "brat standoff", json: "JSON", tmx: "TMX", xlsx: "XLSX 统计" };
@@ -168,6 +170,9 @@ export default function Annotate() {
 
   const role = project.data?.role;
   const canManage = canEdit(project.data);
+  // demo visitors see 新建标注层 and are told to sign in (contracts/p12.md §1.2)
+  const isDemo = useIsDemo();
+  const showNew = canManage || isDemo;
   const me = useMe();
   const canAnnotateRole = role === "owner" || role === "editor" || role === "annotator";
   const list = layers.data ?? [];
@@ -243,12 +248,14 @@ export default function Annotate() {
               </button>
             </Tip>
           )}
-          {canManage && (
-            <Tip title="新建标注层">
-              <button className="btn ghost icon xs" type="button" aria-label="新建标注层" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={14} />
-              </button>
-            </Tip>
+          {showNew && (
+            <DemoGuard action="annotate">
+              <Tip title="新建标注层">
+                <button className="btn ghost icon xs" type="button" aria-label="新建标注层" onClick={() => setCreating(true)}>
+                  <Icon name="plus" size={14} />
+                </button>
+              </Tip>
+            </DemoGuard>
           )}
         </span>
       </div>
@@ -290,49 +297,61 @@ export default function Annotate() {
                   disabled={!!busy || preannotate.isPending}
                   onConfirm={() => preannotate.mutate({ id: layer.id })}
                 >
-                  <button className="btn s" type="button" disabled={!!busy || preannotate.isPending}>
+                  <BarLabel label="预标注">
+                    <button className="btn s" type="button" disabled={!!busy || preannotate.isPending}>
+                      <Icon name="spark" size={14} />
+                      <span className="lbl">预标注</span>
+                    </button>
+                  </BarLabel>
+                </Popconfirm>
+              ) : (
+                <BarLabel label="预标注">
+                  <button className="btn s" type="button" disabled={!layer || !!busy || preannotate.isPending} onClick={() => layer && preannotate.mutate({ id: layer.id })}>
                     <Icon name="spark" size={14} />
                     <span className="lbl">预标注</span>
                   </button>
-                </Popconfirm>
-              ) : (
-                <button className="btn s" type="button" disabled={!layer || !!busy || preannotate.isPending} onClick={() => layer && preannotate.mutate({ id: layer.id })}>
-                  <Icon name="spark" size={14} />
-                  <span className="lbl">预标注</span>
-                </button>
+                </BarLabel>
               ))}
-            <Dropdown
-              trigger={["click"]}
-              disabled={!layer || exporter.busy}
-              menu={{
-                style: { maxWidth: 340 },
-                items: layer
-                  ? [
-                      {
-                        type: "group",
-                        label: <span className="export-scope">{EXPORT_SCOPE[layer.kind]}</span>,
-                        children: EXPORTS[layer.kind].map((f) => {
-                          const note = f === "tmx" && layer.level !== "word" ? undefined : FORMAT_NOTE[f];
-                          return { key: f, label: note ? `${FORMAT_NAMES[f]} · ${note}` : FORMAT_NAMES[f] };
-                        }),
-                      },
-                      ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
-                    ]
-                  : [],
-                onClick: ({ key }) => layer && exportLayer(layer.id, key === "json+annotators" ? "json" : key, key === "json+annotators"),
-              }}
-            >
-              <button className="btn s" type="button" disabled={!layer || exporter.busy} title={exportTip("导出所选层")}>
-                <Icon name="download" size={14} />
-                <span className="lbl">导出</span>
-                <Icon name="down" size={14} />
-              </button>
-            </Dropdown>
-            {canManage && (
-              <button className="btn s p" type="button" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={14} />
-                <span className="lbl">新建标注层</span>
-              </button>
+            <DemoGuard action="export">
+              <Dropdown
+                trigger={["click"]}
+                disabled={!layer || exporter.busy}
+                menu={{
+                  style: { maxWidth: 340 },
+                  items: layer
+                    ? [
+                        {
+                          type: "group",
+                          label: <span className="export-scope">{EXPORT_SCOPE[layer.kind]}</span>,
+                          children: EXPORTS[layer.kind].map((f) => {
+                            const note = f === "tmx" && layer.level !== "word" ? undefined : FORMAT_NOTE[f];
+                            return { key: f, label: note ? `${FORMAT_NAMES[f]} · ${note}` : FORMAT_NAMES[f] };
+                          }),
+                        },
+                        ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
+                      ]
+                    : [],
+                  onClick: ({ key }) => layer && exportLayer(layer.id, key === "json+annotators" ? "json" : key, key === "json+annotators"),
+                }}
+              >
+                <BarLabel label="导出">
+                  <button className="btn s" type="button" disabled={!layer || exporter.busy} title={exportTip("导出所选层")}>
+                    <Icon name="download" size={14} />
+                    <span className="lbl">导出</span>
+                    <Icon name="down" size={14} />
+                  </button>
+                </BarLabel>
+              </Dropdown>
+            </DemoGuard>
+            {showNew && (
+              <DemoGuard action="annotate">
+                <BarLabel label="新建标注层">
+                  <button className="btn s p" type="button" onClick={() => setCreating(true)}>
+                    <Icon name="plus" size={14} />
+                    <span className="lbl">新建标注层</span>
+                  </button>
+                </BarLabel>
+              </DemoGuard>
             )}
           </>
         }
@@ -351,11 +370,13 @@ export default function Annotate() {
             <h3>还没有标注层</h3>
             <div className="row">
               {usableCorpora.length > 0 ? (
-                canManage && (
-                  <button className="btn p" type="button" onClick={() => setCreating(true)}>
-                    <Icon name="plus" size={14} />
-                    新建标注层
-                  </button>
+                showNew && (
+                  <DemoGuard action="annotate">
+                    <button className="btn p" type="button" onClick={() => setCreating(true)}>
+                      <Icon name="plus" size={14} />
+                      新建标注层
+                    </button>
+                  </DemoGuard>
                 )
               ) : (
                 <Link className="btn p" to={`/p/${projectId}/corpora`}>

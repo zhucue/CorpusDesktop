@@ -18,7 +18,7 @@ const shell = {
 };
 // a small page size keeps the basket test light (the real one is 200)
 vi.mock("../src/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/api")>()), MAX_PAGE_SIZE: 4 }));
-vi.mock("../src/components/shell/shell", () => ({ useShell: () => shell, useOptionalShell: () => shell }));
+vi.mock("../src/components/shell/shell", () => ({ useShell: () => shell, useOptionalShell: () => shell, useMainNarrow: () => false }));
 
 import { EvidenceBasket, EvidenceProvider } from "../src/components/global/evidence";
 import AssistantDrawer from "../src/features/assistant/AssistantDrawer";

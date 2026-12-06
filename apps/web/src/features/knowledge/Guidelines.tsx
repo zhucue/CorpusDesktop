@@ -7,9 +7,11 @@ import { Markdown } from "../../components/common/Markdown";
 import { Icon } from "../../components/Icon";
 import { fmtShortTime } from "../../lib/format";
 import { useLabelSets } from "../annotate/data";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useKbDocument } from "./data";
 
 function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) {
+  const isDemo = useIsDemo();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const labelSets = useLabelSets(doc.project_id);
@@ -50,11 +52,13 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
             {doc.title}
           </h2>
         )}
-        {editable && !editing && (
-          <button className="btn xs" type="button" onClick={() => setEditing(true)}>
-            <Icon name="edit" size={14} />
-            编辑
-          </button>
+        {(editable || isDemo) && !editing && (
+          <DemoGuard action="knowledge">
+            <button className="btn xs" type="button" onClick={() => setEditing(true)}>
+              <Icon name="edit" size={14} />
+              编辑
+            </button>
+          </DemoGuard>
         )}
         {editable && (
           <Popconfirm title="删除这份规范？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
@@ -141,6 +145,7 @@ export default function GuidelinesTab({
 }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
+  const isDemo = useIsDemo();
   const labelSets = useLabelSets(projectId);
   const guides = docs.filter((d) => d.kind === "guideline");
   const current = selected && guides.some((g) => g.id === selected) ? selected : (guides[0]?.id ?? null);
@@ -171,11 +176,13 @@ export default function GuidelinesTab({
   return (
     <section className="kb-split">
       <div className="card" style={{ padding: 10 }}>
-        {editable && (
-          <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} onClick={openNaming}>
-            <Icon name="plus" size={14} />
-            新建规范
-          </button>
+        {(editable || isDemo) && (
+          <DemoGuard action="knowledge">
+            <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} onClick={openNaming}>
+              <Icon name="plus" size={14} />
+              新建规范
+            </button>
+          </DemoGuard>
         )}
         {guides.length === 0 && <Empty icon="scrolltext" text="暂无规范" />}
         {guides.map((g) => {

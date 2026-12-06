@@ -18,6 +18,7 @@ import { fmtScore, isSuggested, pairDone, tokenForms } from "./spanModel";
 import { controlKey, Stream, typingTarget } from "./Stream";
 import { StatsTab } from "./Tabs";
 import { sourceText, statusView } from "./Workspace";
+import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 
 type Tab = "edit" | "stats" | "agreement";
 
@@ -51,6 +52,7 @@ export default function AlignWorkspace({
   canManage: boolean;
   leftTop?: React.ReactNode;
 }) {
+  const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const docs = useLayerDocs(layer.id);
@@ -216,14 +218,20 @@ export default function AlignWorkspace({
     });
   }
 
-  const runRef = useRef({ setAll, movePair });
-  runRef.current = { setAll, movePair };
+  const runRef = useRef({ setAll, movePair, isDemo });
+  runRef.current = { setAll, movePair, isDemo };
   useEffect(() => {
     if (tab !== "edit") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || typingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (controlKey(e)) return;
       const k = e.key.toLowerCase();
+      // demo visitor: Enter / Del answer like a click on 确认 / 拒绝 (the 登录后可标注 popover)
+      const demoKey = e.key === "Enter" ? "annot-confirm" : e.key === "Delete" || e.key === "Backspace" ? "annot-reject" : null;
+      if (runRef.current.isDemo && demoKey && promptDemo(demoKey)) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Enter") {
         runRef.current.setAll("confirmed");
         void runRef.current.movePair(1);
@@ -430,22 +438,27 @@ export default function AlignWorkspace({
               )}
             </dl>
             <div className="act two">
-              <button
-                className="btn ok"
-                type="button"
-                disabled={!canAnnotate}
-                onClick={() => {
-                  setAll("confirmed");
-                  void movePair(1);
-                }}
-              >
-                <Icon name="check" size={14} />
-                确认<span className="kbd">Enter</span>
-              </button>
-              <button className="btn danger" type="button" disabled={!canAnnotate} onClick={() => setAll("rejected")}>
-                <Icon name="x" size={14} />
-                拒绝<span className="kbd">Del</span>
-              </button>
+              <DemoGuard action="annotate">
+                <button
+                  className="btn ok"
+                  type="button"
+                  data-demo-key="annot-confirm"
+                  disabled={!canAnnotate && !isDemo}
+                  onClick={() => {
+                    setAll("confirmed");
+                    void movePair(1);
+                  }}
+                >
+                  <Icon name="check" size={14} />
+                  确认<span className="kbd">Enter</span>
+                </button>
+              </DemoGuard>
+              <DemoGuard action="annotate">
+                <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={() => setAll("rejected")}>
+                  <Icon name="x" size={14} />
+                  拒绝<span className="kbd">Del</span>
+                </button>
+              </DemoGuard>
             </div>
             <div className="remain">
               <span className="small muted">本句</span>
@@ -456,7 +469,7 @@ export default function AlignWorkspace({
         ) : (
           <span className="small muted">选择句对</span>
         )}
-        {!canAnnotate && <div className="small muted">{readOnlyNote}</div>}
+        {!canAnnotate && !isDemo && <div className="small muted">{readOnlyNote}</div>}
       </section>
       <section className="card card-pad" aria-label="快捷键">
         <div className="row" style={{ marginBottom: 10 }}>

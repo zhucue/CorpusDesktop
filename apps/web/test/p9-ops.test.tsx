@@ -97,6 +97,7 @@ describe("settings · 管理", () => {
         return query.deleted === "1" ? { items: [proj({ id: "p8", name: "旧项目", deleted_at: "2026-11-05T00:00:00Z" })], total: 1 } : { items: [proj()], total: 1 };
       }
       if (path === "/api/admin/users") return { items: [{ id: "u3", email: "wang@x.edu", display_name: "王", is_admin: false, disabled_at: null, last_login_at: null, created_at: "", projects: 0 }], total: 1 };
+      if (path === "/api/admin/demo") return { project: null, conversation_ids: [], signup_hint: null };
       if (method === "POST") return {};
       throw new Error(`${method} ${path}`);
     });

@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Scope } from "../../api";
 import { Icon } from "../../components/Icon";
-import { Tip } from "../../components/common";
+import { ErrorAlert, Tip } from "../../components/common";
 import { useShell } from "../../components/shell/shell";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { readJson, writeJson } from "../../lib/storage";
+import { useDemoInfo, useIsDemo } from "../demo/demo";
 import "./assistant.css";
 import AssistantPanel from "./AssistantPanel";
 import { useSessions, type AgentPageContext } from "./useAgentChat";
@@ -15,11 +16,71 @@ const MAX_HITS = 20;
 
 const scopeKey = (s: Scope | null | undefined) => (!s ? "" : "subcorpus_id" in s ? `s:${s.subcorpus_id}` : `c:${s.corpus_id}`);
 
-/**
- * 420 px side panel without mask. Each question carries the page context (page, label, scope; on the search page
- * also the query, search_id and selected hits); a session keeps its own scope, and a mismatch with the page is shown.
- */
+/** 420 px side panel: the member's conversations, or for a demo visitor the chosen demo conversations. */
 export default function AssistantDrawer({ onClose }: { onClose: () => void }) {
+  return useIsDemo() ? <DemoDrawer onClose={onClose} /> : <MemberDrawer onClose={onClose} />;
+}
+
+/**
+ * Demo visitor (contracts/p12.md §1.2): no 新对话; "演示对话" under the head; the conversation read only,
+ * chips below it to switch; the question box disabled with 登录.
+ */
+function DemoDrawer({ onClose }: { onClose: () => void }) {
+  const shell = useShell();
+  const navigate = useNavigate();
+  const info = useDemoInfo();
+  const convs = info.data?.conversations ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = convs.find((c) => c.id === picked)?.id ?? convs[0]?.id ?? null;
+  const chips =
+    convs.length > 0 ? (
+      <div className="demo-chips" role="tablist" aria-label="演示对话">
+        {convs.map((c) => (
+          <button key={c.id} type="button" role="tab" className={`demo-chip ${c.id === current ? "on" : ""}`} aria-selected={c.id === current} title={c.title} onClick={() => setPicked(c.id)}>
+            <span className="ellipsis">{c.title || "未命名对话"}</span>
+          </button>
+        ))}
+      </div>
+    ) : null;
+
+  return (
+    <aside className="asst-drawer" aria-label="助手">
+      <div className="drawer-head">
+        <Icon name="spark" />
+        <h2 className="grow">助手</h2>
+        <Tip title="在助手页打开">
+          <button className="btn ghost icon" type="button" aria-label="在助手页打开" onClick={() => navigate(`/p/${shell.projectId}/assistant${current ? `/${current}` : ""}`)}>
+            <Icon name="external" />
+          </button>
+        </Tip>
+        <Tip title="关闭">
+          <button className="btn ghost icon" type="button" aria-label="关闭助手" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </Tip>
+      </div>
+      <div className="demo-sub small muted">演示对话</div>
+      {info.isPending ? (
+        <div className="col" style={{ gap: 10, padding: 18 }}>
+          <span className="skel h20" style={{ width: "60%" }} />
+          <span className="skel h20" />
+        </div>
+      ) : info.error ? (
+        <div style={{ padding: 18 }}>
+          <ErrorAlert error={info.error} />
+        </div>
+      ) : (
+        <AssistantPanel compact demo projectId={shell.projectId} sessionId={current} scope={shell.scope} scopeLabel={shell.scopeInfo.name} beforeComposer={chips} />
+      )}
+    </aside>
+  );
+}
+
+/**
+ * Each question carries the page context (page, label, scope; on the search page also the query, search_id
+ * and selected hits); a session keeps its own scope, and a mismatch with the page is shown.
+ */
+function MemberDrawer({ onClose }: { onClose: () => void }) {
   const shell = useShell();
   const navigate = useNavigate();
   const pageId = useLocation().pathname.split("/")[3]; // /p/{project}/{page}

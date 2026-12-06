@@ -6,6 +6,7 @@ import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { TOOL_COUNT } from "../../components/global/tools";
 import { Icon } from "../../components/Icon";
 import { ResultContext } from "../../components/results/cards";
+import { useEndDemo } from "../demo/demo";
 import { reducedMotion } from "../../theme/motion";
 import { AiMessage } from "./ChainView";
 import { ToolList } from "./ToolList";
@@ -32,6 +33,27 @@ export function HealthNotice({ compact }: { compact?: boolean }) {
   );
 }
 
+/** Demo visitor: the question box stays, disabled, with 登录 (ends the demo session first). */
+function DemoComposer({ compact }: { compact?: boolean }) {
+  const endDemo = useEndDemo();
+  return (
+    <div className="composer">
+      <div className="composer-box">
+        <label htmlFor={compact ? "ask-mini" : "ask"} className="sr-only">
+          向助手提问
+        </label>
+        <textarea id={compact ? "ask-mini" : "ask"} rows={2} disabled placeholder="登录后可向助手提问" />
+        <div className="row">
+          <div className="grow" />
+          <button className="btn s p" type="button" onClick={() => void endDemo()}>
+            登录
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Conversation + composer, shared by the assistant page and the 420 px drawer. */
 export default function AssistantPanel({
   projectId,
@@ -44,6 +66,8 @@ export default function AssistantPanel({
   prefill,
   onItems,
   context,
+  demo = false,
+  beforeComposer,
 }: {
   projectId: string;
   sessionId: string | null;
@@ -56,13 +80,17 @@ export default function AssistantPanel({
   onItems?: (items: ChatItem[]) => void;
   /** Drawer: the page the question is asked from. */
   context?: AgentPageContext | null;
+  /** Demo visitor: a chosen conversation, read only; the composer only offers 登录 (contracts/p12.md §1.2). */
+  demo?: boolean;
+  /** Between the conversation and the composer (the demo drawer's conversation chips). */
+  beforeComposer?: React.ReactNode;
 }) {
   const health = useAgentHealth();
-  const chat = useAgentChat({ projectId, sessionId, scope, context, onSessionCreated });
+  const chat = useAgentChat({ projectId, sessionId, scope, context, onSessionCreated, demo });
   const [text, setText] = useState(prefill ?? "");
   const [scopeOpen, setScopeOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const disabled = !health.data?.ok;
+  const disabled = demo || !health.data?.ok;
 
   useEffect(() => {
     onItems?.(chat.items);
@@ -110,13 +138,15 @@ export default function AssistantPanel({
     el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
   }
 
+  // Esc stops the run; a demo conversation is a read-only snapshot, nothing to stop (contracts/p12.md §7.1)
   useEffect(() => {
+    if (demo) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && chat.running && !document.querySelector(".ant-modal-wrap")) void chat.stop();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [chat]);
+  }, [chat, demo]);
 
   async function submit() {
     if (disabled || chat.running || !text.trim()) return;
@@ -129,7 +159,7 @@ export default function AssistantPanel({
 
   const lastUser = [...chat.items].reverse().find((i) => i.kind === "user");
   const used = new Set(chat.items.flatMap((i) => (i.kind === "ai" ? i.m.tools.map((t) => t.name) : [])));
-  const sessions = useSessions(projectId);
+  const sessions = useSessions(projectId, !demo);
   const sessionTitle = sessions.data?.items.find((s) => s.id === sessionId)?.title;
   const firstUser = chat.items.find((i) => i.kind === "user");
   const noteTitle = sessionTitle || (firstUser?.kind === "user" ? firstUser.content.replace(/\s+/g, " ").slice(0, 40) : "") || "助手回答";
@@ -142,11 +172,19 @@ export default function AssistantPanel({
             <div className="chat-log" aria-live="polite">
               {chat.loading && <span className="skel h20" style={{ width: "60%" }} />}
               <ErrorAlert error={chat.loadError} />
-              {chat.items.length === 0 && !chat.loading && !compact && (
-                <div style={{ paddingTop: 44 }}>
-                  <Empty icon="sparkles" text={`针对「${scopeLabel || "当前范围"}」提问，可检索、统计并生成图表`} />
-                </div>
-              )}
+              {demo
+                ? !sessionId && (
+                    <div style={{ paddingTop: 44 }}>
+                      <Empty icon="messages" text="暂无演示对话" />
+                    </div>
+                  )
+                : chat.items.length === 0 &&
+                  !chat.loading &&
+                  !compact && (
+                    <div style={{ paddingTop: 44 }}>
+                      <Empty icon="sparkles" text={`针对「${scopeLabel || "当前范围"}」提问，可检索、统计并生成图表`} />
+                    </div>
+                  )}
               {chat.items.map((it, i) =>
                 it.kind === "user" ? (
                   <div className="msg-user" key={it.id + i}>
@@ -170,78 +208,83 @@ export default function AssistantPanel({
             <Icon name="arrowdown" size={14} />
           </button>
         </div>
-        <div className="composer">
-          {compact && <HealthNotice compact />}
-          <form
-            className="composer-box"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit();
-            }}
-          >
-            <label htmlFor={compact ? "ask-mini" : "ask"} className="sr-only">
-              向助手提问
-            </label>
-            <textarea
-              id={compact ? "ask-mini" : "ask"}
-              rows={2}
-              value={text}
-              disabled={disabled}
-              data-slash={compact ? undefined : true}
-              placeholder={
-                disabled ? "助手不可用" : compact ? (context?.query ? "针对当前结果提问" : `针对「${scopeLabel || "当前范围"}」提问`) : "向助手提问，Enter 发送，Shift+Enter 换行"
-              }
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void submit();
-                }
+        {beforeComposer}
+        {demo ? (
+          <DemoComposer compact={compact} />
+        ) : (
+          <div className="composer">
+            {compact && <HealthNotice compact />}
+            <form
+              className="composer-box"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
               }}
-            />
-            <div className="row">
-              <Popover
-                open={scopeOpen && !!onScopeChange}
-                onOpenChange={setScopeOpen}
-                trigger="click"
-                content={
-                  <ScopeSelect
-                    projectId={projectId}
-                    value={scope}
-                    onChange={(s) => {
-                      onScopeChange?.(s);
-                      setScopeOpen(false);
-                    }}
-                  />
+            >
+              <label htmlFor={compact ? "ask-mini" : "ask"} className="sr-only">
+                向助手提问
+              </label>
+              <textarea
+                id={compact ? "ask-mini" : "ask"}
+                rows={2}
+                value={text}
+                disabled={disabled}
+                data-slash={compact ? undefined : true}
+                placeholder={
+                  disabled ? "助手不可用" : compact ? (context?.query ? "针对当前结果提问" : `针对「${scopeLabel || "当前范围"}」提问`) : "向助手提问，Enter 发送，Shift+Enter 换行"
                 }
-              >
-                <button className="pill" type="button" title="范围只影响新消息">
-                  <Icon name="db" size={14} />
-                  <span>{scopeLabel || "未选择范围"}</span>
-                </button>
-              </Popover>
-              {!compact && (
-                <Popover trigger="click" placement="topLeft" content={<ToolList used={used} />} classNames={{ root: "tool-pop" }}>
-                  <button className="pill" type="button" aria-haspopup="dialog">
-                    <Icon name="tool" size={14} />
-                    <span>工具 {TOOL_COUNT}</span>
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
+              <div className="row">
+                <Popover
+                  open={scopeOpen && !!onScopeChange}
+                  onOpenChange={setScopeOpen}
+                  trigger="click"
+                  content={
+                    <ScopeSelect
+                      projectId={projectId}
+                      value={scope}
+                      onChange={(s) => {
+                        onScopeChange?.(s);
+                        setScopeOpen(false);
+                      }}
+                    />
+                  }
+                >
+                  <button className="pill" type="button" title="范围只影响新消息">
+                    <Icon name="db" size={14} />
+                    <span>{scopeLabel || "未选择范围"}</span>
                   </button>
                 </Popover>
-              )}
-              <div className="grow" />
-              {health.data?.model_id && <span className="small muted mono">{health.data.model_id}</span>}
-              {chat.running ? (
-                <button className="send stop" type="button" aria-label="停止" onClick={() => void chat.stop()}>
-                  <Icon name="stop" />
-                </button>
-              ) : (
-                <button className="send" type="submit" aria-label="发送" disabled={disabled || !text.trim()}>
-                  <Icon name="send" />
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
+                {!compact && (
+                  <Popover trigger="click" placement="topLeft" content={<ToolList used={used} />} classNames={{ root: "tool-pop" }}>
+                    <button className="pill" type="button" aria-haspopup="dialog">
+                      <Icon name="tool" size={14} />
+                      <span>工具 {TOOL_COUNT}</span>
+                    </button>
+                  </Popover>
+                )}
+                <div className="grow" />
+                {health.data?.model_id && <span className="small muted mono">{health.data.model_id}</span>}
+                {chat.running ? (
+                  <button className="send stop" type="button" aria-label="停止" onClick={() => void chat.stop()}>
+                    <Icon name="stop" />
+                  </button>
+                ) : (
+                  <button className="send" type="submit" aria-label="发送" disabled={disabled || !text.trim()}>
+                    <Icon name="send" />
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </ResultContext.Provider>
   );

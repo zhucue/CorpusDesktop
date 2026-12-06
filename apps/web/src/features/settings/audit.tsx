@@ -26,6 +26,11 @@ export const auditActionLabels: Record<string, string> = {
   layer_delete: "删除标注层",
   kb_document_delete: "删除文献",
   job_cancel_admin: "管理员取消任务",
+  "demo.set": "设为示例项目",
+  "demo.stop": "停用示例项目",
+  "invite.create": "生成邀请链接",
+  "invite.revoke": "作废邀请链接",
+  "user.register": "通过邀请开通账号",
 };
 
 const targetTypeLabels: Record<string, string> = {
@@ -38,6 +43,7 @@ const targetTypeLabels: Record<string, string> = {
   layer: "标注层",
   kb_document: "文献",
   job: "任务",
+  invite: "邀请链接",
 };
 
 export const actionLabel = (a: string) => auditActionLabels[a] ?? a;

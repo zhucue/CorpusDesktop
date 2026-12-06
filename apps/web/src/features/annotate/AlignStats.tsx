@@ -5,6 +5,7 @@ import { api, type AlignmentStats, type Layer } from "../../api";
 import { ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { fmt } from "../../lib/format";
+import { DemoGuard } from "../demo/demo";
 
 const NAMES: [string, string][] = [
   ["pairs", "句对"],
@@ -43,10 +44,12 @@ export function AlignmentStatsCard({ layers, initial }: { projectId?: string; la
         {layers.length > 1 && (
           <Select size="small" style={{ width: 200 }} aria-label="对齐层" value={layerId} onChange={setLayerId} options={layers.map((l) => ({ value: l.id, label: l.name }))} />
         )}
-        <button className="btn s" type="button" disabled={!layerId || busy} onClick={() => layerId && run.mutate(layerId)}>
-          {busy ? <span className="spin" /> : <Icon name="play" size={14} />}
-          计算
-        </button>
+        <DemoGuard action="statsCompute">
+          <button className="btn s" type="button" disabled={!layerId || busy} onClick={() => layerId && run.mutate(layerId)}>
+            {busy ? <span className="spin" /> : <Icon name="play" size={14} />}
+            计算
+          </button>
+        </DemoGuard>
       </div>
       <ErrorAlert error={run.error} style={{ margin: 16 }} />
       {rows.length > 0 && (

@@ -3,6 +3,7 @@ import { Modal } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type KbDocument, type Page, type Scope, type Term } from "../../api";
+import { useIsDemo } from "../../features/demo/demo";
 import { knowledgeHref } from "../../features/knowledge/data";
 import { listOf, useCorpora, useProjects, useSavedQueries, useSubcorpora } from "../../lib/data";
 import { useDebounced } from "../../lib/useDebounced";
@@ -33,10 +34,6 @@ export function searchHref(projectId: string, query: string, scope?: unknown): s
   return `/p/${projectId}/search?${p.toString()}`;
 }
 
-export function recentKey(projectId: string) {
-  return `search-history:${projectId}`;
-}
-
 export default function CommandPalette({
   open,
   initial,
@@ -58,6 +55,8 @@ export default function CommandPalette({
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
   const queries = useSavedQueries(projectId);
+  // Demo visitor: page jumps, corpus switching and saved queries only (contracts/p12.md §1.2).
+  const isDemo = useIsDemo();
   const [q, setQ] = useState(initial);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -121,15 +120,16 @@ export default function CommandPalette({
     const tools: Item[] = AGENT_TOOLS.flatMap((g) =>
       g.tools.map((t) => ({ group: TOOLS_GROUP, label: TOOL_VIEW[t]?.title ?? t, meta: `${g.group} · ${t}`, icon: TOOL_VIEW[t]?.icon ?? ("tool" as IconName), run: go(`${base}/assistant`) })),
     );
+    if (isDemo) return [...pages.filter((p) => p.label !== "设置" && p.label !== "打开引导"), ...corp, ...subs, ...saved];
     return [...pages, ...proj, ...corp, ...subs, ...saved, ...tools];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, projects.data, corpora.data, subcorpora.data, queries.data, scope]);
+  }, [projectId, projects.data, corpora.data, subcorpora.data, queries.data, scope, isDemo]);
 
   const needle = q.trim().toLowerCase();
   // Without a search the tools are collapsed into one entry that expands the group.
   const toolsCollapsed: Item = { group: TOOLS_GROUP, label: `展开全部 ${TOOL_COUNT} 个工具`, icon: "tool", keep: true, run: () => setQ(TOOLS_GROUP) };
   const kbQ = useDebounced(q.trim(), 250);
-  const kbOn = open && kbQ.length > 0;
+  const kbOn = open && kbQ.length > 0 && !isDemo;
   const kbDocs = useQuery({
     queryKey: ["palette-kb-docs", projectId, kbQ],
     queryFn: async () => listOf(await api.get<KbDocument[] | Page<KbDocument>>(`/projects/${projectId}/kb/documents`, { q: kbQ, page_size: 8 })),
@@ -165,7 +165,10 @@ export default function CommandPalette({
         })),
       ]
     : [];
-  const shown = [...(needle ? items.filter((it) => `${it.group} ${it.label} ${it.meta ?? ""}`.toLowerCase().includes(needle)) : [...items.filter((it) => it.group !== TOOLS_GROUP), toolsCollapsed]), ...remote];
+  const shown = [
+    ...(needle ? items.filter((it) => `${it.group} ${it.label} ${it.meta ?? ""}`.toLowerCase().includes(needle)) : [...items.filter((it) => it.group !== TOOLS_GROUP), ...(isDemo ? [] : [toolsCollapsed])]),
+    ...remote,
+  ];
   const groups: [string, { it: Item; idx: number }[]][] = [];
   shown.forEach((it, idx) => {
     let g = groups.find((x) => x[0] === it.group);

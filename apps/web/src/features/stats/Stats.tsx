@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Checkbox, Drawer, Form, Input, InputNumber, Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { MAX_PAGE_SIZE, api, errorCode, errorText, type StatMethod, type Corpus, type MetadataField, type Page, type Scope, type StatResult } from "../../api";
+import { ApiError, MAX_PAGE_SIZE, api, errorCode, errorText, type StatMethod, type Corpus, type MetadataField, type Page, type Scope, type StatResult } from "../../api";
 import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton, Tip } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
@@ -10,6 +10,7 @@ import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { statIcon } from "../../components/iconSets";
 import { download, downloadText, type EChartHandle } from "../../components/results/EChart";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { describeScope, sameScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
@@ -20,11 +21,13 @@ import { isP10, P10MethodForm } from "./P10Forms";
 import { P10Result } from "./P10Results";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
-import { methodLabels, StatTable } from "./StatTable";
+import { methodLabels } from "./methodLabels";
+import { StatTable } from "./StatTable";
 import "./stats.css";
 import { useStatJob, useStatResult } from "./useStatJob";
 import { useLayers } from "../annotate/data";
 import { AlignmentStatsCard } from "../annotate/AlignStats";
+import { DemoGuard, useIsDemo } from "../demo/demo";
 
 const METHODS: StatMethod[] = [
   "frequency",
@@ -52,6 +55,11 @@ const methodIcon = (m: StatMethod): IconName => statIcon[m] ?? "barchart";
 const UNIT_OPTIONS = [
   { value: "word", label: "词形" },
   { value: "lemma", label: "词元" },
+];
+const FREQ_UNIT_OPTIONS = [...UNIT_OPTIONS, { value: "pos", label: "词性" }, { value: "span_label", label: "片段标签" }, { value: "relation_label", label: "关系标签" }];
+const TRANSLATION_MEASURES = [
+  { value: "dice", label: "Dice" },
+  { value: "ll", label: "LL" },
 ];
 const TOP_OPTIONS = [50, 100, 200].map((n) => ({ value: n, label: `前 ${n}` }));
 const MEASURES = ["logdice", "mi", "t", "ll", "mi3", "delta_p", "z"].map((m) => ({ value: m, label: MEASURE_LABELS[m] }));
@@ -327,7 +335,7 @@ function MethodForm({
         {method !== "distribution" && method !== "breakdown" && (
           <Form.Item name="unit" label="单位" initialValue="word">
             <Select
-              options={method === "frequency" ? [...UNIT_OPTIONS, { value: "pos", label: "词性" }, { value: "span_label", label: "片段标签" }, { value: "relation_label", label: "关系标签" }] : UNIT_OPTIONS}
+              options={method === "frequency" ? FREQ_UNIT_OPTIONS : UNIT_OPTIONS}
               style={{ width: method === "frequency" ? 112 : 96 }}
             />
           </Form.Item>
@@ -407,13 +415,7 @@ function MethodForm({
         {method === "translations" && (
           <>
             <Form.Item name="measure" label="指标" initialValue="dice">
-              <Select
-                options={[
-                  { value: "dice", label: "Dice" },
-                  { value: "ll", label: "LL" },
-                ]}
-                style={{ width: 96 }}
-              />
+              <Select options={TRANSLATION_MEASURES} style={{ width: 96 }} />
             </Form.Item>
             {languages.length > 0 && (
               <Form.Item name="target_language" label="译文语言">
@@ -425,7 +427,7 @@ function MethodForm({
         {method === "distribution" && (
           <>
             <Form.Item name="field" label="按" initialValue="position" rules={[{ required: true }]}>
-              <Select style={{ width: 150 }} loading={fields.isFetching} options={[{ value: "position", label: "文档位置" }, ...fieldOptions]} />
+              <Select style={{ width: 150 }} loading={fields.isFetching} options={[DIST_POSITION, ...fieldOptions]} />
             </Form.Item>
             {field === "position" && (
               <Form.Item name="bins" label="区间" initialValue={10}>
@@ -529,19 +531,25 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
       {meta}
       <div className="grow" />
       <span className="head-btns">
-        <button className="btn xs" type="button" onClick={() => setAppendix(true)}>
-          方法说明
-        </button>
-        <Tip title={exportTip("导出 CSV")}>
-          <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("csv")}>
-            CSV
+        <DemoGuard action="methods">
+          <button className="btn xs" type="button" onClick={() => setAppendix(true)}>
+            方法说明
           </button>
-        </Tip>
-        <Tip title={exportTip("导出 XLSX")}>
-          <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("xlsx")}>
-            XLSX
-          </button>
-        </Tip>
+        </DemoGuard>
+        <DemoGuard action="export">
+          <Tip title={exportTip("导出 CSV")}>
+            <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("csv")}>
+              CSV
+            </button>
+          </Tip>
+        </DemoGuard>
+        <DemoGuard action="export">
+          <Tip title={exportTip("导出 XLSX")}>
+            <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("xlsx")}>
+              XLSX
+            </button>
+          </Tip>
+        </DemoGuard>
       </span>
       {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
     </div>
@@ -610,45 +618,60 @@ function p10Meta(stat: StatResult, parallel: boolean): React.ReactNode[] {
   if (stat.method === "text_metrics") {
     if (t.documents != null && !parallel) out.push(`${fmt(t.documents)} 篇`);
     if (p.sttr_window) out.push(`STTR 窗口 ${fmt(Number(p.sttr_window))} 词`);
-    if (p.group_by) out.push(`按 ${p.group_by}`);
+    if (p.group_by) out.push(`按 ${fieldText(p.group_by)}`);
   }
-  if (stat.method === "vocab_profile" && typeof p.by === "string") out.push(`按${VOCAB_BY[p.by] ?? ` ${p.by}`}`);
+  if (stat.method === "vocab_profile" && typeof p.by === "string") out.push(`按${VOCAB_BY[p.by] ?? ` ${fieldText(p.by)}`}`);
   if (stat.method === "compare") {
     if (Array.isArray(p.items)) out.push(`${p.items.length} 项`);
-    if (p.by) out.push(`按 ${p.by}`);
+    if (p.by) out.push(`按 ${fieldText(p.by)}`);
     if (typeof p.test === "string" && TEST_LABELS[p.test]) out.push(TEST_LABELS[p.test]);
   }
-  if (stat.method === "word_sketch" && p.lemma) out.push(`词元 ${p.lemma}${p.pos ? `/${p.pos}` : ""}`);
-  if (stat.method === "sketch_diff" && p.lemma_a) out.push(`${p.lemma_a} 对 ${p.lemma_b}${p.pos ? ` · ${p.pos}` : ""}`);
+  if (stat.method === "word_sketch" && p.lemma) out.push(`词元 ${p.lemma}${p.pos ? ` · ${posText(p.pos)}` : ""}`);
+  if (stat.method === "sketch_diff" && p.lemma_a) out.push(`${p.lemma_a} 对 ${p.lemma_b}${p.pos ? ` · ${posText(p.pos)}` : ""}`);
   if ((stat.method === "word_sketch" || stat.method === "sketch_diff") && p.min_freq) out.push(`最低频次 ${p.min_freq}`);
   return out;
 }
 
+/* Saved parameters read as the form names them (词形, Dice, 动词 VERB, 年份 year); values without an option, such
+ * as queries and lemmas, as they are. */
+const DIST_POSITION = { value: "position", label: "文档位置" };
+function optText(options: readonly { value: unknown; label: string }[], v: unknown): string {
+  return options.find((o) => o.value === v)?.label ?? String(v ?? "");
+}
+const posText = (v: unknown) => optText(POS_OPTIONS, v);
+const fieldText = (v: unknown) => fieldLabel(String(v ?? ""));
+const distByText = (field: unknown) => (field === DIST_POSITION.value ? DIST_POSITION.label : ` ${fieldText(field)}`);
+
 function breakdownByLabel(by: string): string {
-  if (by.startsWith("meta:")) return ` ${by.slice(5)}`;
+  if (by.startsWith("meta:")) return ` ${fieldText(by.slice(5))}`;
   return BREAKDOWN_BY.find((b) => b.value === by)?.label ?? by;
 }
 
 function partsLabel(parts: string): string {
   if (parts === "segments") return "等分 10 段";
-  if (parts.startsWith("field:")) return `按 ${parts.slice(6)}`;
+  if (parts.startsWith("field:")) return `按 ${fieldText(parts.slice(6))}`;
   return "文档";
 }
 
 function distTitle(stat: StatResult): string {
-  const field = String((stat.params as { field?: string }).field ?? "");
-  const by = field === "position" ? "按文档位置" : `按 ${field}`;
+  const by = `按${distByText((stat.params as { field?: string }).field)}`;
   return stat.rows.some((r) => r.values.per_million != null) ? `每百万词 · ${by}` : `词数 · ${by}`;
+}
+
+/** Saved results of the project, newest first (统计结果 drawer; the demo visitor's landing). */
+function useStatsList(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["stats-list", projectId],
+    queryFn: () => api.get<Page<StatResult>>(`/projects/${projectId}/stats`, { page_size: MAX_PAGE_SIZE }),
+    enabled,
+  });
 }
 
 function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onClose: () => void; projectId: string; onOpen: (s: StatResult) => void }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const list = useQuery({
-    queryKey: ["stats-list", projectId],
-    queryFn: () => api.get<Page<StatResult>>(`/projects/${projectId}/stats`, { page_size: MAX_PAGE_SIZE }),
-    enabled: open,
-  });
+  const isDemo = useIsDemo();
+  const list = useStatsList(projectId, open);
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/stats/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["stats-list", projectId] }),
@@ -656,8 +679,12 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
   });
   return (
     <Drawer open={open} onClose={onClose} width={420} title="统计结果">
-      <ErrorAlert error={list.error} />
-      {list.isPending && <Skeleton />}
+      <ErrorAlert error={list.error}>
+        <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
+          重试
+        </button>
+      </ErrorAlert>
+      {list.isPending && !list.error && <Skeleton />}
       {list.data?.items.length === 0 && <Empty icon="barchart" text="暂无统计结果" />}
       <div className="col" style={{ gap: 4 }}>
         {list.data?.items.map((s) => (
@@ -672,11 +699,13 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
                 {s.scope.name} · {fmt(s.row_count)} 项 · {fmtShortTime(s.created_at)}
               </span>
             </div>
-            <Popconfirm title="删除这条结果？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
-              <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
-                <Icon name="trash" size={14} />
-              </button>
-            </Popconfirm>
+            {!isDemo && (
+              <Popconfirm title="删除这条结果？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
+                <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
+                  <Icon name="trash" size={14} />
+                </button>
+              </Popconfirm>
+            )}
           </div>
         ))}
       </div>
@@ -684,20 +713,23 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
   );
 }
 
+/** One line of a saved result's parameters (统计结果 drawer), in the form's own names. */
 function summary(s: StatResult): string {
   const p = s.params as Record<string, unknown>;
+  const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
+  const pos = p.pos ? ` · ${posText(p.pos)}` : "";
   if (s.method === "collocations") return `${p.node ?? ""} · ±${p.window ?? ""}`;
-  if (s.method === "distribution") return `${p.query ?? "全部"} · ${p.field ?? ""}`;
-  if (s.method === "ngrams") return `${p.n ?? ""}-gram · ${p.unit ?? ""}${p.contains ? ` · 含 ${p.contains}` : ""}`;
-  if (s.method === "keywords") return `${p.measure ?? ""} · ${p.unit ?? ""}${Array.isArray(p.items) && p.items.length ? ` · 指定 ${p.items.length} 词` : ""}`;
+  if (s.method === "distribution") return `${p.query ?? "全部"} · 按${distByText(p.field)}`;
+  if (s.method === "ngrams") return `${p.n ?? ""}-gram · ${unit}${p.contains ? ` · 含 ${p.contains}` : ""}`;
+  if (s.method === "keywords") return `${optText(KEYWORD_MEASURES, p.measure)} · ${unit}${Array.isArray(p.items) && p.items.length ? ` · 指定 ${p.items.length} 词` : ""}`;
   if (s.method === "breakdown") return `${p.query ?? ""} · 按${breakdownByLabel(String(p.by ?? ""))}`;
-  if (s.method === "translations") return `${p.query ?? ""} · ${p.unit ?? ""} · ${p.measure ?? ""}`;
-  if (s.method === "text_metrics") return p.group_by ? `按 ${p.group_by}` : `STTR 窗口 ${p.sttr_window ?? ""}`;
-  if (s.method === "vocab_profile") return `按${VOCAB_BY[String(p.by)] ?? ` ${p.by ?? ""}`}`;
-  if (s.method === "compare") return (Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "")).join(" / ") : "") + (p.by ? ` · 按 ${p.by}` : "");
-  if (s.method === "word_sketch") return `${p.lemma ?? ""}${p.pos ? `/${p.pos}` : ""}`;
-  if (s.method === "sketch_diff") return `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}`;
-  return `${p.unit ?? ""}${p.pos ? ` · ${p.pos}` : ""}`;
+  if (s.method === "translations") return `${p.query ?? ""} · ${unit} · ${optText(TRANSLATION_MEASURES, p.measure)}`;
+  if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : `STTR 窗口 ${p.sttr_window ?? ""} 词`;
+  if (s.method === "vocab_profile") return `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}`;
+  if (s.method === "compare") return (Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "")).join(" / ") : "") + (p.by ? ` · 按 ${fieldText(p.by)}` : "");
+  if (s.method === "word_sketch") return `${p.lemma ?? ""}${pos}`;
+  if (s.method === "sketch_diff") return `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}${pos}`;
+  return `${unit}${pos}`;
 }
 
 /** Why the chart export buttons are off; null when a chart is shown. */
@@ -729,10 +761,17 @@ export default function Stats() {
   const [tidyOpen, setTidyOpen] = useState(false);
   const chartRef = useRef<EChartHandle>(null);
   const [params] = useSearchParams();
-  const linked = useStatResult(params.get("stat"));
+  const statParam = params.get("stat");
+  const linked = useStatResult(statParam);
+  // A ?stat= link owns the result area from the moment it changes until its result opens: its loading and its failure
+  // show there, never the result opened before (contracts/p12.md §7.2).
+  const [link, setLink] = useState({ id: statParam, pending: !!statParam });
+  if (link.id !== statParam) setLink({ id: statParam, pending: !!statParam });
+  const linkPending = link.pending ? statParam : null;
 
   /** Show a stored result: its tab, its parameters, and its range as the shared scope. */
   const openResult = (s: StatResult) => {
+    setLink((l) => ({ ...l, pending: false }));
     setTab(s.method);
     setOpened((o) => ({ ...o, [s.method]: s.id }));
     const sc = resultScope(s);
@@ -740,16 +779,37 @@ export default function Stats() {
     if (s.method === "keywords") setReference(toScope((s.params as Body).reference) ?? null);
   };
   useEffect(() => {
-    if (linked.data) openResult(linked.data);
-  }, [linked.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (linked.data && linked.data.id === linkPending) openResult(linked.data);
+  }, [linked.data, linkPending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Demo visitors entering without a link land once on the newest saved result, as read on this visit
+  // (contracts/p12.md §1.2, §7.2). Afterwards every method shows its usual page.
+  const isDemo = useIsDemo();
+  const [landing, setLanding] = useState(() => isDemo && !statParam);
+  const demoList = useStatsList(projectId, landing);
+  const listed = landing && demoList.isFetchedAfterMount && demoList.status === "success" ? demoList.data : null;
+  useEffect(() => {
+    if (!listed) return;
+    setLanding(false);
+    const first = listed.items[0];
+    if (first && !statParam && !Object.values(opened).some(Boolean)) openResult(first);
+  }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The result shows on this page: no completion toast while it is open (the tray still lists the job).
   const live = useStatJob(tab, runs[tab]?.body ?? null, projectId, runs[tab]?.n ?? 0, { quiet: "mounted" });
-  const savedId = opened[tab];
+  const savedId = linkPending ? undefined : opened[tab];
   const saved = useStatResult(savedId);
-  const stat = savedId ? saved.data : live.stat;
-  const running = !savedId && live.running;
-  const error = savedId ? saved.error : (live.error ?? (params.get("stat") && !linked.data ? linked.error : null));
+  const stat = linkPending ? undefined : savedId ? saved.data : live.stat;
+  const running = !linkPending && !savedId && live.running;
+  const landingError = landing ? demoList.error : null;
+  const error = linkPending ? linked.error : savedId ? saved.error : (live.error ?? landingError);
+  const loading = linkPending ? linked.isPending : savedId ? saved.isPending : landing;
+  const linkGone = !!linkPending && linked.error instanceof ApiError && linked.error.status === 404;
+  const run = (body: Body) => {
+    setLink((l) => ({ ...l, pending: false }));
+    setOpened((o) => ({ ...o, [tab]: undefined }));
+    setRuns((r) => ({ ...r, [tab]: { body, n: (r[tab]?.n ?? 0) + 1 } }));
+  };
 
   const disabledRef = useRef(disabledTab);
   disabledRef.current = disabledTab;
@@ -784,14 +844,14 @@ export default function Stats() {
 
   const off = running ? "计算中" : chartOffReason(stat);
   const chartButton = (kind: "svg" | "png") => (
-    <Tip title={off ?? `导出图表 ${kind.toUpperCase()}（浅色、白底）`}>
-      <span className="tip-wrap">
+    <DemoGuard action="export">
+      <BarLabel label={`导出图表 ${kind.toUpperCase()}`} tip={off ?? `导出图表 ${kind.toUpperCase()}（浅色、白底）`}>
         <button className="btn s" type="button" disabled={!!off} onClick={() => exportChart(kind)}>
           <Icon name="download" size={14} />
-          {kind.toUpperCase()}
+          <span className="lbl">{kind.toUpperCase()}</span>
         </button>
-      </span>
-    </Tip>
+      </BarLabel>
+    </DemoGuard>
   );
   return (
     <>
@@ -800,14 +860,20 @@ export default function Stats() {
         busy={running}
         actions={
           <>
-            <button className="btn s" type="button" onClick={() => setSavedOpen(true)}>
-              <Icon name="history" size={14} />
-              <span className="lbl">统计结果</span>
-            </button>
-            <button className="btn s" type="button" onClick={() => setTidyOpen(true)}>
-              <Icon name="filespreadsheet" size={14} />
-              <span className="lbl">导出整洁数据</span>
-            </button>
+            <BarLabel label="统计结果">
+              <button className="btn s" type="button" onClick={() => setSavedOpen(true)}>
+                <Icon name="history" size={14} />
+                <span className="lbl">统计结果</span>
+              </button>
+            </BarLabel>
+            <DemoGuard action="export">
+              <BarLabel label="导出整洁数据">
+                <button className="btn s" type="button" onClick={() => setTidyOpen(true)}>
+                  <Icon name="filespreadsheet" size={14} />
+                  <span className="lbl">导出整洁数据</span>
+                </button>
+              </BarLabel>
+            </DemoGuard>
             {chartButton("svg")}
             {chartButton("png")}
           </>
@@ -840,10 +906,7 @@ export default function Stats() {
               onScope={shell.setScope}
               initial={savedId ? saved.data : undefined}
               running={running}
-              onRun={(body) => {
-                setOpened((o) => ({ ...o, [tab]: undefined }));
-                setRuns((r) => ({ ...r, [tab]: { body, n: (r[tab]?.n ?? 0) + 1 } }));
-              }}
+              onRun={run}
             />
           ) : (
             <MethodForm
@@ -855,18 +918,26 @@ export default function Stats() {
               onReference={setReference}
               initial={savedId ? saved.data : undefined}
               running={running}
-              onRun={(body) => {
-                setOpened((o) => ({ ...o, [tab]: undefined }));
-                setRuns((r) => ({ ...r, [tab]: { body, n: (r[tab]?.n ?? 0) + 1 } }));
-              }}
+              onRun={run}
             />
           )}
-          {error ? (
+          {linkGone ? (
+            <Empty icon="searchx" text="统计结果不存在或已删除">
+              <button className="btn s" type="button" onClick={() => setSavedOpen(true)}>
+                统计结果
+              </button>
+            </Empty>
+          ) : error ? (
             <ErrorAlert error={error}>
               {errorCode(error) === "NO_DEPENDENCIES" && (
                 <Link className="btn xs" to={`/p/${projectId}/annotate?kind=dep`}>
                   去标注页建依存层
                 </Link>
+              )}
+              {(linkPending || landingError) && (
+                <button className="btn xs" type="button" onClick={() => void (linkPending ? linked.refetch() : demoList.refetch())}>
+                  重试
+                </button>
               )}
             </ErrorAlert>
           ) : null}
@@ -889,7 +960,7 @@ export default function Stats() {
             </div>
           )}
           {!running && stat && <ResultView key={stat.id} stat={stat} projectId={projectId} chartRef={chartRef} />}
-          {!running && !stat && !error && <Empty icon="sigma" text="设置参数后点“计算”" />}
+          {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="设置参数后点“计算”" />)}
           {tab === "frequency" && alignLayers.length > 0 && <AlignmentStatsCard projectId={projectId} layers={alignLayers} />}
         </div>
       </div>

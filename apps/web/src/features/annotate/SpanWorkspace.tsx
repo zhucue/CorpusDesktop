@@ -46,7 +46,8 @@ import {
 import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { controlKey, Stream, typingTarget, useEditorFocus } from "./Stream";
 import { StatsTab } from "./Tabs";
-import { statusView } from "./Workspace";
+import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
+import { DEMO_KEYS, statusView } from "./Workspace";
 
 type Tab = "edit" | "diff" | "stats" | "agreement";
 type Sel = { kind: "span" | "rel"; id: string } | null;
@@ -84,6 +85,7 @@ function SpanEditor({
   canManage: boolean;
   leftTop?: React.ReactNode;
 }) {
+  const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const isRel = layer.kind === "relation";
@@ -293,6 +295,7 @@ function SpanEditor({
   }
 
   function run(cmd: SpanCommand) {
+    if (isDemo && DEMO_KEYS[cmd.type] && promptDemo(DEMO_KEYS[cmd.type])) return;
     switch (cmd.type) {
       case "sentence":
         void moveSentence(cmd.delta);
@@ -532,13 +535,15 @@ function SpanEditor({
           <span className="num">{pendingHere}</span>
           <span className="small muted">处待确认</span>
           <div className="grow" />
-          <Tip title="整句确认（Shift+Enter）">
-            <button className="btn xs" type="button" disabled={!canAnnotate || (pendingHere === 0 && done)} onClick={() => run({ type: "confirmSentence" })}>
-              整句确认
-            </button>
-          </Tip>
+          <DemoGuard action="annotate">
+            <Tip title="整句确认（Shift+Enter）">
+              <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || (pendingHere === 0 && done)} onClick={() => run({ type: "confirmSentence" })}>
+                整句确认
+              </button>
+            </Tip>
+          </DemoGuard>
         </div>
-        {!canAnnotate && <div className="small muted">{readOnlyNote}</div>}
+        {!canAnnotate && !isDemo && <div className="small muted">{readOnlyNote}</div>}
       </section>
       <LabelPanel
         ref={searchRef}
@@ -654,6 +659,7 @@ function SpanCard({
   onDelete: () => void;
   onPatch: (body: { action: "modify"; start_cp?: number; end_cp?: number; attrs?: Record<string, string> }) => void;
 }) {
+  const isDemo = useIsDemo();
   const attrs = span.attrs ?? {};
   const move = (start: number, end: number) => {
     if (start < end && start >= 0) onPatch({ action: "modify", start_cp: start, end_cp: end });
@@ -723,18 +729,24 @@ function SpanCard({
         </div>
       )}
       <div className="act">
-        <button className="btn ok" type="button" disabled={!canAnnotate} onClick={onConfirm}>
-          <Icon name="check" size={14} />
-          确认<span className="kbd">Enter</span>
-        </button>
-        <button className="btn" type="button" disabled={!canAnnotate} onClick={onEdit}>
-          <Icon name="edit" size={14} />
-          修改<span className="kbd">E</span>
-        </button>
-        <button className="btn danger" type="button" disabled={!canAnnotate} onClick={onReject}>
-          <Icon name="x" size={14} />
-          拒绝<span className="kbd">Del</span>
-        </button>
+        <DemoGuard action="annotate">
+          <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={onConfirm}>
+            <Icon name="check" size={14} />
+            确认<span className="kbd">Enter</span>
+          </button>
+        </DemoGuard>
+        <DemoGuard action="annotate">
+          <button className="btn" type="button" data-demo-key="annot-edit" disabled={!canAnnotate && !isDemo} onClick={onEdit}>
+            <Icon name="edit" size={14} />
+            修改<span className="kbd">E</span>
+          </button>
+        </DemoGuard>
+        <DemoGuard action="annotate">
+          <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={onReject}>
+            <Icon name="x" size={14} />
+            拒绝<span className="kbd">Del</span>
+          </button>
+        </DemoGuard>
       </div>
       {canAnnotate && (canRelate || isHumanSource(span.source)) && (
         <div className="row" style={{ gap: 8 }}>
@@ -779,6 +791,7 @@ function RelationCard({
   onReject: () => void;
   onEdit: () => void;
 }) {
+  const isDemo = useIsDemo();
   return (
     <>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -793,18 +806,24 @@ function RelationCard({
         <dd>{sourceText(rel.source, layer.source_model, { modelLabel: rel.model_label ?? null, status: rel.status })}</dd>
       </dl>
       <div className="act">
-        <button className="btn ok" type="button" disabled={!canAnnotate} onClick={onConfirm}>
-          <Icon name="check" size={14} />
-          确认<span className="kbd">Enter</span>
-        </button>
-        <button className="btn" type="button" disabled={!canAnnotate} onClick={onEdit}>
-          <Icon name="edit" size={14} />
-          修改<span className="kbd">E</span>
-        </button>
-        <button className="btn danger" type="button" disabled={!canAnnotate} onClick={onReject}>
-          <Icon name="x" size={14} />
-          拒绝<span className="kbd">Del</span>
-        </button>
+        <DemoGuard action="annotate">
+          <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={onConfirm}>
+            <Icon name="check" size={14} />
+            确认<span className="kbd">Enter</span>
+          </button>
+        </DemoGuard>
+        <DemoGuard action="annotate">
+          <button className="btn" type="button" data-demo-key="annot-edit" disabled={!canAnnotate && !isDemo} onClick={onEdit}>
+            <Icon name="edit" size={14} />
+            修改<span className="kbd">E</span>
+          </button>
+        </DemoGuard>
+        <DemoGuard action="annotate">
+          <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={onReject}>
+            <Icon name="x" size={14} />
+            拒绝<span className="kbd">Del</span>
+          </button>
+        </DemoGuard>
       </div>
     </>
   );
@@ -925,6 +944,7 @@ function sampleStateView(item: SampleItem, labels: LabelDef[] | undefined): { te
 
 /** Sample layer: hits one by one in sampling order (hit sentence only), label keys, summary with 95% Wilson intervals. */
 function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看者只读", leftTop }: WorkspaceProps) {
+  const isDemo = useIsDemo();
   const sample = sampleOf(layer) as SampleMeta;
   const [params, setParams] = useSearchParams();
   const itemsQ = useSampleItems(layer.id);
@@ -996,6 +1016,8 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
     advance();
   }
   function run(cmd: SampleCommand) {
+    // demo visitor: confirm, reject and label keys answer like a click on 确认 / 拒绝 (no 修改 button here)
+    if (isDemo && cmd.type !== "move" && promptDemo(cmd.type === "reject" ? "annot-reject" : "annot-confirm")) return;
     if (cmd.type === "move") move(cmd.delta);
     else if (cmd.type === "label") pick(cmd.label);
     else if (cmd.type === "confirm") confirm();
@@ -1104,14 +1126,18 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
               )}
             </p>
             <div className="act">
-              <button className="btn ok" type="button" disabled={!canAnnotate} onClick={confirm}>
-                <Icon name="check" size={14} />
-                确认<span className="kbd">Enter</span>
-              </button>
-              <button className="btn danger" type="button" disabled={!canAnnotate} onClick={reject}>
-                <Icon name="x" size={14} />
-                拒绝<span className="kbd">X</span>
-              </button>
+              <DemoGuard action="annotate">
+                <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={confirm}>
+                  <Icon name="check" size={14} />
+                  确认<span className="kbd">Enter</span>
+                </button>
+              </DemoGuard>
+              <DemoGuard action="annotate">
+                <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={reject}>
+                  <Icon name="x" size={14} />
+                  拒绝<span className="kbd">X</span>
+                </button>
+              </DemoGuard>
               <div className="grow" />
               <button className="btn s ghost" type="button" onClick={() => move(-1)}>
                 上一条<span className="kbd">K</span>
@@ -1125,7 +1151,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 {hint}
               </span>
             )}
-            {!canAnnotate && <span className="small muted">{readOnlyNote}</span>}
+            {!canAnnotate && !isDemo && <span className="small muted">{readOnlyNote}</span>}
           </>
         )}
       </div>
@@ -1168,10 +1194,12 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
           </span>
         )}
         <div className="grow" />
-        <button className="btn s" type="button" onClick={onMethod}>
-          <Icon name="info" size={14} />
-          方法说明
-        </button>
+        <DemoGuard action="methods">
+          <button className="btn s" type="button" onClick={onMethod}>
+            <Icon name="info" size={14} />
+            方法说明
+          </button>
+        </DemoGuard>
       </div>
       <ErrorAlert error={error} style={{ margin: 16 }} />
       {pending ? (

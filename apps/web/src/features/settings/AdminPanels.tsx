@@ -21,13 +21,17 @@ import { jobKindLabels } from "../../components/global/TaskTray";
 import { Icon } from "../../components/Icon";
 import { isActiveJob, pageOf } from "../../lib/data";
 import { fmt, fmtBytes, fmtTime } from "../../lib/format";
+import { DemoCard, DemoStateError, demoStateReady, SetDemoDialog, useAdminDemo, useFreshOnOpen } from "./AdminDemo";
 import { AuditTable, auditActionLabels } from "./audit";
 
 const PAGE_SIZE = 50;
 
 /* ---------- 项目 ---------- */
 
-function OwnerDialog({ project, onClose }: { project: AdminProject | null; onClose: () => void }) {
+function OwnerDialog({ project, demo, onClose }: { project: AdminProject | null; demo: ReturnType<typeof useAdminDemo>; onClose: () => void }) {
+  // reassigning the demo project stops the demo: the sentence needs the demo state as of now (contracts/p12.md §7.2)
+  useFreshOnOpen(demo, !!project);
+  const isDemo = !!project && demo.data?.project?.id === project.id;
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [q, setQ] = useState("");
@@ -43,6 +47,11 @@ function OwnerDialog({ project, onClose }: { project: AdminProject | null; onClo
     mutationFn: () => api.post(`/admin/projects/${project!.id}/owner`, { user_id: userId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-projects"] });
+      // reassigning the demo project stops the demo (contracts/p12.md §1.4)
+      if (isDemo) {
+        void qc.invalidateQueries({ queryKey: ["admin-demo"] });
+        void qc.invalidateQueries({ queryKey: ["demo-info"] });
+      }
       message.success("已改派负责人");
       setUserId(null);
       onClose();
@@ -62,13 +71,16 @@ function OwnerDialog({ project, onClose }: { project: AdminProject | null; onClo
       }}
       okText="改派"
       cancelText="取消"
-      okButtonProps={{ disabled: !userId, loading: save.isPending }}
+      okButtonProps={{ disabled: !userId || !demoStateReady(demo), loading: save.isPending || demo.isFetching }}
       onOk={() => save.mutate()}
       destroyOnHidden
       width={440}
     >
       <div className="col" style={{ gap: 12 }}>
-        <span className="sm">当前负责人：{project?.owner?.email ?? "无"}；改派后原负责人改为编辑者。</span>
+        <span className="sm">
+          当前负责人：{project?.owner?.email ?? "无"}；改派后原负责人改为编辑者。
+          {isDemo && "该项目是示例项目，操作后将不再公开。"}
+        </span>
         <Select
           aria-label="新负责人"
           showSearch
@@ -81,6 +93,7 @@ function OwnerDialog({ project, onClose }: { project: AdminProject | null; onClo
           placeholder="邮箱或姓名"
           notFoundContent={users.isPending ? <Spin size="small" /> : "没有匹配的账号"}
         />
+        <DemoStateError demo={demo} />
         <ErrorAlert error={save.error} />
       </div>
     </Modal>
@@ -94,6 +107,12 @@ export function AdminProjects() {
   const query = useDeferredValue(q.trim());
   const [deleted, setDeleted] = useState(false);
   const [owning, setOwning] = useState<AdminProject | null>(null);
+  const demo = useAdminDemo();
+  const demoProject = demo.data?.project ?? null;
+  const [replacing, setReplacing] = useState(false);
+  const [setting, setSetting] = useState<AdminProject | null>(null);
+  // 设为示例: projects the server marks settable (the admin is an owner, live), other than the current demo project
+  const eligible = (p: AdminProject) => !p.deleted_at && p.can_set_demo && p.id !== demoProject?.id;
   const projects = useQuery({
     queryKey: ["admin-projects", query, deleted],
     queryFn: () => api.get<Page<AdminProject>>("/admin/projects", { q: query, deleted: deleted ? 1 : 0, page_size: MAX_PAGE_SIZE }),
@@ -109,69 +128,97 @@ export function AdminProjects() {
     onError: (e) => message.error(errorText(e)),
   });
   return (
-    <section className="card" aria-label="全部项目">
-      <div className="card-head">
-        <h2 className="grow">项目</h2>
-        <span className="small muted num">{fmt(projects.data?.total ?? 0)} 个</span>
-        <Segmented
-          size="small"
-          value={deleted ? "deleted" : "live"}
-          onChange={(v) => setDeleted(v === "deleted")}
-          options={[
-            { value: "live", label: "使用中" },
-            { value: "deleted", label: "已删除" },
+    <div className="admin-stack">
+      <DemoCard demo={demo} replacing={replacing} onReplace={() => setReplacing((r) => !r)} />
+      <section className="card" aria-label="全部项目">
+        <div className="card-head">
+          <h2 className="grow">项目</h2>
+          <span className="small muted num">{fmt(projects.data?.total ?? 0)} 个</span>
+          <Segmented
+            size="small"
+            value={deleted ? "deleted" : "live"}
+            onChange={(v) => setDeleted(v === "deleted")}
+            options={[
+              { value: "live", label: "使用中" },
+              { value: "deleted", label: "已删除" },
+            ]}
+          />
+          <Input
+            allowClear
+            size="small"
+            placeholder="项目名或负责人邮箱"
+            prefix={<Icon name="search" size={14} />}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            style={{ width: 200 }}
+          />
+        </div>
+        <ErrorAlert error={projects.error} style={{ margin: 16 }} />
+        <Table<AdminProject>
+          rowKey="id"
+          className="admin-proj-table"
+          loading={projects.isPending}
+          dataSource={projects.data?.items}
+          pagination={false}
+          rowClassName={(p) => (replacing && eligible(p) ? "row-eligible" : "")}
+          locale={{ emptyText: query ? "没有匹配的项目" : deleted ? "没有已删除的项目" : "暂无项目" }}
+          scroll={{ x: 900 }}
+          columns={[
+            {
+              title: "项目",
+              render: (_, p) => (
+                <span className="row" style={{ gap: 8 }}>
+                  {p.name}
+                  {p.id === demoProject?.id && <span className="tag t-info">示例</span>}
+                </span>
+              ),
+            },
+            { title: "负责人", width: 200, render: (_, p) => p.owner?.email ?? <span className="muted">—</span> },
+            { title: "成员", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.members)}</span> },
+            { title: "语料库", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
+            { title: "标注层", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
+            { title: "文献", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.kb_documents)}</span> },
+            { title: "占用", width: 90, align: "right", render: (_, p) => <span className="num">{fmtBytes(p.disk_bytes)}</span> },
+            deleted
+              ? { title: "删除于", width: 110, render: (_, p) => <RelTime at={p.deleted_at} /> }
+              : { title: "创建", width: 110, render: (_, p) => <RelTime at={p.created_at} /> },
+            {
+              title: "",
+              width: 190,
+              render: (_, p) =>
+                p.deleted_at ? (
+                  <Popconfirm title={`恢复项目「${p.name}」？`} okText="恢复" cancelText="取消" onConfirm={() => restore.mutate(p)}>
+                    <button className="btn xs" type="button" disabled={restore.isPending}>
+                      <Icon name="restore" size={14} />
+                      恢复
+                    </button>
+                  </Popconfirm>
+                ) : (
+                  <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
+                    {eligible(p) && (
+                      <button className={`btn xs ${replacing ? "p" : "ghost"}`} type="button" onClick={() => setSetting(p)}>
+                        设为示例
+                      </button>
+                    )}
+                    <button className="btn xs ghost" type="button" onClick={() => setOwning(p)}>
+                      改派负责人
+                    </button>
+                  </span>
+                ),
+            },
           ]}
         />
-        <Input
-          allowClear
-          size="small"
-          placeholder="项目名或负责人邮箱"
-          prefix={<Icon name="search" size={14} />}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ width: 200 }}
+        <OwnerDialog project={owning} demo={demo} onClose={() => setOwning(null)} />
+        <SetDemoDialog
+          project={setting}
+          demo={demo}
+          onClose={() => {
+            setSetting(null);
+            setReplacing(false);
+          }}
         />
-      </div>
-      <ErrorAlert error={projects.error} style={{ margin: 16 }} />
-      <Table<AdminProject>
-        rowKey="id"
-        loading={projects.isPending}
-        dataSource={projects.data?.items}
-        pagination={false}
-        locale={{ emptyText: query ? "没有匹配的项目" : deleted ? "没有已删除的项目" : "暂无项目" }}
-        scroll={{ x: 900 }}
-        columns={[
-          { title: "项目", dataIndex: "name" },
-          { title: "负责人", width: 200, render: (_, p) => p.owner?.email ?? <span className="muted">—</span> },
-          { title: "成员", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.members)}</span> },
-          { title: "语料库", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
-          { title: "标注层", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
-          { title: "文献", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.kb_documents)}</span> },
-          { title: "占用", width: 90, align: "right", render: (_, p) => <span className="num">{fmtBytes(p.disk_bytes)}</span> },
-          deleted
-            ? { title: "删除于", width: 110, render: (_, p) => <RelTime at={p.deleted_at} /> }
-            : { title: "创建", width: 110, render: (_, p) => <RelTime at={p.created_at} /> },
-          {
-            title: "",
-            width: 110,
-            render: (_, p) =>
-              p.deleted_at ? (
-                <Popconfirm title={`恢复项目「${p.name}」？`} okText="恢复" cancelText="取消" onConfirm={() => restore.mutate(p)}>
-                  <button className="btn xs" type="button" disabled={restore.isPending}>
-                    <Icon name="restore" size={14} />
-                    恢复
-                  </button>
-                </Popconfirm>
-              ) : (
-                <button className="btn xs ghost" type="button" onClick={() => setOwning(p)}>
-                  改派负责人
-                </button>
-              ),
-          },
-        ]}
-      />
-      <OwnerDialog project={owning} onClose={() => setOwning(null)} />
-    </section>
+      </section>
+    </div>
   );
 }
 

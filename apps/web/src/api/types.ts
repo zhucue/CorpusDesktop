@@ -7,6 +7,8 @@ export interface User {
   is_admin: boolean;
   /** Only on /auth/login and /auth/me: a temporary password must be replaced before anything else. */
   must_change_password?: boolean;
+  /** The shared demo visitor account (contracts/p12.md §1.4): read-only, search allowed. */
+  is_demo?: boolean;
 }
 
 /** GET /admin/users item (contracts/p7.md §五). */
@@ -603,7 +605,8 @@ export interface AgentMessage {
   stopped?: boolean;
 }
 
-export type AgentSessionDetail = AgentSession & { messages: AgentMessage[] };
+/** GET /agent/sessions/{id}, GET /agent/demo/sessions/{id}. A demo snapshot taken during a run reads `cancelled`. */
+export type AgentSessionDetail = Omit<AgentSession, "state"> & { state: AgentSession["state"] | "cancelled"; messages: AgentMessage[] };
 
 // ---------- P3: annotation (contracts/p3.md; token indices are 1-based, head 0 = root) ----------
 
@@ -1004,6 +1007,8 @@ export interface AdminProject {
   disk_bytes: number;
   created_at: string;
   deleted_at: string | null;
+  /** The admin is an owner of this live project, so it can become the demo project (contracts/p12.md §7.1). */
+  can_set_demo: boolean;
 }
 
 /** GET /admin/jobs item: a Job with its project name (null for built-in corpus jobs). */
@@ -1059,4 +1064,62 @@ export interface DeletedProject {
   id: string;
   name: string;
   deleted_at: string;
+}
+
+/* ---------- P12: demo project and invite links (contracts/p12.md) ---------- */
+
+/** GET /demo (public). Closed: open false, project fields null, no conversations; signup_hint is always the text in effect. */
+export interface DemoInfo {
+  open: boolean;
+  project_id: string | null;
+  project_name: string | null;
+  signup_hint: string;
+  conversations: { id: string; title: string }[];
+}
+
+/** GET /admin/demo. signup_hint is the saved text, null when the default applies. */
+export interface AdminDemo {
+  project: {
+    id: string;
+    name: string;
+    owner_email: string;
+    corpora: number;
+    layers: number;
+    documents: number;
+    members: number;
+    /** saved searches; the newest one is where demo visitors land */
+    queries: number;
+  } | null;
+  conversation_ids: string[];
+  signup_hint: string | null;
+}
+
+export type InviteStatus = "valid" | "expired" | "used_up" | "revoked";
+
+/** GET /admin/invites item. The token builds the link; the list never shows it. */
+export interface AdminInvite {
+  id: string;
+  note: string;
+  used: number;
+  max_uses: number;
+  expires_at: string;
+  status: InviteStatus;
+  token: string;
+  created_at: string;
+}
+
+/** GET /invites/{token} (public). */
+export interface InviteInfo {
+  status: InviteStatus;
+  note: string;
+  remaining: number;
+  max_uses: number;
+  expires_at: string;
+}
+
+/** GET /admin/invites/{id}/users item. */
+export interface InviteUser {
+  display_name: string;
+  email: string;
+  created_at: string;
 }

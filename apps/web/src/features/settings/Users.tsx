@@ -6,6 +6,7 @@ import { Avatar, ErrorAlert, RelTime } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { useMe } from "../../lib/data";
 import { fmt } from "../../lib/format";
+import { InviteCard } from "./Invites";
 
 /** Shown once after 新建 / 重置密码; the server never returns it again. */
 interface Issued {
@@ -102,7 +103,7 @@ function NewUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
   );
 }
 
-/** 用户 tab (platform admins): list, search, create, reset password, disable / enable, admin flag. */
+/** 用户 tab (platform admins): invite links; list, search, create, reset password, disable / enable, admin flag. */
 export default function Users() {
   const qc = useQueryClient();
   const me = useMe();
@@ -142,91 +143,94 @@ export default function Users() {
   );
 
   return (
-    <section className="card" aria-label="用户">
-      <div className="card-head">
-        <h2 className="grow">用户</h2>
-        <span className="small muted num">{fmt(users.data?.total ?? 0)} 人</span>
-        <Input
-          allowClear
-          size="small"
-          placeholder="邮箱或姓名"
-          prefix={<Icon name="search" size={14} />}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ width: 200 }}
-        />
-        <button className="btn s p" type="button" onClick={() => setCreating(true)}>
-          <Icon name="plus" size={14} />
-          新建
-        </button>
-      </div>
-      <ErrorAlert error={users.error} style={{ margin: 16 }} />
-      <Table<AdminUser>
-        rowKey="id"
-        loading={users.isPending}
-        dataSource={users.data?.items}
-        pagination={false}
-        locale={{ emptyText: query ? "没有匹配的账号" : "暂无账号" }}
-        scroll={{ x: 860 }}
-        columns={[
-          {
-            title: "邮箱",
-            render: (_, u) => (
-              <span className="row">
-                <Avatar name={u.display_name || u.email} />
-                <span>{u.email}</span>
-                {u.id === me.data?.id && <span className="tag t-gray">我</span>}
-              </span>
-            ),
-          },
-          { title: "姓名", dataIndex: "display_name", width: 120 },
-          {
-            title: "管理员",
-            width: 80,
-            render: (_, u) => (u.is_admin ? <Icon name="check" size={14} label="是" /> : <span className="muted">—</span>),
-          },
-          {
-            title: "状态",
-            width: 80,
-            render: (_, u) => (u.disabled_at ? <span className="tag t-err">已停用</span> : <span className="tag t-ok">正常</span>),
-          },
-          {
-            title: "最近登录",
-            width: 110,
-            render: (_, u) => (u.last_login_at ? <RelTime at={u.last_login_at} /> : <span className="muted small">从未</span>),
-          },
-          { title: "项目", width: 64, align: "right", render: (_, u) => <span className="num">{fmt(u.projects)}</span> },
-          {
-            title: "",
-            width: 250,
-            render: (_, u) => {
-              // own account: password via 账号 tab; no self-demotion or self-disable from this list
-              if (u.id === me.data?.id) return null;
-              return (
-                <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
-                  {confirm(`重置 ${u.email} 的密码？其登录会话将失效。`, "重置密码", () => reset.mutate(u))}
-                  {u.is_admin
-                    ? confirm(`取消 ${u.email} 的管理员？`, "取消管理员", () => act.mutate({ user: u, action: "unadmin" }))
-                    : confirm(`将 ${u.email} 设为管理员？`, "设为管理员", () => act.mutate({ user: u, action: "admin" }), false)}
-                  {u.disabled_at
-                    ? confirm(`启用 ${u.email}？`, "启用", () => act.mutate({ user: u, action: "enable" }), false)
-                    : confirm(`停用 ${u.email}？其登录会话立即失效。`, "停用", () => act.mutate({ user: u, action: "disable" }))}
+    <div className="admin-stack">
+      <InviteCard />
+      <section className="card" aria-label="用户">
+        <div className="card-head">
+          <h2 className="grow">用户</h2>
+          <span className="small muted num">{fmt(users.data?.total ?? 0)} 人</span>
+          <Input
+            allowClear
+            size="small"
+            placeholder="邮箱或姓名"
+            prefix={<Icon name="search" size={14} />}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            style={{ width: 200 }}
+          />
+          <button className="btn s p" type="button" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={14} />
+            新建
+          </button>
+        </div>
+        <ErrorAlert error={users.error} style={{ margin: 16 }} />
+        <Table<AdminUser>
+          rowKey="id"
+          loading={users.isPending}
+          dataSource={users.data?.items}
+          pagination={false}
+          locale={{ emptyText: query ? "没有匹配的账号" : "暂无账号" }}
+          scroll={{ x: 860 }}
+          columns={[
+            {
+              title: "邮箱",
+              render: (_, u) => (
+                <span className="row">
+                  <Avatar name={u.display_name || u.email} />
+                  <span>{u.email}</span>
+                  {u.id === me.data?.id && <span className="tag t-gray">我</span>}
                 </span>
-              );
+              ),
             },
-          },
-        ]}
-      />
-      <NewUserDialog
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={(i) => {
-          setCreating(false);
-          setIssued(i);
-          refresh();
-        }}
-      />
-      <IssuedPassword issued={issued} onClose={() => setIssued(null)} />
-    </section>
+            { title: "姓名", dataIndex: "display_name", width: 120 },
+            {
+              title: "管理员",
+              width: 80,
+              render: (_, u) => (u.is_admin ? <Icon name="check" size={14} label="是" /> : <span className="muted">—</span>),
+            },
+            {
+              title: "状态",
+              width: 80,
+              render: (_, u) => (u.disabled_at ? <span className="tag t-err">已停用</span> : <span className="tag t-ok">正常</span>),
+            },
+            {
+              title: "最近登录",
+              width: 110,
+              render: (_, u) => (u.last_login_at ? <RelTime at={u.last_login_at} /> : <span className="muted small">从未</span>),
+            },
+            { title: "项目", width: 64, align: "right", render: (_, u) => <span className="num">{fmt(u.projects)}</span> },
+            {
+              title: "",
+              width: 250,
+              render: (_, u) => {
+                // own account: password via 账号 tab; no self-demotion or self-disable from this list
+                if (u.id === me.data?.id) return null;
+                return (
+                  <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
+                    {confirm(`重置 ${u.email} 的密码？其登录会话将失效。`, "重置密码", () => reset.mutate(u))}
+                    {u.is_admin
+                      ? confirm(`取消 ${u.email} 的管理员？`, "取消管理员", () => act.mutate({ user: u, action: "unadmin" }))
+                      : confirm(`将 ${u.email} 设为管理员？`, "设为管理员", () => act.mutate({ user: u, action: "admin" }), false)}
+                    {u.disabled_at
+                      ? confirm(`启用 ${u.email}？`, "启用", () => act.mutate({ user: u, action: "enable" }), false)
+                      : confirm(`停用 ${u.email}？其登录会话立即失效。`, "停用", () => act.mutate({ user: u, action: "disable" }))}
+                  </span>
+                );
+              },
+            },
+          ]}
+        />
+        <NewUserDialog
+          open={creating}
+          onClose={() => setCreating(false)}
+          onCreated={(i) => {
+            setCreating(false);
+            setIssued(i);
+            refresh();
+          }}
+        />
+        <IssuedPassword issued={issued} onClose={() => setIssued(null)} />
+      </section>
+    </div>
   );
 }

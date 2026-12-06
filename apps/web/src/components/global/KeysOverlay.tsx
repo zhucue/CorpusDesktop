@@ -2,7 +2,7 @@ import { Modal } from "antd";
 import { Icon } from "../Icon";
 
 type Row = [string, string[]];
-const GLOBAL: Row[] = [["命令面板", ["Ctrl", "K"]], ["快捷键", ["?"]], ["关闭浮层", ["Esc"]], ["聚焦输入框", ["/"]]];
+const GLOBAL: Row[] = [["命令面板", ["Ctrl", "K"]], ["快捷键", ["?"]], ["关闭浮层", ["Esc"]], ["聚焦输入框", ["/"]], ["展开 / 收起侧栏", ["["]]];
 const PAGE: Record<string, { name: string; rows: Row[] }> = {
   search: { name: "检索", rows: [["检索", ["Enter"]], ["查询历史", ["H"]], ["词性着色", ["P"]]] },
   stats: { name: "统计", rows: [["切换统计方法", ["1", "–", "5"]]] },

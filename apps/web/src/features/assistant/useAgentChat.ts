@@ -28,23 +28,25 @@ export function useAgentHealth() {
   });
 }
 
-export function useSessions(projectId: string) {
+export function useSessions(projectId: string, enabled = true) {
   return useQuery({
     queryKey: ["agent-sessions", projectId],
     queryFn: () => agentApi.get<Page<AgentSession>>("/sessions", { project_id: projectId }),
+    enabled,
     // The session turns idle just after the stream ends: keep polling while one is marked running.
     refetchInterval: (q) => (q.state.data?.items.some((s) => s.state === "running") ? 3000 : false),
     meta: { background: true },
   });
 }
 
-function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
+export function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
   const items = detail.messages.map((m) =>
     m.role === "user" ? ({ kind: "user", id: m.id, content: m.content } as ChatItem) : ({ kind: "ai", m: fromMessage(m) } as ChatItem),
   );
   // A run still going on the server (another tab, a dropped stream): its message is running even before any tool starts.
+  // A demo snapshot taken during a run: that last reply is cut off (contracts/p12.md §7.2).
   const last = items.at(-1);
-  if (detail.state === "running" && last?.kind === "ai") items[items.length - 1] = { kind: "ai", m: { ...last.m, status: "running" } };
+  if (detail.state !== "idle" && last?.kind === "ai") items[items.length - 1] = { kind: "ai", m: { ...last.m, status: detail.state } };
   return items;
 }
 
@@ -58,6 +60,7 @@ export function useAgentChat({
   scope,
   context,
   onSessionCreated,
+  demo = false,
 }: {
   projectId: string;
   sessionId: string | null;
@@ -65,6 +68,8 @@ export function useAgentChat({
   /** The drawer's page context, attached to every new question. */
   context?: AgentPageContext | null;
   onSessionCreated?: (s: AgentSession) => void;
+  /** Demo visitor: one of the chosen conversations, read through GET /agent/demo/sessions/{id} (contracts/p12.md §1.4). */
+  demo?: boolean;
 }) {
   const qc = useQueryClient();
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -75,10 +80,10 @@ export function useAgentChat({
   const current = useRef<string | null>(sessionId);
 
   const detail = useQuery({
-    queryKey: ["agent-session", sessionId],
-    queryFn: () => agentApi.get<AgentSessionDetail>(`/sessions/${sessionId}`),
+    queryKey: [demo ? "agent-demo-session" : "agent-session", sessionId],
+    queryFn: () => agentApi.get<AgentSessionDetail>(demo ? `/demo/sessions/${sessionId}` : `/sessions/${sessionId}`),
     enabled: !!sessionId && !running,
-    refetchInterval: remoteRunning ? 2000 : false,
+    refetchInterval: remoteRunning && !demo ? 2000 : false,
     meta: { background: true },
   });
 
@@ -98,9 +103,10 @@ export function useAgentChat({
           return old && old.kind === "ai" && old.m.answerAt ? { kind: "ai", m: { ...it.m, startedAt: old.m.startedAt, answerAt: old.m.answerAt } } : it;
         }),
       );
-      setRemoteRunning(detail.data.state === "running");
+      // a demo conversation is a snapshot: it never polls nor offers 停止
+      setRemoteRunning(!demo && detail.data.state === "running");
     }
-  }, [detail.data, sessionId]);
+  }, [detail.data, sessionId, demo]);
 
   // Switching to another session aborts the local stream (the server keeps running it);
   // a session created by send() itself is already current and keeps streaming.
@@ -259,6 +265,7 @@ export function useAgentChat({
   );
 
   const stop = useCallback(async () => {
+    if (demo) return;
     const sid = current.current;
     const a = active.current;
     if (a) {
@@ -273,7 +280,7 @@ export function useAgentChat({
     }
     // The server ends the stream with a normal `done`; the remote poll picks up a detached run.
     if (!a) qc.invalidateQueries({ queryKey: ["agent-session", sid] });
-  }, [qc]);
+  }, [qc, demo]);
 
   return {
     items,

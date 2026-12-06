@@ -8,6 +8,7 @@ import { NotePicker, writeToNote, type NoteTarget } from "../../features/knowled
 import { ErrorAlert } from "../common";
 import { Markdown } from "../common/Markdown";
 import { Icon } from "../Icon";
+import { DemoGuard } from "../../features/demo/demo";
 
 /** 方法附录对话框（contracts/p8.md 第六节）：预览、复制、下载 DOCX、保存为笔记。 */
 export interface MethodAppendixSearch {
@@ -118,14 +119,18 @@ export function MethodAppendix({ projectId, statIds, searches, layerIds, evidenc
               <Icon name="copy" size={14} />
               复制
             </button>
-            <button className="btn" type="button" disabled={!ready || downloading} onClick={() => void download()}>
-              <Icon name="download" size={14} />
-              下载 DOCX
-            </button>
-            <button className="btn" type="button" disabled={!ready} onClick={() => setPicking(true)}>
-              <Icon name="note" size={14} />
-              保存为笔记
-            </button>
+            <DemoGuard action="export">
+              <button className="btn" type="button" disabled={!ready || downloading} onClick={() => void download()}>
+                <Icon name="download" size={14} />
+                下载 DOCX
+              </button>
+            </DemoGuard>
+            <DemoGuard action="knowledge">
+              <button className="btn" type="button" disabled={!ready} onClick={() => setPicking(true)}>
+                <Icon name="note" size={14} />
+                保存为笔记
+              </button>
+            </DemoGuard>
             <button className="btn" type="button" onClick={onClose}>
               关闭
             </button>

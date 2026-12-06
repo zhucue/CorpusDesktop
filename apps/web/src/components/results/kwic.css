@@ -23,3 +23,12 @@
 .kwic .lww { direction: rtl; text-align: right; white-space: normal; height: 1.6em; overflow: hidden; }
 .kwic .lww .w { display: inline-block; direction: ltr; unicode-bidi: isolate; white-space: nowrap; margin-left: .3em; }
 .kwic:not(.wrap) .rc .rt { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Assistant drawer (contracts/p12.md §3.4): left context one clipped line, hit column fixed, right context and
+   translation wrap; the card scrolls sideways under its fixed head and foot. */
+.asst-drawer .ou[data-component="KwicTable"] { overflow-x: auto; overflow-y: hidden; }
+.asst-drawer .ou[data-component="KwicTable"] > :is(.ou-head, .ou-foot) { position: sticky; left: 0; }
+.asst-drawer .kwic.compact { min-width: 440px; }
+/* the right context gets the free width: the first screen shows left, hit and right context; source and pin scroll in */
+.asst-drawer .kwic.compact col:first-child { width: 88px; }
+.asst-drawer .kwic.compact .rc .rt { display: block; white-space: normal; overflow: visible; -webkit-line-clamp: none; }
