@@ -81,6 +81,11 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, server_default="false")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
+    # 0014: the demo visitor (one system account, no password login) and the invite link it was opened with
+    is_demo: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    invite_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invites.id", ondelete="SET NULL")
+    )
 
 
 class LoginSession(Base):
@@ -849,3 +854,44 @@ class VocabEntry(Base):
     )
     form: Mapped[str] = mapped_column(Text, primary_key=True)
     level: Mapped[str] = mapped_column(Text)
+
+
+# ---- demo project and invite links (0014, contracts/p12.md) ----
+
+
+class Invite(Base):
+    """Admin invite link: anyone holding the token opens one account, up to max_uses, until expires_at."""
+
+    __tablename__ = "invites"
+    id: Mapped[uuid.UUID] = _id()
+    token: Mapped[str] = mapped_column(Text, unique=True)
+    note: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # use_alter: users.invite_id points back here (no create order for the pair)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="invites_created_by_fkey",
+        )
+    )
+    created_at: Mapped[datetime] = _created()
+
+
+class DemoConfig(Base):
+    """The one demo row (id 1): project null = demo closed; signup_hint null = default text."""
+
+    __tablename__ = "demo_config"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_demo_config_single"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    project_id: Mapped[uuid.UUID | None] = _project_fk()
+    conversation_ids: Mapped[list] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), server_default="{}"
+    )
+    signup_hint: Mapped[str | None] = mapped_column(Text)
+    updated_by: Mapped[uuid.UUID | None] = _user_fk()
+    updated_at: Mapped[datetime] = _created()

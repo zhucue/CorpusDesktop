@@ -17,7 +17,8 @@ def data_dir():
 
 @cache
 def engine():
-    return create_engine(database_url(), pool_pre_ping=True)
+    # hide_parameters: SQL errors in the log carry no bound values (invite tokens, emails; contracts/p12.md §7.2)
+    return create_engine(database_url(), pool_pre_ping=True, hide_parameters=True)
 
 
 @cache

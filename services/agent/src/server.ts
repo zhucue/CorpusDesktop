@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { ApiClient, ApiError, type User } from './api.ts';
+import { ApiClient, ApiError, type DemoInfo, type User } from './api.ts';
 import type { Config } from './config.ts';
 import { Runner, sessionDir, type RunOptions } from './runner.ts';
 import type { SessionRecord, Store } from './store.ts';
@@ -84,6 +84,8 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     const user = await browserApi(c).get<User>('/auth/me');
     // Same rule as the api: until the password is changed, everything but /auth/me, /auth/password, /auth/logout is 403.
     if (user.must_change_password) throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', '请先修改密码');
+    // The demo visitor only reads (contracts/p12.md §一.4).
+    if (user.is_demo && !['GET', 'HEAD'].includes(c.req.method)) throw new HttpError(403, 'DEMO_READ_ONLY', '示例项目只能浏览和检索');
     return user;
   }
 
@@ -176,14 +178,33 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     return c.json(view(session), 201);
   });
 
-  app.get('/agent/sessions/:id', async c => {
-    const session = await ownSession(c, await currentUser(c));
+  /** The session with its messages. A run interrupted by a restart leaves running tool calls behind: they show
+   * as cancelled. A snapshot (demo) never shows a live run: its state and unfinished tool calls are cancelled. */
+  async function detail(session: SessionRecord, snapshot = false) {
+    const messages = await store.listMessages(session.id);
+    // read once, after the messages: the state and the tool calls follow the same value
     const running = runner.isRunning(session.id);
-    const messages = (await store.listMessages(session.id)).map(message => running ? message : {
-      // A run interrupted by a restart leaves running tool calls behind.
-      ...message, tool_calls: message.tool_calls.map(call => call.state === 'running' ? { ...call, state: 'cancelled' as const } : call),
-    });
-    return c.json({ ...view(session), messages });
+    if (running && !snapshot) return { ...view(session), state: 'running' as const, messages };
+    return {
+      ...view(session),
+      state: running ? 'cancelled' as const : 'idle' as const,
+      messages: messages.map(message => ({
+        ...message, tool_calls: message.tool_calls.map(call => call.state === 'running' ? { ...call, state: 'cancelled' as const } : call),
+      })),
+    };
+  }
+
+  app.get('/agent/sessions/:id', async c => c.json(await detail(await ownSession(c, await currentUser(c)))));
+
+  /** A conversation the admin chose for the demo (GET /api/demo), as a read-only snapshot; no sign-in needed
+   * (contracts/p12.md §一.4, §7.1). */
+  app.get('/agent/demo/sessions/:id', async c => {
+    const id = (c.req.param('id') ?? '').toLowerCase();
+    const demo = await new ApiClient(config.apiBaseUrl, {}).get<DemoInfo>('/demo');
+    const chosen = demo.open && demo.conversations.some(item => item.id === id);
+    const session = chosen ? await store.getSession(id) : null;
+    if (!session || session.project_id !== demo.project_id) throw new HttpError(404, 'NOT_FOUND', '会话不存在');
+    return c.json(await detail(session, true));
   });
 
   app.patch('/agent/sessions/:id', async c => {

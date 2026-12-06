@@ -20,6 +20,7 @@ def test_login_me_logout(make_user):
         "display_name": "a",
         "is_admin": False,
         "must_change_password": False,
+        "is_demo": False,
     }
     assert client.get("/api/auth/me").json()["email"] == "a@example.edu"
 

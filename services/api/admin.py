@@ -13,7 +13,8 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
-from services.api.access import Paging, require_admin
+from services.api import demo
+from services.api.access import Paging, member_role, require_admin
 from services.api.audit import record
 from services.api.auth import HASHER, CurrentUser, Db, normalize_email, revoke
 from services.api.errors import ApiError, not_found
@@ -57,7 +58,7 @@ def _projects(db, user_id) -> int:
 
 def _target(db, user_id) -> User:
     user = db.get(User, user_id)
-    if not user:
+    if not user or user.is_demo:
         raise not_found("用户")
     return user
 
@@ -91,7 +92,11 @@ def list_users(
         .correlate(User)
         .scalar_subquery()
     )
-    stmt = select(User, projects).order_by(User.created_at, User.email)
+    stmt = (
+        select(User, projects)
+        .where(User.is_demo.is_(False))
+        .order_by(User.created_at, User.email)
+    )
     if q and q.strip():
         stmt = stmt.where(
             or_(
@@ -226,7 +231,7 @@ def project_disk_bytes(db, project_id) -> int:
     return total
 
 
-def _owner(db, project):
+def project_owner(db, project):
     """The project's owner: its creator while still owner, else the first owner by email."""
     row = db.execute(
         select(User)
@@ -238,21 +243,46 @@ def _owner(db, project):
     return user_view(row) if row else None
 
 
-def _count_of(model, column):
+def _count_of(model, column, *where):
     return (
         select(func.count())
         .select_from(model)
-        .where(column == Project.id)
+        .where(column == Project.id, *where)
         .correlate(Project)
         .scalar_subquery()
     )
 
 
-def admin_project_view(db, p, members, corpora, layers, kb_documents):
+# member counts leave out the demo visitor (contracts/p12.md §一.4)
+MEMBERS = (
+    ProjectMember,
+    ProjectMember.project_id,
+    demo.not_demo(ProjectMember.user_id),
+)
+
+
+def _owned_by(user):
+    """Whether the user's own role in the project is owner: a column of the list query."""
+    return (
+        select(ProjectMember.user_id)
+        .where(
+            ProjectMember.project_id == Project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == "owner",
+        )
+        .correlate(Project)
+        .exists()
+    )
+
+
+def admin_project_view(db, p, owned, members, corpora, layers, kb_documents):
+    """owned: the current admin's own role is owner. can_set_demo follows demo.can_set_demo, which
+    PUT /api/admin/demo checks again in its transaction."""
     return {
         "id": p.id,
         "name": p.name,
-        "owner": _owner(db, p),
+        "owner": project_owner(db, p),
+        "can_set_demo": owned and p.deleted_at is None,
         "members": members,
         "corpora": corpora,
         "layers": layers,
@@ -276,7 +306,8 @@ def list_projects(
     require_admin(user)
     stmt = select(
         Project,
-        _count_of(ProjectMember, ProjectMember.project_id),
+        _owned_by(user),
+        _count_of(*MEMBERS),
         _count_of(Corpus, Corpus.project_id),
         _count_of(AnnotationLayer, AnnotationLayer.project_id),
         _count_of(KbDocument, KbDocument.project_id),
@@ -312,7 +343,8 @@ class OwnerInput(BaseModel):
 def set_owner(
     project_id: UUID, body: OwnerInput, request: Request, user: CurrentUser, db: Db
 ):
-    """The user becomes owner (added as a member when not one); the previous owners become editors."""
+    """The user becomes owner (added as a member when not one); the previous owners become editors.
+    The demo project stops being the demo (contracts/p12.md §一.4)."""
     require_admin(user)
     project = db.get(Project, project_id, with_for_update=True)
     if not project:
@@ -320,6 +352,7 @@ def set_owner(
     target = _target(db, body.user_id)
     if target.disabled_at is not None:
         raise ApiError(409, "USER_DISABLED", "该用户已停用，不能设为负责人")
+    demo.stop(db, user, request, project.id, "project_owner")
     owners = db.scalars(
         select(ProjectMember)
         .where(ProjectMember.project_id == project_id, ProjectMember.role == "owner")
@@ -353,15 +386,16 @@ def set_owner(
     )
     db.commit()
     counts = [
-        db.scalar(select(func.count()).select_from(m).where(c == project.id))
-        for m, c in (
-            (ProjectMember, ProjectMember.project_id),
+        db.scalar(select(func.count()).select_from(m).where(c == project.id, *where))
+        for m, c, *where in (
+            MEMBERS,
             (Corpus, Corpus.project_id),
             (AnnotationLayer, AnnotationLayer.project_id),
             (KbDocument, KbDocument.project_id),
         )
     ]
-    return admin_project_view(db, project, *counts)
+    owned = member_role(db, project.id, user.id) == "owner"
+    return admin_project_view(db, project, owned, *counts)
 
 
 def admin_job_view(j, project_name):

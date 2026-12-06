@@ -6,7 +6,7 @@ import re
 import secrets
 import shutil
 import subprocess
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 from typing import Annotated, Literal
@@ -59,6 +59,7 @@ FULL_TIMEOUT = float(os.environ.get("SEARCH_FULL_TIMEOUT") or 300)
 # more anchor hits fail the count; total size of the stored result sets
 MAX_HITS = int(os.environ.get("SEARCH_MAX_HITS") or 2_000_000)
 CACHE_MAX_BYTES = int(os.environ.get("SEARCH_CACHE_MAX_BYTES") or 2 * 1024**3)
+DEMO = "demo"  # count_owner of demo visitor sessions
 
 log = logging.getLogger(__name__)
 
@@ -669,8 +670,9 @@ class SearchCache:
 
     CWB searches (contracts/p7.md §1): the complete hit rows (filtered and sorted) are computed once and
     stored under DATA_DIR/search-cache/<search_id>; pages are slices of it. When the first run exceeds
-    COUNT_TIMEOUT, one background full count per search_id runs (at most WORKERS at a time; one per user and
-    sign-in kind — browser session or agent token — where a new one cancels the previous unfinished count).
+    COUNT_TIMEOUT, one background full count per search_id runs (at most WORKERS at a time; one per owner, where
+    a new one cancels the previous unfinished count: a user and sign-in kind — browser session or agent token —
+    or, for the demo visitor, one login session; demo counts together use at most one worker and queue).
     Until it finishes pages come from a corpus-order prefix (`partial`, the first `cut` rows). More than
     MAX_HITS anchor hits fail the count. Entry state: None (not run) | running | done | failed.
 
@@ -686,8 +688,10 @@ class SearchCache:
         self.entries = OrderedDict()
         self.lock = Lock()
         self.pool = None
-        self.running = {}  # (user id, sign-in kind) → entry whose background count has not finished
+        self.running = {}  # count_owner → entry whose background count has not finished
         self.bytes = 0  # size of the stored result sets
+        self.demo_busy = False  # a demo count is in the pool (queued there or running)
+        self.demo_waiting = deque()  # demo counts waiting for it
 
     @staticmethod
     def root():
@@ -802,7 +806,7 @@ class SearchCache:
                 entry.update(state="failed", message=message)
 
     def start(self, entry, owner, job):
-        """Run job(cancel) → complete rows in the background; owner = (user id, sign-in kind)."""
+        """Run job(cancel) → complete rows in the background; owner = count_owner(user)."""
         with self.lock:
             prev = self.running.get(owner)
             if prev is not None and prev is not entry:
@@ -813,6 +817,13 @@ class SearchCache:
                 self.pool = ThreadPoolExecutor(
                     self.WORKERS, thread_name_prefix="search-count"
                 )
+            if (
+                owner[0] == DEMO
+            ):  # one demo count in the pool at a time; real users keep a worker
+                if self.demo_busy:
+                    self.demo_waiting.append((entry, owner, job))
+                    return
+                self.demo_busy = True
             self.pool.submit(self._run, entry, owner, job)
 
     def _run(self, entry, owner, job):
@@ -836,6 +847,11 @@ class SearchCache:
             with self.lock:
                 if self.running.get(owner) is entry:
                     del self.running[owner]
+                if owner[0] == DEMO:
+                    if self.demo_waiting:
+                        self.pool.submit(self._run, *self.demo_waiting.popleft())
+                    else:
+                        self.demo_busy = False
 
     def counts(self, entry):
         """Counts of an unfinished entry: unknown, or failed with the reason."""
@@ -847,6 +863,14 @@ class SearchCache:
 
 
 searches = SearchCache()
+
+
+def count_owner(user):
+    """Background counts of one owner cancel each other (SearchCache): a user per sign-in kind; each demo
+    visitor session on its own, so visitors do not cancel one another."""
+    if user.is_demo:
+        return (DEMO, getattr(user, "session_hash", None))
+    return (user.id, "token" if token_project(user) else "session")
 
 
 def timeout_message():
@@ -896,9 +920,8 @@ def page_hits(
                 COUNT_TIMEOUT,
             )
         except subprocess.TimeoutExpired:
-            owner = (user.id, "token" if token_project(user) else "session")
             job = full_count(corpus.id, restrict, ast, cqp, layers, req, aligned, entry)
-            searches.start(entry, owner, job)
+            searches.start(entry, count_owner(user), job)
         except cwb.TooManyHits as e:
             searches.fail(entry, too_many_text(e))
         else:

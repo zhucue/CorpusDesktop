@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, exists, func, select
 
-from services.api import audit
+from services.api import audit, demo
 from services.api.access import (
     MANAGE,
     Paging,
@@ -115,7 +115,12 @@ def project_usage(project_id: UUID, user: CurrentUser, db: Db):
         "notes": _count(db, KbDocument, kb, KbDocument.kind == "note"),
         "kb_documents": _count(db, KbDocument, kb, KbDocument.kind != "note"),
         "terms": _count(db, KbTerm, KbTerm.project_id == project_id),
-        "members": _count(db, ProjectMember, ProjectMember.project_id == project_id),
+        "members": _count(
+            db,
+            ProjectMember,
+            ProjectMember.project_id == project_id,
+            demo.not_demo(ProjectMember.user_id),
+        ),
     }
 
 
@@ -123,11 +128,12 @@ def project_usage(project_id: UUID, user: CurrentUser, db: Db):
 def delete_project(project_id: UUID, request: Request, user: CurrentUser, db: Db):
     """Owner only, cookie session only. Soft delete: from now on the project answers 404 (access.project_role)
     and keeps its data and files; owners or admins can restore it for PROJECT_PURGE_DAYS, then the worker
-    purges it (purge_project)."""
+    purges it (purge_project). The demo project stops being the demo (contracts/p12.md §一.4)."""
     human_only(user)
     require_project(db, project_id, user, MANAGE)
     project = db.get(Project, project_id, with_for_update=True)
     project.deleted_at = datetime.now(UTC)
+    demo.stop(db, user, request, project.id, "project_delete")
     # its queued / running jobs stop now; after a restore they can be retried
     active = db.scalars(
         select(Job)
@@ -276,7 +282,7 @@ def list_members(project_id: UUID, user: CurrentUser, db: Db, paging: Paging):
     stmt = (
         select(User, ProjectMember.role)
         .join(ProjectMember, ProjectMember.user_id == User.id)
-        .where(ProjectMember.project_id == project_id)
+        .where(ProjectMember.project_id == project_id, User.is_demo.is_(False))
         .order_by(User.email)
     )
     return paging.run(db, stmt, member_view)
@@ -305,7 +311,9 @@ def put_member(
     human_only(user)
     require_project(db, project_id, user, MANAGE)
     target = db.get(User, user_id)
-    if not target:
+    if (
+        not target or target.is_demo
+    ):  # the demo visitor joins through the demo settings only
         raise not_found("用户")
     member = db.get(ProjectMember, (project_id, user_id))
     if member is None:
@@ -349,7 +357,7 @@ def delete_member(
     human_only(user)
     require_project(db, project_id, user, MANAGE)
     member = db.get(ProjectMember, (project_id, user_id))
-    if member is None:
+    if member is None or db.get(User, user_id).is_demo:
         raise not_found("成员")
     if member.role == "owner":
         _check_last_owner(db, project_id, user_id)

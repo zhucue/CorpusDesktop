@@ -1,3 +1,5 @@
+import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 
@@ -12,9 +14,11 @@ from services.api import (
     audit,
     auth,
     corpora,
+    demo,
     errors,
     evidence,
     feedback,
+    invites,
     jobs,
     kb,
     kb_terms,
@@ -32,6 +36,22 @@ from services.api import (
     vocab,
 )
 from services.api.help import router as help_router
+
+# invite tokens stay out of the access log (contracts/p12.md §7.1); nginx masks its own log the same way
+INVITE_PATH = re.compile(r"^(/(?:invite|api/invites)/)[^/?#]+")
+
+
+class MaskInviteTokens(logging.Filter):
+    """uvicorn.access records carry (client, method, path, http version, status) as args."""
+
+    def filter(self, record):
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            record.args = (*args[:2], INVITE_PATH.sub(r"\1<token>", args[2]), *args[3:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(MaskInviteTokens())
 
 
 @asynccontextmanager
@@ -85,6 +105,8 @@ for module in (
     audit,
     usage,
     feedback,
+    demo,
+    invites,
 ):
     app.include_router(module.router)
 app.include_router(semantic.router)

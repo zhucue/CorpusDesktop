@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import secrets
 import threading
 import time
@@ -28,6 +29,13 @@ DUMMY_HASH = HASHER.hash(secrets.token_urlsafe(16))
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # while must_change_password is set, only these paths answer (contracts/p7.md §五)
 PASSWORD_CHANGE_PATHS = {"/api/auth/me", "/api/auth/password", "/api/auth/logout"}
+# the demo visitor reads; of the other methods only these read-only POSTs answer (contracts/p12.md §一.4)
+DEMO_POSTS = re.compile(
+    r"/api/(search|search/parse|search/span-marks|search/semantic|auth/logout"
+    r"|projects/[0-9a-fA-F-]{36}/(evidence/lookup|kb/search))"
+)
+# ...and of the reads, not the project's export files: snapshots from before deletions or edits (§7.1)
+DEMO_HIDDEN_GETS = re.compile(r"/api/jobs/[^/]+/download")
 
 Db = Annotated[Session, Depends(get_db)]
 
@@ -78,13 +86,22 @@ def _active(request: Request, user: User | None, missing: str) -> User:
         raise ApiError(401, "ACCOUNT_DISABLED", "账号已停用，请联系管理员")
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
         raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "请先修改密码")
+    if user.is_demo and _demo_refused(request.method, request.url.path):
+        raise ApiError(403, "DEMO_READ_ONLY", "示例项目只能浏览和检索")
     return user
+
+
+def _demo_refused(method: str, path: str) -> bool:
+    if method in SAFE_METHODS:
+        return DEMO_HIDDEN_GETS.fullmatch(path) is not None
+    return not (method == "POST" and DEMO_POSTS.fullmatch(path))
 
 
 def current_user(request: Request, db: Db) -> User:
     """Cookie session, or `Authorization: Bearer <agent token>`: the token's user, limited to its project
     (user.token_project_id, enforced in services.api.access). Disabled accounts are rejected; accounts
-    with a temporary password only reach PASSWORD_CHANGE_PATHS."""
+    with a temporary password only reach PASSWORD_CHANGE_PATHS; the demo visitor only reads (_demo_refused).
+    Cookie sessions set user.session_hash (the session's token hash)."""
     if (raw := bearer(request)) is not None:
         entry = db.get(AgentToken, token_hash(raw))
         if not entry or entry.expires_at <= datetime.now(UTC):
@@ -96,7 +113,9 @@ def current_user(request: Request, db: Db) -> User:
     entry = db.get(LoginSession, token_hash(token)) if token else None
     if not entry or entry.expires_at <= datetime.now(UTC):
         raise ApiError(401, "AUTH_REQUIRED", "请先登录")
-    return _active(request, db.get(User, entry.user_id), "请先登录")
+    user = _active(request, db.get(User, entry.user_id), "请先登录")
+    user.session_hash = entry.token_hash
+    return user
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -123,12 +142,41 @@ def _login_failed(db, request, email, reason):
     db.commit()
 
 
+def start_session(db, user, response: Response, days=SESSION_DAYS):
+    """A new login session of `days` and its cookie; the user's expired sessions are dropped. Caller commits."""
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    db.add(
+        LoginSession(
+            token_hash=token_hash(token),
+            user_id=user.id,
+            expires_at=now + timedelta(days=days),
+        )
+    )
+    db.execute(
+        delete(LoginSession).where(
+            LoginSession.user_id == user.id, LoginSession.expires_at <= now
+        )
+    )
+    secure = all(o.startswith("https://") for o in allowed_origins())
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=days * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        path="/",
+    )
+
+
 @router.post("/login")
 def login(body: LoginInput, request: Request, response: Response, db: Db):
     from services.api.audit import record
 
     email = body.email.strip().lower()
-    user = db.scalar(select(User).where(User.email == email))
+    # the demo visitor has no password login (contracts/p12.md §一.4)
+    user = db.scalar(select(User).where(User.email == email, User.is_demo.is_(False)))
     try:
         HASHER.verify(user.password_hash if user else DUMMY_HASH, body.password)
     except (VerificationError, InvalidHashError):
@@ -141,31 +189,8 @@ def login(body: LoginInput, request: Request, response: Response, db: Db):
         raise ApiError(403, "ACCOUNT_DISABLED", "账号已停用，请联系管理员")
     user.last_login_at = datetime.now(UTC)
     record(db, user, "login", "user", user.id, user.email, request=request)
-    token = secrets.token_urlsafe(32)
-    db.add(
-        LoginSession(
-            token_hash=token_hash(token),
-            user_id=user.id,
-            expires_at=datetime.now(UTC) + timedelta(days=SESSION_DAYS),
-        )
-    )
-    db.execute(
-        delete(LoginSession).where(
-            LoginSession.user_id == user.id,
-            LoginSession.expires_at <= datetime.now(UTC),
-        )
-    )
+    start_session(db, user, response)
     db.commit()
-    secure = all(o.startswith("https://") for o in allowed_origins())
-    response.set_cookie(
-        COOKIE,
-        token,
-        max_age=SESSION_DAYS * 86400,
-        httponly=True,
-        samesite="lax",
-        secure=secure,
-        path="/",
-    )
     return me_view(user)
 
 
@@ -183,7 +208,11 @@ def logout(request: Request, db: Db):
 
 
 def me_view(user):
-    return {**user_view(user), "must_change_password": user.must_change_password}
+    return {
+        **user_view(user),
+        "must_change_password": user.must_change_password,
+        "is_demo": user.is_demo,
+    }
 
 
 @router.get("/me")
@@ -255,7 +284,9 @@ def find_user(
     human_only(user)
     require_project(db, project_id, user, MANAGE)
     _rate_limit(user.id)
-    found = db.scalar(select(User).where(User.email == email.strip().lower()))
+    found = db.scalar(
+        select(User).where(User.email == email.strip().lower(), User.is_demo.is_(False))
+    )
     items = (
         [{"id": found.id, "email": found.email, "display_name": found.display_name}]
         if found

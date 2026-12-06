@@ -44,6 +44,12 @@ ACTIONS = (
     "layer_delete",
     "kb_document_delete",
     "job_cancel_admin",
+    # demo project and invite links (contracts/p12.md)
+    "demo.set",
+    "demo.stop",
+    "invite.create",
+    "invite.revoke",
+    "user.register",
 )
 
 

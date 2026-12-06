@@ -72,12 +72,15 @@ def document_view(d):
     }
 
 
+# the names the statistics page shows (apps/web/src/features/stats/methodLabels.ts)
 METHOD_NAMES = {
     "frequency": "频次",
     "ngrams": "n-gram",
     "collocations": "搭配",
     "keywords": "关键词",
     "distribution": "分布",
+    "breakdown": "命中分解",
+    "translations": "译法",
     "text_metrics": "文本指标",
     "vocab_profile": "词汇等级",
     "compare": "对比",

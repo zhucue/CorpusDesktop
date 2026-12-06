@@ -309,8 +309,12 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
   const jobPolls = new Map<string, number>();
   let jobPolled: () => void = () => {};
   const firstJobPoll = new Promise<void>(resolve => { jobPolled = resolve; });
-  /** What /auth/me returns; tests flip must_change_password. */
-  const me: typeof USER & { must_change_password?: boolean } = { ...USER };
+  /** What /auth/me returns; tests flip must_change_password and is_demo. */
+  const me: typeof USER & { must_change_password?: boolean; is_demo?: boolean } = { ...USER };
+  /** What the public GET /demo returns (contracts/p12.md §一.4). */
+  const demo: { open: boolean; project_id: string | null; conversations: { id: string; title: string }[] } = {
+    open: false, project_id: null, conversations: [],
+  };
   const json = (response: ServerResponse, status: number, value: unknown) =>
     response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
   const fail = (response: ServerResponse, status: number, code: string) => json(response, status, { error: { code, message: code } });
@@ -325,6 +329,7 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     const bearerOk = request.headers.authorization === `Bearer ${AGENT_TOKEN}`;
 
     if (path === '/auth/me') return cookieOk ? json(response, 200, me) : fail(response, 401, 'AUTH_REQUIRED');
+    if (path === '/demo') return json(response, 200, demo);
     if (path === '/auth/agent-token' && request.method === 'POST') {
       if (!cookieOk) return fail(response, 401, 'AUTH_REQUIRED');
       if (request.headers.origin !== ORIGIN) return fail(response, 403, 'ORIGIN_REJECTED');
@@ -480,7 +485,7 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     return fail(response, 404, 'NOT_FOUND');
   });
-  return { ...(await listen(server)), requests, firstJobPoll, me };
+  return { ...(await listen(server)), requests, firstJobPoll, me, demo };
 }
 
 // ---------------------------------------------------------------- store + config
