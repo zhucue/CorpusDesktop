@@ -148,7 +148,9 @@ web 只监听 `127.0.0.1:${HTTP_PORT}`，由宿主机反代终止 HTTPS。反代
 
 | 项目 | 要求 |
 | --- | --- |
-| 转发头 | `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`；容器内登录限流按 `X-Forwarded-For` 的最后一个地址区分客户端 |
+| 转发头 | `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`；容器内登录、示例会话与邀请注册的限流按 `X-Forwarded-For` 的最后一个地址区分客户端 |
+| HTTP 版本 | 用 HTTP/1.1 转发到 web；nginx 反代默认 HTTP/1.0，此时容器内不压缩，须写 `proxy_http_version 1.1`（见下方示例） |
+| 访问日志 | 邀请链接的路径中带令牌。容器内日志已把令牌换成占位，宿主反代自己的访问日志不受此影响：nginx 默认记录完整路径，下方示例对 `/invite/` 与 `/api/invites/` 关闭访问日志，其他反代照此处理；Caddy 未配 `log` 时不写访问日志 |
 | `/agent/` | 关闭缓冲，读超时不少于 600 秒（SSE） |
 | 上传 | 请求体上限不小于 500 MB |
 | `.env` | `PUBLIC_ORIGIN=https://corpus.example.edu`；全部 origin 为 https 时登录 cookie 自动加 Secure；修改后 `up -d` |
@@ -171,6 +173,11 @@ server {
     listen 80;
     server_name corpus.example.edu;
     location / { return 301 https://$host$request_uri; }
+    # 邀请链接带令牌，不写访问日志
+    location ~ ^/(invite|api/invites)/ {
+        access_log off;
+        return 301 https://$host$request_uri;
+    }
 }
 
 server {
@@ -183,6 +190,20 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+
+    # 邀请链接带令牌，不写访问日志；其余与 location / 相同
+    location ~ ^/(invite|api/invites)/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
@@ -213,13 +234,17 @@ server {
 | 容器健康检查 | api 请求 `/api/health`（含数据库）；worker、worker-light 检查 `/data/worker-health/<WORKER_ID>` 在 90 秒内更新过（每轮主循环与任务心跳更新），每 30 秒一次，启动宽限 60 秒 | `deploy/compose.yaml` |
 | 真实 IP | 来自 127.0.0.1 与私网段（10/8、172.16/12、192.168/16）的请求取 `X-Forwarded-For` 最后一个地址 | `deploy/nginx.conf` |
 | 接口文档 | `/api/docs`、`/api/openapi.json` 在 nginx 返回 404 | `deploy/nginx.conf` |
-| 安全响应头 | 页面与接口都带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: same-origin`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`（`always`，错误响应也带；`/index.html` 单独重复一遍）；不加 CSP | `deploy/nginx.conf` |
+| 安全响应头 | 页面与接口都带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: same-origin`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`（`always`，错误响应也带；`/index.html`、`/assets/` 单独重复一遍）；不加 CSP | `deploy/nginx.conf` |
+| 压缩 | gzip 5 级，1 KB 以上；类型为 CSS、JavaScript、JSON（含接口返回）、SVG、纯文本、XML。助手的流式回复（SSE）不在压缩类型中，不缓冲、逐条送达 | `deploy/nginx.conf` |
+| 静态资源缓存 | `/assets/`（构建产物，文件名带内容哈希）为 `Cache-Control: public, max-age=31536000, immutable`，文件不存在时 404，不回退到入口页；`/index.html` 为 `no-cache`，重新部署后浏览器即取到新版本 | `deploy/nginx.conf` |
+| 示例会话与注册限流 | `POST /api/demo/session`（进入示例项目）与 `POST /api/invites/<令牌>/register`（凭邀请开通）各一个限流区：每个客户端 IP 每分钟 30 次，可突发 20 次。校园网多人共用出口 IP，不与登录限流共用。超出返回 429 `RATE_LIMITED`（"请求过于频繁，请 1 分钟后再试"） | `deploy/nginx.conf` |
+| 邀请令牌 | nginx 与 api 的访问日志中，`/invite/<令牌>` 与 `/api/invites/<令牌>` 的路径和 Referer 写成 `<令牌>` 占位；邀请页带 `Referrer-Policy: no-referrer`。容器 nginx 只在连不上 api 等上游连接出错时，才会把原始请求行（含令牌）写进错误日志。宿主反代见第五节 | `deploy/nginx.conf`、api |
 | 每日维护 | 见下方“维护任务” | worker-light |
 | 模型用量上限 | `LLM_MONTHLY_TOKENS_PER_USER`、`AGENT_MAX_RUNS_PER_USER`；用量在设置 › 管理 › 用量按用户 / 项目、月份查看 | `deploy/.env` |
 | 账号查找限流 | `GET /api/users`（加成员时按邮箱查找）仅项目负责人，每人每分钟 20 次，超出 429 `RATE_LIMITED`；计数在 api 进程内存，重启清零 | `services/api/auth.py` |
 | 网页导入 | 只连公网地址：每跳解析一次域名并直接连接检查过的 IP（保留 Host 与 SNI），重定向逐跳检查，最多 5 跳，响应 ≤ 10 MB；不走代理变量 | `engine/kb/parse.py` |
 
-nginx 把 `/api/` 反代到 api、`/agent/` 反代到 agent（SSE：关闭缓冲，600 秒超时），`index.html` 不缓存。
+nginx 把 `/api/` 反代到 api、`/agent/` 反代到 agent（SSE：关闭缓冲，600 秒超时），`/assets/` 长缓存，`index.html` 不缓存。
 
 ### 模型请求重试
 
@@ -251,12 +276,15 @@ worker-light 启动时与之后每小时检查 `/data/maintenance/last-run`，�
 | 重置密码 | "重置密码"：显示一次临时密码，该用户全部会话与助手令牌失效 | `create_account.py --email … --reset`（不带 `--password-stdin` 时生成临时密码并打印） |
 | 停用 / 启用 | 停用后登录返回"账号已停用，请联系管理员"，已登录的会话下一次请求失效 | — |
 | 设 / 撤管理员 | 不能停用自己；不能停用或撤销最后一个可用管理员 | `--admin` 只在新建时生效 |
+| 邀请开通 | "邀请链接"卡生成链接（备注、有效期 1 / 7 / 30 天、可用 1–200 次），复制发给同学；同学打开链接自行设置密码开通，不需改密。可查看由该链接开通的名单，或作废 | — |
 
 临时密码登录后必须先修改密码（12–1024 字符），之前其他接口返回 403 `PASSWORD_CHANGE_REQUIRED`。管理员忘记密码时在服务器上执行：
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/compose.yaml exec api python scripts/create_account.py --email admin@example.edu --reset
 ```
+
+示例项目：管理员在设置 › 管理 › 项目中，对本人为负责人的项目点"设为示例"，再在"示例项目"卡勾选演示对话、填写获取账号说明并保存；登录页随即出现"浏览示例项目"，点"停用"后入口消失。
 
 ### 运行状态检查
 
@@ -296,6 +324,15 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 | 迁移 `0013` | 证据表加两个部分唯一索引（命中：项目 + 文档 + 起止码点；统计行：项目 + `stat_id` + `md5(row_key)`）。建索引前合并存量重复：保留最早一条，备注按时间拼接，笔记引用改指保留的一条，删除其余。证据条数不多时秒级；同样先 `up -d api` 等健康后再启动 worker 与 agent |
 | 新依赖 | `opencc-python-reimplemented`（简繁通查，纯 Python，Apache-2.0，含 OpenCC 词典），已写入 `pyproject.toml` / `uv.lock`，`up -d --build` 重建 api 与 worker 镜像即安装，不需联网下载词典 |
 | 网页导入 | 不再读取代理变量；原先靠容器代理出网做网页导入的部署，升级后网页导入会失败，改用文件上传 |
+
+从 P12 之前的版本升级：
+
+| 项 | 内容 |
+| --- | --- |
+| 迁移 `0014` | `users` 加示例访客标记与开通所用的邀请；新表 `invites`、`demo_config`；插入示例访客系统账号（`demo@corpus.invalid`，不能用密码登录，不出现在用户列表）。秒级；同样先 `up -d api` 等健康后再启动 worker 与 agent |
+| nginx | 配置打包在 web 镜像中，`up -d --build` 重建 web 后 gzip、`/assets/` 缓存、新限流区与邀请令牌日志处理生效 |
+| 宿主反代 | nginx 反代在 `location /` 加 `proxy_http_version 1.1` 与 `proxy_set_header Connection ""`，否则容器内不压缩；按第五节示例为 `/invite/`、`/api/invites/` 加关闭访问日志的 location |
+| 示例与邀请 | 升级后示例项目未设置，登录页不显示入口；需要时按第六节"账号管理"设置 |
 
 ## 八 备份与恢复
 
@@ -376,6 +413,9 @@ HTTP_PORT=18088 POSTGRES_PORT=25432 docker compose -f deploy/compose.yaml -p cor
 | 启用 HTTPS 后 403 `ORIGIN_REJECTED` | `PUBLIC_ORIGIN` 仍是 http 地址；改为 `https://域名` 后 `up -d` |
 | 所有人登录都返回 429 | 宿主反代未传 `X-Forwarded-For`，或反代与 web 之间的地址不在 `set_real_ip_from` 范围，所有请求共用一个限流桶；web 日志 `limiting requests` 行的 `client` 应为用户真实 IP |
 | 导入内置语料脚本 403 | `--base` 与 `PUBLIC_ORIGIN` 不一致；生产环境用 `--base https://域名` |
+| 进入示例或凭邀请开通时提示"请求过于频繁" | 同一出口 IP 一分钟内超过 30 次（可突发 20 次），1 分钟后重试；所有人都被限时，按上一行"所有人登录都返回 429"检查 `X-Forwarded-For` |
+| 登录页没有"浏览示例项目" | 示例项目未设置或已停用；示例项目被删除或改派负责人后自动停用，需在设置 › 管理 › 项目重新设置 |
+| 首次加载体积没有变小 | 宿主 nginx 反代用 HTTP/1.0 转发，容器内不压缩；在 `location /` 加 `proxy_http_version 1.1`（第五节） |
 | 助手提示"尚未配置模型" | `.env` 缺 MODEL_*；修改后 `up -d agent worker` |
 | 助手报 MODEL_AUTH_FAILED / RATE_LIMITED / TIMEOUT | 模型服务密钥、限额或网络；agent 日志有细节 |
 | 知识库检索提示向量未就绪 | worker 尚未下载完模型或 `models` 卷不可写；看 worker 日志 |
@@ -401,8 +441,8 @@ HTTP_PORT=18088 POSTGRES_PORT=25432 docker compose -f deploy/compose.yaml -p cor
 | 模型费用 | 在模型服务商侧设消费上限；`.env` 设置 `LLM_MONTHLY_TOKENS_PER_USER`（每人月度模型用量上限，默认不限） |
 | HTTPS | 宿主反代已配证书，http 跳转 https；防火墙只开 80、443 |
 | PUBLIC_ORIGIN | 只含 `https://域名`，没有 http 地址 |
-| 管理员账号 | `create_account.py --admin` 已建，密码已妥善保管；其他用户在设置 › 管理 › 用户中新建 |
+| 管理员账号 | `create_account.py --admin` 已建，密码已妥善保管；其他用户在设置 › 管理 › 用户中新建，或生成邀请链接自助开通 |
 | 模型卷 | worker 日志有 `embedding model … ready`；Stanza 英文与中文依存已下载，计划使用的其他语言（ja、fr、de、es、ru）已预加载 |
 | 备份 cron | 已配置，手动跑过一次 `scripts/backup.sh` 且恢复演练通过；备份复制到另一台机器 |
-| 健康检查 | `https://域名/api/health` 正常；`docker compose ps` 中 api、worker、worker-light 为 healthy；`/agent/health` 不是 `MODEL_NOT_CONFIGURED`；`/api/docs` 返回 404；`curl -I https://域名/` 可见四个安全响应头；设置 › 管理 › 系统显示最近备份时间 |
+| 健康检查 | `https://域名/api/health` 正常；`docker compose ps` 中 api、worker、worker-light 为 healthy；`/agent/health` 不是 `MODEL_NOT_CONFIGURED`；`/api/docs` 返回 404；`curl -I https://域名/` 可见四个安全响应头；`curl -s --compressed -o /dev/null -D - https://域名/assets/<任一 .js 文件>` 可见 `Content-Encoding: gzip` 与 `Cache-Control: public, max-age=31536000, immutable`；设置 › 管理 › 系统显示最近备份时间 |
 | 告警 | `scripts/healthcheck.sh` 手动执行通过，cron 每 5 分钟执行；`ALERT_WEBHOOK_URL` 已设并收到过一次测试告警 |
