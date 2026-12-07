@@ -7,7 +7,6 @@
 .kb-hit .score { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .kb-hit .sbar { display: grid; grid-template-columns: 32px 1fr 44px; gap: 6px; align-items: center; color: var(--text-3); }
 .kb-hit .sbar .num { text-align: right; color: var(--text-2); }
-.kb-hit .pin-btn { opacity: 1; }
 .kb-terms-row { gap: 6px; }
 
 .tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
@@ -43,7 +42,7 @@
 
 .note-title { flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--text); outline: none; border-radius: var(--radius-sm); padding: 0 6px; margin-left: -6px; }
 .note-title:hover, .note-title:focus { background: var(--fill); }
-.md-input { width: 100%; min-height: 420px; resize: vertical; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; font-family: var(--mono); font-size: 13px; line-height: 1.7; color: var(--text); background: var(--surface); }
+.md-input { width: 100%; min-height: 420px; resize: vertical; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; font-family: var(--font); font-size: 14px; line-height: 1.75; color: var(--text); background: var(--surface); }
 .md-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(21, 112, 239, .12); }
 .md-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .md-preview { border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); min-height: 420px; overflow: auto; }

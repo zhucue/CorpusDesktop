@@ -185,8 +185,8 @@ describe("文本指标", () => {
     expect(await screen.findByText("Doc 1", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("1 篇词数 < 100，STTR、MTLD 为空")).toBeTruthy();
     const summary = screen.getByRole("table", { name: "分组汇总" });
-    expect(within(summary).getByText("0.5 ± 0.05")).toBeTruthy();
-    expect(within(summary).getByText("70 ± 4.2")).toBeTruthy();
+    expect(within(summary).getByText("0.50 ± 0.05")).toBeTruthy();
+    expect(within(summary).getByText("70.00 ± 4.20")).toBeTruthy();
     expect(screen.getByText(/STTR 窗口 1,000 词/)).toBeTruthy();
     const tips = Array.from(container.querySelectorAll("th .col-tip")).map((x) => x.textContent);
     expect(tips).toContain("TTR");
@@ -288,6 +288,60 @@ describe("词汇等级", () => {
     expect(screen.getByTestId("q").textContent).toBe('"the"|"be"');
   }, SLOW);
 
+  // A saved result can name a list the project has since deleted.
+  const gone = "04a66280-a60f-43f4-9f00-000000000000";
+  const goneStat = (vocab_list?: object): StatResult => ({
+    ...base,
+    id: "vp9",
+    method: "vocab_profile",
+    params: { scope: { corpus_id: "c1" }, list_id: gone, by: "corpus", ...(vocab_list ? { vocab_list } : {}) },
+    totals: { ...base.totals, levels: ["1", "表外"] },
+    columns: [
+      { key: "level", label: "等级", type: "string" },
+      { key: "tokens", label: "词次", type: "number" },
+    ],
+    rows: [{ key: "1", values: { level: "1", tokens: 700 }, search_query: null, search_scope: { corpus_id: "c1" } }],
+    row_count: 1,
+  });
+  const leaksGone = () => (document.body.textContent ?? "").includes(gone) || document.querySelectorAll(`[title*="${gone.slice(0, 8)}"]`).length > 0;
+  const listField = () => screen.getByText("词表", { selector: "label" }).closest(".ant-form-item") as HTMLElement;
+  /** Opens the 词表 menu; returns its options once the existing lists are in it. */
+  async function openListMenu() {
+    fireEvent.mouseDown(listField().querySelector(".ant-select-selector")!);
+    const first = (await screen.findAllByText("NGSL 1.2（内置） · en", { selector: ".ant-select-item-option-content" }, WAIT)).at(-1)!;
+    return Array.from(first.closest(".ant-select-item-option")!.parentElement!.querySelectorAll(".ant-select-item-option"));
+  }
+
+  it("a deleted list shows its saved name, collapsed and open never its id; 计算 asks for an existing list", async () => {
+    const calls = mockFetch((m, path) => (m === "POST" ? queued : path === "/api/stats/vp9" ? goneStat({ id: gone, name: "旧词表", language: "en", builtin: false }) : defaults(path)));
+    renderAt("/p/p1/stats?stat=vp9");
+    expect(await screen.findByText("旧词表 · en", { selector: ".ant-select-selection-item" }, WAIT)).toBeTruthy();
+    // the menu offers the existing lists only
+    const opts = await openListMenu();
+    expect(opts.map((o) => o.textContent)).toEqual(["NGSL 1.2（内置） · en", "HSK 3.0 · zh"]);
+    expect(opts.map((o) => o.getAttribute("title"))).toEqual(["NGSL 1.2（内置） · en", "HSK 3.0 · zh"]);
+    expect(leaksGone()).toBe(false);
+    fireEvent.keyDown(listField().querySelector("input")!, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /计算/ }));
+    expect(await screen.findByText("词表「旧词表」已删除，请另选词表", {}, WAIT)).toBeTruthy();
+    expect(posted(calls, "/api/stats/vocab_profile")).toBeUndefined();
+    await pick("词表", "NGSL 1.2（内置） · en");
+    fireEvent.click(screen.getByRole("button", { name: /计算/ }));
+    await waitFor(() => expect(posted(calls, "/api/stats/vocab_profile")).toMatchObject({ list_id: "ngsl" }), WAIT);
+  }, SLOW);
+
+  it("an older result without the saved list shows 已删除的词表, never the id", async () => {
+    const calls = mockFetch((m, path) => (m === "POST" ? queued : path === "/api/stats/vp9" ? goneStat() : defaults(path)));
+    renderAt("/p/p1/stats?stat=vp9");
+    expect(await screen.findByText("已删除的词表", { selector: ".ant-select-selection-item" }, WAIT)).toBeTruthy();
+    await openListMenu();
+    expect(leaksGone()).toBe(false);
+    fireEvent.keyDown(listField().querySelector("input")!, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /计算/ }));
+    expect(await screen.findByText("该词表已删除，请另选词表", {}, WAIT)).toBeTruthy();
+    expect(posted(calls, "/api/stats/vocab_profile")).toBeUndefined();
+  }, SLOW);
+
   it("by document: a coverage column per level", async () => {
     const stat: StatResult = {
       ...base,
@@ -307,7 +361,7 @@ describe("词汇等级", () => {
     };
     mockFetch((_m, path) => (path === "/api/stats/vp2" ? stat : defaults(path)));
     renderAt("/p/p1/stats?stat=vp2");
-    expect(await screen.findByText("80.5", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("80.50", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("表外 %")).toBeTruthy();
     expect(screen.getByText(/按每篇/)).toBeTruthy();
   }, SLOW);
@@ -362,12 +416,13 @@ describe("对比", () => {
     renderAt("/p/p1/stats?stat=cmp1");
     const card = await screen.findByLabelText("检验结果", {}, WAIT);
     expect(within(card).getByText("Mann-Whitney U")).toBeTruthy();
-    expect(within(card).getByText("−2.1")).toBeTruthy();
+    expect(within(card).getByText("12.00")).toBeTruthy();
+    expect(within(card).getByText("−2.10")).toBeTruthy();
     expect(within(card).getByText("0.036")).toBeTruthy();
     expect(within(card).getByText("−0.42")).toBeTruthy();
     expect(within(card).getByText("10 / 12 篇")).toBeTruthy();
     expect(within(card).getByText("12.35 ***")).toBeTruthy();
-    expect(within(card).getByText("−0.8")).toBeTruthy();
+    expect(within(card).getByText("−0.80")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "30" }));
     expect(screen.getByTestId("q").textContent).toBe("big");
   }, SLOW);
@@ -403,7 +458,7 @@ describe("对比", () => {
     const table = await screen.findByRole("table", { name: "Spearman" }, WAIT);
     expect(within(table).getByText("0.61")).toBeTruthy();
     expect(within(table).getByText("4.00e-4")).toBeTruthy();
-    expect(within(table).getByText("−0.2")).toBeTruthy();
+    expect(within(table).getByText("−0.20")).toBeTruthy();
     expect(screen.getByText("每百万词 · 按 year")).toBeTruthy();
     // a by row has no single 回到例句; each item's hits open that item narrowed to the value
     expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
@@ -467,7 +522,7 @@ describe("词汇画像", () => {
     mockFetch((_m, path) => (path === "/api/stats/ws1" ? sketch : defaults(path)));
     renderAt("/p/p1/stats?stat=ws1");
     const obj = await screen.findByRole("region", { name: "宾语" }, WAIT);
-    expect(within(obj).getByText("10.5")).toBeTruthy();
+    expect(within(obj).getByText("10.50")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "主语" })).getByText("we")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "with + N" })).getByText("无")).toBeTruthy();
     // no link when the query cannot be expressed
@@ -541,7 +596,7 @@ describe("近义词对比", () => {
     expect(within(common).getByText("house")).toBeTruthy();
     expect(within(colB).getByText("scale")).toBeTruthy();
     expect(within(colB).getByText("number")).toBeTruthy();
-    expect(within(colB).getByText("−5")).toBeTruthy();
+    expect(within(colB).getByText("−5.00")).toBeTruthy();
     expect(sideOf(stat.rows[3])).toBe("b");
   }, SLOW);
 });

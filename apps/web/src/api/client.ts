@@ -152,10 +152,13 @@ export function errorCode(e: unknown): string | null {
   return e instanceof ApiError && e.code !== "http_error" ? e.code : null;
 }
 
-/** The code worth showing next to the message: only when the message itself is not Chinese text. */
+/** The code worth showing next to a message: only when the message itself is not Chinese text (frontend-design.md 错误显示). */
+export function codeBeside(message: string, code: string | null | undefined): string | null {
+  return code && !/[一-鿿]/.test(message) ? code : null;
+}
+
 export function errorCodeHint(e: unknown): string | null {
-  const code = errorCode(e);
-  return code && !/[一-鿿]/.test(errorText(e)) ? code : null;
+  return codeBeside(errorText(e), errorCode(e));
 }
 
 export const MAX_PAGE_SIZE = 200;

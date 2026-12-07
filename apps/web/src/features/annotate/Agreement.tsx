@@ -170,7 +170,7 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
                   <td className="ellipsis" style={{ maxWidth: 200 }} title={p.email}>
                     {name(p.user_id)}
                   </td>
-                  <td className="r num" style={{ width: 120 }}>
+                  <td className="r tnum" style={{ width: 120 }}>
                     已完成 {fmt(p.done)}
                   </td>
                 </tr>

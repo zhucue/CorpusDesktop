@@ -2,9 +2,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Segmented, Switch, Table } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, errorText, type Job, type Page, type User } from "../../api";
+import { api, codeBeside, errorText, type Job, type Page, type User } from "../../api";
 import { Empty, ErrorAlert, JobStateTag, Progress, RelTime, Sparkline, Tip } from "../../components/common";
-import { hasDownload, jobKindLabels, progressText } from "../../components/global/TaskTray";
+import { hasDownload, jobDuration, jobKindLabels, progressText, queueText } from "../../components/global/TaskTray";
 import { Icon, type IconName } from "../../components/Icon";
 import { jobKindIcon, jobStateIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
@@ -72,6 +72,12 @@ function resultText(j: Job): React.ReactNode {
   return null;
 }
 
+/** A failed job's code, shown only beside a message that is not Chinese (an upstream one). */
+function ErrCode({ job }: { job: Job }) {
+  const code = job.error ? codeBeside(job.error.message, job.error.code) : null;
+  return code ? <span className="err-code">{code}</span> : null;
+}
+
 function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: string; projectId: string; manage: (j: Job) => boolean; onAct: (job: Job, a: Act) => void; onClose: () => void; pending: boolean }) {
   const job = useJob(id, 2000);
   const hist = useRef<number[]>([]);
@@ -105,17 +111,18 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
               <div className="grow" />
               <JobStateTag state={j.state} />
             </div>
-            <Progress done={j.progress.done} total={j.progress.total} state={j.state} />
+            {/* a bar only while running: a queued job has no progress yet */}
+            {j.state === "running" && <Progress done={j.progress.done} total={j.progress.total} state={j.state} />}
             <div className="row small muted">
-              <span className="num grow">{progressText(j)}</span>
-              {j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+              <span className="tnum grow">{progressText(j)}</span>
+              {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
             </div>
             {j.error && (
               <div className="alert err">
                 <Icon name="alert" size={14} />
                 <span>
                   {j.error.message}
-                  <span className="err-code">{j.error.code}</span>
+                  <ErrCode job={j} />
                 </span>
               </div>
             )}
@@ -286,7 +293,8 @@ export default function Jobs() {
             <Table<Job>
               className="jobs"
               rowKey="id"
-              scroll={{ x: 1040 }}
+              // fits a 1280 px window without scrolling (table ≈ 990 px); 对象与参数 takes the rest
+              scroll={{ x: 940 }}
               loading={jobs.isPending}
               dataSource={shown}
               locale={{ emptyText: <Empty icon="inbox" text={builtin ? "暂无内置语料任务" : "暂无任务"} /> }}
@@ -299,7 +307,7 @@ export default function Jobs() {
                   <div className="err-line">
                     <Icon name="alert" size={14} />
                     {j.error?.message}
-                    <span className="err-code">{j.error?.code}</span>
+                    <ErrCode job={j} />
                   </div>
                 ),
               }}
@@ -322,7 +330,6 @@ export default function Jobs() {
                 },
                 {
                   title: "对象与参数",
-                  width: 220,
                   ellipsis: { showTitle: false },
                   render: (_, j) =>
                     j.summary ? (
@@ -334,18 +341,36 @@ export default function Jobs() {
                 { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
                 {
                   title: "进度",
-                  width: 230,
-                  render: (_, j) => (
-                    <div className="jprog">
-                      <Progress done={j.progress.done} total={j.progress.total} state={j.state} />
-                      <div className="row">
-                        <span className="num ellipsis">
-                          {j.state === "succeeded" && resultText(j) ? resultText(j) : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j)}
-                        </span>
-                        {j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+                  width: 200,
+                  render: (_, j) => {
+                    // a bar only while running (a queued job has no progress yet); a finished job shows its result and time (状态 already says 已完成)
+                    if (j.state === "succeeded") {
+                      const r = resultText(j);
+                      const d = jobDuration(j);
+                      return (
+                        <div className="jprog">
+                          <div className="row done">
+                            {r && <span className="ellipsis">{r}</span>}
+                            {r && d && <span aria-hidden="true">·</span>}
+                            {d && <span className="tnum">{d}</span>}
+                          </div>
+                        </div>
+                      );
+                    }
+                    // 状态 already says 已取消
+                    if (j.state === "cancelled") return null;
+                    // queued: only the place (状态 says 排队中); the tray keeps its full text
+                    const text = j.state === "queued" ? queueText(j) : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j);
+                    return (
+                      <div className="jprog">
+                        {j.state === "running" && <Progress done={j.progress.done} total={j.progress.total} state={j.state} />}
+                        <div className="row">
+                          <span className="tnum ellipsis">{text}</span>
+                          {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+                        </div>
                       </div>
-                    </div>
-                  ),
+                    );
+                  },
                 },
                 {
                   title: "发起人",
@@ -358,8 +383,12 @@ export default function Jobs() {
                       </Tip>
                     ) : null,
                 },
-                { title: "开始", width: 96, render: (_, j) => <RelTime at={j.created_at} /> },
-                { title: "", width: 128, fixed: "right", render: (_, j) => <Actions job={j} manage={manage(j)} pending={act.isPending} onAct={(a) => act.mutate({ id: j.id, action: a })} /> },
+                // 104: room for a date (2026/10/28) once a job is 30 days old
+                { title: "开始", width: 104, render: (_, j) => <RelTime at={j.created_at} /> },
+                // one action at most (取消 / 重试 / 下载), and only while a row has one; not fixed: a fixed column covered 开始
+                ...(shown.some((j) => hasActions(j, manage(j)))
+                  ? [{ title: "", width: 92, render: (_: unknown, j: Job) => <Actions job={j} manage={manage(j)} pending={act.isPending} onAct={(a) => act.mutate({ id: j.id, action: a })} /> }]
+                  : []),
               ]}
             />
           </section>

@@ -63,6 +63,10 @@
 .act.two { grid-template-columns: 1fr 1fr; }
 .act .btn { flex-direction: column; height: 58px; gap: 2px; font-size: 13px; }
 .act .btn .kbd { font-size: 10px; }
+/* 抽样编码: 确认 / 拒绝 grow, 上一条 / 下一条 keep the 30 px row button form */
+.act.sample { display: flex; align-items: center; }
+.act.sample > .btn:not(.s) { flex: 1 1 0; min-width: 0; }
+.act.sample > .btn.s { flex-direction: row; height: 30px; gap: 6px; }
 .btn.ok { color: var(--success); }
 .remain { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
 .remain .num { font-size: 18px; font-weight: 600; }

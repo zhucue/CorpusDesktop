@@ -226,7 +226,7 @@ export function InviteCard() {
     <section className="card" aria-label="邀请链接">
       <div className="card-head">
         <h2>邀请链接</h2>
-        {list.data && <span className="small muted num">{fmt(list.data.valid_count)} 条有效</span>}
+        {list.data && <span className="small muted num">{fmt(list.data.valid_count)} <span className="unit">条有效</span></span>}
         <div className="grow" />
         <Segmented
           size="small"

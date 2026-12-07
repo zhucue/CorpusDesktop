@@ -173,7 +173,7 @@ function DemoConfig({ demo }: { demo: AdminDemo & { project: NonNullable<AdminDe
       <section className="demo-convs" aria-label="演示对话">
         <div className="row between">
           <h3>演示对话</h3>
-          <span className="small muted num">
+          <span className="small muted tnum">
             已选 {chosen.length} / {MAX_CONVERSATIONS}
           </span>
         </div>
@@ -190,7 +190,7 @@ function DemoConfig({ demo }: { demo: AdminDemo & { project: NonNullable<AdminDe
                 <label key={s.id} className="demo-conv">
                   <Checkbox checked={on} disabled={!on && chosen.length >= MAX_CONVERSATIONS} onChange={(e) => toggle(s.id, e.target.checked)} />
                   <span className="grow ellipsis">{s.title || "新对话"}</span>
-                  <span className="small muted num">
+                  <span className="small muted tnum">
                     {fmt(s.message_count)} 条消息 · {fmtRelative(s.updated_at)}
                   </span>
                 </label>
@@ -266,7 +266,7 @@ export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<type
                 <b className="ellipsis">{p.name}</b>
                 <span className="mono small muted">{p.owner_email}</span>
               </span>
-              <span className="small muted num">
+              <span className="small muted tnum">
                 {fmt(p.corpora)} 个语料库 · {fmt(p.layers)} 个标注层 · {fmt(p.documents)} 篇文献与笔记 · {fmt(p.members)} 名成员 ·{" "}
                 {fmt(p.queries)} 条保存的检索
               </span>

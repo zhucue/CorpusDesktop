@@ -37,8 +37,6 @@
 .demo-config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .demo-config h3, .demo-config .h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .demo-convs, .demo-hint-edit { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-/* the character count hangs one line below the box (antd): keep that line clear of 保存 */
-.demo-hint-edit .ant-input-textarea-show-count { margin-bottom: 1.5715em; }
 .demo-conv-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .demo-conv { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
 .demo-conv + .demo-conv { border-top: 1px solid var(--line-soft); }

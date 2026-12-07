@@ -468,7 +468,7 @@ export default function Workspace({
                   </button>
                 </Tip>
               </DemoGuard>
-              <Popconfirm title="本句回到预标值？" okText="重置" cancelText="取消" onConfirm={() => s && resetSentence(s)} disabled={!canAnnotate}>
+              <Popconfirm title="本句回到预标值？" okText="重置" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => s && resetSentence(s)} disabled={!canAnnotate}>
                 <button className="btn xs ghost" type="button" disabled={!canAnnotate}>
                   重置
                 </button>
@@ -480,7 +480,7 @@ export default function Workspace({
           <span className="small muted">选择一个词</span>
         )}
       </section>
-      <LabelPanel ref={searchRef} set={set} current={cur?.status === "rejected" ? null : (cur?.label ?? null)} disabled={!canAnnotate || !cur} colorPos={layer.kind === "pos" && posColor} onPick={pick} />
+      <LabelPanel ref={searchRef} set={set} current={cur?.status === "rejected" ? null : (cur?.label ?? null)} disabled={!canAnnotate || !cur} colors={layer.kind === "pos" ? (posColor ? "pos" : "none") : "set"} onPick={pick} />
       <section className="card card-pad" aria-label="快捷键">
         <div className="row" style={{ marginBottom: 10 }}>
           <Icon name="keyboard" size={14} className="muted" />

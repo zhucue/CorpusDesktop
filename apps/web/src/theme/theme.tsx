@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react";
 
 export type ThemeMode = "light" | "dark";
 
@@ -27,7 +27,8 @@ const Ctx = createContext<{ mode: ThemeMode; toggle: () => void }>({ mode: "ligh
 export function ThemeProvider({ children }: { children: (mode: ThemeMode) => React.ReactNode }) {
   const [mode, setMode] = useState<ThemeMode>(initialTheme);
 
-  useEffect(() => {
+  // Layout effect: data-theme is on <html> before any child's passive effect runs, so charts read the new tokens.
+  useLayoutEffect(() => {
     document.documentElement.setAttribute("data-theme", mode);
   }, [mode]);
 
@@ -42,16 +43,15 @@ export function ThemeProvider({ children }: { children: (mode: ThemeMode) => Rea
   }, []);
 
   const toggle = useCallback(() => {
-    setMode((m) => {
-      const next = m === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem(KEY, next);
-      } catch {
-        /* storage unavailable */
-      }
-      return next;
-    });
-  }, []);
+    const next: ThemeMode = mode === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem(KEY, next);
+    } catch {
+      /* storage unavailable */
+    }
+    setMode(next);
+  }, [mode]);
 
   return <Ctx.Provider value={{ mode, toggle }}>{children(mode)}</Ctx.Provider>;
 }

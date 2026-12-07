@@ -376,7 +376,7 @@ export function EvidenceBasket({ projectId, open, onToggle }: { projectId: strin
         <div className="dp-head">
           <Icon name="basket" size={14} />
           <b className="grow">证据篮</b>
-          <span className="small muted num">{ev.total > n ? `显示 ${n} / 共 ${ev.total}` : `${n} 条`}</span>
+          <span className="small muted tnum">{ev.total > n ? `显示 ${n} / 共 ${ev.total}` : `${n} 条`}</span>
         </div>
         <div className="dp-body">
           {ev.error ? (
@@ -488,7 +488,8 @@ function ClearButton({ disabled, onConfirm, projectId }: { disabled: boolean; on
   const [armed, setArmed] = useState(false);
   return (
     <button
-      className="btn xs ghost danger"
+      // armed (second click clears): stays red whatever the hover or focus
+      className={`btn xs ghost danger ${armed ? "armed" : ""}`}
       type="button"
       disabled={disabled}
       onBlur={() => setArmed(false)}

@@ -55,7 +55,7 @@ export default function Subcorpora({
     <section className="card" aria-label="子库">
       <div className="card-head">
         <h2 className="grow">子库</h2>
-        <span className="small muted num">{items.length} 个</span>
+        <span className="small muted num">{items.length} <span className="unit">个</span></span>
       </div>
       <ErrorAlert error={list.error} style={{ margin: 16 }} />
       {list.isSuccess && items.length === 0 && (
@@ -91,14 +91,14 @@ export default function Subcorpora({
                   </button>
                 </Tip>
                 {editable && (
-                  <Popconfirm title={`删除子库「${s.name}」？`} okText="删除" cancelText="取消" onConfirm={() => remove.mutate(s.id)}>
+                  <Popconfirm title={`删除子库「${s.name}」？`} okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => remove.mutate(s.id)}>
                     <button className="btn ghost icon danger" type="button" aria-label="删除">
                       <Icon name="trash" size={14} />
                     </button>
                   </Popconfirm>
                 )}
               </div>
-              <span className="small muted num">
+              <span className="small muted tnum">
                 {names.get(s.corpus_id) ?? s.corpus_id} · {fmt(s.stats.documents)} 篇 · {fmt(s.stats.sentences)} 句 · {fmt(s.stats.tokens)} 词
               </span>
               <code className="q">{Object.keys(s.filter).length ? filterText(s.filter) : "全部文档"}</code>

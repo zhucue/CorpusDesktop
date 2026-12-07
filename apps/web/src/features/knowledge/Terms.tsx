@@ -104,7 +104,7 @@ export function TermDrawer({
       extra={
         term &&
         editable && (
-          <Popconfirm title="删除这条术语？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
+          <Popconfirm title="删除这条术语？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
             <button className="btn s danger" type="button">
               <Icon name="trash" size={14} />
               删除

@@ -375,7 +375,7 @@ export function JobStatusCard(p: JobStatusProps) {
       <div className="ou-body col" style={{ gap: 6 }}>
         <Progress done={progress.done} total={progress.total} state={state} />
         <div className="row small muted">
-          <span className="num grow">{progress.total ? `${fmt(progress.done)} / ${fmt(progress.total)}` : `已处理 ${fmt(progress.done)}`}</span>
+          <span className="tnum grow">{progress.total ? `${fmt(progress.done)} / ${fmt(progress.total)}` : `已处理 ${fmt(progress.done)}`}</span>
           <span>{live.data?.error?.message ?? progress.message}</span>
         </div>
       </div>

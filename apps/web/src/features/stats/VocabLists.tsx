@@ -25,7 +25,7 @@ export function useVocabLists(projectId: string) {
   });
 }
 
-export function vocabListLabel(l: VocabList): string {
+export function vocabListLabel(l: Pick<VocabList, "name" | "project_id" | "language">): string {
   return `${l.name}${l.project_id === null ? "（内置）" : ""} · ${l.language}`;
 }
 
@@ -98,7 +98,7 @@ export function VocabListsDialog({ open, onClose, projectId, editable }: { open:
                   </td>
                   <td className="r">
                     {editable && l.project_id !== null && (
-                      <Popconfirm title={`删除词表“${l.name}”？`} okText="删除" cancelText="取消" onConfirm={() => del.mutate(l.id)}>
+                      <Popconfirm title={`删除词表“${l.name}”？`} okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate(l.id)}>
                         <button className="btn ghost icon danger" type="button" aria-label={`删除 ${l.name}`}>
                           <Icon name="trash" size={14} />
                         </button>

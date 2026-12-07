@@ -4,7 +4,7 @@ import { Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
-import { COLUMN_TIPS, num, rowLabel, SIGNED_COLUMNS } from "./columns";
+import { COLUMN_TIPS, fmtStat, num, rowLabel } from "./columns";
 import { methodLabels } from "./methodLabels";
 
 
@@ -53,11 +53,7 @@ const SMOOTHED_COLUMNS = new Set(["pct_diff", "odds_ratio"]);
 
 function Cell({ col, value }: { col: StatColumn; value: unknown }) {
   if (value == null || value === "") return <span className="muted">—</span>;
-  if (col.type === "number") {
-    const n = num(value);
-    if (SIGNED_COLUMNS.has(col.key) && n != null) return <>{(n < 0 ? "−" : "") + fmtValue(Math.abs(n))}</>;
-    return <>{fmtValue(n ?? value)}</>;
-  }
+  if (col.type === "number") return <>{fmtStat(col.key, value)}</>;
   return <>{String(value)}</>;
 }
 

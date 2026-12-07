@@ -4,11 +4,17 @@ import { Tip } from "../../components/common";
 import { posCat } from "../../lib/pos";
 import { keyHint } from "./model";
 
+/**
+ * Swatch colours: "pos" the POS palette by tag; "set" the label's own colour, else the 8-colour palette by position
+ * in the set (as span highlights, labelColor); "none" grey (POS colouring switched off).
+ */
+export type LabelColors = "pos" | "set" | "none";
+
 /** Labels of the layer's label set; 1–9 then letters pick a label, the search box filters (Enter picks the first match). */
 export const LabelPanel = forwardRef<
   HTMLInputElement,
-  { set: LabelSet | undefined; current: string | null; disabled: boolean; colorPos: boolean; onPick: (label: LabelDef) => void }
->(function LabelPanel({ set, current, disabled, colorPos, onPick }, ref) {
+  { set: LabelSet | undefined; current: string | null; disabled: boolean; colors: LabelColors; onPick: (label: LabelDef) => void }
+>(function LabelPanel({ set, current, disabled, colors, onPick }, ref) {
   const [q, setQ] = useState("");
   const labels = set?.labels ?? [];
   const needle = q.trim().toLowerCase();
@@ -55,7 +61,7 @@ export const LabelPanel = forwardRef<
               role="option"
               aria-selected={on}
               disabled={disabled}
-              data-c={colorPos ? posCat(l.name) : undefined}
+              data-c={colors === "pos" ? posCat(l.name) : colors === "set" && !l.color ? (i % 8) + 1 : undefined}
               tabIndex={-1}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(l)}

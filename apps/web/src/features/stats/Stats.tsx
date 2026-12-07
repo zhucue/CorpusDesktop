@@ -695,12 +695,12 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
             </span>
             <div className="grow col" style={{ gap: 2 }}>
               <span className="li-title ellipsis">{summary(s)}</span>
-              <span className="small muted num">
+              <span className="small muted tnum">
                 {s.scope.name} · {fmt(s.row_count)} 项 · {fmtShortTime(s.created_at)}
               </span>
             </div>
             {!isDemo && (
-              <Popconfirm title="删除这条结果？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
+              <Popconfirm title="删除这条结果？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate(s.id)}>
                 <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
                   <Icon name="trash" size={14} />
                 </button>

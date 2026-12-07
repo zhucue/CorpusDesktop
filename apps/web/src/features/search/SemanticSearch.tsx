@@ -108,7 +108,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
           <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
             <div className="card-head kwic-head">
               <h2 className="sec-title">相似句</h2>
-              {result.data && <span className="small muted num">{fmt(result.data.items.length)} 句 · 按相似度排序</span>}
+              {result.data && <span className="small muted tnum">{fmt(result.data.items.length)} 句 · 按相似度排序</span>}
               {result.data?.status === "stale" && <span className="tag t-warn">语义索引已过期</span>}
             </div>
             <ErrorAlert error={result.error} style={{ margin: 16 }} />

@@ -350,7 +350,7 @@ export default function UploadDialog({
         {progress && (
           <div className="upload-progress" role="status">
             <Progress percent={percent} size="small" status="active" />
-            <span className="num">{percent < 100 ? `已上传 ${mb(progress.loaded)} / ${mb(progress.total)} MB` : "上传完成，正在创建导入任务"}</span>
+            <span className="tnum">{percent < 100 ? `已上传 ${mb(progress.loaded)} / ${mb(progress.total)} MB` : "上传完成，正在创建导入任务"}</span>
           </div>
         )}
         {!isAbort(upload.error) && <ErrorAlert error={upload.error} />}

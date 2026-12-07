@@ -134,9 +134,10 @@ export default function Users() {
     onError: (e) => message.error(errorText(e)),
   });
 
-  const confirm = (title: string, ok: string, run: () => void, danger = true) => (
+  /** rowDanger: the row button turns red on hover; the dialog's confirm button follows `danger`. */
+  const confirm = (title: string, ok: string, run: () => void, danger = true, rowDanger = danger) => (
     <Popconfirm title={title} okText={ok} cancelText="取消" okButtonProps={{ danger }} onConfirm={run}>
-      <button className={`btn xs ghost ${danger ? "danger" : ""}`} type="button">
+      <button className={`btn xs ghost ${rowDanger ? "danger" : ""}`} type="button">
         {ok}
       </button>
     </Popconfirm>
@@ -148,7 +149,7 @@ export default function Users() {
       <section className="card" aria-label="用户">
         <div className="card-head">
           <h2 className="grow">用户</h2>
-          <span className="small muted num">{fmt(users.data?.total ?? 0)} 人</span>
+          <span className="small muted num">{fmt(users.data?.total ?? 0)} <span className="unit">人</span></span>
           <Input
             allowClear
             size="small"
@@ -207,7 +208,7 @@ export default function Users() {
                 if (u.id === me.data?.id) return null;
                 return (
                   <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
-                    {confirm(`重置 ${u.email} 的密码？其登录会话将失效。`, "重置密码", () => reset.mutate(u))}
+                    {confirm(`重置 ${u.email} 的密码？其登录会话将失效。`, "重置密码", () => reset.mutate(u), true, false)}
                     {u.is_admin
                       ? confirm(`取消 ${u.email} 的管理员？`, "取消管理员", () => act.mutate({ user: u, action: "unadmin" }))
                       : confirm(`将 ${u.email} 设为管理员？`, "设为管理员", () => act.mutate({ user: u, action: "admin" }), false)}

@@ -1199,7 +1199,7 @@ export default function Search() {
                     />
                   </Tip>
                   <span>词性</span>
-                  <button className="btn ghost icon" type="button" aria-label="词性图例" aria-expanded={legend} onClick={() => setLegend((l) => !l)}>
+                  <button className="btn ghost icon s" type="button" aria-label="词性图例" aria-expanded={legend} onClick={() => setLegend((l) => !l)}>
                     <Icon name="palette" size={14} />
                   </button>
                   {legend && (
@@ -1348,7 +1348,7 @@ export default function Search() {
               {result && result.items.length > 0 && (
                 <div className="card-foot" style={{ marginTop: "auto" }}>
                   <span className="num">
-                    {fmt(from)}–{fmt(from + result.items.length - 1)} / {total != null ? fmt(total) : counts?.failed ? "未完成" : "计算中"}
+                    {fmt(from)}–{fmt(from + result.items.length - 1)} / {total != null ? fmt(total) : <span className="unit">{counts?.failed ? "未完成" : "计算中"}</span>}
                   </span>
                   <div className="grow" />
                   <Pager page={result.page} pages={pages} onChange={changePage} />

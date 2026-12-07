@@ -550,7 +550,7 @@ function SpanEditor({
         set={panelSet}
         current={selSpan && selSpan.status !== "rejected" ? selSpan.label : selRel && selRel.status !== "rejected" ? selRel.label : null}
         disabled={!canAnnotate || !(selSpan || selRel || pending || draft?.to)}
-        colorPos={false}
+        colors="set"
         onPick={pick}
       />
       <section className="card card-pad" aria-label="快捷键">
@@ -758,7 +758,7 @@ function SpanCard({
           )}
           {isHumanSource(span.source) && (
             <Popconfirm title="删除这个片段？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={onDelete}>
-              <button className="btn s ghost" type="button">
+              <button className="btn s ghost danger" type="button">
                 <Icon name="trash" size={14} />
                 删除
               </button>
@@ -1125,7 +1125,8 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 <mark>{cur.span.text}</mark>
               )}
             </p>
-            <div className="act">
+            {/* one row: 确认 / 拒绝 share the width, 上一条 / 下一条 stay compact on the right */}
+            <div className="act sample">
               <DemoGuard action="annotate">
                 <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={confirm}>
                   <Icon name="check" size={14} />
@@ -1138,7 +1139,6 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                   拒绝<span className="kbd">X</span>
                 </button>
               </DemoGuard>
-              <div className="grow" />
               <button className="btn s ghost" type="button" onClick={() => move(-1)}>
                 上一条<span className="kbd">K</span>
               </button>
@@ -1173,7 +1173,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
           set={set}
           current={cur && cur.span.status !== "rejected" && cur.span.label ? cur.span.label : null}
           disabled={!canAnnotate || !cur}
-          colorPos={false}
+          colors="set"
           onPick={(l) => pick(labelValue(l))}
         />
       </aside>

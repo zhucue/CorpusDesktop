@@ -284,7 +284,7 @@ export default function Onboarding() {
                 {builtin.slice(0, 2).map((c) => (
                   <button key={c.id} className="opt" type="button" role="radio" aria-checked={source === c.id} onClick={() => setSource(c.id)}>
                     <b>{c.name}</b>
-                    <span className="small muted num">
+                    <span className="small muted tnum">
                       {fmt(c.stats.sentences)} 句 · {c.language}
                       {c.parallel ? " · 对齐" : ""}
                     </span>
@@ -332,7 +332,7 @@ export default function Onboarding() {
                       <StageRow label="建索引" job={indexJob} done={ready} onRetry={(j) => retry.mutate(j)} />
                     </>
                   ) : (
-                    <div className="small muted num">
+                    <div className="small muted tnum">
                       {fmt(corpus.data.stats.documents)} 篇 · {fmt(corpus.data.stats.sentences)} 句 · {fmt(corpus.data.stats.tokens)} 词{indexedText(corpus.data)}
                     </div>
                   )}
@@ -497,7 +497,7 @@ function StageRow({ label, job, done, onRetry }: { label: string; job: Job | nul
     <div className="stage-row">
       <span>{label}</span>
       {job ? <Progress done={job.progress.done} total={total} state={job.state} /> : <Progress done={done ? 1 : 0} total={1} state={done ? "succeeded" : "queued"} />}
-      <span className="num">
+      <span className="tnum">
         {job
           ? job.state === "failed"
             ? "失败"

@@ -148,7 +148,7 @@ function Documents({ corpusId, editable }: { corpusId: string; editable: boolean
           style={{ width: 220 }}
         />
         <div className="grow" />
-        <span className="small muted num">{fmt(docs.data?.total ?? 0)} 篇</span>
+        <span className="small muted num">{fmt(docs.data?.total ?? 0)} <span className="unit">篇</span></span>
       </div>
       <ErrorAlert error={docs.error} style={{ marginBottom: 12 }} />
       <Table<Doc>
@@ -252,7 +252,7 @@ function DocumentView({ doc }: { doc: Doc }) {
           </ol>
           {total > SENTENCE_PAGE && (
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
-              <span className="small muted num">
+              <span className="small muted tnum">
                 第 {fmt((page - 1) * SENTENCE_PAGE + 1)}–{fmt(Math.min(page * SENTENCE_PAGE, total))} 句，共 {fmt(total)} 句
               </span>
               <button className="btn xs" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>

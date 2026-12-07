@@ -274,7 +274,7 @@ export function DocTable({ docs, onOpen, loading, error }: { docs: KbDocument[];
       <div className="card-head">
         <h2>文献</h2>
         <div className="grow" />
-        <span className="small muted num">{fmt(literature.length)} 篇</span>
+        <span className="small muted num">{fmt(literature.length)} <span className="unit">篇</span></span>
       </div>
       <ErrorAlert error={error} style={{ margin: 16 }} />
       {loading ? (
@@ -551,7 +551,7 @@ export function DocDrawer({
                 重新导入
               </button>
             )}
-            <Popconfirm title="删除这篇文档及其片段？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
+            <Popconfirm title="删除这篇文档及其片段？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
               <button className="btn s danger" type="button">
                 <Icon name="trash" size={14} />
                 删除

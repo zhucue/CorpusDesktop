@@ -132,7 +132,7 @@ function LayerItem({
       )}
       {canManage && (
         <Popconfirm title={`删除标注层「${layer.name}」？`} description="该层的全部标注一并删除。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={onDelete}>
-          <button className="btn ghost icon xs layer-del" type="button" aria-label={`删除 ${layer.name}`}>
+          <button className="btn ghost icon xs danger layer-del" type="button" aria-label={`删除 ${layer.name}`}>
             <Icon name="trash" size={14} />
           </button>
         </Popconfirm>

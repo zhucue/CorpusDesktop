@@ -239,7 +239,7 @@ function ProjectAudit({ projectId }: { projectId: string }) {
     <section className="card span-2" aria-label="项目审计">
       <div className="card-head">
         <h2 className="grow">审计</h2>
-        <span className="small muted num">{fmt(audit.data?.total ?? 0)} 条</span>
+        <span className="small muted num">{fmt(audit.data?.total ?? 0)} <span className="unit">条</span></span>
       </div>
       <ErrorAlert error={audit.error} style={{ margin: 16 }} />
       <AuditTable items={audit.data?.items} total={audit.data?.total ?? 0} page={page} pageSize={AUDIT_PAGE} loading={audit.isPending} onPage={setPage} />
@@ -296,7 +296,7 @@ function ProjectSettings() {
       <section className="card">
         <div className="card-head">
           <h2 className="grow">成员</h2>
-          <span className="small muted num">{members.data?.total ?? 0} 人</span>
+          <span className="small muted num">{members.data?.total ?? 0} <span className="unit">人</span></span>
         </div>
         {isOwner && (
           <div className="add-member">
@@ -350,7 +350,7 @@ function ProjectSettings() {
               render: (_, m) =>
                 isOwner &&
                 m.user_id !== me.data?.id && (
-                  <Popconfirm title={`移除 ${m.email}？`} okText="移除" cancelText="取消" onConfirm={() => remove.mutate(m.user_id)}>
+                  <Popconfirm title={`移除 ${m.email}？`} okText="移除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => remove.mutate(m.user_id)}>
                     <button className="btn xs ghost danger" type="button">
                       移除
                     </button>

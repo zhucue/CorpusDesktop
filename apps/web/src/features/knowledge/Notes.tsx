@@ -286,7 +286,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
             </button>
           </DemoGuard>
           {editable && (
-            <Popconfirm title="删除这篇笔记？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
+            <Popconfirm title="删除这篇笔记？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
               <button className="btn s ghost danger" type="button" aria-label="删除笔记">
                 <Icon name="trash" size={14} />
               </button>

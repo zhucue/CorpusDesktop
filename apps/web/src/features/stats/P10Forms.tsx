@@ -85,6 +85,19 @@ export function P10MethodForm({
   const fields = useFields(method === "text_metrics" || method === "vocab_profile" || isCompare ? corpus?.id : undefined);
   const fieldOptions = (fields.data ?? []).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const lists = useVocabLists(projectId);
+  // A saved result can name a list the project no longer has. Its id never shows: the field shows the name the result
+  // saved (else 已删除的词表), the menu offers only existing lists, and 计算 asks for one of them.
+  const saved = (initial?.params as { vocab_list?: { id?: string; name?: string; language?: string; builtin?: boolean } } | undefined)?.vocab_list;
+  const savedLabel = (id: unknown) =>
+    saved && saved.id === id && saved.name ? vocabListLabel({ name: saved.name, language: saved.language ?? "", project_id: saved.builtin ? null : projectId }) : null;
+  const listLabel = ({ label, value }: { label: React.ReactNode; value: unknown }) => label ?? savedLabel(value) ?? (lists.data ? "已删除的词表" : "");
+  const listExists = {
+    validator: (_: unknown, id?: string) =>
+      // while the lists load there is nothing to check against; the server refuses a deleted list
+      !id || !lists.data || lists.data.some((l) => l.id === id)
+        ? Promise.resolve()
+        : Promise.reject(new Error(saved && saved.id === id && saved.name ? `词表「${saved.name}」已删除，请另选词表` : "该词表已删除，请另选词表")),
+  };
   const layers = useLayers(projectId);
   const sketch = method === "word_sketch" || method === "sketch_diff";
   const depLayers = (layers.data ?? []).filter((l) => l.kind === "dep" && l.status === "ready" && (!corpus || l.corpus_id === corpus.id));
@@ -168,11 +181,12 @@ export function P10MethodForm({
         )}
         {method === "vocab_profile" && (
           <>
-            <Form.Item name="list_id" label="词表" rules={[{ required: true, message: "请选择词表" }]}>
-              <Select style={{ width: 220 }} loading={lists.isFetching} options={(lists.data ?? []).map((l) => ({ value: l.id, label: vocabListLabel(l) }))} />
+            <Form.Item name="list_id" label="词表" rules={[{ required: true, message: "请选择词表" }, listExists]}>
+              <Select style={{ width: 220 }} loading={lists.isFetching} options={(lists.data ?? []).map((l) => ({ value: l.id, label: vocabListLabel(l) }))} labelRender={listLabel} />
             </Form.Item>
             <Form.Item label=" ">
-              <button className="btn s" type="button" onClick={() => setVocabOpen(true)}>
+              {/* full height: it sits in a row of 36 px form fields */}
+              <button className="btn" type="button" onClick={() => setVocabOpen(true)}>
                 <Icon name="layers" size={14} />
                 管理词表
               </button>

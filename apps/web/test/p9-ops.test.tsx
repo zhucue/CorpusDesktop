@@ -183,7 +183,9 @@ describe("settings · 管理", () => {
     expect(screen.getByText("x@y.edu")).toBeTruthy();
     expect(screen.getByText("10.0.0.8")).toBeTruthy();
     await waitFor(() => expect(screen.getAllByText("译介研究").length).toBeGreaterThan(0));
+    // the date is an AntD DatePicker: typed text applies on Enter
     fireEvent.change(screen.getByLabelText("起始日期"), { target: { value: "2026-11-01" } });
+    fireEvent.keyDown(screen.getByLabelText("起始日期"), { key: "Enter" });
     fireEvent.change(screen.getByLabelText("操作人"), { target: { value: "li@x.edu" } });
     await waitFor(() => expect(calls.some((c) => c.path === "/api/admin/audit" && c.query.from === "2026-11-01" && c.query.actor === "li@x.edu")).toBe(true));
   });

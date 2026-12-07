@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Input, Modal, Popconfirm, Segmented, Select, Spin, Table } from "antd";
+import { App, DatePicker, Input, Modal, Popconfirm, Segmented, Select, Spin, Table } from "antd";
 import { useDeferredValue, useState } from "react";
 import {
   MAX_PAGE_SIZE,
@@ -133,7 +133,7 @@ export function AdminProjects() {
       <section className="card" aria-label="全部项目">
         <div className="card-head">
           <h2 className="grow">项目</h2>
-          <span className="small muted num">{fmt(projects.data?.total ?? 0)} 个</span>
+          <span className="small muted num">{fmt(projects.data?.total ?? 0)} <span className="unit">个</span></span>
           <Segmented
             size="small"
             value={deleted ? "deleted" : "live"}
@@ -174,10 +174,10 @@ export function AdminProjects() {
               ),
             },
             { title: "负责人", width: 200, render: (_, p) => p.owner?.email ?? <span className="muted">—</span> },
-            { title: "成员", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.members)}</span> },
-            { title: "语料库", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
-            { title: "标注层", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
-            { title: "文献", width: 64, align: "right", render: (_, p) => <span className="num">{fmt(p.kb_documents)}</span> },
+            { title: "成员", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.members)}</span> },
+            { title: "语料库", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
+            { title: "标注层", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
+            { title: "文献", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.kb_documents)}</span> },
             { title: "占用", width: 90, align: "right", render: (_, p) => <span className="num">{fmtBytes(p.disk_bytes)}</span> },
             deleted
               ? { title: "删除于", width: 110, render: (_, p) => <RelTime at={p.deleted_at} /> }
@@ -252,7 +252,7 @@ export function AdminJobs() {
     <section className="card" aria-label="全部任务">
       <div className="card-head">
         <h2 className="grow">任务</h2>
-        <span className="small muted num">{fmt(total)} 个</span>
+        <span className="small muted num">{fmt(total)} <span className="unit">个</span></span>
         <Select
           size="small"
           aria-label="状态"
@@ -283,20 +283,22 @@ export function AdminJobs() {
         dataSource={jobs.data?.items}
         pagination={total > PAGE_SIZE ? { current: page, pageSize: PAGE_SIZE, total, showSizeChanger: false, onChange: setPage } : false}
         locale={{ emptyText: "暂无任务" }}
-        scroll={{ x: 900 }}
+        // fixed layout (ellipsis columns): 对象 takes the rest, at least 264 px
+        scroll={{ x: 1140 }}
         columns={[
-          { title: "类型", width: 90, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
-          { title: "对象", render: (_, j) => <span className="ellipsis">{j.summary ?? ""}</span> },
+          { title: "类型", width: 104, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
+          { title: "对象", ellipsis: true, render: (_, j) => j.summary ?? "" },
           {
             title: "项目",
-            width: 150,
+            width: 160,
+            ellipsis: true,
             render: (_, j) => (j.project_id ? (j.project_name ?? <span className="mono small">{j.project_id.slice(0, 8)}</span>) : <span className="tag t-gray">内置</span>),
           },
-          { title: "发起人", width: 180, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
+          { title: "发起人", width: 200, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
           { title: "状态", width: 90, render: (_, j) => <JobStateTag state={j.state} /> },
           {
             title: "错误",
-            width: 200,
+            width: 160,
             render: (_, j) => (j.error ? <span className="err-text small">{j.error.message}</span> : null),
           },
           { title: "创建", width: 100, render: (_, j) => <RelTime at={j.created_at} /> },
@@ -424,9 +426,10 @@ export function AdminAudit() {
           onChange={reset(setProjectId)}
           style={{ width: 150 }}
         />
-        <Input size="small" type="date" aria-label="起始日期" value={from} onChange={(e) => reset(setFrom)(e.target.value)} style={{ width: 140 }} />
+        {/* uncontrolled: only these pickers set from / to; the API takes the YYYY-MM-DD text */}
+        <DatePicker size="small" format="YYYY-MM-DD" aria-label="起始日期" placeholder="起始日期" onChange={(_, s) => reset(setFrom)(typeof s === "string" ? s : "")} style={{ width: 140 }} />
         <span className="muted">至</span>
-        <Input size="small" type="date" aria-label="结束日期" value={to} onChange={(e) => reset(setTo)(e.target.value)} style={{ width: 140 }} />
+        <DatePicker size="small" format="YYYY-MM-DD" aria-label="结束日期" placeholder="结束日期" onChange={(_, s) => reset(setTo)(typeof s === "string" ? s : "")} style={{ width: 140 }} />
       </div>
       <ErrorAlert error={audit.error} style={{ margin: 16 }} />
       <AuditTable
@@ -503,7 +506,7 @@ export function AdminFeedback() {
     <section className="card" aria-label="反馈">
       <div className="card-head">
         <h2 className="grow">反馈</h2>
-        <span className="small muted num">{fmt(data?.total ?? 0)} 条</span>
+        <span className="small muted num">{fmt(data?.total ?? 0)} <span className="unit">条</span></span>
         <Segmented
           size="small"
           value={status}

@@ -75,7 +75,7 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
               <tbody>
                 <tr>
                   <td className="sm">文档</td>
-                  <td className="r num">
+                  <td className="r tnum">
                     {fmt(d.documents)} 个 · {fmt(d.sentences)} 句
                   </td>
                 </tr>
@@ -84,13 +84,13 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
                     <td className="sm">
                       标注层「{l.name}」<span className="muted">{KIND_LABELS[l.kind] ?? l.kind}</span>
                     </td>
-                    <td className="r num">人工 {fmt(l.human)} 条</td>
+                    <td className="r tnum">人工 {fmt(l.human)} 条</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {(d.evidence > 0 || d.kb_refs > 0) && (
-              <span className="sm num">
+              <span className="sm tnum">
                 引用这些句子的证据 {fmt(d.evidence)} 条、笔记引用 {fmt(d.kb_refs)} 条，删除后无法回到原句
               </span>
             )}

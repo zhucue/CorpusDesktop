@@ -1,6 +1,15 @@
 export const fmt = (n: number | null | undefined, digits = 0) =>
   n == null || Number.isNaN(n) ? "" : Number(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+/**
+ * Exactly `digits` decimals with separators; negatives take the true minus sign (U+2212), a value that rounds to
+ * zero takes none. Page text only: exports and stored text keep plain numbers.
+ */
+export function fmtFixed(n: number, digits: number): string {
+  const s = fmt(Math.abs(n), digits);
+  return n < 0 && /[1-9]/.test(s) ? `−${s}` : s;
+}
+
 /** Integers print with separators; other numbers keep up to `digits` decimals. */
 export function fmtValue(v: unknown, digits = 2): string {
   if (v == null || v === "") return "";
@@ -36,9 +45,10 @@ export function fmtShortTime(s: string | null | undefined): string {
 
 export function fmtDuration(ms: number): string {
   const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)} 秒`;
-  const m = Math.floor(s / 60);
-  return `${m} 分 ${Math.round(s - m * 60)} 秒`;
+  if (s < 59.95) return `${s.toFixed(1)} 秒`;
+  // whole seconds first, then minutes and the rest: 119.8 s is 2 分 0 秒, never 1 分 60 秒
+  const total = Math.round(s);
+  return `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
 }
 
 export function fmtBytes(n: number): string {

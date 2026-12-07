@@ -32,7 +32,7 @@ export function PrivacyCard() {
     <section className="card" aria-label="数据与隐私">
       <div className="card-head">
         <h2 className="grow">数据与隐私</h2>
-        {d && <span className="small muted num">版本 {d.version}</span>}
+        {d && <span className="small muted tnum">版本 {d.version}</span>}
       </div>
       <ErrorAlert error={info.error} style={{ margin: 16 }} />
       {info.isPending ? (
@@ -82,7 +82,7 @@ export function LlmUsageCard() {
       ) : (
         d && (
           <div className="set-body col" style={{ gap: 10 }}>
-            <div className="num" data-testid="llm-usage">
+            <div className="tnum" data-testid="llm-usage">
               <b>{fmt(d.total_tokens)}</b> token / 上限 {d.limit ? `${fmt(d.limit)} token` : "不限"}
             </div>
             {pct != null && <Progress done={d.total_tokens} total={d.limit} state={pct >= 100 ? "failed" : undefined} thin />}

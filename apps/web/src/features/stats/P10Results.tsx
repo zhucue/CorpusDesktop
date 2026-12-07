@@ -4,17 +4,19 @@ import { useNavigate } from "react-router";
 import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
 import { Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
-import { fmtValue } from "../../lib/format";
-import { COLUMN_TIPS, findColumn, num, rowLabel, SIGNED_COLUMNS, TEXT_METRICS } from "./columns";
+import { fmtFixed, fmtValue } from "../../lib/format";
+import { COLUMN_TIPS, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
 import { rowSearchHref, statLayers } from "./StatTable";
 
 type Ref = React.Ref<EChartHandle>;
 
-const signed = (key: string, v: unknown) => {
+/** A column's page text (fixed decimals, true minus), "—" when empty. */
+const colText = (key: string, v: unknown) => (num(v) == null ? "—" : fmtStat(key, v));
+/** A statistic outside the columns (test values, group mean and SD): two decimals. */
+const measure = (v: unknown) => {
   const n = num(v);
-  if (n == null) return "—";
-  return SIGNED_COLUMNS.has(key) && n < 0 ? `−${fmtValue(-n)}` : fmtValue(n);
+  return n == null ? "—" : fmtFixed(n, 2);
 };
 
 /** p values: three decimals, small ones in scientific notation. */
@@ -104,13 +106,24 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
   const build = useCallback((t: ChartTokens) => boxplotOption(t, boxes, metricLabel(stat, metric)), [boxes, metric, stat]);
   const metricsInGroups = metricCols.filter((c) => groups.some((g) => g.mean && c.key in g.mean));
   const notes = notesOf(stat);
+  const chart = metricCols.length > 0 && (
+    <ChartCard
+      title={`箱线图 · ${metricLabel(stat, metric)}`}
+      extra={<Select size="small" value={metric} onChange={setMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />}
+    >
+      <EChart ref={chartRef} build={build} height={260} label="文本指标箱线图" />
+    </ChartCard>
+  );
 
   return (
     <div className="col gap-20">
       {table}
       {notes.length > 0 && <Alert type="info" showIcon message={notes.join("；")} />}
-      <div className="res">
-        {groups.length > 0 ? (
+      {/* without groups the box plot takes the whole row */}
+      {groups.length === 0 ? (
+        chart
+      ) : (
+        <div className="res">
           <div className="card">
             <div className="card-head">
               <h2>分组汇总 · {field}</h2>
@@ -133,10 +146,10 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
                   {groups.map((g) => (
                     <tr key={g.value}>
                       <td style={{ fontWeight: 500 }}>{g.value}</td>
-                      <td className="r num">{fmtValue(g.documents)}</td>
+                      <td className="r num">{colText("documents", g.documents)}</td>
                       {metricsInGroups.map((c) => (
                         <td key={c.key} className="r num">
-                          {g.mean?.[c.key] == null ? "—" : `${signed(c.key, g.mean[c.key])} ± ${g.sd?.[c.key] == null ? "—" : fmtValue(g.sd[c.key])}`}
+                          {g.mean?.[c.key] == null ? "—" : `${measure(g.mean[c.key])} ± ${measure(g.sd?.[c.key])}`}
                         </td>
                       ))}
                     </tr>
@@ -145,18 +158,9 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
               </table>
             </div>
           </div>
-        ) : (
-          <div />
-        )}
-        {metricCols.length > 0 && (
-          <ChartCard
-            title={`箱线图 · ${metricLabel(stat, metric)}`}
-            extra={<Select size="small" value={metric} onChange={setMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />}
-          >
-            <EChart ref={chartRef} build={build} height={260} label="文本指标箱线图" />
-          </ChartCard>
-        )}
-      </div>
+          {chart}
+        </div>
+      )}
     </div>
   );
 }
@@ -215,10 +219,10 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
                 <td className="r num">
                   {w.search_query ? (
                     <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope))}>
-                      {fmtValue(w.freq)}
+                      {colText("freq", w.freq)}
                     </button>
                   ) : (
-                    fmtValue(w.freq)
+                    colText("freq", w.freq)
                   )}
                 </td>
               </tr>
@@ -280,17 +284,17 @@ function TestCard({ stat }: { stat: StatResult }) {
       {(ll != null || lr != null) && (
         <div className="row gap-20" style={{ flexWrap: "wrap" }}>
           <h3 style={{ minWidth: 120 }}>两项差异</h3>
-          {ll != null && cell("LL", `${fmtValue(ll)}${t.comparison?.significance ? ` ${t.comparison.significance}` : ""}`)}
-          {lr != null && cell("Log Ratio", signed("log_ratio", lr))}
+          {ll != null && cell("LL", `${measure(ll)}${t.comparison?.significance ? ` ${t.comparison.significance}` : ""}`)}
+          {lr != null && cell("Log Ratio", colText("log_ratio", lr))}
         </div>
       )}
       {test?.method === "mann_whitney" && (
         <div className="row gap-20" style={{ flexWrap: "wrap" }}>
           <h3 style={{ minWidth: 120 }}>Mann-Whitney U</h3>
-          {cell("U", fmtValue(test.u))}
-          {cell("z", signed("z", test.z))}
+          {cell("U", measure(test.u))}
+          {cell("z", measure(test.z))}
           {cell("p", fmtP(test.p))}
-          {cell("r", signed("z", test.r))}
+          {cell("r", measure(test.r))}
           {cell("n", `${test.n1} / ${test.n2} 篇`)}
         </div>
       )}
@@ -310,7 +314,7 @@ function TestCard({ stat }: { stat: StatResult }) {
               {test.items.map((it) => (
                 <tr key={it.label}>
                   <td style={{ fontWeight: 500 }}>{it.label}</td>
-                  <td className="r num">{signed("z", it.rho)}</td>
+                  <td className="r num">{measure(it.rho)}</td>
                   <td className="r num">{fmtP(it.p)}</td>
                   <td className="r num">{fmtValue(it.n)}</td>
                 </tr>
@@ -384,7 +388,7 @@ function useGo(stat: StatResult, projectId: string) {
 function Collocate({ stat, row, go, query = row.search_query }: { stat: StatResult; row: StatRow; go: (r: StatRow, q?: string | null) => void; query?: string | null }) {
   const text = collocateOf(stat, row);
   return query ? (
-    <button className="numlink" type="button" onClick={() => go(row, query)} title="回到例句">
+    <button className="wordlink" type="button" onClick={() => go(row, query)} title="回到例句">
       {text}
     </button>
   ) : (
@@ -429,8 +433,8 @@ function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: st
                         <td>
                           <Collocate stat={stat} row={r} go={go} />
                         </td>
-                        <td className="r num">{fmtValue(r.values.freq)}</td>
-                        <td className="r num">{fmtValue(r.values.logdice)}</td>
+                        <td className="r num">{colText("freq", r.values.freq)}</td>
+                        <td className="r num">{colText("logdice", r.values.logdice)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -487,9 +491,9 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
               <td>
                 <Collocate stat={stat} row={r} go={go} query={side === "b" ? (r.search_query_b ?? r.search_query) : r.search_query} />
               </td>
-              {side !== "b" && <td className="r num">{fmtValue(r.values.freq_a)}</td>}
-              {side !== "a" && <td className="r num">{fmtValue(r.values.freq_b)}</td>}
-              <td className="r num">{signed("diff", r.values.diff)}</td>
+              {side !== "b" && <td className="r num">{colText("freq_a", r.values.freq_a)}</td>}
+              {side !== "a" && <td className="r num">{colText("freq_b", r.values.freq_b)}</td>}
+              <td className="r num">{colText("diff", r.values.diff)}</td>
             </tr>
           ))}
         </tbody>

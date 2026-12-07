@@ -91,7 +91,8 @@ export function multiOption(t: ChartTokens, categories: string[], series: Series
   return {
     ...baseOption(t),
     ...legend(t, series.length > 1),
-    grid: { left: 8, right: 16, top: series.length > 1 ? 36 : 16, bottom: 4, containLabel: true },
+    // outerBoundsContain "all": the y-axis name (unit) stays inside the grid box instead of above its top edge.
+    grid: { left: 8, right: 16, top: series.length > 1 ? 36 : 16, bottom: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: { type: "category", data: categories, boundaryGap: kind === "bar", axisLine: { lineStyle: { color: t.line } }, axisTick: { show: false }, axisLabel: { ...axisLabel(t), width: 90, overflow: "truncate" } },
     yAxis: { type: "value", name: unit, nameTextStyle: { color: t.text3, fontSize: 11 }, axisLine: { show: false }, splitLine: { lineStyle: { color: t.lineSoft } }, axisLabel: axisLabel(t) },
     tooltip: tooltip(t, {

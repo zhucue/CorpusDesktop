@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import type { Job } from "../../api";
 import { isActiveJob, quietJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
-import { fmt } from "../../lib/format";
+import { fmt, fmtDuration } from "../../lib/format";
 import { Empty, Progress, Sparkline, Tip } from "../common";
 import { Icon } from "../Icon";
 import { jobKindIcon, pageIcon } from "../iconSets";
@@ -39,17 +39,25 @@ export function progressUnit(j: Job): string {
   return j.progress.unit ?? /（(.+?)）$/.exec(j.progress.message)?.[1] ?? "";
 }
 
+/** A queued job's place: 前面还有 2 个任务 / 下一个执行; empty when the server gives none. */
+export function queueText(j: Job): string {
+  if (j.queue_ahead == null) return "";
+  return j.queue_ahead > 0 ? `前面还有 ${fmt(j.queue_ahead)} 个任务` : "下一个执行";
+}
+
 export function progressText(j: Job): string {
-  if (j.state === "queued") {
-    if (j.queue_ahead == null) return "排队中";
-    return j.queue_ahead > 0 ? `排队中 · 前面还有 ${fmt(j.queue_ahead)} 个任务` : "排队中 · 下一个执行";
-  }
+  if (j.state === "queued") return queueText(j) ? `排队中 · ${queueText(j)}` : "排队中";
   if (j.state === "succeeded") return "已完成";
   if (j.state === "cancelled") return "已取消";
   const { done, total } = j.progress;
   const unit = progressUnit(j);
   const u = unit ? ` ${unit}` : "";
   return total ? `${fmt(done)} / ${fmt(total)}${u}` : `已处理 ${fmt(done)}${u}`;
+}
+
+/** Creation to finish ("2.1 秒"); empty until the job has finished. */
+export function jobDuration(j: Job): string {
+  return j.finished_at ? fmtDuration(Date.parse(j.finished_at) - Date.parse(j.created_at)) : "";
 }
 
 /** Where a finished job's result opens: statistics result, download, or the job's detail. */
@@ -164,13 +172,15 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
                   {j.project_id === null && <span className="tag t-gray">内置</span>}
                   <span className="mono small muted">#{j.id.slice(0, 8)}</span>
                 </div>
-                <Progress done={j.progress.done} total={j.progress.total} state={j.state} thin />
+                {/* progress bars only while a job is queued or running; a finished one shows its state and time */}
+                {isActiveJob(j) && <Progress done={j.progress.done} total={j.progress.total} state={j.state} thin />}
                 <div className="row small muted">
-                  <span className="num grow ellipsis">
+                  <span className="tnum grow ellipsis">
                     {j.state === "failed" ? (j.error?.message ?? "失败") : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j)}
                   </span>
                   {isActiveJob(j) && deltas.length > 1 && <Sparkline values={deltas} w={48} h={14} label="处理速度" />}
-                  {j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+                  {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+                  {j.state === "succeeded" && jobDuration(j) ? <span className="tnum">{jobDuration(j)}</span> : null}
                 </div>
               </div>
             );

@@ -1,4 +1,5 @@
 import type { SearchScope, StatColumn, StatResult, StatRow } from "../../api";
+import { fmtFixed } from "../../lib/format";
 
 /** Find a column by key or label pattern; the contract fixes labels but not keys. */
 export function findColumn(columns: StatColumn[], keys: RegExp, labels?: RegExp): StatColumn | undefined {
@@ -24,11 +25,18 @@ export interface DistRow {
   scope: SearchScope;
 }
 
+/** The columns a distribution result reads: hits, tokens, per million and the label. */
+export function distColumns(stat: Pick<StatResult, "columns">) {
+  return {
+    hits: findColumn(stat.columns, /^hits$|hit/i, /命中/) ?? firstNumberColumn(stat.columns),
+    tokens: findColumn(stat.columns, /^tokens$|token|words/i, /词数/),
+    pm: findColumn(stat.columns, /per_?million|pm/i, /每百万/),
+    label: stat.columns.find((c) => c.type === "string"),
+  };
+}
+
 export function distRows(stat: StatResult): DistRow[] {
-  const hits = findColumn(stat.columns, /^hits$|hit/i, /命中/) ?? firstNumberColumn(stat.columns);
-  const tokens = findColumn(stat.columns, /^tokens$|token|words/i, /词数/);
-  const pm = findColumn(stat.columns, /per_?million|pm/i, /每百万/);
-  const label = stat.columns.find((c) => c.type === "string");
+  const { hits, tokens, pm, label } = distColumns(stat);
   return stat.rows.map((r) => ({
     label: String((label && r.values[label.key]) ?? r.key),
     hits: num(hits ? r.values[hits.key] : null),
@@ -99,8 +107,27 @@ export const TEXT_METRICS: { key: string; label: string }[] = [
   { key: "flesch_kincaid_grade", label: "Flesch-Kincaid Grade" },
 ];
 
-/** Columns that can be negative; shown with a true minus sign. */
-export const SIGNED_COLUMNS = new Set(["log_ratio", "log_ratio_ci_low", "log_ratio_ci_high", "pct_diff", "delta_p_node", "delta_p_coll", "z", "t", "diff", "flesch_reading_ease", "flesch_kincaid_grade"]);
+/** Count columns (whole numbers): shown without decimals. hits_1… are the per-item counts of 对比 by a field. */
+const COUNT_COLUMNS = new Set(["freq", "coll_freq", "doc_freq", "range", "hits", "tokens", "types", "words", "sentences", "documents", "target_freq", "ref_freq", "cooc", "freq_a", "freq_b"]);
+
+/** Decimals of a numeric column on the page: counts 0; ΔP 4 (its values are mostly below 0.01); other measures 2. */
+export function columnDigits(key: string): number {
+  if (COUNT_COLUMNS.has(key) || /^hits_\d+$/.test(key)) return 0;
+  if (key.startsWith("delta_p")) return 4;
+  return 2;
+}
+
+/**
+ * Page text of a stat value: one fixed number of decimals per column so decimal points line up, a true minus sign
+ * for negatives. `value` (对比 by a numeric field such as 年份) is the group's own value: its own precision, true minus.
+ * Display only: CSV / XLSX exports and the API keep the raw numbers.
+ */
+export function fmtStat(key: string, v: unknown): string {
+  const n = num(v);
+  if (n == null) return v == null ? "" : String(v);
+  if (key === "value") return n < 0 ? `−${String(-n)}` : String(n);
+  return fmtFixed(n, columnDigits(key));
+}
 
 /** Row value key of a collocation measure: ΔP has two columns, sorted by the node → collocate one. */
 export function measureKey(m: string): string {

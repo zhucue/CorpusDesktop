@@ -174,7 +174,7 @@ export default function Corpora() {
                       <b className="grow ellipsis">{c.name}</b>
                       <span className="tag t-gray">内置</span>
                     </span>
-                    <span className="small muted num">
+                    <span className="small muted tnum">
                       {fmt(c.stats.sentences)} 句 · {fmt(c.stats.tokens)} 词 · {corpusLanguages(c)}
                     </span>
                   </button>
@@ -241,13 +241,15 @@ export default function Corpora() {
               },
               {
                 title: "文档",
-                width: 96,
+                width: 120,
                 align: "right",
                 className: "num-col",
                 render: (_, c) =>
                   c.parallel && c.stats.pairs != null ? (
                     <Tip title={`${fmt(c.stats.documents)} 个文档（每种语言一个）`}>
-                      <span>{fmt(c.stats.pairs)} 句对</span>
+                      <span>
+                        {fmt(c.stats.pairs)} <span className="unit">句对</span>
+                      </span>
                     </Tip>
                   ) : (
                     fmt(c.stats.documents)
@@ -268,7 +270,7 @@ export default function Corpora() {
                     <span>已建</span>
                   ),
               },
-              { title: "创建", width: 90, render: (_, c) => <RelTime at={c.created_at} /> },
+              { title: "创建", width: 108, render: (_, c) => <RelTime at={c.created_at} /> },
               {
                 title: "",
                 width: 80,

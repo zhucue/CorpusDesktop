@@ -61,7 +61,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
           </DemoGuard>
         )}
         {editable && (
-          <Popconfirm title="删除这份规范？" okText="删除" cancelText="取消" onConfirm={() => del.mutate()}>
+          <Popconfirm title="删除这份规范？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
             <button className="btn xs ghost danger" type="button" aria-label="删除规范">
               <Icon name="trash" size={14} />
             </button>

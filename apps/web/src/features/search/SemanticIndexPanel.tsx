@@ -50,14 +50,14 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
           {v.label}
         </span>
         {s.status === "ready" && (
-          <span className="small sub num">
+          <span className="small sub tnum">
             {langLabel}
             {fmt(s.indexed ?? 0)} 句{s.built_at ? ` · ${fmtRelative(s.built_at)}` : ""}
           </span>
         )}
         {s.status === "stale" && <span className="small sub">{s.error ?? `文档有增删：索引 ${langLabel}${fmt(s.indexed ?? 0)} 句，需重建`}</span>}
         {running && (
-          <span className="small sub num">
+          <span className="small sub tnum">
             {job.state === "queued" ? `排队中${job.queue_ahead ? `，前面 ${job.queue_ahead} 个任务` : ""}` : `${fmt(job.progress.done)} / ${fmt(job.progress.total ?? target)} 句`}
           </span>
         )}
@@ -79,7 +79,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
                 options={[{ value: ALL, label: `全部语言 · ${fmt(s.sentences)} 句` }, ...langs.map(([l, n]) => ({ value: l, label: `${l} · ${fmt(n)} 句` }))]}
               />
             )}
-            <span className="small sub num">
+            <span className="small sub tnum">
               {langs.length > 1 ? "" : `${fmt(target)} 句 · `}预计 {estimateText(target / (s.rate || 200))}
             </span>
             <button className="btn xs" type="button" disabled={tooLarge || build.isPending} onClick={() => build.mutate(language || undefined)}>
@@ -88,7 +88,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
             </button>
           </>
         )}
-        {!s.can_build && (s.status === "none" || s.status === "failed") && <span className="small sub num">{fmt(s.sentences)} 句</span>}
+        {!s.can_build && (s.status === "none" || s.status === "failed") && <span className="small sub num">{fmt(s.sentences)} <span className="unit">句</span></span>}
       </div>
       {running && job.state === "running" && <Progress done={job.progress.done} total={job.progress.total} state="running" thin />}
       {s.status === "ready" && s.error && (

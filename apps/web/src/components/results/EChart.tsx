@@ -62,6 +62,15 @@ export function chartTokens(read: Read = rootVars()) {
 }
 export type ChartTokens = ReturnType<typeof chartTokens>;
 
+/** `a` moved toward `b` by w (0–1); both #RRGGBB. Anything else returns `a`. */
+export function mixColor(a: string, b: string, w: number): string {
+  const rgb = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : null);
+  const x = rgb(a);
+  const y = rgb(b);
+  if (!x || !y) return a;
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * w).toString(16).padStart(2, "0")).join("")}`;
+}
+
 export function baseOption(t: ChartTokens): EChartsOption {
   const reduced = reducedMotion();
   return {
