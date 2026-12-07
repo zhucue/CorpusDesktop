@@ -229,3 +229,156 @@
 公开 `GET /api/demo` 返回 HTTP 200、`open: true`，完整响应与测试前一致。示例项目为“示例：翻译对等研究”（`cbb0239a-f0c5-4919-b622-aba473b3e0f3`），演示对话依次为译法（`4be99a4e-680c-44ca-9e90-ff638fe01f4d`）、检索例句（`14272932-29e4-471d-a535-def28c1498ba`），获取账号说明为“请联系翻译对等研究课题组管理员领取邀请链接。”。
 
 已关闭本轮全部 3 个浏览器会话，`agent-browser session list` 无活动会话，匹配 `agent-browser-chrome-*` 的 Chrome 进程为 0。
+
+## 第六轮核对
+
+2026-12-06（UTC+8），在未登录浏览器中确认 `http://127.0.0.1:8088/login` 引用 `/assets/index-JIIFYXbi.js`。使用 Windows 上的 headless agent-browser 0.33.0 和 HeadlessChrome 158.0.0.0，视口 1440 × 900。执行 6 项，2 项通过、4 项失败。空白问题记为 B27。
+
+测试项目为“示例：翻译对等研究”。A 为“译法”（`4be99a4e-680c-44ca-9e90-ff638fe01f4d`），B 为“检索例句”（`14272932-29e4-471d-a535-def28c1498ba`）。下表的请求计数为 `GET /agent/demo/sessions/{会话 ID}`。
+
+| 用例 | 结果 | 实际现象 | 网络请求 | 控制台 | 截图 |
+| --- | --- | --- | --- | --- | --- |
+| R6-01 检索页抽屉慢速切换 | 失败 | 从登录页进入示例，首次打开默认显示 A 的译法结果卡。切到 B 显示例句和“打开完整结果”。切回 A 后，立即及约 2、5、10 秒的截图均为空白。再按 B → A → B → A 切换，每次停留至少 5 秒，四次均空白，选中项随点击变化。 | 共 7 次，A 4 次、B 3 次，均为 200。 | 无报错 | [默认 A](../../tmp/p12-browser/shots/R6-01-default-A.png)、[B](../../tmp/p12-browser/shots/R6-01-B.png)、[0 秒](../../tmp/p12-browser/shots/R6-01-A-0s.png)、[2 秒](../../tmp/p12-browser/shots/R6-01-A-2s.png)、[5 秒](../../tmp/p12-browser/shots/R6-01-A-5s.png)、[10 秒](../../tmp/p12-browser/shots/R6-01-A-10s.png)、[慢速第 1 次](../../tmp/p12-browser/shots/R6-01-slow-1.png)、[慢速第 2 次](../../tmp/p12-browser/shots/R6-01-slow-2.png)、[慢速第 3 次](../../tmp/p12-browser/shots/R6-01-slow-3.png)、[慢速第 4 次](../../tmp/p12-browser/shots/R6-01-slow-4.png) |
+| R6-02 检索页抽屉快速连点 | 失败 | 从可见的 A 开始，按 B → A → B → A → B → A 点击 6 次，相邻间隔 132–152 毫秒。停下 5 秒后，A 仍选中，对话区空白。 | 共 6 次，A、B 各 3 次，均为 200。 | 无报错 | [连点前](../../tmp/p12-browser/shots/R6-02-start.png)、[连点后](../../tmp/p12-browser/shots/R6-02-final.png) |
+| R6-03 统计页抽屉慢速切换 | 失败 | 从独立未登录会话进入示例，转到统计页再打开助手。默认 A 有内容，切到 B 有内容。切回 A 后，立即及约 2、5、10 秒的截图均为空白。 | 共 3 次，A 2 次、B 1 次，均为 200。切回 A 后的 10 秒观察期内无额外会话请求。 | 无报错 | [默认 A](../../tmp/p12-browser/shots/R6-03-default-A.png)、[B](../../tmp/p12-browser/shots/R6-03-B.png)、[0 秒](../../tmp/p12-browser/shots/R6-03-A-0s.png)、[2 秒](../../tmp/p12-browser/shots/R6-03-A-2s.png)、[5 秒](../../tmp/p12-browser/shots/R6-03-A-5s.png)、[10 秒](../../tmp/p12-browser/shots/R6-03-A-10s.png) |
+| R6-04 独立助手页 | 失败 | 从左导航打开“助手”。A → B → A，每次停留至少 5 秒。第一次 A 和 B 分别显示对应结果，返回 A 后列表选中 A，对话区空白，引用结果显示“暂无”。 | 共 3 次，A 2 次、B 1 次，均为 200。 | 无报错 | [首次 A](../../tmp/p12-browser/shots/R6-04-A-first.png)、[B](../../tmp/p12-browser/shots/R6-04-B.png)、[返回 A](../../tmp/p12-browser/shots/R6-04-A-return.png)、[稍后仍空白](../../tmp/p12-browser/shots/R6-04-A-still-blank.png) |
+| R6-05 空白恢复 | 通过 | 在统计页复现空白后，关闭再打开抽屉，A 的译法内容恢复。再次复现后刷新，抽屉关闭，重新打开后 A 的内容恢复。 | 恢复阶段，关闭再打开时 A 请求 1 次、200。刷新本身 0 次，刷新后打开抽屉时 A 请求 1 次、200。 | 无报错 | [重开前](../../tmp/p12-browser/shots/R6-05-blank-before-close.png)、[重开后](../../tmp/p12-browser/shots/R6-05-reopen.png)、[刷新前](../../tmp/p12-browser/shots/R6-05-blank-before-refresh.png)、[刷新后](../../tmp/p12-browser/shots/R6-05-refresh.png)、[刷新后打开抽屉](../../tmp/p12-browser/shots/R6-05-refresh-open.png) |
+| R6-06 邀请链接列表补图 | 通过 | 管理员打开“设置 › 管理 › 用户”，等待列表加载完成。默认筛选显示 1 条有效链接，备注为“P12 翻译对等研究 开通实测”，已用／上限为 3／6。本次只查看列表。 | 会话请求 0 次。邀请列表 `GET /api/admin/invites?status=valid` 1 次、200。 | 无报错 | [邀请链接列表](../../tmp/p12-browser/shots/R6-IV-01-list.png) |
+
+### B27 演示对话切回后持续空白
+
+严重程度为一般。最少复现步骤是在未登录状态从登录页进入示例，在检索页或统计页打开助手抽屉。等默认的“译法”内容出现后，点击“检索例句”，等内容出现，再点击“译法”。预期显示选中会话的消息和结果卡。实际选中项切回“译法”，对话区清空，10 秒内未自行恢复。独立助手页也能复现。
+
+切回时发出 1 次“译法”会话 GET，请求返回 200，空白期间没有额外会话请求，控制台和页面错误记录均为空。补测在两处以浏览器计时在点击后约 2、5、10 秒读取对话区，可见文本长度均为 0。点击后最早一次 DOM 读取短暂保留上一段例句文本，随后清空，首张截图已拍到空白。第三轮 R3-09 的截图现象在本轮复现，并持续至 10 秒观察结束。
+
+已关闭本轮 4 个浏览器会话，进程核对结果为 `agent-browser-chrome-*` 0 个。
+
+## 第七轮核对
+
+2026-12-06（UTC+8），在 `http://127.0.0.1:8088/login` 的浏览器页面确认模块入口为 `/assets/index-DlMW5ZVb.js`。使用 Windows 上的 agent-browser 0.33.0 和 HeadlessChrome 158.0.0.0，视口 1440 × 900。**5 项通过、1 项失败。B27 未复现，新增 B28。**
+
+R7-01 至 R7-04 在“示例：翻译对等研究”测试。A 为译法（`4be99a4e-680c-44ca-9e90-ff638fe01f4d`），B 为检索例句（`14272932-29e4-471d-a535-def28c1498ba`）。下表计数为会话详情 GET。访客使用 `/agent/demo/sessions/{id}`，管理员使用 `/agent/sessions/{id}`。
+
+| 用例 | 结果 | 实际现象 | 会话详情请求 | 控制台 | 截图 |
+| --- | --- | --- | --- | --- | --- |
+| R7-01 检索页抽屉慢速切换 | 通过 | A → B → A 分别显示译法、例句和译法。切回 A 后，从点击命令开始计时，在约 0.06、2.02、5.01 秒启动截图。首张已出现 A 的正文，译法表仍在淡入，后两张可见表格和“在统计中打开”。再做 B → A → B → A，每次停留 5 秒，选中项、正文和结果卡一致。 | 7 次，A 4 次、B 3 次，均为 200。 | 无报错 | [默认 A](../../tmp/p12-browser/shots/R7-01-default-A.png)、[B](../../tmp/p12-browser/shots/R7-01-B.png)、[立即](../../tmp/p12-browser/shots/R7-01-A-0s.png)、[2 秒](../../tmp/p12-browser/shots/R7-01-A-2s.png)、[5 秒](../../tmp/p12-browser/shots/R7-01-A-5s.png)、[慢速 1](../../tmp/p12-browser/shots/R7-01-slow-1.png)、[慢速 2](../../tmp/p12-browser/shots/R7-01-slow-2.png)、[慢速 3](../../tmp/p12-browser/shots/R7-01-slow-3.png)、[慢速 4](../../tmp/p12-browser/shots/R7-01-slow-4.png) |
+| R7-02 检索页抽屉快速连点 | 通过 | 从可见的 A 开始，按 B → A → B → A → B → A 点击 6 次，点击命令间隔约 100–140 毫秒。停下 5 秒后仍选中 A，显示译法正文和结果卡。 | 6 次，A、B 各 3 次，均为 200。 | 无报错 | [连点前](../../tmp/p12-browser/shots/R7-02-start.png)、[5 秒后](../../tmp/p12-browser/shots/R7-02-final.png) |
+| R7-03 统计页抽屉和独立助手页 | 通过 | 两处各做 A → B → A。三次都能看到选中会话的正文，链接依次为“在统计中打开”“打开完整结果”“在统计中打开”。独立助手页的译法表在动画结束后可见。 | 各 3 次，共 6 次。每处 A 2 次、B 1 次，均为 200。 | 无报错 | [统计 A](../../tmp/p12-browser/shots/R7-03-stats-A-first.png)、[统计 B](../../tmp/p12-browser/shots/R7-03-stats-B.png)、[统计切回 A](../../tmp/p12-browser/shots/R7-03-stats-A-return.png)、[助手 A](../../tmp/p12-browser/shots/R7-03-page-A-first.png)、[助手 B](../../tmp/p12-browser/shots/R7-03-page-B.png)、[助手切回 A](../../tmp/p12-browser/shots/R7-03-page-A-settled.png) |
+| R7-04 管理员切换示例项目历史会话 | 通过 | 在会话列表依次做 A → B → A 和 B → A → B。两个方向切回都显示所选会话的正文和对应结果卡。全程未发送消息。 | 6 次，A、B 各 3 次，均为 200。 | 无报错 | [首轮 A](../../tmp/p12-browser/shots/R7-04-A-first.png)、[首轮 B](../../tmp/p12-browser/shots/R7-04-B-first.png)、[切回 A](../../tmp/p12-browser/shots/R7-04-A-return-1.png)、[反向 B](../../tmp/p12-browser/shots/R7-04-B-reverse-start.png)、[反向 A](../../tmp/p12-browser/shots/R7-04-A-reverse.png)、[切回 B](../../tmp/p12-browser/shots/R7-04-B-return.png) |
+| R7-05 管理员新建对话 | 通过 | “Sol 管理员项目”原无会话。先建词频问答，再新建 KWIC 问答。KWIC 在“停止”按钮可见时逐步出现，约 1.5 秒后显示完整定义并恢复“发送”。切到词频问答再切回 KWIC，两段问题和回复均可见。 | 4 次，两段各 2 次（首次完成和切回），均为 200。另有 2 次创建请求 201、2 次消息流请求 200。 | 无报错 | [空列表](../../tmp/p12-browser/shots/R7-05-empty-project.png)、[KWIC 生成中](../../tmp/p12-browser/shots/R7-05-KWIC-stream.png)、[KWIC 完成](../../tmp/p12-browser/shots/R7-05-KWIC-complete.png)、[切到词频](../../tmp/p12-browser/shots/R7-05-baseline-return.png)、[切回 KWIC](../../tmp/p12-browser/shots/R7-05-KWIC-return.png) |
+| R7-06 工具调用中切换会话 | 失败 | 在“Sol 管理员项目”新建对话，请助手检索维基百科中文的五个词、取例句并做词频统计。当界面显示“正在检索语料…”和“停止”时切到 KWIC，其历史回复正常显示。约 30 秒后切回，原会话有开场白和 5 条检索引用，缺少例句汇总和词频统计，界面已恢复“发送”。刷新后仍一样。见 B28。 | 切换阶段 2 次，KWIC 和工具会话各 1 次，均为 200。刷新补查工具会话 1 次、200。另有 1 次创建请求 201、1 次消息流请求 200。 | 无报错 | [切出前](../../tmp/p12-browser/shots/R7-06-running-before-switch.png)、[另一会话](../../tmp/p12-browser/shots/R7-06-other-conversation.png)、[30 秒后切回](../../tmp/p12-browser/shots/R7-06-return-30s.png)、[工具记录](../../tmp/p12-browser/shots/R7-06-return-tool-details.png)、[刷新后](../../tmp/p12-browser/shots/R7-06-after-reload.png) |
+
+### 本轮新问题
+
+| 编号 | 严重程度 | 复现与实际 | 期望 |
+| --- | --- | --- | --- |
+| B28 | 一般 | 在独立助手页发起多步工具查询，工具运行时切到已有会话，约 30 秒后切回。原会话（`58ef1735-5ea9-479a-8b90-5261e9af57b6`）保留了“我先分别检索这五个词，并查看语料库概况。”及五条检索引用。页面显示“已思考 1.7 秒 · 5 次工具调用 · 103 字”，可重新生成。例句汇总及词频统计缺失，刷新后仍只有开场白。 | 切换时后台继续生成。切回时显示完整回复，或显示回复仍在进行。 |
+
+本轮新增的 3 段对话均保留在“Sol 管理员项目”。已关闭全部 agent-browser 会话，会话列表为空，匹配 `agent-browser-chrome-*` 的进程为 0。
+
+## 第八轮核对
+
+2026-12-06（UTC+8），在 `http://127.0.0.1:8088/login` 确认入口引用 `/assets/index-DHLGRh-D.js`。使用 Windows 上的 headless agent-browser 0.33.0 和 HeadlessChrome 158.0.0.0，视口 1440 × 900。B28 核对通过，新增 B29。
+
+R8-01 和 R8-02 沿用 R7-06 原题 `请在维基百科中文 1000 篇实际调用工具，分别检索“翻译”“语言”“文化”“教育”“研究”，每个检索取 3 条上下文，再做一次词频统计，用表格列出各检索的正式命中数和例句。` 两条用例实际显示的报错文字均为“模型服务的内容审核拒绝了这次请求，请换个问法或缩小语料范围后重试”。
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| R8-01 工具运行中切换 | 通过 | 在“Sol 管理员项目”发出原题，看到“正在检索语料…”时切到已有 KWIC 对话，30.1 秒后切回 `68b25ed1-0da9-44c1-bf0b-98573b09f117`。页面显示一句开场白、五条检索引用、“出错 · 5 次工具调用”、内容审核提示和“重新生成”。刷新前后对话文字逐字一致。此前一次因测试工具定位延误，约 55 秒后才切回 `d9a117fd-a645-483d-9869-e952d9265c2f`。该次没有答复正文，仍显示相同出错状态、提示和“重新生成”，刷新后也一致。 | [检索运行中](../../tmp/p12-browser/shots/R8-01-timed-running.png)、[切到 KWIC](../../tmp/p12-browser/shots/R8-01-timed-other.png)、[30 秒后切回](../../tmp/p12-browser/shots/R8-01-timed-return.png)、[刷新后](../../tmp/p12-browser/shots/R8-01-timed-reload.png)、[无正文的失败回复](../../tmp/p12-browser/shots/R8-01-reload.png) |
+| R8-02 停留在当前会话 | 通过 | 新建对话 `8080e2a5-2386-4843-9ac3-bb0197409a3f`，全程停留。生成结束后，开场白下显示“出错 · 6 次工具调用”、内容审核提示和“重新生成”。刷新前后对话文字逐字一致，五条检索引用和一条词频结果引用仍可见。 | [刷新前](../../tmp/p12-browser/shots/R8-02-before-reload.png)、[刷新后](../../tmp/p12-browser/shots/R8-02-after-reload.png) |
+| R8-03 修复前的旧会话 | 符合预期 | `58ef1735-5ea9-479a-8b90-5261e9af57b6` 显示“已思考 1.7 秒 · 5 次工具调用 · 103 字”、原开场白和五条检索引用，提供“重新生成”，没有出错状态或报错文字。 | [旧会话](../../tmp/p12-browser/shots/R8-03-legacy.png) |
+| R8-04 切换及普通问答 | 通过 | 新建对话询问“用一句话说明 KWIC 是什么”，完整返回一句定义。以该对话为 A、已有的词频对话为 B，执行 A → B → A。两段对话内容均正常显示，KWIC 问题和回答正文在切出前后相同。 | [KWIC 完成](../../tmp/p12-browser/shots/R8-04-kwic-complete-A.png)、[切到词频](../../tmp/p12-browser/shots/R8-04-word-frequency-B.png)、[切回 KWIC](../../tmp/p12-browser/shots/R8-04-kwic-return-A.png) |
+
+### 本轮新问题
+
+| 编号 | 严重程度 | 复现与实际 | 期望 | 截图 |
+| --- | --- | --- | --- | --- |
+| B29 | 轻微 | 助手触发内容审核拒绝时，中文提示下方另显示 `MODEL_CONTENT_REJECTED`。停留时、切回时及刷新后均可见。 | 按[前端设计的错误显示约定](../frontend-design.md#错误显示)，中文提示不附错误码。 | [现场](../../tmp/p12-browser/shots/R8-02-before-reload.png)、[刷新后](../../tmp/p12-browser/shots/R8-02-after-reload.png) |
+
+本轮新增的 4 段对话均保留在“Sol 管理员项目”。结束后 `agent-browser session list` 无活动会话，匹配 `agent-browser-chrome-*` 的 Chrome 进程为 0。
+
+## 第九轮核对
+
+2026-12-06（UTC+8），在 `http://127.0.0.1:8088/login` 通过浏览器确认入口引用 `/assets/index-GeOW4VmI.js`。使用 Windows 上的 headless agent-browser 0.33.0 和 HeadlessChrome 158.0.0.0，视口 1440 × 900。3 项通过，B29 核对通过。
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| R9-01 历史失败对话 | 通过 | 管理员在“Sol 管理员项目”打开 R8-02（`8080e2a5-2386-4843-9ac3-bb0197409a3f`）和 R8-01（`68b25ed1-0da9-44c1-bf0b-98573b09f117`）。两段都显示“出错”“模型服务的内容审核拒绝了这次请求，请换个问法或缩小语料范围后重试”和“重新生成”，提示下方均未显示 `MODEL_CONTENT_REJECTED`。 | [R8-02](../../tmp/p12-browser/shots/R9-01-R8-02.png)、[R8-01](../../tmp/p12-browser/shots/R9-01-R8-01.png) |
+| R9-02 切回与刷新 | 通过 | 对两段对话分别切到另一段、切回，再刷新页面。切回与刷新后的出错状态、中文提示和“重新生成”都正常显示，提示下方均未显示错误码。 | [R8-02 切回](../../tmp/p12-browser/shots/R9-02-R8-02-return.png)、[R8-02 刷新](../../tmp/p12-browser/shots/R9-02-R8-02-reload.png)、[R8-01 切回](../../tmp/p12-browser/shots/R9-02-R8-01-return.png)、[R8-01 刷新](../../tmp/p12-browser/shots/R9-02-R8-01-reload.png) |
+| R9-03 普通提问 | 通过 | 新建对话并发送一次“用一句话说明 KWIC 是什么”。回复正常完成，给出 KWIC 定义和用途，回复下方无报错框，页面恢复“发送”。新对话 `001ec082-1a36-4109-be04-7fe971ae6feb` 保留在测试项目。 | [KWIC 回复](../../tmp/p12-browser/shots/R9-03-KWIC-complete.png) |
+
+新问题清单为空。历史失败对话仅回放，本轮未重新触发失败。已关闭所有 agent-browser 会话，活动会话为 0，匹配 `agent-browser-chrome-*` 的 Chrome 进程为 0。
+
+## 第十轮核对
+
+2026-12-07（UTC+8），在 `http://127.0.0.1:8088/` 确认入口引用 `/assets/index-DVnos0OU.js`。使用 Windows 上的 headless agent-browser 0.33.0 与 HeadlessChrome 158.0.0.0。助手与邀请使用 1440 × 900，前端精致化覆盖 1440 × 900 和 1280 × 800 的浅色与深色模式。15 项中 11 项通过、4 项不通过，新增 B30–B33。
+
+### 研究助手
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| R10-A1 新对话首问 | 通过 | 在“Sol 管理员项目”新建对话，发送“请用一句话解释 KWIC 的用途。”，助手完整返回定义。会话 `5b05ed88-18ee-4608-87ca-fb2212411a5f` 在列表中出现一次，刷新前后保留同一段回复，刷新后列表标题与对话内的问题各出现一次。 | [完成](../../tmp/p12-browser/shots/R10-A1-before.png)、[刷新](../../tmp/p12-browser/shots/R10-A1-reload.png) |
+| R10-A2 回答中途切换对话 | 通过 | 长答会话 `c5eb8a46-1c0a-4894-a432-2b0e42abb901` 显示“停止”时切到 A1。A1 保留原答复，无长答文字与报错。切回后长答仍显示“思考中”，随后正常结束。 | [长答生成中](../../tmp/p12-browser/shots/R10-A2-X-running.png)、[切到 A1](../../tmp/p12-browser/shots/R10-A2-Y.png)、[切回](../../tmp/p12-browser/shots/R10-A2-X-return.png) |
+| R10-A3 抽屉跨项目 | 通过 | 在“Sol 管理员项目”的语料库页打开助手抽屉，长答生成中切到“P12 无查询示例”。抽屉保持打开，输入框为空，无甲项目提问或回答。乙项目在抽屉完成一条独立问答。切回甲项目后，从抽屉进入助手页打开原对话，甲项目长答已完成，未混入乙项目内容。会话列表分别保存甲 `46b6b180-02f3-4b3d-94e0-261f48b38f93` 和乙 `0bbf4d72-7681-4ffc-9ffe-4a8f41c5334e`。 | [甲生成中](../../tmp/p12-browser/shots/R10-A3-project-A-running.png)、[切到乙](../../tmp/p12-browser/shots/R10-A3-project-B-empty.png)、[乙回复](../../tmp/p12-browser/shots/R10-A3-project-B-complete.png)、[回到甲](../../tmp/p12-browser/shots/R10-A3-project-A-return.png) |
+| R10-A4 确认卡 | 不通过 | 单项新建笔记选择“执行”，卡片显示“已执行”，刷新后仍保留。另一次同一张卡有两条新建笔记，只能整卡“执行”或“取消”。整卡取消后显示“已取消”，刷新后仍保留。逐项确认入口缺失，实际“部分执行”及逐项标记未测，见 B30。初次执行遇到并发上限，等其他对话结束后通过同一张卡执行成功。 | [执行后](../../tmp/p12-browser/shots/R10-A4-executed-reload.png)、[两项待确认](../../tmp/p12-browser/shots/R10-A4-multi-pending.png)、[取消后](../../tmp/p12-browser/shots/R10-A4-cancelled-reload.png) |
+| R10-A5 历史失败 | 通过 | 打开第八轮 R8-02。`8080e2a5-2386-4843-9ac3-bb0197409a3f` 显示“出错 · 6 次工具调用”、中文内容审核提示及“重新生成”，页面未显示 `MODEL_CONTENT_REJECTED`。 | [历史失败](../../tmp/p12-browser/shots/R10-A5-old-error.png) |
+| R10-A6 工具行字体 | 不通过 | 工具标题、关键参数和结果摘要使用界面字体，摘要数字启用 `tabular-nums`。展开后，同一条工具记录的参数行整体仍用等宽字体栈，包括中文标签“查询式”“前”“单位”，见 B31。 | [展开工具行](../../tmp/p12-browser/shots/R10-A6-tool-font.png) |
+| R10-A 发送时网络中断 | 通过 | 用 agent-browser 中止新会话首问 POST。页面显示“连接中断，发送结果未确认，请在对话列表中查看”，输入框为空，未添加该会话。请求记录为 1 次 POST、1 次会话列表 GET，无重发。 | [断线提示](../../tmp/p12-browser/shots/R10-A-network-interrupted.png) |
+
+### 前端精致化
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| R10-P1 任务页 | 通过 | “Sol 浏览器测试”首屏 4 条任务可重试，表格有 7 列，右侧固定列为 0。1280 下抽查的开始时间均完整落在可见表宽内。“Sol 管理员项目”的 9 条任务无可执行操作，表格只有 6 列。已完成的进度格显示“查看结果 · 2.1 秒”“2 篇 · 211 词 · 0.2 秒”或单独耗时，未重复“已完成”。实际触发操作列的是“重试”，无取消或下载样本。 | [1280 有操作](../../tmp/p12-browser/shots/R10-P1-jobs-actions-1280-dark.png)、[1280 无操作](../../tmp/p12-browser/shots/R10-P1-jobs-no-actions-1280-dark.png) |
+| R10-P2 横向滚动阴影 | 通过 | 语料库 1280 下表格可见宽 990 px，内容宽 1164 px，渐隐贯穿透明表头。标注长句依存图 1280 下为 690 / 2242 px，KWIC 展开依存图为 958 / 1802 px，右缘渐隐在深浅主题均可见。 | [语料库](../../tmp/p12-browser/shots/R10-P2-corpora-1280-dark.png)、[标注](../../tmp/p12-browser/shots/R10-P2-annot-1280-dark.png)、[KWIC](../../tmp/p12-browser/shots/R10-P2-kwic-1280-dark.png) |
+| R10-P3 搭配网络图 | 通过 | “翻译”的 12 个外围搭配节点可辨。深色下强搭配“奥德赛”的填充／边线为 `#354d5a`／`#6e97ae`，弱搭配“香港”为 `#17252d`／`#3a5361`，节点与连线可区分。 | [1440 深色](../../tmp/p12-browser/shots/R10-P3-network-1440-dark.png)、[1280 深色](../../tmp/p12-browser/shots/R10-P3-network-1280-dark.png) |
+| R10-P4 词性图例 | 通过 | UD 英文 EWT 检索 `the`，两种视口和主题下图例按钮均为 30 px，高度和工具栏小控件一致，与相邻词性开关的垂直中心差低于 0.02 px。 | [1440 浅色](../../tmp/p12-browser/shots/R10-P4-legend-1440-light.png)、[1280 深色](../../tmp/p12-browser/shots/R10-P4-legend-1280-dark.png) |
+| R10-P5 已删除词表 | 通过 | 词表列表已无“自编中文词表”。打开保存结果 `d8ff0904-504f-4b51-bbe1-565af7776239` 后，词表控件显示“自编中文词表 · zh”，四种组合均未显示词表内部编号。 | [1440 浅色](../../tmp/p12-browser/shots/R10-P5-vocab-1440-light.png)、[1280 深色](../../tmp/p12-browser/shots/R10-P5-vocab-1280-dark.png) |
+| R10-P6 图表与表格数字 | 不通过 | 搭配条形图“奥德赛”的 `10.61 · 3` 与表格一致。双向关键词散点提示 `I · LL 8,645.18 · LR −4.74` 与表格一致，负号为 U+2212。位置分布图的 `0–10%` 柱标签和提示均为 `126.8`，表格为 `126.78`，四种组合均复现柱标签差异，见 B32。 | [搭配](../../tmp/p12-browser/shots/R10-P6-colloc-bars-1280-dark.png)、[负值悬停](../../tmp/p12-browser/shots/R10-P6-keywords-tip-1280-dark.png)、[分布悬停](../../tmp/p12-browser/shots/R10-P6-distribution-tip-1280-dark.png) |
+| R10-P7 回归 | 不通过 | 表格 LL、MI、logDice 固定 2 位，ΔP 固定 4 位；抽查 46 条已完成任务，进度格粗进度条为 0；标注面板前 8 项用 8 种颜色；语料库“句对”和标注标签说明使用界面字体。语料库行尾删除常态中性、悬停变红；标注层行尾删除悬停后仍呈中性色，见 B33。中文字体另有助手参数行例外，见 B31。 | [语料库删除悬停](../../tmp/p12-browser/shots/R10-P7-corpus-danger-1280-dark.png)、[标注层删除悬停](../../tmp/p12-browser/shots/R10-P7-danger-1280-dark.png)、[已完成任务](../../tmp/p12-browser/shots/R10-P1-jobs-actions-1280-dark.png) |
+
+### IV-04 邀请过期优先
+
+通过。管理 › 用户 › 邀请链接 › 全部中，“P12 单名额并发”显示 `1 / 1`、“已于 12-07 02:50 过期”和“已过期”。在独立未登录会话打开该邀请，标题为“邀请链接已过期”，正文为“该链接已于 2026-12-07 02:50 过期，请联系管理员获取新链接。”，页面同时提供“去登录”和“浏览示例项目”。[管理列表](../../tmp/p12-browser/shots/R10-IV-04-admin.png)、[未登录邀请页](../../tmp/p12-browser/shots/R10-IV-04-public.png)
+
+### 本轮新问题
+
+| 编号 | 严重程度 | 复现与实际 | 期望 | 截图 |
+| --- | --- | --- | --- | --- |
+| B30 | 一般 | 请求助手在一轮中分别新建两篇笔记。两项显示在同一张确认卡，没有选择项或单项操作，只有卡片底部的“执行”和“取消”。 | 可仅确认选中项，完成后显示“部分执行”和逐项状态。 | [确认卡](../../tmp/p12-browser/shots/R10-A4-multi-pending.png) |
+| B31 | 轻微 | 在 R8-02 展开“出错 · 6 次工具调用”。工具标题与结果摘要已使用界面字体，参数说明“查询式”“前”“单位”的 CSS 仍继承 JetBrains Mono 字体栈。 | 参数名称与中文单位采用界面字体，数字、查询式和代码可保持等宽。 | [参数行](../../tmp/p12-browser/shots/R10-A6-tool-font.png) |
+| B32 | 轻微 | 统计 › 分布，打开维基百科中文“翻译”的 10 段位置分布结果 `e2a75af5-e6b8-45f9-b65a-7e51b733ded7`。首段在表格“每百万”列显示 `126.78`，柱顶与悬停均显示 `126.8`。 | 柱顶与悬停使用与表格同列相同的两位小数。 | [分布图](../../tmp/p12-browser/shots/R10-P6-distribution-tip-1280-dark.png) |
+| B33 | 轻微 | “Sol 浏览器测试” › 标注，将鼠标移至“偏误关系”标注层行尾删除按钮。删除图标在悬停时仍为中性色，深色 `rgb(180, 188, 200)`、浅色 `rgb(71, 84, 103)`。 | 行尾删除按钮悬停时显示危险色。 | [深色](../../tmp/p12-browser/shots/R10-P7-danger-1280-dark.png)、[浅色](../../tmp/p12-browser/shots/R10-P7-danger-1280-light.png) |
+
+本轮的测试对话和执行成功的测试笔记“第十轮确认测试”保留在测试项目。已关闭本轮 7 个浏览器会话，复查活动会话为 0，匹配 `agent-browser-chrome-*` 的 Windows Chrome 进程为 0。
+
+## 第十一轮核对
+
+2026-12-07（UTC+8），在 `http://127.0.0.1:8088/` 确认入口引用 `/assets/index-gvPCBGmF.js`。使用 headless agent-browser 0.33.0，视口 1440 × 900。5 项中 4 项通过、1 项不通过。B30 按设计保留整卡执行或取消，本轮未复测。
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| R11-01 助手工具行字体（B31） | 不通过 | 展开历史检索工具行，“查询式”“前”“单位”使用界面字体，检索式 `"翻译"`、数值 `20` 和代码 `word` 使用 JetBrains Mono。另实际调用“读取句子”，展开后“句 第 2 句”“文档 第 1 篇”整段使用界面字体，数字 `2` 和 `1` 未用等宽字体，见 B34。 | [检索和词频](../../tmp/p12-browser/shots/R11-B31-tool-args.png)、[句号与篇号](../../tmp/p12-browser/shots/R11-B31-number-units.png) |
+| R11-02 位置分布图数字（B32） | 通过 | 复用维基百科中文“翻译”的 10 段位置分布结果，实际结果 ID 为 `e2a75af5-e6b8-45f9-b65a-7e51b733ded7`。10 个柱顶标签与表格“每百万”列逐项一致，均保留两位小数。悬停首段显示“0–10% · 126.78 每百万词”，与柱顶和表格的 `126.78` 一致。 | [柱顶、悬停和表格](../../tmp/p12-browser/shots/R11-B32-distribution.png) |
+| R11-03 删除按钮颜色（B33） | 通过 | 浅色和深色均核对标注层“偏误关系”、该层“用词”片段，以及助手对话。删除按钮常态分别为中性色 `rgb(107, 114, 128)` 和 `rgb(140, 149, 163)`，悬停分别为危险色 `rgb(180, 35, 24)` 和 `rgb(249, 112, 102)`。统计 › 对比新增一项，未保存行的“删除第 3 项”悬停后保持中性色，点击只移除新增行，表单回到两项。 | [标注层浅色](../../tmp/p12-browser/shots/R11-B33-layer-light.png)、[深色](../../tmp/p12-browser/shots/R11-B33-layer-dark.png)、[片段浅色](../../tmp/p12-browser/shots/R11-B33-fragment-light.png)、[深色](../../tmp/p12-browser/shots/R11-B33-fragment-dark.png)、[对话浅色](../../tmp/p12-browser/shots/R11-B33-conversation-light.png)、[深色](../../tmp/p12-browser/shots/R11-B33-conversation-dark.png)、[未保存表单行浅色](../../tmp/p12-browser/shots/R11-B33-unsaved-row-light.png)、[深色](../../tmp/p12-browser/shots/R11-B33-unsaved-row-dark.png) |
+| R11-04 已删除词表 | 通过 | 打开词汇等级结果 `d8ff0904-504f-4b51-bbe1-565af7776239`，字段显示保存的“自编中文词表 · zh”。展开只列 NGSL 1.2、P08编辑者词表和 P08负责人词表，页面无已删除词表的内部编号。清空网络记录后点“计算”，显示“词表「自编中文词表」已删除，请另选词表”，未捕获到请求。 | [已保存名称](../../tmp/p12-browser/shots/R11-vocab-closed.png)、[下拉选项](../../tmp/p12-browser/shots/R11-vocab-options.png)、[计算提示](../../tmp/p12-browser/shots/R11-vocab-recalculate.png) |
+| R11-05 任务页排队和操作列 | 通过 | 在“Sol 浏览器测试”通过应用接口发起 3 份现有频次结果的 CSV 导出，任务页实测进度列依次显示“前面还有 2 个任务”“前面还有 1 个任务”“下一个执行”，无进度条或百分比。排队时这三行可取消，完成后在“我发起的”中均显示“下载”，表格有 7 列。“Sol 管理员项目”在“我发起的”显示 9 条无可执行操作的任务，表格只有 6 列。 | [实际排队](../../tmp/p12-browser/shots/R11-jobs-real-current.png)、[筛选后有操作](../../tmp/p12-browser/shots/R11-jobs-mine-actions.png)、[筛选后无操作](../../tmp/p12-browser/shots/R11-jobs-mine-no-actions.png) |
+
+### 本轮新问题
+
+| 编号 | 严重程度 | 复现与实际 | 期望 | 截图 |
+| --- | --- | --- | --- | --- |
+| B34 | 轻微 | 在助手对话 `3d5246c2-45f5-44e8-80b2-1b29daca2051` 展开“读取句子”工具行。“句 第 2 句”“文档 第 1 篇”中的数字与汉字共用 Inter 界面字体栈。 | 数字 `2`、`1` 用等宽字体，参数名和中文单位“句”“篇”用界面字体。 | [工具参数](../../tmp/p12-browser/shots/R11-B31-number-units.png) |
+
+本轮发起的 1 段只读测试对话和 3 份已完成的导出任务保留在测试项目。4 个浏览器会话均已关闭，复查活动会话为 0，匹配 `agent-browser-chrome-*` 的 Windows Chrome 进程为 0。
+
+## 第十二轮核对
+
+2026-12-07（UTC+8），在 `http://127.0.0.1:8088/` 确认入口引用 `/assets/index-DT29jPSh.js`。使用 headless agent-browser 0.33.0，视口 1440 × 900。
+
+| 用例 | 结果 | 实测 | 截图 |
+| --- | --- | --- | --- |
+| B34 读取句子工具参数字体 | 通过 | 在助手对话 `3d5246c2-45f5-44e8-80b2-1b29daca2051` 展开“读取句子”。浏览器计算样式显示，“句 第 2 句”和“文档 第 1 篇”中的 `2`、`1` 均为 JetBrains Mono，参数名“句”“文档”、序数前缀“第”和中文单位“句”“篇”均为界面字体。 | [读取句子](../../tmp/p12-browser/shots/R12-B34-sentence-document.png) |
+| 同类数字参数回归 | 通过 | 在既有搭配对话 `3e03e805-f98f-4d2d-aab9-6ad7d157d5df` 展开“计算搭配”。两条工具记录均显示“前 10”“窗口 5”，数字 `10`、`5` 为 JetBrains Mono，参数名“前”“窗口”为界面字体。在既有词频工具行复核“前 20”，数字 `20` 同样为 JetBrains Mono。 | [计算搭配](../../tmp/p12-browser/shots/R12-B34-window.png)、[词频](../../tmp/p12-browser/shots/R12-B34-top-n.png) |
+
+本轮未发现新问题。复用了既有对话，已关闭全部浏览器会话。复查活动会话和匹配 `agent-browser-chrome-*` 的 Windows Chrome 进程均为 0。
