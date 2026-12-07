@@ -66,7 +66,7 @@ from services.api.storage import (
     stats_path,
     text_path,
 )
-from services.worker import annot_tasks, kb_tasks
+from services.worker import annot_tasks, antconc_tasks, kb_tasks
 from services.worker.main import Cancelled, JobFailed, log
 
 EXPORT_PAGE = 1000
@@ -230,8 +230,9 @@ def _skip_duplicates(db, corpus_id, documents, alignments):
     return kept, skipped
 
 
-def _write_documents(db, corpus_id, documents, written):
-    """Insert documents/sentences/tokens; returns sentence ids keyed by external id."""
+def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
+    """Insert documents/sentences/tokens; returns sentence ids keyed by external id. conllu: id() of the
+    documents that arrived tokenized (CoNLL-U), recorded in their protected import settings."""
     by_external = {}
     for doc in documents:
         doc_id = uuid.uuid4()
@@ -250,6 +251,7 @@ def _write_documents(db, corpus_id, documents, written):
                 "external_id": doc.external_id,
                 "text_path": str(path),
                 "content_hash": parsers.content_hash(doc.text),
+                "import_settings": antconc_tasks.CONLLU if id(doc) in conllu else {},
                 "char_count": len(doc.text),
                 "sentence_count": len(doc.sentences),
                 "token_count": sum(len(s.tokens) for s in doc.sentences),
@@ -323,6 +325,7 @@ def run_import(run):
 
     # CoNLL-U arrives tokenized and is stored as is, whatever its language
     todo = [d for d in documents if not _tokenized(d)]
+    conllu = {id(d) for d in documents if _tokenized(d)}
     done = chars - sum(len(d.text) for d in todo)
     report(0)
     try:  # Stanza batches paragraphs across documents (many short CSV rows)
@@ -345,7 +348,7 @@ def run_import(run):
             documents, late = _skip_duplicates(db, corpus_id, documents, alignments)
             skipped += late
             total = len(documents)
-            by_external = _write_documents(db, corpus_id, documents, written)
+            by_external = _write_documents(db, corpus_id, documents, written, conllu)
             pairs = {
                 (by_external[a.src_external_id], by_external[a.tgt_external_id])
                 for a in alignments
@@ -424,7 +427,8 @@ def _load_batches(docs):
 
 
 def _load_documents(docs, run):
-    """Stream (document id, engine Document) from the database in the given order, one load round at a time.
+    """Stream (document id, engine Document) from the database in the given order, one load round at a time;
+    each Document carries its protected import settings as `import_settings`.
     Rows are read as plain tuples; ORM objects for millions of tokens would not fit in memory. A document
     deleted since the list was read is left out: the deletion queued another index build."""
     total = len(docs)
@@ -442,6 +446,7 @@ def _load_documents(docs, run):
                         Document.meta,
                         Document.external_id,
                         Document.text_path,
+                        Document.import_settings,
                     ).where(Document.id.in_(batch))
                 )
             }
@@ -488,17 +493,16 @@ def _load_documents(docs, run):
             if d is None or text is None:
                 log.info("index: document %s deleted meanwhile, left out", doc_id)
                 continue
-            yield (
-                str(doc_id),
-                em.Document(
-                    title=d.title,
-                    language=d.language,
-                    text=text,
-                    metadata=d.meta,
-                    sentences=by_doc.pop(doc_id, []),
-                    external_id=d.external_id,
-                ),
+            doc = em.Document(
+                title=d.title,
+                language=d.language,
+                text=text,
+                metadata=d.meta,
+                sentences=by_doc.pop(doc_id, []),
+                external_id=d.external_id,
             )
+            doc.import_settings = d.import_settings or {}  # AntConc word source (2.3)
+            yield str(doc_id), doc
         done += len(batch)
 
 
@@ -514,17 +518,24 @@ def run_index(run):
             .order_by(Document.created_at, Document.id)
         ).all()
     info = None
-    stream = _load_documents(docs, run)
-    first = next(stream, None)  # None: no documents, or all deleted meanwhile
-    if first is not None:
-        # documents and their ids from one stream (tee keeps the two in step)
-        a, b = itertools.tee(itertools.chain([first], stream))
-        info = cwb.build(
-            index_dir(corpus_id),
-            corpus_key(corpus_id),
-            (doc for _, doc in a),
-            (i for i, _ in b),
-        )
+    # the AntConc word sequence is built from the same stream and switched in right after the main index
+    words = antconc_tasks.IndexWords(corpus_id)
+    try:
+        stream = words.wrap(_load_documents(docs, run))
+        first = next(stream, None)  # None: no documents, or all deleted meanwhile
+        if first is not None:
+            # documents and their ids from one stream (tee keeps the two in step)
+            a, b = itertools.tee(itertools.chain([first], stream))
+            info = cwb.build(
+                index_dir(corpus_id),
+                corpus_key(corpus_id),
+                (doc for _, doc in a),
+                (i for i, _ in b),
+            )
+        words.switch()
+    except BaseException:
+        words.abort()
+        raise
     with transaction() as db:
         run.lock(db)
         corpus = _corpus(db, corpus_id)
@@ -543,6 +554,7 @@ def run_index(run):
         corpus.index_version = info.index_version if info else None
         corpus.status = "ready" if info else "empty"
         corpus.error = None
+        corpus.antconc_index = words.state(corpus.antconc_index)
         semantic.mark_stale(db, corpus)
         run.succeed(db, {**corpus.stats, "index_version": corpus.index_version})
 
@@ -883,6 +895,17 @@ def _write_docx(path, title, header, rows, notice=()):
 
 
 def run_export_stats(run):
+    with session() as db:
+        stat = db.get(StatResult, uuid.UUID(run.params["stat_id"]))
+        antconc_result = (
+            stat is not None and (stat.params or {}).get("profile") == "antconc"
+        )
+    if antconc_result:
+        return antconc_tasks.export_stats(run)
+    _export_platform_stats(run)
+
+
+def _export_platform_stats(run):
     """Rows of a StatResult; the file opens with the method, parameters, scope and token totals (punctuation
     included), then the source / license lines. Decimal values are rounded to 2 places (4 for the measures
     between −1 and 1: DP, DPnorm, Juilland D, ΔP, Dice). Translation rows add the translation condition."""
@@ -1026,8 +1049,14 @@ def run_export_stats(run):
         head.append(f"参照：{reference.get('name', '')}，{ref_tokens:,} 词（含标点）")
     at = created.astimezone(UTC)
     head.append(f"索引版本：{index_version or '—'}；计算时间：{at:%Y-%m-%d %H:%M} UTC")
+    if p.get(
+        "stoplist"
+    ):  # contracts/p13.md §5.2, §9.1: exports hold the visible rows only
+        hidden = totals.get("hidden", 0)
+        head.append(f"停用词表：{p['stoplist'].get('name', '')}，隐藏 {hidden:,} 项")
     run.check()
     data = json.loads(path.read_text(encoding="utf-8"))["rows"]
+    data = [r for r in data if not r.get("hidden")]
     header = [c["label"] for c in columns] + ["查询式"]
     aligned = method == "translations"
     if aligned:
@@ -1442,6 +1471,8 @@ def _compute(p, target, reference, numeric, positions=None):
             direction=p.get("direction", "positive"),
             items=p.get("items"),
             **case,
+            likelihood=p.get("likelihood") or "ll2",
+            threshold=p.get("threshold") or "all",
         )
     return stats.distribution(
         target,
@@ -2016,6 +2047,8 @@ def run_stats(run):
 def _run_stats(run):
     p = run.params
     method = p["method"]
+    if p.get("profile") == "antconc":
+        return antconc_tasks.run_antconc_stats(run)
     scope = Scope.model_validate(p["target"] if method == "keywords" else p["scope"])
     params = {k: v for k, v in p.items() if k != "method"}
     reference = numeric = table = positions = None
@@ -2068,7 +2101,23 @@ def _run_stats(run):
     except ValueError as e:  # includes query.QueryError
         raise JobFailed("STATS_INVALID", str(e)) from e
     search_scope = scope.model_dump(mode="json", exclude_none=True)
+    params["profile"] = "platform"
+    # contracts/p13.md §5.2: rows hidden, ranks and totals unchanged
+    if p.get("stoplist"):
+        stop = set(p["stoplist"]["words"])
+        hidden = 0
+        for row in table.rows:
+            row["hidden"] = str(row["key"]).lower() in stop
+            hidden += row["hidden"]
+        # the three row counts of both profiles, over the stored rows (contracts/p13.md §4.1)
+        table.totals = {
+            **table.totals,
+            "rows_total": len(table.rows),
+            "hidden": hidden,
+            "rows_visible": len(table.rows) - hidden,
+        }
     for row in table.rows:
+        row["search_profile"] = "platform"
         row.setdefault(
             "search_scope", search_scope
         )  # comparison rows carry their item's scope
@@ -2296,6 +2345,7 @@ def run_preannotate(run):
 HANDLERS = {
     "import": run_import,
     "index": run_index,
+    "antconc_index": antconc_tasks.run_antconc_index,
     "export": run_any_export,
     "stats": run_stats,
     "preannotate": run_preannotate,

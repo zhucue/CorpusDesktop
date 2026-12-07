@@ -791,11 +791,19 @@ def keywords(
     direction="positive",
     items=None,
     case_sensitive=False,
+    likelihood="ll2",
+    threshold="all",
 ) -> Table:
     """direction: positive (a/c > b/d), negative (b/d > a/c) or both; items: only these words. Merged case
     variants (unless case_sensitive) count in both scopes; a row shows the spelling most frequent in both (items:
-    the word as given)."""
+    the word as given). likelihood: ll2 (two-term LL, the platform default) or ll4 (four-term, engine.antconc);
+    threshold (contracts/p13.md §4.3): rows whose LL reaches the χ²(1) critical value of the threshold are
+    listed ("all": every row); the Bonferroni m is the number of types compared. items ignore the threshold."""
+    from engine import antconc
+
     _check_unit(unit, ("word", "lemma"))
+    if likelihood not in antconc.LIKELIHOODS:
+        raise ValueError(f"未知似然公式：{likelihood}")
     if measure not in KEYWORD_MEASURES:
         raise ValueError(f"未知关键词指标：{measure}")
     if direction not in DIRECTIONS:
@@ -838,10 +846,21 @@ def keywords(
             ):
                 words.append(w)
     given = {fold(w): w for w in reversed(items or [])}
+    crit = antconc.critical(threshold, m)
     for w in words:
         a, b = ft.get(w, 0), fr.get(w, 0)
         shown = given[w] if w in given else names.shown(w)  # items: as given
         stats[w] = {"word": shown, **keyword_values(a, b, c, d, m)}
+        if likelihood == "ll4":
+            ll = antconc.log_likelihood(a, b, c, d, "ll4")
+            p = _p_chi1(ll) * m
+            stats[w].update(
+                ll=ll,
+                significance=significance(ll),
+                bonferroni=next((mark for lim, mark in P_LEVELS if p < lim), ""),
+            )
+    if items is None and crit is not None:
+        words = [w for w in words if stats[w]["ll"] >= crit]
     if items is None:
         words.sort(
             key=lambda w: (
@@ -874,6 +893,7 @@ def keywords(
         _col("bonferroni", "Bonferroni 显著性", "string"),
     ]
     totals = {**t.totals, "reference": r.totals, "types_compared": m}
+    totals.update(likelihood=likelihood, threshold=threshold, critical=crit)
     return Table(columns, rows, len(words), totals)
 
 

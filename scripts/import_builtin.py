@@ -4,6 +4,7 @@
   uv run python scripts/import_builtin.py ud --treebank en_ewt|zh_gsd
   uv run --with mwparserfromhell --with opencc-python-reimplemented \
       python scripts/import_builtin.py wiki --lang zh|en --n 1000
+  uv run python scripts/import_builtin.py be06 --dir <AntConc BE06 导出目录>
 
 Login: CORPUS_EMAIL and CORPUS_PASSWORD from the environment, or --email with --password-stdin; the account
 must be a platform admin. --base is the web entry (default http://127.0.0.1:8088); the Origin header is the
@@ -24,6 +25,10 @@ Sources and licenses (stored in Corpus.meta and written at the top of exports):
            wikitext cleaned to plain paragraphs (templates, tables, references, files, categories removed);
            zh converted to Simplified Chinese with OpenCC t2s. CC BY-SA 4.0; each document keeps its page
            title, page id, revision id and revision URL.
+  be06     the BE06 reference word list for AntConc-profile keywords (contracts/p13.md §六): wordlist_lc.tsv and
+           files.tsv of the read-only AntConc export placed on the server. The counts are checked against
+           AntConc's (1,181,501 tokens with punctuation, 48,048 lower-case types, 500 files) before the upload
+           and again by the API; a mismatch fails with the differences. The data never goes into the repository.
 """
 
 import argparse
@@ -868,6 +873,57 @@ def cmd_wiki(args):
     report(name, corpus, rows, wait, started)
 
 
+# ---------------------------------------------------------------- BE06 reference word list
+
+BE06 = {"tokens": 1_181_501, "types": 48_048, "files": 500}
+
+
+def be06_counts(folder: Path) -> tuple[dict, bytes]:
+    """Counts of the export (tokens = sum of frequencies, types = rows, files = rows of files.tsv) and the
+    word list bytes."""
+    wordlist, files = folder / "wordlist_lc.tsv", folder / "files.tsv"
+    if not wordlist.is_file() or not files.is_file():
+        raise SystemExit(f"{folder} 下没有 wordlist_lc.tsv 与 files.tsv")
+    raw = wordlist.read_bytes()
+    rows = list(
+        csv.DictReader(
+            raw.decode("utf-8-sig").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE
+        )
+    )
+    with files.open(encoding="utf-8-sig", newline="") as f:
+        n_files = sum(
+            1 for _ in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        )
+    counts = {
+        "tokens": sum(int(r["freq"]) for r in rows),
+        "types": len(rows),
+        "files": n_files,
+    }
+    return counts, raw
+
+
+def cmd_be06(args):
+    counts, raw = be06_counts(args.dir)
+    names = {"tokens": "总词数", "types": "小写词种", "files": "文档数"}
+    diff = [
+        f"{names[k]} {counts[k]:,}（应为 {BE06[k]:,}）"
+        for k in BE06
+        if counts[k] != BE06[k]
+    ]
+    if diff:
+        raise SystemExit("BE06 导出与 AntConc 计数不一致：" + "；".join(diff))
+    api = connect(args)
+    r = api.call(
+        "POST",
+        "/admin/reference-wordlists/be06",
+        files={"file": ("wordlist_lc.tsv", raw, "text/tab-separated-values")},
+        data={"files": str(counts["files"])},
+    )
+    log(
+        f"BE06 已导入：版本 {r['version']}，{r['tokens']:,} 词次，{r['types']:,} 词种，{r['files']} 个文档"
+    )
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -907,8 +963,21 @@ def main():
     w.add_argument("--n", type=int, default=1000)
     w.add_argument("--seed", default=WIKI_SEED)
     w.add_argument("--dump", default="latest", help="转储日期 YYYYMMDD（默认最新）")
+    b = sub.add_parser("be06", help="AntConc 内置 BE06 参照词表（关键词参照）")
+    b.add_argument(
+        "--dir",
+        type=Path,
+        required=True,
+        help="AntConc BE06 导出目录（含 wordlist_lc.tsv、files.tsv）",
+    )
     args = parser.parse_args()
-    {"tatoeba": cmd_tatoeba, "ud": cmd_ud, "wiki": cmd_wiki}[args.command](args)
+    commands = {
+        "tatoeba": cmd_tatoeba,
+        "ud": cmd_ud,
+        "wiki": cmd_wiki,
+        "be06": cmd_be06,
+    }
+    commands[args.command](args)
 
 
 if __name__ == "__main__":

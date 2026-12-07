@@ -51,6 +51,12 @@ class ProjectInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class ProjectPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    # default statistics profile the pages send (contracts/p13.md §2.4)
+    stat_profile: Literal["antconc", "platform"] | None = None
+
+
 class MemberInput(BaseModel):
     role: Literal["owner", "editor", "annotator", "viewer"]
 
@@ -91,11 +97,29 @@ def get_project(project_id: UUID, user: CurrentUser, db: Db):
 
 
 @router.patch("/{project_id}")
-def rename_project(project_id: UUID, body: ProjectInput, user: CurrentUser, db: Db):
+def update_project(
+    project_id: UUID, body: ProjectPatch, user: CurrentUser, db: Db, request: Request
+):
+    """Rename and / or change the default statistics profile (owner only; the profile change is audited)."""
     human_only(user)
     role = require_project(db, project_id, user, MANAGE)
     project = db.get(Project, project_id)
-    project.name = body.name.strip()
+    if body.name is not None:
+        project.name = body.name.strip()
+    if body.stat_profile is not None and body.stat_profile != project.stat_profile:
+        before = project.stat_profile
+        project.stat_profile = body.stat_profile
+        audit.record(
+            db,
+            user,
+            "project_stat_profile",
+            "project",
+            project.id,
+            project.name,
+            project.id,
+            {"from": before, "to": body.stat_profile},
+            request,
+        )
     db.commit()
     return project_view(project, role)
 

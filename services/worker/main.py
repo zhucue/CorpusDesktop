@@ -41,6 +41,7 @@ CANCEL_POLL_SECONDS = 2.0  # a running job's state is read at most this often (R
 MAINTENANCE_CHECK_SECONDS = 3600
 STALE_AFTER = timedelta(minutes=10)
 LEGACY_STALE_AFTER = timedelta(hours=24)
+INDEX_KINDS = ("index", "antconc_index")  # builds of one corpus never run side by side
 WORKER_ID = os.environ.get("WORKER_ID") or socket.gethostname()
 
 
@@ -136,10 +137,12 @@ def claim(kinds=None, small_imports=None):
     with transaction() as db:
         q = select(Job).where(
             Job.state == "queued",
+            # one build of a corpus's indexes at a time: the index build also makes the AntConc word
+            # sequence, so it and an antconc_index backfill of the same corpus wait for each other
             ~and_(
-                Job.kind == "index",
+                Job.kind.in_(INDEX_KINDS),
                 exists().where(
-                    other.kind == "index",
+                    other.kind.in_(INDEX_KINDS),
                     other.state == "running",
                     other.params["corpus_id"].astext == Job.params["corpus_id"].astext,
                 ),
@@ -159,9 +162,30 @@ def claim(kinds=None, small_imports=None):
         )
         if job is None:
             return None
+        if job.kind in INDEX_KINDS and claimed_build(db, job.params["corpus_id"]):
+            return None
         job.state, job.started_at = "running", now()
         job.heartbeat_at, job.worker_id = func.now(), WORKER_ID
         return Run(job)
+
+
+def claimed_build(db, corpus_id) -> bool:
+    """Whether another build of the corpus is running, asked under a transaction lock per corpus: the query above
+    cannot see a build another worker claimed and has not committed yet, so two claims of one corpus would both
+    succeed. The lock makes them take turns (it lasts until this claim commits); the second one asks again, sees
+    the first one's build running and leaves its job queued."""
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"index:{corpus_id}"))))
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    Job.kind.in_(INDEX_KINDS),
+                    Job.state == "running",
+                    Job.params["corpus_id"].astext == corpus_id,
+                )
+            )
+        )
+    )
 
 
 def heartbeat(job_id):
@@ -231,6 +255,8 @@ def recover(own=False):
             job.error = {"code": "WORKER_RESTARTED", "message": "执行中断，请重试"}
             if job.kind in ("import", "index"):
                 _corpus_failed(db, job, job.error["message"])
+            if job.kind == "antconc_index":
+                _antconc_failed(db, job, job.error["message"])
             if job.kind == "preannotate":
                 settle_layer(db, job, job.error["message"])
             if job.kind == "kb_import":
@@ -250,6 +276,12 @@ def _corpus_failed(db, job, message):
         corpus.status = "stale"
 
 
+def _antconc_failed(db, job, message):
+    from services.worker.antconc_tasks import antconc_failed
+
+    antconc_failed(db, job, message)
+
+
 def _fail(run, error):
     with transaction() as db:
         updated = db.execute(
@@ -259,6 +291,8 @@ def _fail(run, error):
         ).rowcount
         if updated and run.kind in ("import", "index"):
             _corpus_failed(db, run, error["message"])
+        if updated and run.kind == "antconc_index":
+            _antconc_failed(db, run, error["message"])
         if updated and run.kind == "kb_import":
             settle_kb_document(db, run, error["message"])
 
@@ -276,6 +310,9 @@ def execute(run):
         if run.kind in ("import", "index"):
             with transaction() as db:
                 settle_corpus(db, run.params["corpus_id"], run.id)
+        if run.kind == "antconc_index":
+            with transaction() as db:
+                _antconc_failed(db, run, "AntConc 口径索引补建已取消，请重建索引")
         return
     except (JobFailed, ApiError) as e:
         _fail(run, {"code": e.code, "message": e.message})

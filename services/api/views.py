@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
 
@@ -13,7 +14,13 @@ def user_view(u):
 
 
 def project_view(p, role):
-    return {"id": p.id, "name": p.name, "role": role, "created_at": p.created_at}
+    return {
+        "id": p.id,
+        "name": p.name,
+        "role": role,
+        "stat_profile": p.stat_profile or "antconc",
+        "created_at": p.created_at,
+    }
 
 
 def _corpus_updating(c) -> bool:
@@ -38,6 +45,43 @@ def _index_pending(c) -> bool:
     return has_active_job(db, c.id, ["index"])
 
 
+def antconc_state(c) -> dict:
+    """AntConc word sequence of a corpus (contracts/p13.md §2.3): {state: ready | building | failed | missing,
+    version?, progress?, error?}; a usable version also reports updating (a build queued or running) and last_error
+    (the last build failed). building always has a queued or running build; missing: no version, no build and no
+    error (the first AntConc request queues the build, services.api.stats.check_antconc_index)."""
+    from services.api.models import Job
+
+    stored = c.antconc_index or {}
+    db = object_session(c)
+    job = None
+    if db is not None:
+        job = db.scalar(
+            select(Job)
+            .where(
+                Job.state.in_(("queued", "running")),
+                Job.kind.in_(("index", "antconc_index")),
+                Job.params["corpus_id"].astext == str(c.id),
+            )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
+    if stored.get("version"):
+        view = {
+            "state": "ready",
+            "version": stored["version"],
+            "updating": job is not None,
+        }
+        if stored.get("error"):
+            view["last_error"] = stored["error"]
+        return view
+    if job is not None:
+        return {"state": "building", "progress": job.progress}
+    if stored.get("error"):
+        return {"state": "failed", "error": stored["error"]}
+    return {"state": "missing"}
+
+
 def corpus_view(c):
     """meta: source/license fields plus, after indexing, tagset (upos | jieba | mixed), script
     (simplified | traditional | mixed, Chinese text only), languages (by text share) and indexed_at."""
@@ -55,6 +99,7 @@ def corpus_view(c):
         "meta": c.meta or {},
         "updating": _corpus_updating(c),
         "index_pending": _index_pending(c),
+        "antconc_index": antconc_state(c),
         "created_at": c.created_at,
     }
 
@@ -99,6 +144,8 @@ def _scope_name(db, scope):
     from services.api.models import Corpus, Subcorpus
 
     scope = scope or {}
+    if scope.get("wordlist"):  # the BE06 reference (contracts/p13.md §六)
+        return scope.get("name") or str(scope["wordlist"]).upper()
     if scope.get("subcorpus_id"):
         return _name(db, Subcorpus, scope["subcorpus_id"])
     name = _name(db, Corpus, scope.get("corpus_id"))
@@ -130,6 +177,8 @@ def job_summary(db, j) -> str:
         return _name(db, Corpus, p.get("corpus_id"))
     if j.kind == "embed_corpus":
         return _name(db, Corpus, p.get("corpus_id"))  # shown as 语义索引 · <name>
+    if j.kind == "antconc_index":
+        return f"AntConc 口径索引 · {_name(db, Corpus, p.get('corpus_id'))}"
     if j.kind == "stats":
         return _stat_summary(db, p)
     if j.kind == "preannotate":
@@ -173,7 +222,8 @@ def job_view(j):
     from services.api.models import User
 
     db = object_session(j)
-    owner = db.get(User, j.owner_id) if db else None
+    # system jobs (AntConc word sequence backfill) have no owner
+    owner = db.get(User, j.owner_id) if db and j.owner_id else None
     return {
         "id": j.id,
         "project_id": j.project_id,
@@ -203,11 +253,21 @@ def saved_query_view(q):
 
 
 def stat_view(s, rows=None):
+    """Results stored before profiles existed (contracts/p13.md §2.5) read as platform; so do their rows' 回到例句
+    (search_profile)."""
+    params = s.params or {}
+    if "profile" not in params:
+        params = {**params, "profile": "platform"}
+    if rows is not None:
+        rows = [
+            r if "search_profile" in r else {**r, "search_profile": "platform"}
+            for r in rows
+        ]
     view = {
         "id": s.id,
         "project_id": s.project_id,
         "method": s.method,
-        "params": s.params,
+        "params": params,
         "scope": s.scope,
         "index_version": s.index_version,
         "totals": s.totals,

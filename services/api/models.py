@@ -32,7 +32,10 @@ JOB_KINDS = (
     "kb_summarize",
     "kb_extract",
     "embed_corpus",
+    "antconc_index",
 )
+STAT_PROFILES = ("antconc", "platform")
+REFERENCE_WORDLIST_STATUSES = ("ready", "error")
 LABEL_SET_KINDS = ("pos", "dep", "span", "relation")
 LAYER_KINDS = ("pos", "dep", "span", "relation", "alignment")
 TOKEN_KINDS = ("pos", "dep")
@@ -100,12 +103,19 @@ class LoginSession(Base):
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint(
+            _in("stat_profile", STAT_PROFILES), name="ck_project_stat_profile"
+        ),
+    )
     id: Mapped[uuid.UUID] = _id()
     name: Mapped[str] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created()
     # soft delete (0010): the project answers 404 everywhere; purged after PROJECT_PURGE_DAYS
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # default statistics profile the pages send (0015, contracts/p13.md §2.4)
+    stat_profile: Mapped[str] = mapped_column(Text, server_default="antconc")
 
 
 class ProjectMember(Base):
@@ -143,6 +153,9 @@ class Corpus(Base):
     meta: Mapped[dict] = mapped_column("metadata", JSONB, server_default="{}")
     # semantic index (0011): {status: none|building|ready|stale|failed, sentences, model, built_at, error}
     semantic: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    # AntConc word sequence (0015, contracts/p13.md §2.3): {version, tokens, documents, built_at, error};
+    # version = the usable index, error = the last failed build. State in services.api.views.antconc_state.
+    antconc_index: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[datetime] = _created()
 
 
@@ -163,6 +176,9 @@ class Document(Base):
     token_count: Mapped[int] = mapped_column(Integer)
     # sha256 of the normalized text (engine.parsers.content_hash), for import dedup (0011)
     content_hash: Mapped[str | None] = mapped_column(Text)
+    # protected import settings (0015, contracts/p13.md §2.3, §3.2): {format: "conllu"} for CoNLL-U imports;
+    # written by the import job only, never by metadata edits
+    import_settings: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[datetime] = _created()
 
 
@@ -266,7 +282,8 @@ class Job(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
-    owner_id: Mapped[uuid.UUID] = mapped_column(
+    # null: a system job, in no one's task list (0015: the AntConc word sequence backfill)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE")
     )
     kind: Mapped[str] = mapped_column(Text)
@@ -895,3 +912,64 @@ class DemoConfig(Base):
     signup_hint: Mapped[str | None] = mapped_column(Text)
     updated_by: Mapped[uuid.UUID | None] = _user_fk()
     updated_at: Mapped[datetime] = _created()
+
+
+# ---- AntConc profile: stop lists and the BE06 reference word list (0015, contracts/p13.md §五, §六) ----
+
+
+class Stoplist(Base):
+    """A project's stop list: words lower-cased, de-duplicated, in the order given."""
+
+    __tablename__ = "stoplists"
+    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    id: Mapped[uuid.UUID] = _id()
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    words: Mapped[list] = mapped_column(JSONB)
+    count: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = _created()
+
+
+class ReferenceWordlist(Base):
+    """A built-in reference word list (id "be06"); no row = not imported."""
+
+    __tablename__ = "reference_wordlists"
+    __table_args__ = (
+        CheckConstraint(
+            _in("status", REFERENCE_WORDLIST_STATUSES),
+            name="ck_reference_wordlist_status",
+        ),
+    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    files: Mapped[int] = mapped_column(Integer)
+    tokens: Mapped[int] = mapped_column(Integer)
+    types: Mapped[int] = mapped_column(Integer)
+    version: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    # license, citation
+    meta: Mapped[dict] = mapped_column("metadata", JSONB, server_default="{}")
+    imported_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    imported_at: Mapped[datetime] = _created()
+
+
+class ReferenceWordlistEntry(Base):
+    __tablename__ = "reference_wordlist_entries"
+    list_id: Mapped[str] = mapped_column(
+        ForeignKey("reference_wordlists.id", ondelete="CASCADE"), primary_key=True
+    )
+    type_lc: Mapped[str] = mapped_column(Text, primary_key=True)
+    freq: Mapped[int] = mapped_column(Integer)
+    range: Mapped[int] = mapped_column(Integer)

@@ -3,17 +3,17 @@
 import json
 import re
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from engine import query
 from engine import stats as engine_stats
 from engine.metrics import lang_code
-from services.api import effective
+from services.api import effective, reference_wordlists, stoplists
 from services.api.access import (
     WRITE,
     Paging,
@@ -24,8 +24,8 @@ from services.api.access import (
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
-from services.api.metadata import field_types
-from services.api.models import Document, StatResult, Subcorpus
+from services.api.metadata import field_types, validate_filter
+from services.api.models import Corpus, Document, StatResult, Subcorpus
 from services.api.search import (
     AlignedInput,
     LayersInput,
@@ -38,7 +38,7 @@ from services.api.search import (
     resolve_scope,
     with_span_layer,
 )
-from services.api.views import job_view, stat_view
+from services.api.views import antconc_state, job_view, stat_view
 
 router = APIRouter(prefix="/api")
 
@@ -64,10 +64,104 @@ class CaseInput(BaseModel):
     case_sensitive: bool = False
 
 
-class FrequencyInput(StatsInput, PunctInput, CaseInput):
+Profile = Literal["antconc", "platform"]
+Threshold = Literal[
+    "all",
+    "p05",
+    "p01",
+    "p001",
+    "p0001",
+    "p05_bonf",
+    "p01_bonf",
+    "p001_bonf",
+    "p0001_bonf",
+]
+
+
+# contracts/p13.md §2.4: the AntConc profile ignores these
+ANTCONC_IGNORED = ("top", "exclude_punct")
+# parameters the AntConc profile cannot express: refused unless the value asks for nothing (None, empty, or the
+# value given here)
+ANTCONC_REFUSED = {
+    "unit": ("word", "AntConc 口径只按词形统计"),
+    "case_sensitive": (False, "AntConc 口径不区分大小写"),
+    "pos": (None, "AntConc 口径不支持词性条件"),
+    "pos_pattern": (None, "AntConc 口径不支持词性条件"),
+    "layers": (None, "AntConc 口径不用标注层"),
+    "dispersion": (False, "离散度只在平台口径提供"),
+    "parts": ("document", "离散度只在平台口径提供"),
+    "items": (None, "AntConc 口径不提供指定词对比"),
+    "measure": (None, "AntConc 口径用似然值与效应量，不用平台的关键词指标"),
+    "direction": (None, "AntConc 口径用“显示负关键词”切换正负关键词"),
+}
+
+
+class ProfileInput(BaseModel):
+    """contracts/p13.md §2.4: a request without profile runs as platform. The profile is resolved on the raw
+    request, before any field is validated (resolve_profile); then that profile's fields, defaults and checks
+    apply."""
+
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset()
+
+    profile: Profile | None = None
+    stoplist_id: UUID | None = None  # both profiles (contracts/p13.md §五)
+
+    @classmethod
+    def resolve_profile(cls, data):
+        """AntConc: drop what the profile ignores (top, exclude_punct) and refuse, with PROFILE_UNSUPPORTED, any
+        other parameter outside ANTCONC_FIELDS whose value asks for something; nothing is dropped silently."""
+        if not isinstance(data, dict) or data.get("profile") != "antconc":
+            return data
+        out = {}
+        for key, value in data.items():
+            if key in ANTCONC_IGNORED:
+                continue
+            if key in cls.ANTCONC_FIELDS:
+                out[key] = value
+                continue
+            neutral, message = ANTCONC_REFUSED.get(
+                key, (None, f"AntConc 口径不支持参数 {key}")
+            )
+            if value not in (None, "", [], {}) and value != neutral:
+                raise _unsupported(message)
+        return out
+
+
+class LaterProfileInput(BaseModel):
+    """Methods whose AntConc profile comes in a later slice: only the platform profile is accepted."""
+
+    profile: Profile | None = None
+
+    @model_validator(mode="after")
+    def platform_only(self):
+        if self.profile == "antconc":
+            raise ApiError(
+                422,
+                "PROFILE_UNSUPPORTED",
+                "该统计的 AntConc 口径尚未开放，请用平台口径",
+            )
+        return self
+
+
+class WordlistRef(BaseModel):
+    """A built-in reference word list (contracts/p13.md §六): keyword reference only."""
+
+    wordlist: Literal["be06"]
+
+
+class FrequencyInput(StatsInput, PunctInput, CaseInput, ProfileInput):
     """unit deprel, or unit pos with layers.pos, is counted in PostgreSQL over effective annotations;
     span_label / relation_label count effective spans of layers.span / relations of layers.relation (default:
     the corpus's most recently updated layer of that kind)."""
+
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset(
+        ("profile", "stoplist_id", "project_id", "scope", "min_freq", "min_range")
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def profile_first(cls, data):
+        return cls.resolve_profile(data)
 
     scope: Scope
     unit: Literal["word", "lemma", "pos", "deprel", "span_label", "relation_label"] = (
@@ -75,13 +169,14 @@ class FrequencyInput(StatsInput, PunctInput, CaseInput):
     )
     pos: str | None = Field(default=None, max_length=20)
     min_freq: int = Field(default=1, ge=1)
+    min_range: int | None = Field(default=None, ge=1)  # AntConc profile only
     layers: LayersInput | None = None
-    # dispersion over parts (contracts/p8.md §二): document | segments | field:<字段>
+    # dispersion over parts (contracts/p8.md §二): document | segments | field:<字段>; platform profile only
     parts: str = Field(default="document", max_length=210, pattern=_PARTS.pattern)
     dispersion: bool = True
 
 
-class NgramsInput(StatsInput, PunctInput, CaseInput):
+class NgramsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
     scope: Scope
     n: int = Field(default=2, ge=2, le=4)
     unit: Unit = "word"
@@ -98,7 +193,7 @@ class NgramsInput(StatsInput, PunctInput, CaseInput):
         return self
 
 
-class CollocationsInput(StatsInput, PunctInput, CaseInput):
+class CollocationsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
     scope: Scope
     node: str = Field(min_length=1, max_length=1000)
     window: int = Field(default=5, ge=1, le=20)
@@ -110,17 +205,46 @@ class CollocationsInput(StatsInput, PunctInput, CaseInput):
     min_freq: int = Field(default=3, ge=1)
 
 
-class KeywordsInput(StatsInput, PunctInput, CaseInput):
+class KeywordsInput(StatsInput, PunctInput, CaseInput, ProfileInput):
     target: Scope
-    reference: Scope
+    # a scope, or {"wordlist": "be06"} (AntConc profile only)
+    reference: Scope | WordlistRef
     unit: Unit = "word"
+    # platform profile: measure, direction, items
     measure: Literal["ll", "log_ratio", "pct_diff", "odds_ratio"] = "ll"
-    min_freq: int = Field(default=3, ge=1)
+    min_freq: int | None = Field(default=None, ge=1)  # platform 3, AntConc 1
     direction: Literal["positive", "negative", "both"] = "positive"
     # only these words, whatever min_freq and direction (single-item comparison)
     items: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(
         default=None, min_length=1, max_length=50
     )
+    # both profiles (contracts/p13.md §4.3); defaults by profile
+    likelihood: Literal["ll4", "ll2"] | None = None
+    threshold: Threshold | None = None
+    # AntConc profile only
+    effect: Literal["dice", "log_ratio"] | None = None
+    show_negative: bool | None = None
+    min_range: int | None = Field(default=None, ge=1)
+
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset(
+        (
+            *("profile", "stoplist_id", "project_id", "target", "reference"),
+            *("likelihood", "threshold", "effect", "show_negative"),
+            *("min_freq", "min_range"),
+        )
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def wordlist_reference(cls, data):
+        """The profile first (ProfileInput.resolve_profile); {"wordlist": …} is a word list, not a scope (Scope
+        refuses word lists everywhere else)."""
+        data = cls.resolve_profile(data)
+        if isinstance(data, dict) and isinstance(data.get("reference"), dict):
+            ref = data["reference"]
+            if "wordlist" in ref:
+                data = {**data, "reference": WordlistRef.model_validate(ref)}
+        return data
 
 
 class DistributionInput(StatsInput):
@@ -132,7 +256,7 @@ class DistributionInput(StatsInput):
     aligned: AlignedInput | None = None  # translation condition (contracts/p8.md §四)
 
 
-class BreakdownInput(StatsInput, CaseInput):
+class BreakdownInput(StatsInput, CaseInput, LaterProfileInput):
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     by: str = Field(default="word", max_length=210, pattern=_BY.pattern)
@@ -209,8 +333,25 @@ def _hit_query(db, user, body):
     return corpus, body
 
 
-def _project_for(db, user, scope, project_id=None):
-    """The project a statistic of a scope belongs to (a built-in corpus needs project_id)."""
+def _project_for(db, user, scope, project_id=None, others=(), message=None):
+    """The project a statistic of a scope belongs to (a built-in corpus needs project_id). others: the other
+    scopes of the statistic (reference, compared items); each that is not a built-in corpus (a named subcorpus
+    counts as its project's) must belong to that project, so the result shows nothing of another project."""
+    project = _scope_project_for(db, user, scope, project_id)
+    _in_project(db, user, others, project, message)
+    return project
+
+
+def _in_project(db, user, scopes, project, message):
+    """Each scope that is not a built-in corpus belongs to the result's project (a named subcorpus counts as its
+    project's): a result shows nothing of another project (contracts/p13.md §4.1). Both profiles and recompute."""
+    for scope in scopes:
+        p = _scope_project(db, user, scope)
+        if p is not None and p != project:
+            raise ApiError(422, "VALIDATION_ERROR", message)
+
+
+def _scope_project_for(db, user, scope, project_id):
     corpus, _ = resolve_scope(db, scope, user)
     if scope.subcorpus_id:
         return db.get(Subcorpus, scope.subcorpus_id).project_id
@@ -223,10 +364,133 @@ def _project_for(db, user, scope, project_id=None):
     return project_id
 
 
-def _submit(db, user, method, body, scope, extra=None):
-    project_id = _project_for(db, user, scope, body.project_id)
-    params = {"method": method, **body.model_dump(mode="json", exclude={"project_id"})}
+def _submit(
+    db, user, method, body, scope, extra=None, exclude=(), others=(), message=None
+):
+    """Queue a stats job. params.profile is always recorded (platform unless the body resolved to antconc);
+    a stoplist_id becomes the snapshot params.stoplist (contracts/p13.md §5.2)."""
+    project_id = _project_for(db, user, scope, body.project_id, others, message)
+    dump = body.model_dump(mode="json", exclude={"project_id", "stoplist_id", *exclude})
+    params = {"method": method, **dump, "profile": dump.get("profile") or "platform"}
+    stoplist_id = getattr(body, "stoplist_id", None)
+    if stoplist_id is not None:
+        params["stoplist"] = stoplists.snapshot(db, stoplist_id, project_id, user)
     params.update(extra or {})
+    job = enqueue(db, "stats", params, user.id, project_id)
+    db.commit()
+    return job_view(job)
+
+
+# ---------------------------------------------------------------- profiles (contracts/p13.md §2.4)
+
+ANTCONC_ONLY = {
+    "min_range": "平台口径没有最低文档数",
+    "effect": "平台口径没有效应量选项，请选择关键词指标",
+    "show_negative": "平台口径没有“显示负关键词”，请选择方向",
+}
+
+
+def _unsupported(message):
+    return ApiError(422, "PROFILE_UNSUPPORTED", message)
+
+
+def _check_platform(body, fields):
+    """Platform profile: AntConc-only parameters given explicitly are refused (not silently dropped)."""
+    for field in fields:
+        if field in body.model_fields_set and getattr(body, field) is not None:
+            raise _unsupported(ANTCONC_ONLY[field])
+
+
+def _progress_text(progress) -> str:
+    p = progress or {}
+    if p.get("total"):
+        return f"（{p.get('done', 0)}/{p['total']} {p.get('unit') or ''}）".replace(
+            " ）", "）"
+        )
+    return ""
+
+
+def check_antconc_index(db, corpus):
+    """409 when the corpus has no usable AntConc word sequence (contracts/p13.md §2.3). A corpus never built and
+    with no build queued gets one (a system job, one per corpus: the corpus row is locked while checking)."""
+    state = antconc_state(corpus)
+    if state["state"] == "missing":
+        db.refresh(corpus, with_for_update=True)
+        state = antconc_state(corpus)
+        if state["state"] == "missing":
+            job = enqueue(
+                db,
+                "antconc_index",
+                {"corpus_id": str(corpus.id), "backfill": True},
+                None,
+                corpus.project_id,
+            )
+            db.commit()
+            state = {"state": "building", "progress": job.progress}
+    if state["state"] == "failed":
+        raise ApiError(
+            409,
+            "ANTCONC_INDEX_FAILED",
+            f"该语料的 AntConc 口径索引生成失败：{state.get('error') or '原因未知'}",
+        )
+    if state["state"] == "building":
+        raise ApiError(
+            409,
+            "ANTCONC_INDEX_PENDING",
+            "该语料的 AntConc 口径索引尚未生成" + _progress_text(state.get("progress")),
+        )
+
+
+def _antconc_scope(db, user, scope):
+    corpus, _ = resolve_scope(db, scope, user)
+    check_antconc_index(db, corpus)
+    return corpus
+
+
+def _same_scope(a, b) -> bool:
+    """Target and reference are the same input (an empty filter restricts nothing)."""
+    return (a.corpus_id, a.subcorpus_id, a.filter or None) == (
+        b.corpus_id,
+        b.subcorpus_id,
+        b.filter or None,
+    )
+
+
+SAME_PROJECT = "目标与参照范围须在同一项目内"
+
+
+def frequency_params(body: FrequencyInput) -> dict:
+    """Job parameters of an AntConc frequency (contracts/p13.md §4.2)."""
+    return {
+        "method": "frequency",
+        "profile": "antconc",
+        "scope": body.scope.model_dump(mode="json"),
+        "min_freq": body.min_freq,
+        "min_range": body.min_range or 1,
+    }
+
+
+def keywords_params(body: KeywordsInput) -> dict:
+    """Job parameters of AntConc keywords (contracts/p13.md §4.3)."""
+    return {
+        "method": "keywords",
+        "profile": "antconc",
+        "target": body.target.model_dump(mode="json"),
+        "reference": body.reference.model_dump(mode="json"),
+        "likelihood": body.likelihood or "ll4",
+        "threshold": body.threshold or "p05_bonf",
+        "effect": body.effect or "dice",
+        "show_negative": bool(body.show_negative),
+        "min_freq": body.min_freq or 1,
+        "min_range": body.min_range or 1,
+    }
+
+
+def _queue_antconc(db, user, params, scope, project_id, stoplist_id, others=()):
+    project_id = _project_for(db, user, scope, project_id, others, SAME_PROJECT)
+    params["stoplist"] = (
+        stoplists.snapshot(db, stoplist_id, project_id, user) if stoplist_id else None
+    )
     job = enqueue(db, "stats", params, user.id, project_id)
     db.commit()
     return job_view(job)
@@ -234,6 +498,17 @@ def _submit(db, user, method, body, scope, extra=None):
 
 @router.post("/stats/frequency")
 def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
+    if body.profile == "antconc":
+        _antconc_scope(db, user, body.scope)
+        return _queue_antconc(
+            db,
+            user,
+            frequency_params(body),
+            body.scope,
+            body.project_id,
+            body.stoplist_id,
+        )
+    _check_platform(body, ("min_range",))
     _check_pos(_tagset(db, body.scope, user), body.pos)
     corpus, _ = resolve_scope(db, body.scope, user)
     if body.parts.startswith("field:"):
@@ -251,7 +526,7 @@ def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
                 )
             }
         )
-    return _submit(db, user, "frequency", body, body.scope)
+    return _submit(db, user, "frequency", body, body.scope, exclude={"min_range"})
 
 
 @router.post("/stats/ngrams")
@@ -276,22 +551,43 @@ def _scope_project(db, user, scope):
     return corpus.project_id
 
 
-def _same_project(db, user, scopes, message):
-    """Scopes compared in one statistic belong to one project (built-in corpora go with any)."""
-    projects = {p for sc in scopes if (p := _scope_project(db, user, sc)) is not None}
-    if len(projects) > 1:
-        raise ApiError(422, "VALIDATION_ERROR", message)
-
-
 @router.post("/stats/keywords")
 def keywords(body: KeywordsInput, user: CurrentUser, db: Db):
-    resolve_scope(db, body.reference, user)
-    if body.reference == body.target:
-        raise ApiError(422, "VALIDATION_ERROR", "参照与目标相同，请选择另一个参照")
-    _same_project(
-        db, user, [body.target, body.reference], "目标与参照范围须在同一项目内"
+    be06 = isinstance(body.reference, WordlistRef)
+    if body.profile != "antconc":
+        if be06:
+            raise _unsupported("BE06 只用于 AntConc 口径")
+        _check_platform(body, ("effect", "show_negative", "min_range"))
+        resolve_scope(db, body.reference, user)
+        if _same_scope(body.reference, body.target):
+            raise ApiError(422, "VALIDATION_ERROR", "参照与目标相同，请选择另一个参照")
+        options = {
+            "others": [body.reference],
+            "message": SAME_PROJECT,
+            "extra": {
+                "min_freq": body.min_freq or 3,
+                "likelihood": body.likelihood or "ll2",
+                "threshold": body.threshold or "all",
+            },
+            "exclude": {"effect", "show_negative", "min_range"},
+        }
+        return _submit(db, user, "keywords", body, body.target, **options)
+    _antconc_scope(db, user, body.target)
+    if be06:
+        reference_wordlists.ready_list(db, body.reference.wordlist)
+    else:
+        _antconc_scope(db, user, body.reference)
+        if _same_scope(body.reference, body.target):
+            raise ApiError(422, "VALIDATION_ERROR", "参照与目标相同，请选择另一个参照")
+    return _queue_antconc(
+        db,
+        user,
+        keywords_params(body),
+        body.target,
+        body.project_id,
+        body.stoplist_id,
+        [] if be06 else [body.reference],
     )
-    return _submit(db, user, "keywords", body, body.target)
 
 
 @router.post("/stats/breakdown")
@@ -507,10 +803,13 @@ def compare(body: CompareInput, user: CurrentUser, db: Db):
                 raise ApiError(
                     422, "VALIDATION_ERROR", f"Spearman 检验需要数值字段：{body.by}"
                 )
-    _same_project(db, user, [i.scope for i in body.items], "对比的范围须在同一项目内")
     first = body.items[0].scope
     extra = {"scope": first.model_dump(mode="json"), "query_layers": layers}
-    return _submit(db, user, "compare", body, first, extra)
+    kw = {
+        "others": [i.scope for i in body.items[1:]],
+        "message": "对比的范围须在同一项目内",
+    }
+    return _submit(db, user, "compare", body, first, extra, **kw)
 
 
 def _ready_dep_layer(db, corpus, user):
@@ -584,13 +883,33 @@ def _load(db, stat_id, user, write=False) -> StatResult:
 
 
 @router.get("/stats/{stat_id}")
-def get_stat(stat_id: UUID, user: CurrentUser, db: Db):
+def get_stat(
+    stat_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=1000)] = 100,
+    show_hidden: bool = False,
+):
+    """AntConc results come a page at a time (contracts/p13.md §4.1): visible rows, or every stored row with
+    show_hidden; totals and parameters are those of the whole result. Platform results: every stored row up to
+    `top` (word sketch / sketch diff: `top` is per relation column, every stored row), page parameters unused."""
     stat = _load(db, stat_id, user)
     try:
         rows = json.loads(Path(stat.rows_path).read_text(encoding="utf-8"))["rows"]
     except FileNotFoundError:
         raise not_found("统计结果文件") from None
-    # word sketch / sketch diff: `top` is per relation column, every stored row is shown
+    if (stat.params or {}).get("profile") == "antconc":
+        shown = rows if show_hidden else [r for r in rows if not r.get("hidden")]
+        start = (page - 1) * page_size
+        view = stat_view(stat, shown[start : start + page_size])
+        view["paging"] = {
+            "page": page,
+            "page_size": page_size,
+            "total": len(shown),
+            "show_hidden": show_hidden,
+        }
+        return view
     limit = None if stat.method in PER_RELATION else stat.params.get("top")
     return stat_view(stat, rows[:limit])
 
@@ -623,3 +942,142 @@ def delete_stat(stat_id: UUID, user: CurrentUser, db: Db):
     db.delete(stat)
     db.commit()
     path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- recompute (contracts/p13.md §七)
+
+ANTCONC_METHODS = ("frequency", "keywords")
+LATER_METHODS = (
+    "ngrams",
+    "collocations",
+    "breakdown",
+)  # AntConc profile in a later slice
+UNIT_NAMES = {
+    "lemma": "词元",
+    "pos": "词性",
+    "deprel": "依存关系",
+    "span_label": "片段标签",
+    "relation_label": "关系标签",
+}
+
+
+class RecomputeInput(BaseModel):
+    profile: Literal["antconc"]
+
+
+def _recompute_unsupported(reason):
+    return ApiError(422, "RECOMPUTE_UNSUPPORTED", reason)
+
+
+def _convert(method, p) -> dict:
+    """Parameters of the AntConc recompute of a result (contracts/p13.md §七 table), or RECOMPUTE_UNSUPPORTED."""
+    if p.get("profile") == "antconc":  # a complete AntConc result: same parameters
+        keep = ["min_freq", "min_range"]
+        if method == "keywords":
+            keep += ["likelihood", "threshold", "effect", "show_negative"]
+        return {k: p[k] for k in keep if k in p}
+    unit = p.get("unit") or "word"
+    if unit != "word":
+        name = UNIT_NAMES.get(unit, unit)
+        raise _recompute_unsupported(f"该结果按{name}统计，AntConc 口径只按词形统计")
+    if p.get("case_sensitive"):
+        raise _recompute_unsupported("该结果区分大小写，AntConc 口径按小写合并")
+    if p.get("pos") or p.get("pos_pattern"):
+        raise _recompute_unsupported("该结果用了词性条件")
+    out = {"min_freq": 1, "min_range": 1}
+    if method == "keywords":
+        if p.get("items"):
+            raise _recompute_unsupported(
+                "该结果为指定词对比，AntConc 口径不提供指定词对比"
+            )
+        direction = p.get("direction") or "positive"
+        if direction == "both":
+            raise _recompute_unsupported("AntConc 口径一次只列正或负关键词")
+        out.update(
+            likelihood="ll4",
+            threshold="p05_bonf",
+            effect="dice",
+            show_negative=direction == "negative",
+        )
+    return out
+
+
+def _restore_scope(db, user, raw, side) -> Scope:
+    """The scope of an old result as it is now (corpus and named subcorpus by id, a temporary filter applied
+    again), or RECOMPUTE_UNSUPPORTED naming what is gone."""
+    raw = raw or {}
+    if raw.get("subcorpus_id"):
+        if db.get(Subcorpus, UUID(str(raw["subcorpus_id"]))) is None:
+            raise _recompute_unsupported(f"{side}子库已删除")
+        scope = Scope(subcorpus_id=raw["subcorpus_id"])
+    else:
+        corpus = (
+            db.get(Corpus, UUID(str(raw["corpus_id"])))
+            if raw.get("corpus_id")
+            else None
+        )
+        if corpus is None:
+            raise _recompute_unsupported(f"{side}语料已删除")
+        filt = raw.get("filter")
+        if filt is not None:
+            try:
+                validate_filter(filt, field_types(db, corpus.id))
+            except (ApiError, ValueError):
+                raise _recompute_unsupported("筛选条件无法还原") from None
+        scope = Scope(corpus_id=corpus.id, filter=filt)
+    try:
+        corpus = _antconc_scope(db, user, scope)
+    except ApiError as e:
+        if e.code in ("INVALID_FILTER", "VALIDATION_ERROR"):
+            raise _recompute_unsupported("筛选条件无法还原") from None
+        raise
+    return scope
+
+
+def _recorded(stat, side) -> dict | None:
+    """Versions an old result recorded for one side (§七 note): an AntConc result, the AntConc word sequence
+    version (BE06: the imported list's version), so a platform re-index with the same words is no update; an
+    older platform result, the target's platform index version; None when nothing was recorded."""
+    snap = ((stat.params or {}).get("snapshot") or {}).get(side)
+    if snap:
+        return {k: snap[k] for k in ("antconc_version", "version") if k in snap}
+    if side == "target" and stat.index_version:
+        return {"index_version": stat.index_version}
+    return None
+
+
+@router.post("/stats/{stat_id}/recompute")
+def recompute(stat_id: UUID, body: RecomputeInput, user: CurrentUser, db: Db):
+    """A new AntConc-profile result from an old result: current content of its target and reference, its stop
+    list snapshot; the old result is left as it is."""
+    stat = _load(db, stat_id, user)
+    p = stat.params or {}
+    if stat.method not in ANTCONC_METHODS:
+        if stat.method in LATER_METHODS:
+            raise _recompute_unsupported("该方法的 AntConc 口径尚未开放")
+        raise _recompute_unsupported("该方法没有 AntConc 口径")
+    params = {"method": stat.method, "profile": "antconc", **_convert(stat.method, p)}
+    side = "scope" if stat.method == "frequency" else "target"
+    target = _restore_scope(db, user, p.get(side), "目标")
+    params[side] = target.model_dump(mode="json")
+    scopes = [target]
+    if stat.method == "keywords":
+        ref = p.get("reference") or {}
+        if ref.get("wordlist"):
+            reference_wordlists.ready_list(db, ref["wordlist"])
+            params["reference"] = {"wordlist": ref["wordlist"]}
+        else:
+            scopes.append(_restore_scope(db, user, ref, "参照"))
+            params["reference"] = scopes[-1].model_dump(mode="json")
+    _in_project(
+        db, user, scopes, stat.project_id, SAME_PROJECT
+    )  # the old result's project
+    params["stoplist"] = p.get("stoplist")
+    params["recompute"] = {
+        "from": str(stat.id),
+        "target": _recorded(stat, "target"),
+        "reference": _recorded(stat, "reference"),
+    }
+    job = enqueue(db, "stats", params, user.id, stat.project_id)
+    db.commit()
+    return job_view(job)

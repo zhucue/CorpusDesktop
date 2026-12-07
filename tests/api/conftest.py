@@ -5,7 +5,9 @@ Local: docker compose -f deploy/compose.yaml --env-file deploy/.env up -d postgr
 Docker: docker compose -f deploy/compose.yaml run --rm test
 """
 
+import hashlib
 import importlib
+import json
 import os
 import random
 import re
@@ -34,7 +36,7 @@ for _name in ("cwb", "nlp", "parsers", "query"):
         sys.modules[f"engine.{_name}"] = _mod
         setattr(engine, _name, _mod)
 
-from engine import cwb, nlp, parsers
+from engine import antconc, cwb, nlp, parsers
 from engine import model as em
 
 ORIGIN = "http://testserver"
@@ -81,7 +83,8 @@ def clean(database):
                 " sentences, tokens, sentence_alignments, subcorpora, saved_queries, jobs,"
                 " stat_results, evidence, agent_sessions, agent_messages, agent_tokens,"
                 " label_sets, annotation_layers, annotations, kb_documents, kb_chunks, kb_terms,"
-                " note_refs, llm_usage, audit_logs, feedback CASCADE"
+                " note_refs, llm_usage, audit_logs, feedback, stoplists, reference_wordlists,"
+                " reference_wordlist_entries CASCADE"
             )
         )
     with transaction() as db:
@@ -320,6 +323,67 @@ class FakeEngine:
             allowed = attr_filter(0, {key(h) for h in hits})
             hits = [h for h in hits if key(h) in allowed]
         return hits
+
+
+class FakeAntConc:
+    """engine.antconc's index in memory: the same words as the CWB index (document_words of each document), read
+    back with WordList.from_words. `fail` set to a message makes the next build fail on encode."""
+
+    def __init__(self):
+        self.indexes = {}  # corpus key -> (version, {document id: [form, …]})
+        self.fail = None
+        self.builds = 0
+
+    def builder(self, index_dir, corpus_key):
+        fake = self
+
+        class Builder:
+            def __init__(self):
+                self.docs, self.info = {}, None
+                self.digest = hashlib.sha256(b"fake-antconc")
+
+            def add(self, doc_id, items):
+                forms = [f for f, _, _ in items]
+                self.docs[str(doc_id)] = forms
+                self.digest.update(json.dumps([str(doc_id), forms]).encode())
+
+            def encode(self):
+                if fake.fail:
+                    raise RuntimeError(fake.fail)
+                tokens = sum(len(f) for f in self.docs.values())
+                self.info = antconc.Info(
+                    self.digest.hexdigest()[:16], tokens, len(self.docs)
+                )
+                return self.info
+
+            def switch(self):
+                fake.indexes[corpus_key] = (self.info.version, self.docs)
+                fake.builds += 1
+                return self.info
+
+            def finish(self):
+                self.encode()
+                return self.switch()
+
+            def abort(self):
+                pass
+
+        return Builder()
+
+    def word_list(self, index_dir, corpus_key, doc_ids=None):
+        if corpus_key not in self.indexes:
+            raise antconc.NotBuilt(corpus_key)
+        version, docs = self.indexes[corpus_key]
+        ids = docs if doc_ids is None else [str(d) for d in doc_ids if str(d) in docs]
+        return antconc.WordList.from_words({d: docs[d] for d in ids}, version)
+
+
+@pytest.fixture(autouse=True)
+def fake_antconc(monkeypatch):
+    fake = FakeAntConc()
+    monkeypatch.setattr(antconc, "Builder", fake.builder)
+    monkeypatch.setattr(antconc, "word_list", fake.word_list)
+    return fake
 
 
 @pytest.fixture(autouse=True)

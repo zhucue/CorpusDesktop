@@ -87,6 +87,15 @@ class Scope(BaseModel):
     filter: dict | None = None
     position: PositionInput | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def no_wordlist(cls, data):
+        """A built-in reference word list (BE06) is no scope: keywords take it as `reference` only
+        (contracts/p13.md §6.3)."""
+        if isinstance(data, dict) and "wordlist" in data:
+            raise ApiError(422, "WORDLIST_REFERENCE_ONLY", "BE06 只能作关键词的参照")
+        return data
+
     @model_validator(mode="after")
     def one_target(self):
         if (self.corpus_id is None) == (self.subcorpus_id is None):

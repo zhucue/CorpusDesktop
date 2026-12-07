@@ -659,6 +659,13 @@ def build_cases(w: World):
         assert r.status_code == 201, r.text
         return r.json()
 
+    def fresh_stoplist(_w, role):
+        return o.ok(
+            "POST",
+            f"/api/projects/{p}/stoplists",
+            json={"name": f"tmp-{TAG}-{role}-{next(serial)}", "words": "the"},
+        )
+
     ngsl = "5e7f0c1a-0b5a-4c1e-9a10-000000000012"  # services.api.vocab.NGSL_ID
     sketch = {"scope": scope, "min_freq": 1}
 
@@ -1109,6 +1116,93 @@ def build_cases(w: World):
                 "/api/stats/tidy_export",
                 json={"scope": scope, "queries": ["language"], "format": "csv"},
             ),
+        ),
+        # P13 (contracts/p13.md §十二): AntConc-profile statistics and recompute follow the statistics rule (READ
+        # starts a job); the default profile is the owner's; stop lists are written by owner / editor (cookie only)
+        # and read by members; the BE06 list is shown to everyone and imported by admins only (an invalid file
+        # here, so the stack's list is never replaced)
+        C(
+            "统计",
+            "POST /stats/frequency AntConc",
+            READ,
+            lambda c, x, r: c.post(
+                "/api/stats/frequency", json={"scope": scope, "profile": "antconc"}
+            ),
+        ),
+        C(
+            "统计",
+            "POST /stats/{id}/recompute",
+            READ,
+            lambda c, x, r: c.post(
+                f"/api/stats/{i['stat']}/recompute", json={"profile": "antconc"}
+            ),
+        ),
+        C(
+            "统计",
+            "GET /stats/reference-wordlists",
+            ANYONE,
+            lambda c, x, r: c.get("/api/stats/reference-wordlists"),
+        ),
+        C(
+            "统计",
+            "POST /admin/reference-wordlists/be06",
+            {**ADMIN, "admin": 422},
+            lambda c, x, r: c.post(
+                "/api/admin/reference-wordlists/be06",
+                files={"file": ("wordlist_lc.tsv", b"x", "text/plain")},
+                data={"files": "500"},
+            ),
+        ),
+        C(
+            "项目",
+            "PATCH /projects/{id} 默认口径",
+            MANAGE_H,
+            lambda c, x, r: c.patch(
+                f"/api/projects/{p}", json={"stat_profile": "antconc"}
+            ),
+        ),
+        C(
+            "停用词",
+            "GET /projects/{id}/stoplists",
+            READ,
+            lambda c, x, r: c.get(f"/api/projects/{p}/stoplists"),
+        ),
+        C(
+            "停用词",
+            "POST /projects/{id}/stoplists",
+            WRITE_H,
+            lambda c, x, r: c.post(
+                f"/api/projects/{p}/stoplists",
+                json={"name": f"tmp-{TAG}-{r}", "words": "the a"},
+            ),
+        ),
+        C(
+            "停用词",
+            "GET /stoplists/{id}",
+            READ,
+            lambda c, x, r: c.get(f"/api/stoplists/{x['id']}"),
+            fresh_stoplist,
+        ),
+        C(
+            "停用词",
+            "GET /stoplists/{id}/download",
+            READ,
+            lambda c, x, r: c.get(f"/api/stoplists/{x['id']}/download"),
+            fresh_stoplist,
+        ),
+        C(
+            "停用词",
+            "PATCH /stoplists/{id}",
+            WRITE_H,
+            lambda c, x, r: c.patch(f"/api/stoplists/{x['id']}", json={"words": "of"}),
+            fresh_stoplist,
+        ),
+        C(
+            "停用词",
+            "DELETE /stoplists/{id}",
+            WRITE_H,
+            lambda c, x, r: c.delete(f"/api/stoplists/{x['id']}"),
+            fresh_stoplist,
         ),
         C(
             "词表",

@@ -36,7 +36,8 @@ router = APIRouter(prefix="/api")
 
 ACTIVE = ("queued", "running")
 CORPUS_STATUS_FOR_KIND = {"import": "importing", "index": "indexing"}
-HEAVY_KINDS = ("import", "index", "embed_corpus")  # long lane (embed_corpus: always)
+# long lane (embed_corpus, antconc_index: always)
+HEAVY_KINDS = ("import", "index", "embed_corpus", "antconc_index")
 _HUGE = 2**62
 
 
@@ -386,7 +387,11 @@ def cancel_job(job_id: UUID, request: Request, user: CurrentUser, db: Db):
             job.id,
             job_summary(db, job),
             job.project_id,
-            {"kind": job.kind, "state": job.state, "owner_id": str(job.owner_id)},
+            {
+                "kind": job.kind,
+                "state": job.state,
+                "owner_id": str(job.owner_id) if job.owner_id else None,
+            },
             request,
         )
     stop(db, job)

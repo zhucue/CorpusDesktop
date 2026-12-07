@@ -142,6 +142,29 @@ uv run --with mwparserfromhell --with opencc-python-reimplemented \
 
 请求的 Origin 等于 `--base`，须在 `PUBLIC_ORIGIN` 中；`--base` 默认 `http://127.0.0.1:8088`，生产环境必须传 `https://域名`。不要为脚本往 `PUBLIC_ORIGIN` 加 http 地址：只有全部 origin 都是 https 时登录 cookie 才带 Secure。导入完整 Tatoeba 需较长时间，可后台运行；其余参数见脚本帮助。
 
+### BE06 参照词表
+
+AntConc 口径的关键词以 BE06 作参照，需先导入。数据是项目负责人从 AntConc 内置 BE06 库保存的导出（授权由负责人保存），导出目录含 `wordlist_lc.tsv` 与 `files.tsv`。
+
+| 项 | 内容 |
+| --- | --- |
+| 放置 | 拷到服务器宿主机上仓库以外的目录，如 `/srv/corpus-data/be06`，只让管理员可读。不要放进仓库、`deploy/` 或镜像构建目录：数据不进 Git，也不进镜像 |
+| 账号 | 平台管理员，同上节：`CORPUS_EMAIL` 与 `CORPUS_PASSWORD`，或 `--email` 加 `--password-stdin` |
+| 应有计数 | 1,181,501 词次（含标点），48,048 个小写词种，500 个文档。脚本上传前核对一次，接口再核对一次，不符时导入失败并列出差异 |
+| 确认就绪 | 管理员登录网页后打开 `https://域名/api/stats/reference-wordlists`，BE06 一项 `status` 为 `ready`，计数同上 |
+| 重新导入 | 成功即替换原词表；失败（如计数不符）时原有的可用词表保留 |
+
+```bash
+export CORPUS_EMAIL=admin@example.edu CORPUS_PASSWORD=…
+uv run python scripts/import_builtin.py be06 --dir /srv/corpus-data/be06 --base https://corpus.example.edu
+
+# 密码不放进环境变量时
+read -rs PW && printf '%s\n' "$PW" | uv run python scripts/import_builtin.py be06 \
+  --dir /srv/corpus-data/be06 --base https://corpus.example.edu --email admin@example.edu --password-stdin
+```
+
+成功时输出“BE06 已导入”及版本与三项计数。
+
 ## 五 HTTPS 与对外访问
 
 web 只监听 `127.0.0.1:${HTTP_PORT}`，由宿主机反代终止 HTTPS。反代要求：
@@ -333,6 +356,14 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 | nginx | 配置打包在 web 镜像中，`up -d --build` 重建 web 后 gzip、`/assets/` 缓存、新限流区与邀请令牌日志处理生效 |
 | 宿主反代 | nginx 反代在 `location /` 加 `proxy_http_version 1.1` 与 `proxy_set_header Connection ""`，否则容器内不压缩；按第五节示例为 `/invite/`、`/api/invites/` 加关闭访问日志的 location |
 | 示例与邀请 | 升级后示例项目未设置，登录页不显示入口；需要时按第六节"账号管理"设置 |
+
+从 P13 之前的版本升级：
+
+| 项 | 内容 |
+| --- | --- |
+| 迁移 `0015` | 项目加默认统计口径，已有项目全部改为 AntConc 口径（项目负责人可改）；新表：停用词表、参照词表；任务可以没有发起人。同样先 `up -d api` 等健康后再启动 worker 与 agent |
+| 词序列补建 | 迁移为每个已建索引的语料（含内置语料）排一个后台系统任务，补建 AntConc 词序列：长任务道，不出现在任何人的任务列表，只读已存的文本与词元，不重跑分词标注，平台索引版本不变。已有待处理导入或建索引任务的语料由那次建索引补上。补建完成前，该语料按 AntConc 口径的统计返回“正在生成”，平台口径照常。耗时随语料规模增长 |
+| BE06 | 需要 BE06 作关键词参照时，按第四节“BE06 参照词表”导入 |
 
 ## 八 备份与恢复
 

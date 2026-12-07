@@ -50,6 +50,8 @@ ACTIONS = (
     "invite.create",
     "invite.revoke",
     "user.register",
+    # 修改默认统计口径 (contracts/p13.md §2.4)
+    "project_stat_profile",
 )
 
 
