@@ -10,3 +10,7 @@ dist/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# AntConc 对照数据含课程材料，只留本机
+tests/engine/antconc/*
+!tests/engine/antconc/loader.py
