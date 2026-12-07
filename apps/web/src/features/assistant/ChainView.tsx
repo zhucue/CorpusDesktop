@@ -1,7 +1,7 @@
 import { App } from "antd";
 import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { errorText, type ToolCall } from "../../api";
+import { codeBeside, errorText, type ToolCall } from "../../api";
 import { ResultContext } from "../../components/results/cards";
 import { knowledgeHref } from "../knowledge/data";
 import { NotePicker, writeToNote, type NoteTarget } from "../knowledge/NotePicker";
@@ -44,12 +44,14 @@ function argText(v: unknown): string {
 }
 
 const KEY_ARGS = ["query", "q", "node", "term", "text", "title", "word"];
+/** Arguments whose values are query strings, numbers or codes: mono. Labels, words and Chinese values keep the interface font. */
+const MONO_ARGS = ["query", "q", "window", "n", "top", "min_freq", "bins", "unit", "measure", "measures", "pos", "pos_pattern", "field", "format", "sort", "token_index"];
 
 /** The argument shown in bold on the step row (query, node word, term…). */
-function keyArg(args: Record<string, unknown>): string | null {
+function keyArg(args: Record<string, unknown>): { k: string; text: string } | null {
   for (const k of KEY_ARGS) {
     const v = args?.[k];
-    if (typeof v === "string" && v.trim()) return argText(v);
+    if (typeof v === "string" && v.trim()) return { k, text: argText(v) };
   }
   return null;
 }
@@ -85,9 +87,14 @@ const ARG_LABELS: Record<string, string> = {
   sort: "排序",
 };
 
-function argValue(k: string, v: unknown): string {
-  if (k === "sentence_index" || k === "src_sentence_index") return `第 ${Number(v) + 1} 句`;
-  if (k === "document_ordinal") return `第 ${Number(v)} 篇`;
+/** Index arguments shown as Chinese ordinals (第 2 句); `base` turns a 0-based index into the count shown. */
+const ORDINAL_ARGS: Record<string, { base: number; unit: string }> = {
+  sentence_index: { base: 1, unit: "句" },
+  src_sentence_index: { base: 1, unit: "句" },
+  document_ordinal: { base: 0, unit: "篇" },
+};
+
+function argValue(v: unknown): string {
   if (Array.isArray(v) && v.every((x) => typeof x !== "object")) return v.join("、");
   return typeof v === "string" ? v : JSON.stringify(v);
 }
@@ -97,8 +104,19 @@ function argsText(args: Record<string, unknown>): React.ReactNode[] {
     .filter(([k, v]) => ARG_LABELS[k] && v !== null && v !== undefined && !(typeof v === "object" && !Array.isArray(v)))
     .slice(0, 6)
     .map(([k, v], i) => {
-      const text = scrubIds(argValue(k, v));
-      const shown = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+      const ord = ORDINAL_ARGS[k];
+      const text = ord ? "" : scrubIds(argValue(v));
+      const cut = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+      // numbers are mono, also inside a Chinese ordinal: 第 <mono>2</mono> 句
+      const shown = ord ? (
+        <>
+          第 <span className="mono">{Number(v) + ord.base}</span> {ord.unit}
+        </>
+      ) : MONO_ARGS.includes(k) ? (
+        <span className="mono">{cut}</span>
+      ) : (
+        cut
+      );
       return (
         <span key={k}>
           {i > 0 && "　"}
@@ -137,7 +155,7 @@ function Step({ call, detail }: { call: ToolCall; detail?: boolean }) {
       <Icon name={view?.icon ?? "tool"} size={14} className="step-ic" />
       <div className="step-row">
         <span className="step-title">{view?.title ?? call.name}</span>
-        {key && <b className="step-key">{scrubIds(key)}</b>}
+        {key && <b className={MONO_ARGS.includes(key.k) ? "step-key mono" : "step-key"}>{scrubIds(key.text)}</b>}
         <span className="step-res" title={res}>
           {res}
         </span>
@@ -214,7 +232,17 @@ export function ThinkingChain({ m }: { m: ChainMessage }) {
   const ticker = visible.replace(/\s+/g, " ").trim().slice(-240);
   const full = useStickToBottom<HTMLDivElement>(`${visible.length}:${m.tools.length}:${open}`, m.status === "running");
   const bodyId = useId();
-  if (!m.tools.length && !thinking && m.status !== "running") return null;
+  if (!m.tools.length && !thinking && m.status !== "running") {
+    // A reply that failed before any reasoning or tool call keeps its trace line "出错 · 0 次工具调用", with nothing to expand.
+    return m.status === "error" ? (
+      <div className="think" data-open="false">
+        <div className="think-head static">
+          <Icon name="spark" className="spark-ic" />
+          <span className="think-label">{label.text}</span>
+        </div>
+      </div>
+    ) : null;
+  }
   const latest = m.tools.find((t) => t.state === "running") ?? m.tools.at(-1);
   return (
     <div className={`think ${live ? "running" : ""}`} data-open={open ? "true" : "false"}>
@@ -281,6 +309,8 @@ function TextPart({ text, streaming }: { text: string; streaming: boolean }) {
 export function Answer({ m }: { m: ChainMessage }) {
   const parts = answerParts(m);
   const streaming = m.status === "running";
+  const errorMessage = m.error?.message || "运行失败";
+  const errorCode = codeBeside(errorMessage, m.error?.code);
   let ui = 0;
   return (
     <div className="answer">
@@ -300,8 +330,8 @@ export function Answer({ m }: { m: ChainMessage }) {
         <div className="alert err" role="alert">
           <Icon name="alert" size={14} />
           <span>
-            {m.error.message || "运行失败"}
-            <span className="err-code">{m.error.code}</span>
+            {errorMessage}
+            {errorCode && <span className="err-code">{errorCode}</span>}
           </span>
         </div>
       )}
@@ -309,17 +339,71 @@ export function Answer({ m }: { m: ChainMessage }) {
   );
 }
 
+/** Arguments compared as JSON values: object keys in any order, arrays in order. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return `{${Object.keys(object)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(object[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * Each confirmed proposal's own call in `next`, the run that executes them (new ids, same name and arguments, one
+ * after another): matched one by one, so a tool proposed twice is told apart; undefined while not started.
+ */
+function executions(confirmed: ToolCall[], next?: ChainMessage): (ToolCall | undefined)[] {
+  const left = [...(next?.tools ?? [])];
+  return confirmed.map((p) => {
+    const args = canonical(p.args);
+    const at = left.findIndex((r) => r.name === p.name && canonical(r.args) === args);
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  });
+}
+
+const ran = (call?: ToolCall) => call?.state === "succeeded" || call?.state === "failed";
+
 /**
  * Confirm card for the write tools the assistant proposed (contracts/p2.md 第十二节). Buttons only on the latest
- * message (`onConfirm` given); older cards show what happened.
+ * message (`onConfirm` given); older cards show what happened, item by item, from the run that executed them
+ * (`next`): 已执行 once every item has its result; 执行中 while that run goes on; otherwise 部分执行 with a mark per
+ * item when some ran, 已取消 when all were cancelled, else 未执行. An item never confirmed counts as not executed.
  */
-export function ConfirmCard({ m, onConfirm }: { m: ChainMessage; onConfirm?: (ids: string[], action: "execute" | "decline") => Promise<void> }) {
+export function ConfirmCard({
+  m,
+  next,
+  onConfirm,
+}: {
+  m: ChainMessage;
+  next?: ChainMessage;
+  onConfirm?: (ids: string[], action: "execute" | "decline") => Promise<void>;
+}) {
   const [busy, setBusy] = useState<"execute" | "decline" | null>(null);
   const proposals = m.tools.filter((t) => t.confirm && ["needs_confirmation", "confirmed", "declined"].includes(t.state));
   if (!proposals.length) return null;
   const pending = pendingCalls(m);
   const open = pending.length > 0 && !!onConfirm && m.status !== "running";
-  const state = pending.length ? (open ? null : "未执行") : proposals.some((t) => t.state === "confirmed") ? "已执行" : "已取消";
+  const confirmed = proposals.filter((t) => t.state === "confirmed");
+  const calls = executions(confirmed, next);
+  const outcome = (t: ToolCall) => (t.state === "declined" ? "已取消" : t.state === "confirmed" && ran(calls[confirmed.indexOf(t)]) ? "已执行" : "未执行");
+  const outcomes = proposals.map(outcome);
+  const state = open
+    ? null
+    : outcomes.every((o) => o === "已执行")
+      ? "已执行"
+      : next?.status === "running" && calls.some((c) => !ran(c))
+        ? "执行中"
+        : outcomes.includes("已执行")
+          ? "部分执行"
+          : outcomes.every((o) => o === "已取消")
+            ? "已取消"
+            : "未执行";
+  /** 部分执行: what happened to each item. */
+  const mark = (t: ToolCall) => (state === "部分执行" ? outcome(t) : null);
   const act = async (action: "execute" | "decline") => {
     setBusy(action);
     try {
@@ -337,7 +421,14 @@ export function ConfirmCard({ m, onConfirm }: { m: ChainMessage; onConfirm?: (id
         <div className="cc-item" key={t.id}>
           <Icon name={TOOL_VIEW[t.name]?.icon ?? "tool"} size={14} className="cc-ic" />
           <div className="cc-body">
-            <div className="cc-title">{t.confirm!.title}</div>
+            <div className="cc-title">
+              {t.confirm!.title}
+              {mark(t) && (
+                <span className="cc-mark" data-done={mark(t) === "已执行"}>
+                  {mark(t)}
+                </span>
+              )}
+            </div>
             {t.confirm!.lines.length > 0 && (
               <ul className="cc-lines">
                 {t.confirm!.lines.map((l, i) => (
@@ -361,7 +452,7 @@ export function ConfirmCard({ m, onConfirm }: { m: ChainMessage; onConfirm?: (id
           </>
         ) : (
           <span className="cc-state">
-            <Icon name={state === "已执行" ? "circlecheck" : "circlex"} size={14} />
+            {state === "执行中" ? <span className="spin" aria-hidden /> : <Icon name={state === "已执行" ? "circlecheck" : "circlex"} size={14} />}
             {state}
           </span>
         )}
@@ -423,11 +514,14 @@ function NoteActions({ m, noteTitle }: { m: ChainMessage; noteTitle: string }) {
 
 export function AiMessage({
   m,
+  next,
   onRegenerate,
   onConfirm,
   noteTitle,
 }: {
   m: ChainMessage;
+  /** The reply after this one: the run that executes this message's confirm card. */
+  next?: ChainMessage;
   onRegenerate?: () => void;
   onConfirm?: (ids: string[], action: "execute" | "decline") => Promise<void>;
   noteTitle?: string;
@@ -439,7 +533,7 @@ export function AiMessage({
     <div className="msg-ai" data-status={m.status}>
       <ThinkingChain m={m} />
       <Answer m={m} />
-      <ConfirmCard m={m} onConfirm={onConfirm} />
+      <ConfirmCard m={m} next={next} onConfirm={onConfirm} />
       {(m.status === "stopped" || m.status === "cancelled") && !chainShown && (
         <div className="ans-stopped">
           <Icon name="stop" size={14} />

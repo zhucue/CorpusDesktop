@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { agentApi, buildInit, errorFromResponse, type AgentHealth, type AgentSession, type AgentSessionDetail, type Page, type Scope } from "../../api";
+import { agentApi, ApiError, buildInit, errorFromResponse, type AgentHealth, type AgentSession, type AgentSessionDetail, type Page, type Scope } from "../../api";
 import { TOOL_INVALIDATES } from "../../components/global/tools";
 import { applyEvent, fromMessage, markStopped, newChain, type ChainMessage } from "./chain";
 import { readSse } from "./sse";
@@ -15,6 +15,12 @@ export interface AgentPageContext {
   hit_ids?: string[];
   scope: Scope | null;
 }
+
+/**
+ * A new conversation's stream ended before the server named the conversation: the question may or may not have been
+ * stored. Not sent again by itself; the session list shows whether it was.
+ */
+const connectionLost = () => new ApiError(0, "CONNECTION_LOST", "连接中断，发送结果未确认，请在对话列表中查看");
 
 export type ChatItem ={ kind: "user"; id: string; content: string } | { kind: "ai"; m: ChainMessage };
 
@@ -39,6 +45,9 @@ export function useSessions(projectId: string, enabled = true) {
   });
 }
 
+/** GET /agent/sessions/{id} or, for a demo visitor, GET /agent/demo/sessions/{id}. */
+const detailKey = (demo: boolean, sessionId: string | null) => [demo ? "agent-demo-session" : "agent-session", sessionId];
+
 export function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
   const items = detail.messages.map((m) =>
     m.role === "user" ? ({ kind: "user", id: m.id, content: m.content } as ChatItem) : ({ kind: "ai", m: fromMessage(m) } as ChatItem),
@@ -51,8 +60,21 @@ export function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
 }
 
 /**
- * One agent conversation. Streams POST /agent/sessions/{id}/messages; when the stream drops without
- * `done`/`error` it reloads GET /agent/sessions/{id} and polls while the server still runs the turn.
+ * A streamed run: a question (a new conversation's first one included), regenerate or confirm. `owned` while the view
+ * that started it shows it; `reading` once the server accepted it and the stream is read.
+ */
+interface Run {
+  abort: AbortController;
+  owned: boolean;
+  reading: boolean;
+  /** 停止 pressed before the new conversation had an id: cancelled as soon as it has one. */
+  stop: boolean;
+}
+
+/**
+ * One agent conversation. Streams POST /agent/sessions/{id}/messages (a new conversation: POST /agent/sessions with
+ * the first question); when the stream drops without `done`/`error` it reloads GET /agent/sessions/{id} and polls
+ * while the server still runs the turn.
  */
 export function useAgentChat({
   projectId,
@@ -76,21 +98,57 @@ export function useAgentChat({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [remoteRunning, setRemoteRunning] = useState(false);
-  const active = useRef<{ id: string; abort: AbortController } | null>(null);
+  const active = useRef<Run | null>(null);
   const current = useRef<string | null>(sessionId);
+  /** False once unmounted (another page, sign-out): a late answer touches nothing. */
+  const mounted = useRef(true);
+
+  /**
+   * The view no longer follows its run, as when leaving a running conversation: a stream being read stops (the server
+   * keeps running the turn); a request not answered yet finishes in `streamRun` without touching this view.
+   */
+  const leave = useCallback(() => {
+    const run = active.current;
+    if (!run) return;
+    run.owned = false;
+    if (run.reading) run.abort.abort();
+    active.current = null;
+    setRunning(false);
+  }, []);
 
   const detail = useQuery({
-    queryKey: [demo ? "agent-demo-session" : "agent-session", sessionId],
+    queryKey: detailKey(demo, sessionId),
     queryFn: () => agentApi.get<AgentSessionDetail>(demo ? `/demo/sessions/${sessionId}` : `/sessions/${sessionId}`),
     enabled: !!sessionId && !running,
     refetchInterval: remoteRunning && !demo ? 2000 : false,
     meta: { background: true },
   });
+  // 403 / 404: the conversation is gone or no longer readable (deleted, taken out of the demo, access removed).
+  const denied = detail.error instanceof ApiError && (detail.error.status === 403 || detail.error.status === 404);
 
   // Load history when the session changes or after a reload; skip while we stream locally.
+  // The reset comes first in the same effect: a conversation already cached loads in this run, and the
+  // refetch returns the same object, so a reset after the load would leave the list empty.
   useEffect(() => {
+    // Switching to another session leaves the local run (the server keeps running it);
+    // a session created by send() itself is already current and keeps streaming.
+    if (sessionId !== current.current) {
+      current.current = sessionId;
+      leave();
+      setError(null);
+      setItems([]);
+      setRemoteRunning(false);
+    }
     if (!sessionId) {
       setItems([]);
+      return;
+    }
+    if (denied) {
+      // A failed refetch keeps the last good copy next to the error: show none of it (messages, citations,
+      // actions) and drop it, so no later state brings it back.
+      setItems([]);
+      setRemoteRunning(false);
+      if (detail.data) qc.getQueryCache().find({ queryKey: detailKey(demo, sessionId), exact: true })?.setState({ data: undefined, dataUpdatedAt: 0 });
       return;
     }
     if (detail.data && detail.data.id === sessionId && !active.current) {
@@ -106,20 +164,14 @@ export function useAgentChat({
       // a demo conversation is a snapshot: it never polls nor offers 停止
       setRemoteRunning(!demo && detail.data.state === "running");
     }
-  }, [detail.data, sessionId, demo]);
-
-  // Switching to another session aborts the local stream (the server keeps running it);
-  // a session created by send() itself is already current and keeps streaming.
+  }, [detail.data, denied, sessionId, demo, qc, leave]);
   useEffect(() => {
-    if (sessionId === current.current) return;
-    current.current = sessionId;
-    active.current?.abort.abort();
-    active.current = null;
-    setError(null);
-    setItems([]);
-    setRemoteRunning(false);
-  }, [sessionId]);
-  useEffect(() => () => active.current?.abort.abort(), []);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      leave();
+    };
+  }, [leave]);
 
   /** A write tool that succeeded (normal turn or confirm-execute run) refreshes what it changed: badge, lists, jobs. */
   const invalidateFor = useCallback(
@@ -136,14 +188,19 @@ export function useAgentChat({
   );
 
   /**
-   * Streams one run (POST messages or confirm). `prepare` adds the placeholders; when the request is rejected
-   * before streaming (409 SESSION_BUSY, 503 MODEL_NOT_CONFIGURED…) the list goes back to how it was.
+   * Streams one run. `sid` null: a new conversation, named by the stream's `session` event. `prepare` adds the
+   * placeholders. False when the request is refused before the turn starts (an HTTP error: 409 SESSION_BUSY, 429, 503
+   * MODEL_NOT_CONFIGURED…) and this view still shows where it was sent from (that conversation, or a new one): nothing
+   * was stored, the list goes back to how it was, the error shows and the caller puts the question back. Without an
+   * answer (network) or a conversation id, the result is unknown: CONNECTION_LOST, the question is not put back. What
+   * comes back after the view moved on is dropped; the session list is refreshed either way.
    */
   const streamRun = useCallback(
-    async (sid: string, path: string, payload: unknown, prepare: (list: ChatItem[], placeholder: ChatItem) => ChatItem[]): Promise<boolean> => {
+    async (sid: string | null, url: string, payload: unknown, prepare: (list: ChatItem[], placeholder: ChatItem) => ChatItem[]): Promise<boolean> => {
+      const from = sid;
       const localId = `local-${Date.now()}`;
-      const abort = new AbortController();
-      active.current = { id: localId, abort };
+      const run: Run = { abort: new AbortController(), owned: true, reading: false, stop: false };
+      active.current = run;
       setRunning(true);
       let chain: ChainMessage = { ...newChain(Date.now()), id: localId };
       let before: ChatItem[] | null = null;
@@ -154,15 +211,36 @@ export function useAgentChat({
       let accepted = true;
       let finished = false;
       try {
-        const res = await fetch(`/agent/sessions/${sid}/${path}`, {
+        const res = await fetch(url, {
           ...buildInit("POST", payload),
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          signal: abort.signal,
+          signal: run.abort.signal,
         });
         if (!res.ok || !res.body) throw await errorFromResponse(res);
+        if (!run.owned) {
+          // The view was left before the answer: the server runs the turn; opening the conversation follows it.
+          finished = true;
+          await res.body.cancel();
+          return accepted;
+        }
+        run.reading = true;
         await readSse(
           res.body,
           (ev) => {
+            if (ev.event === "session") {
+              let s: AgentSession | undefined;
+              try {
+                s = JSON.parse(ev.data) as AgentSession;
+              } catch {
+                /* cut off: the stream ends without a conversation (connectionLost) */
+              }
+              if (!s?.id) return;
+              sid = current.current = s.id;
+              if (run.stop) agentApi.post(`/sessions/${s.id}/cancel`).catch(setError);
+              qc.invalidateQueries({ queryKey: ["agent-sessions", projectId] });
+              onSessionCreated?.(s);
+              return;
+            }
             const prevId = chain.id;
             chain = applyEvent(chain, ev, Date.now());
             if (ev.event === "done" || ev.event === "error") finished = true;
@@ -170,31 +248,48 @@ export function useAgentChat({
             const next = chain;
             setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === prevId ? { kind: "ai", m: next } : it)));
           },
-          abort.signal,
+          run.abort.signal,
         );
+        if (!sid) throw connectionLost();
       } catch (e) {
-        if (!abort.signal.aborted) {
-          setError(e);
-          if (chain.id === localId) {
-            accepted = false;
-            const restore = before;
-            if (restore) setItems(restore);
-          } else {
+        if (!run.abort.signal.aborted) {
+          const here = mounted.current && current.current === from;
+          if (!run.reading && e instanceof ApiError) {
+            // an explicit refusal (an HTTP error answer): nothing was stored, the question can be sent again
+            if (here) {
+              accepted = false;
+              setError(e);
+              // queued after `prepare`, so `before` is set even when the refusal comes back before React rendered it
+              if (run.owned) setItems((list) => before ?? list);
+            }
+          } else if (!run.reading || !sid) {
+            // No answer (the network failed before the headers), or a new conversation's stream that ended before naming
+            // it: the question may or may not be stored. The local copies go; the lists show what the server has.
+            if (here) {
+              setError(connectionLost());
+              if (run.owned) setItems((list) => before ?? list);
+            }
+          } else if (run.owned) {
+            setError(e);
             setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === chain.id && it.m.status === "running" ? { kind: "ai", m: { ...it.m, status: "error" } } : it)));
           }
           finished = true;
         }
       } finally {
-        active.current = null;
-        setRunning(false);
+        if (active.current === run) {
+          active.current = null;
+          setRunning(false);
+        }
         qc.invalidateQueries({ queryKey: ["agent-sessions", projectId] });
-        // Stream dropped without a final event: reload the session and follow it while it runs.
-        if (!finished && current.current === sid) setRemoteRunning(true);
-        qc.invalidateQueries({ queryKey: ["agent-session", sid] });
+        if (sid) {
+          // Stream dropped without a final event: reload the session and follow it while it runs.
+          if (run.owned && !finished && current.current === sid) setRemoteRunning(true);
+          qc.invalidateQueries({ queryKey: ["agent-session", sid] });
+        }
       }
       return accepted;
     },
-    [projectId, qc, invalidateFor],
+    [projectId, qc, invalidateFor, onSessionCreated],
   );
 
   const send = useCallback(
@@ -202,32 +297,27 @@ export function useAgentChat({
       const text = content.trim();
       if (!text || active.current) return false;
       setError(null);
-      let sid = current.current;
-      try {
-        if (!sid) {
-          const s = await agentApi.post<AgentSession>("/sessions", { project_id: projectId, scope, title: text.replace(/\s+/g, " ").slice(0, 40) });
-          sid = s.id;
-          current.current = s.id;
-          qc.invalidateQueries({ queryKey: ["agent-sessions", projectId] });
-          onSessionCreated?.(s);
-        }
-      } catch (e) {
-        setError(e);
-        return false;
-      }
+      const sid = current.current;
+      const ask = context ? { content: text, context } : { content: text };
       const userId = `u-${Date.now()}`;
-      const payload = context ? { content: text, context } : { content: text };
-      return streamRun(sid, "messages", payload, (list, ai) => [...list, { kind: "user", id: userId, content: text }, ai]);
+      const prepare = (list: ChatItem[], ai: ChatItem): ChatItem[] => [...list, { kind: "user", id: userId, content: text }, ai];
+      // A new conversation starts with its first question in one request (contracts/p2.md 会话接口).
+      return sid
+        ? streamRun(sid, `/agent/sessions/${sid}/messages`, ask, prepare)
+        : streamRun(null, "/agent/sessions", { project_id: projectId, scope, ...ask }, prepare);
     },
-    [projectId, scope, context, qc, onSessionCreated, streamRun],
+    [projectId, scope, context, streamRun],
   );
 
-  /** Re-ask the last question: its old answer (and any confirm runs after it) is replaced, not repeated. */
-  const regenerate = useCallback(async (): Promise<boolean> => {
+  /**
+   * Re-ask the last question: its old answer (and any confirm runs after it) is replaced, not repeated. `replyId`: the
+   * reply clicked; when another window has added messages since, the server refuses (409 CONVERSATION_CHANGED).
+   */
+  const regenerate = useCallback(async (replyId?: string): Promise<boolean> => {
     const sid = current.current;
     if (!sid || active.current) return false;
     setError(null);
-    return streamRun(sid, "messages", { regenerate: true }, (list, ai) => {
+    return streamRun(sid, `/agent/sessions/${sid}/messages`, replyId ? { regenerate: true, message_id: replyId } : { regenerate: true }, (list, ai) => {
       const at = list.map((it) => it.kind).lastIndexOf("user");
       if (at < 0) return [...list, ai];
       return [...list.slice(0, at + 1), ai];
@@ -259,7 +349,7 @@ export function useAgentChat({
         qc.invalidateQueries({ queryKey: ["agent-session", sid] });
         return;
       }
-      await streamRun(sid, "confirm", { tool_call_ids: ids, action }, (list, ai) => [...mark(list), ai]);
+      await streamRun(sid, `/agent/sessions/${sid}/confirm`, { tool_call_ids: ids, action }, (list, ai) => [...mark(list), ai]);
     },
     [qc, streamRun],
   );
@@ -269,6 +359,8 @@ export function useAgentChat({
     const sid = current.current;
     const a = active.current;
     if (a) {
+      // a new conversation without an id yet is cancelled when its `session` event names it
+      a.stop = true;
       setItems((list) => list.map((it) => (it.kind === "ai" && it.m.status === "running" ? { kind: "ai", m: markStopped(it.m, Date.now()) } : it)));
     }
     if (sid) {

@@ -34,7 +34,9 @@
 
 /* confirm card for proposed write operations */
 .confirm-card { border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; animation: rise 320ms var(--ease-out) both; }
-.confirm-card[data-state="已执行"], .confirm-card[data-state="已取消"], .confirm-card[data-state="未执行"] { border-color: var(--line); }
+.confirm-card[data-state="已执行"], .confirm-card[data-state="已取消"], .confirm-card[data-state="未执行"], .confirm-card[data-state="部分执行"] { border-color: var(--line); }
+.cc-mark { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.cc-mark[data-done="true"] { color: var(--ok); }
 .cc-item { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px; }
 .cc-ic { margin-top: 3px; color: var(--accent); }
 .cc-title { font-weight: 600; font-size: 14px; line-height: 1.6; }
@@ -46,6 +48,9 @@
 .step.pending .step-res { color: var(--accent-text); }
 .step.pending .step-dot { background: var(--accent); }
 .ans-stopped { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); }
+/* trace line with nothing to expand (a reply that failed before any output) */
+.think-head.static { cursor: default; }
+.think-head.static:hover { background: none; }
 
 /* Markdown in answers */
 .answer .md-h { font-size: 15px; font-weight: 600; line-height: 1.6; margin: 4px 0 -4px; }

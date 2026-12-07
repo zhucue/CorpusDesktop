@@ -89,7 +89,7 @@ function SessionList({ projectId, current }: { projectId: string; current: strin
                 )}
               </span>
               <Popconfirm title="删除这个会话？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
-                <button className="btn ghost icon conv-del" type="button" aria-label="删除会话" onClick={(e) => e.stopPropagation()}>
+                <button className="btn ghost icon danger conv-del" type="button" aria-label="删除会话" onClick={(e) => e.stopPropagation()}>
                   <Icon name="trash" size={14} />
                 </button>
               </Popconfirm>

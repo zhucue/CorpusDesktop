@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Config } from '../src/config.ts';
-import type { SessionRecord, Store, UsageRow } from '../src/store.ts';
+import type { NewSession, SessionRecord, Store, TurnRows, UsageRow } from '../src/store.ts';
 import type { Message, Part, Scope, Session, ToolCall } from '../src/types.ts';
 
 export const PROJECT = '11111111-1111-4111-8111-111111111111';
@@ -37,8 +37,10 @@ async function listen(server: ReturnType<typeof createServer>) {
 
 /** OpenAI chat usage; openai-completions sends it as the last chunk only when given (the responses fake always reports 8/4/12). */
 export type Usage = { prompt_tokens: number; completion_tokens: number; total_tokens: number };
-type Answer = ({ text: string; thinking?: string } | { tool: string; args: Record<string, unknown> }) & { usage?: Usage };
-export type Reply = Answer | { status: number; retryAfter?: string } | { hang: true };
+/** A tool reply may stream a `lead` sentence before the call (openai-completions only). */
+type Answer = ({ text: string; thinking?: string } | { tool: string; args: Record<string, unknown>; lead?: string }) & { usage?: Usage };
+/** `body`: the provider's error JSON (default `{"error":{"message":"x"}}`). */
+export type Reply = Answer | { status: number; retryAfter?: string; body?: string } | { hang: true };
 
 function writeReply(response: ServerResponse, api: string, reply: Answer) {
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
@@ -57,6 +59,7 @@ function writeReply(response: ServerResponse, api: string, reply: Answer) {
       for (const piece of pieces(reply.text)) chunk({ content: piece });
       chunk({}, 'stop');
     } else {
+      for (const piece of pieces(reply.lead ?? '')) chunk({ content: piece });
       const args = JSON.stringify(reply.args);
       const split = Math.floor(args.length / 2);
       chunk({ tool_calls: [{ index: 0, id, type: 'function', function: { name: reply.tool, arguments: args.slice(0, split) } }] });
@@ -99,7 +102,7 @@ export async function fakeModel(api: string, replies: Reply[]) {
     const reply = replies[requests.length - 1] ?? { text: '（无更多脚本回复）' };
     if ('status' in reply) {
       const headers = { 'Content-Type': 'application/json', ...(reply.retryAfter ? { 'Retry-After': reply.retryAfter } : {}) };
-      response.writeHead(reply.status, headers).end('{"error":{"message":"x"}}');
+      response.writeHead(reply.status, headers).end(reply.body ?? '{"error":{"message":"x"}}');
       return;
     }
     if ('hang' in reply) return; // never answers; the client aborts
@@ -494,7 +497,7 @@ export class MemoryStore implements Store {
   sessions = new Map<string, SessionRecord>();
   messages = new Map<string, Message & { session_id: string }>();
   async resetRunning() { for (const s of this.sessions.values()) s.state = 'idle'; }
-  async createSession(session: Omit<SessionRecord, 'message_count' | 'created_at' | 'updated_at'>) {
+  async createSession(session: NewSession) {
     const now = new Date().toISOString();
     this.sessions.set(session.id, { ...session, created_at: now, updated_at: now, message_count: 0 });
     return (await this.getSession(session.id))!;
@@ -527,6 +530,24 @@ export class MemoryStore implements Store {
     if (m) Object.assign(m, structuredClone(fields));
   }
   async deleteMessage(id: string) { this.messages.delete(id); }
+  /** All or nothing, like PgStore's transaction: a failing step (tests replace createSession, insertMessage or
+   * updateSession) restores the rows and the sessions. */
+  async beginTurn(sessionId: string, rows: TurnRows) {
+    const before = structuredClone({ messages: this.messages, sessions: this.sessions });
+    try {
+      if (rows.create) await this.createSession(rows.create);
+      for (const id of rows.remove) await this.deleteMessage(id);
+      if (rows.update) await this.updateMessage(rows.update.id, rows.update);
+      for (const message of rows.insert) await this.insertMessage(sessionId, message);
+      await this.updateSession(sessionId, { state: 'running', ...(rows.title ? { title: rows.title } : {}) });
+      const session = await this.getSession(sessionId);
+      if (!session) throw new Error(`session ${sessionId} not found`);
+      return session;
+    } catch (error) {
+      ({ messages: this.messages, sessions: this.sessions } = before);
+      throw error;
+    }
+  }
   usage: (UsageRow & { created_at: Date })[] = [];
   async recordUsage(row: UsageRow) { this.usage.push({ ...row, created_at: new Date() }); }
   async monthlyTokens(userId: string, since: Date) {

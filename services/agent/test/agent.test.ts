@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { after, test } from 'node:test';
 import { createParser } from '@openuidev/lang-core';
 import { COMPONENTS, componentCatalog, library } from '../src/components.ts';
@@ -36,7 +38,7 @@ async function setup(replies: Reply[], options: { api?: Parameters<typeof fakeAp
     assert.equal(response.status, 201);
     return (await response.json()) as { id: string; state: string };
   };
-  return { api, model, store, app, call, createSession };
+  return { api, model, store, app, call, createSession, config };
 }
 
 type Call = (method: string, path: string, body?: unknown) => Response | Promise<Response>;
@@ -252,12 +254,17 @@ test('MODEL_NOT_CONFIGURED: health reports it and messages return 503', async ()
   assert.equal(((await response.json()) as any).error.code, 'MODEL_NOT_CONFIGURED');
 });
 
+/** DeepSeek's answer when its content review rejects a request. */
+const CONTENT_RISK = '{"error":{"message":"Content Exists Risk","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}';
+const CONTENT_REJECTED_TEXT = '模型服务的内容审核拒绝了这次请求，请换个问法或缩小语料范围后重试';
+
 test('provider errors map to MODEL_* codes', async () => {
   // 429 and 5xx are retried twice: three answers in a row fail the run
   const cases: [Reply[], string][] = [
     [[{ status: 401 }], 'MODEL_AUTH_FAILED'],
     [[{ status: 429 }, { status: 429 }, { status: 429 }], 'MODEL_RATE_LIMITED'],
     [[{ status: 500 }, { status: 500 }, { status: 500 }], 'MODEL_REQUEST_FAILED'],
+    [[{ status: 400, body: CONTENT_RISK }], 'MODEL_CONTENT_REJECTED'],
   ];
   for (const [replies, code] of cases) {
     const { app, call, createSession } = await setup(replies);
@@ -266,7 +273,372 @@ test('provider errors map to MODEL_* codes', async () => {
     const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '你好' })).text());
     assert.deepEqual(events.map(e => e.event), ['start', 'error']);
     assert.equal(events[1].data.code, code);
+    // a run that failed before any output keeps its reply, carrying the error
+    const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+    assert.deepEqual(detail.messages.map((m: any) => m.role), ['user', 'assistant']);
+    assert.deepEqual(detail.messages[1].error, events[1].data);
+    assert.deepEqual(detail.messages[1].parts, []);
   }
+});
+
+test('a failed run keeps its partial answer and shows the error after a reload (B28)', async () => {
+  const { api, call, createSession } = await setup([
+    { lead: '我先检索命中。', tool: 'corpus_search', args: { query: '翻译/v' } },
+    { status: 400, body: CONTENT_RISK },
+  ]);
+  const session = await createSession();
+  const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '翻译作动词的用法' })).text());
+  assert.deepEqual(events.at(-1), { event: 'error', data: { code: 'MODEL_CONTENT_REJECTED', message: CONTENT_REJECTED_TEXT } });
+
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  const reply = detail.messages[1];
+  assert.deepEqual(reply.error, { code: 'MODEL_CONTENT_REJECTED', message: CONTENT_REJECTED_TEXT });
+  assert.equal(reply.content, '我先检索命中。');
+  assert.deepEqual(reply.parts, [{ type: 'text', text: '我先检索命中。' }]);
+  assert.deepEqual(reply.tool_calls.map((t: any) => [t.name, t.state]), [['corpus.search', 'succeeded']]);
+  assert.equal(reply.stopped, undefined);
+  assert.equal(detail.state, 'idle');
+
+  // the demo snapshot shows the same failure
+  Object.assign(api.demo, { open: true, project_id: PROJECT, conversations: [{ id: session.id, title: '演示' }] });
+  const snapshot = await (await call('GET', `/agent/demo/sessions/${session.id}`)).json() as any;
+  assert.deepEqual(snapshot.messages[1], reply);
+});
+
+test('a run that crashes keeps its reply with the fixed INTERNAL text; the exception only goes to the log', async t => {
+  const { api, call, createSession, config } = await setup([{ text: '不会用到。' }]);
+  const session = await createSession();
+  // the session directory cannot be made (a file is in the way): the exception names the server path
+  writeFileSync(join(config.dataDir, 'sessions'), '');
+  const dir = basename(config.dataDir);
+  const log = t.mock.method(console, 'error', (..._args: unknown[]) => {});
+  const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '你好' })).text());
+  log.mock.restore();
+  const internal = { code: 'INTERNAL', message: '服务内部错误' };
+  assert.deepEqual(events.at(-1), { event: 'error', data: internal });
+  assert.ok(log.mock.calls.some(c => c.arguments.some(a => a instanceof Error && a.message.includes(dir))), 'the log keeps the exception');
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.deepEqual(detail.messages[1].error, internal);
+  assert.equal(detail.messages[1].content, '');
+
+  // a demo visitor reading this conversation sees the same text and no server path
+  Object.assign(api.demo, { open: true, project_id: PROJECT, conversations: [{ id: session.id, title: '演示' }] });
+  const snapshot = await (await call('GET', `/agent/demo/sessions/${session.id}`)).text();
+  assert.deepEqual(JSON.parse(snapshot).messages[1].error, internal);
+  assert.ok(!snapshot.includes(dir) && !snapshot.includes('ENOTDIR'), snapshot);
+});
+
+test('a turn starts all or nothing: when the reply row fails, the send fails and the history is unchanged', async t => {
+  const { model, store, call, createSession } = await setup([
+    { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
+    { text: '要把这句加入证据篮吗？' },
+    { text: '已处理。' },
+    { text: '第二次回答。' },
+  ]);
+  const session = await createSession();
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  const read = async () => (await (await call('GET', `/agent/sessions/${session.id}`)).json()) as any;
+  const before = await read();
+  assert.equal(before.messages.length, 2);
+  const [proposal] = await pending(call, session.id);
+
+  // a transient database error on the second row of the turn (the reply)
+  const insertMessage = store.insertMessage.bind(store);
+  store.insertMessage = async (sessionId, message) => {
+    if (message.role === 'assistant') throw new Error('connection terminated unexpectedly');
+    return insertMessage(sessionId, message);
+  };
+  const log = t.mock.method(console, 'error', (..._args: unknown[]) => {});
+  const sends: [string, unknown][] = [
+    ['messages', { content: '再问一次' }],
+    ['messages', { regenerate: true }],
+    ['confirm', { tool_call_ids: [proposal.id], action: 'execute' }],
+  ];
+  for (const [path, body] of sends) {
+    const response = await call('POST', `/agent/sessions/${session.id}/${path}`, body);
+    assert.equal(response.status, 500, path);
+    assert.deepEqual(((await response.json()) as any).error, { code: 'INTERNAL', message: '服务内部错误' });
+    // nothing of the turn is stored and the old turn is still there: the question, the answer and its open card
+    const after = await read();
+    assert.deepEqual(after.messages, before.messages, JSON.stringify(body));
+    assert.equal(after.state, 'idle');
+  }
+  log.mock.restore();
+  assert.equal(model.requests.length, 2, 'no run started');
+
+  // once the database answers again, the same sends go through
+  store.insertMessage = insertMessage;
+  const executed = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'execute' });
+  assert.equal(executed.status, 200);
+  assert.equal(parseSse(await executed.text()).at(-1)!.event, 'done');
+  const retried = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '再问一次' })).text());
+  assert.equal(retried.at(-1)!.event, 'done');
+  const final = await read();
+  assert.deepEqual(final.messages.map((m: any) => [m.role, m.content]), [
+    ['user', '把这句放进证据篮'], ['assistant', '要把这句加入证据篮吗？'], ['assistant', '已处理。'], ['user', '再问一次'], ['assistant', '第二次回答。'],
+  ]);
+  assert.equal(final.messages[1].tool_calls[0].state, 'confirmed');
+});
+
+test('confirm: when the session cannot be marked running, no tool runs and the card can be pressed again', async t => {
+  const { api, store, call, createSession } = await setup([
+    { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
+    { text: '要把这句加入证据篮吗？' },
+    { text: '已处理。' },
+  ]);
+  const session = await createSession();
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  const [proposal] = await pending(call, session.id);
+  const evidencePosts = () => api.requests.filter(r => r.method === 'POST' && r.path === `/projects/${PROJECT}/evidence`).length;
+
+  const updateSession = store.updateSession.bind(store);
+  store.updateSession = async (id, fields) => {
+    if (fields.state === 'running') throw new Error('connection terminated unexpectedly');
+    return updateSession(id, fields);
+  };
+  const log = t.mock.method(console, 'error', (..._args: unknown[]) => {});
+  const refused = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'execute' });
+  log.mock.restore();
+  assert.equal(refused.status, 500);
+  assert.deepEqual(((await refused.json()) as any).error, { code: 'INTERNAL', message: '服务内部错误' });
+  assert.equal(evidencePosts(), 0);
+  assert.deepEqual((await pending(call, session.id)).map(p => p.id), [proposal.id]);
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.equal(detail.messages.length, 2);
+  assert.equal(detail.state, 'idle');
+
+  store.updateSession = updateSession;
+  const executed = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'execute' });
+  assert.equal(executed.status, 200);
+  const events = parseSse(await executed.text());
+  assert.deepEqual(events.filter(e => e.event === 'tool_result').map(e => e.data.name), ['evidence.add']);
+  assert.equal(events.at(-1)!.event, 'done');
+  assert.equal(evidencePosts(), 1);
+  const after = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.equal(after.messages[1].tool_calls[0].state, 'confirmed');
+  assert.equal(after.messages.length, 3);
+});
+
+/**
+ * Regenerate held up before the session is free (here: in its quota check) while another window asks B and gets
+ * its answer; then the regenerate goes on. `body`: the regenerate request.
+ */
+async function regenerateAfterAnotherWindow(body: Record<string, unknown> | ((detail: any) => Record<string, unknown>)) {
+  const { model, store, call, createSession } = await setup(
+    [{ text: '回答 A。' }, { text: '回答 B。' }, { text: '回答 B，重答。' }],
+    { config: { monthlyTokensPerUser: 1_000_000 } },
+  );
+  const session = await createSession();
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '问题 A' })).text());
+  const seen = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+
+  let reached!: () => void;
+  let release!: () => void;
+  const atQuota = new Promise<void>(resolve => { reached = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const monthlyTokens = store.monthlyTokens.bind(store);
+  let first = true;
+  store.monthlyTokens = async (userId, since) => {
+    if (first) {
+      first = false;
+      reached();
+      await held;
+    }
+    return monthlyTokens(userId, since);
+  };
+  const regenerating = call('POST', `/agent/sessions/${session.id}/messages`, typeof body === 'function' ? body(seen) : body);
+  await atQuota;
+  const other = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '问题 B' })).text());
+  assert.equal(other.at(-1)!.event, 'done');
+  release();
+  const response = await regenerating;
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  return { model, response, detail };
+}
+
+test('regenerate decides what it replaces once the session is held: another window’s new turn is never lost', async () => {
+  const { model, response, detail } = await regenerateAfterAnotherWindow({ regenerate: true });
+  assert.equal(parseSse(await response.text()).at(-1)!.event, 'done');
+  // the last question by then (B) is asked again; A and its answer stay
+  assert.deepEqual(detail.messages.map((m: any) => [m.role, m.content]), [
+    ['user', '问题 A'], ['assistant', '回答 A。'], ['user', '问题 B'], ['assistant', '回答 B，重答。'],
+  ]);
+  const asked = model.requests[2].body.messages.filter((m: any) => m.role === 'user').map((m: any) => typeof m.content === 'string' ? m.content : JSON.stringify(m.content));
+  assert.ok(asked.at(-1).includes('问题 B'));
+  assert.ok(!model.requests[2].body.messages.some((m: any) => JSON.stringify(m.content ?? '').includes('回答 B。')), 'the replaced answer left the context');
+});
+
+test('regenerate of a reply that is no longer the last message is refused with CONVERSATION_CHANGED; nothing changes', async () => {
+  const { model, response, detail } = await regenerateAfterAnotherWindow(seen => ({ regenerate: true, message_id: seen.messages.at(-1).id }));
+  assert.equal(response.status, 409);
+  assert.deepEqual(((await response.json()) as any).error, { code: 'CONVERSATION_CHANGED', message: '对话已有新消息，未重新生成' });
+  assert.deepEqual(detail.messages.map((m: any) => [m.role, m.content]), [
+    ['user', '问题 A'], ['assistant', '回答 A。'], ['user', '问题 B'], ['assistant', '回答 B。'],
+  ]);
+  assert.equal(detail.state, 'idle');
+  assert.equal(model.requests.length, 2);
+});
+
+test('regenerate with the id of the last reply goes ahead; without any question it is NOTHING_TO_REGENERATE', async () => {
+  const { call, createSession } = await setup([{ text: '第一次回答。' }, { text: '第二次回答。' }]);
+  const session = await createSession();
+  const empty = await call('POST', `/agent/sessions/${session.id}/messages`, { regenerate: true });
+  assert.equal(empty.status, 409);
+  assert.equal(((await empty.json()) as any).error.code, 'NOTHING_TO_REGENERATE');
+  // the refusal released the session: the next question runs
+  const first = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '翻译腔是什么' })).text());
+  assert.equal(first.at(-1)!.event, 'done');
+  const seen = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { regenerate: true, message_id: seen.messages[1].id })).text());
+  assert.equal(events.at(-1)!.event, 'done');
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.deepEqual(detail.messages.map((m: any) => [m.role, m.content]), [['user', '翻译腔是什么'], ['assistant', '第二次回答。']]);
+});
+
+test('regenerate with a message_id that is not a string is INVALID_MESSAGE_ID: nothing is written, the model is not called', async () => {
+  const { model, call, createSession } = await setup([{ text: '回答。' }]);
+  const session = await createSession();
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '问题' })).text());
+  const before = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  for (const message_id of [42, null, { id: before.messages[1].id }]) {
+    const response = await call('POST', `/agent/sessions/${session.id}/messages`, { regenerate: true, message_id });
+    assert.equal(response.status, 422);
+    assert.deepEqual(((await response.json()) as any).error, { code: 'INVALID_MESSAGE_ID', message: 'message_id 应为字符串' });
+  }
+  const after = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.deepEqual(after.messages, before.messages);
+  assert.equal(after.state, 'idle');
+  assert.equal(model.requests.length, 1);
+});
+
+const FIRST ={ project_id: PROJECT, scope: { corpus_id: CORPUS } };
+const listed = async (call: Awaited<ReturnType<typeof setup>>['call']) =>
+  ((await (await call('GET', `/agent/sessions?project_id=${PROJECT}`)).json()) as any).items as any[];
+
+test('a new conversation with its first question: one request creates it and streams the turn, opened by `session`', async () => {
+  const { model, call } = await setup([{ text: '翻译腔指译文生硬。' }]);
+  const context = { page: 'search', label: 'UD 中文', query: '翻译/v', scope: { corpus_id: CORPUS } };
+  const response = await call('POST', '/agent/sessions', { ...FIRST, content: '  什么是\n翻译腔  ', context });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+  const events = parseSse(await response.text());
+  assert.deepEqual(events.slice(0, 2).map(e => e.event), ['session', 'start']);
+  const session = events[0].data;
+  assert.deepEqual(
+    [session.project_id, session.owner_id, session.scope, session.state, session.title, session.message_count],
+    [PROJECT, USER.id, { corpus_id: CORPUS }, 'running', '什么是 翻译腔', 2],
+  );
+  assert.equal(events.at(-1)!.event, 'done');
+  assert.equal(events.at(-1)!.data.message.id, events[1].data.message_id);
+
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.equal(detail.state, 'idle');
+  assert.deepEqual(detail.messages.map((m: any) => [m.role, m.content]), [['user', '什么是\n翻译腔'], ['assistant', '翻译腔指译文生硬。']]);
+  assert.deepEqual(detail.messages[0].context, context);
+  const user = model.requests[0].body.messages.findLast((m: any) => m.role === 'user');
+  assert.match(typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join(''), /^\[当前页面：检索\][^\n]*\n\n什么是\n翻译腔$/);
+  assert.deepEqual((await listed(call)).map(s => s.id), [session.id]);
+
+  // without content the request only creates the conversation, as before
+  const plain = await call('POST', '/agent/sessions', { ...FIRST, title: '空对话' });
+  assert.equal(plain.status, 201);
+  assert.deepEqual(((await plain.json()) as any).message_count, 0);
+});
+
+test('a first question refused before the stream creates no conversation', async t => {
+  const noModel = await setup([], { noModel: true });
+  const refused = await noModel.call('POST', '/agent/sessions', { ...FIRST, content: '你好' });
+  assert.equal(refused.status, 503);
+  assert.equal(((await refused.json()) as any).error.code, 'MODEL_NOT_CONFIGURED');
+  assert.deepEqual(await listed(noModel.call), []);
+
+  const { model, store, call } = await setup(
+    [{ hang: true }, { hang: true }, { text: '终于开始了。', usage: { prompt_tokens: 900, completion_tokens: 100, total_tokens: 1000 } }],
+    { config: { monthlyTokensPerUser: 1000 } },
+  );
+  const cases: [Record<string, unknown>, number, string][] = [
+    [{ ...FIRST, content: '   ' }, 422, 'EMPTY_CONTENT'],
+    [{ ...FIRST, content: 'x'.repeat(20001) }, 422, 'CONTENT_TOO_LONG'],
+    [{ ...FIRST, content: '你好', context: { page: 'nowhere' } }, 422, 'INVALID_CONTEXT'],
+    [{ project_id: PROJECT, scope: { corpus_id: 'x' }, content: '你好' }, 422, 'INVALID_SCOPE'],
+  ];
+  for (const [input, status, code] of cases) {
+    const response = await call('POST', '/agent/sessions', input);
+    assert.equal(response.status, status, code);
+    assert.equal(((await response.json()) as any).error.code, code);
+  }
+  assert.deepEqual(await listed(call), []);
+
+  // the owner's run limit: two conversations already run
+  const running = [
+    (await call('POST', '/agent/sessions', { ...FIRST, content: '一' })).body!.getReader(),
+    (await call('POST', '/agent/sessions', { ...FIRST, content: '二' })).body!.getReader(),
+  ];
+  while (model.requests.length < 2) await new Promise(resolve => setTimeout(resolve, 10));
+  const tooMany = await call('POST', '/agent/sessions', { ...FIRST, content: '三' });
+  assert.equal(tooMany.status, 429);
+  assert.equal(((await tooMany.json()) as any).error.code, 'TOO_MANY_RUNS');
+  const two = await listed(call);
+  assert.equal(two.length, 2);
+  for (const s of two) assert.equal((await call('POST', `/agent/sessions/${s.id}/cancel`)).status, 204);
+  for (const reader of running) while (!(await reader.read()).done) { /* drain to the end */ }
+
+  // the turn's rows fail (the reply row here): no conversation, the same request goes through afterwards
+  const insertMessage = store.insertMessage.bind(store);
+  store.insertMessage = async (sessionId, message) => {
+    if (message.role === 'assistant') throw new Error('connection terminated unexpectedly');
+    return insertMessage(sessionId, message);
+  };
+  const log = t.mock.method(console, 'error', (..._args: unknown[]) => {});
+  const failed = await call('POST', '/agent/sessions', { ...FIRST, content: '三' });
+  log.mock.restore();
+  assert.equal(failed.status, 500);
+  assert.deepEqual(((await failed.json()) as any).error, { code: 'INTERNAL', message: '服务内部错误' });
+  assert.deepEqual((await listed(call)).map(s => s.id).sort(), two.map(s => s.id).sort());
+  store.insertMessage = insertMessage;
+  const started = parseSse(await (await call('POST', '/agent/sessions', { ...FIRST, content: '三' })).text());
+  assert.equal(started.at(-1)!.event, 'done');
+
+  // the monthly quota (the answer above used it up)
+  const quota = await call('POST', '/agent/sessions', { ...FIRST, content: '四' });
+  assert.equal(quota.status, 429);
+  assert.equal(((await quota.json()) as any).error.code, 'LLM_QUOTA_EXCEEDED');
+  assert.equal((await listed(call)).length, 3);
+});
+
+test('a client that stops reading a new conversation’s stream leaves the turn running; opening it shows it running', async () => {
+  const { store, call } = await setup([{ text: '答案在这里。' }]);
+  // hold the run just before its answer is stored
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const updateMessage = store.updateMessage.bind(store);
+  store.updateMessage = async (id, fields) => {
+    await held;
+    return updateMessage(id, fields);
+  };
+  const response = await call('POST', '/agent/sessions', { ...FIRST, content: '一个问题' });
+  assert.equal(response.status, 200);
+  const reader = response.body!.getReader();
+  let text = '';
+  while (!text.includes('event: start')) text += new TextDecoder().decode((await reader.read()).value);
+  const id = parseSse(text)[0].data.id as string;
+  await reader.cancel(); // the user left the page
+
+  const open = await (await call('GET', `/agent/sessions/${id}`)).json() as any;
+  assert.equal(open.state, 'running');
+  assert.deepEqual(open.messages.map((m: any) => [m.role, m.content]), [['user', '一个问题'], ['assistant', '']]);
+  assert.equal((await listed(call)).find(s => s.id === id)?.state, 'running');
+
+  release();
+  let detail: any;
+  for (let i = 0; i < 200; i += 1) {
+    detail = await (await call('GET', `/agent/sessions/${id}`)).json();
+    if (detail.state === 'idle') break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(detail.state, 'idle');
+  assert.equal(detail.messages[1].content, '答案在这里。');
+  assert.equal(detail.messages[1].error, undefined);
 });
 
 test('model timeout maps to MODEL_TIMEOUT', async () => {
@@ -275,6 +647,17 @@ test('model timeout maps to MODEL_TIMEOUT', async () => {
   const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '你好' })).text());
   assert.equal(events.at(-1)!.event, 'error');
   assert.equal(events.at(-1)!.data.code, 'MODEL_TIMEOUT');
+});
+
+test('a 429 followed by timeouts is MODEL_TIMEOUT: only the last attempt is classified', async () => {
+  const { model, call, createSession } = await setup([{ status: 429 }, { hang: true }, { hang: true }], { modelTimeoutMs: 300 });
+  const session = await createSession();
+  const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '你好' })).text());
+  assert.equal(model.requests.length, 3);
+  const timeout = { code: 'MODEL_TIMEOUT', message: '模型服务响应超时，请稍后重试' };
+  assert.deepEqual(events.at(-1), { event: 'error', data: timeout });
+  const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+  assert.deepEqual(detail.messages[1].error, timeout);
 });
 
 test('identity, ownership and origin checks', async () => {

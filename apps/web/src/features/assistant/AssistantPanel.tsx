@@ -153,8 +153,8 @@ export default function AssistantPanel({
     const sent = text;
     setText("");
     toBottom(false);
-    const ok = await chat.send(sent);
-    if (!ok) setText(sent);
+    // refused while this view still shows where it was sent from: the question comes back, before anything typed since
+    if (!(await chat.send(sent))) setText((typed) => (typed.trim() ? `${sent}\n${typed}` : sent));
   }
 
   const lastUser = [...chat.items].reverse().find((i) => i.kind === "user");
@@ -163,6 +163,11 @@ export default function AssistantPanel({
   const sessionTitle = sessions.data?.items.find((s) => s.id === sessionId)?.title;
   const firstUser = chat.items.find((i) => i.kind === "user");
   const noteTitle = sessionTitle || (firstUser?.kind === "user" ? firstUser.content.replace(/\s+/g, " ").slice(0, 40) : "") || "助手回答";
+  /** The reply right after item `i` (a confirm card's execution run). */
+  const replyAfter = (i: number) => {
+    const after = chat.items[i + 1];
+    return after?.kind === "ai" ? after.m : undefined;
+  };
 
   return (
     <ResultContext.Provider value={{ projectId, scope }}>
@@ -194,8 +199,9 @@ export default function AssistantPanel({
                   <AiMessage
                     key={it.m.id || i}
                     m={it.m}
+                    next={replyAfter(i)}
                     noteTitle={noteTitle}
-                    onRegenerate={i === chat.items.length - 1 && lastUser?.kind === "user" && !disabled && !chat.running ? () => void chat.regenerate() : undefined}
+                    onRegenerate={i === chat.items.length - 1 && lastUser?.kind === "user" && !disabled && !chat.running ? () => void chat.regenerate(it.m.id) : undefined}
                     onConfirm={i === chat.items.length - 1 && !disabled && !chat.running ? chat.confirm : undefined}
                   />
                 ),

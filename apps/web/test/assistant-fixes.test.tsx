@@ -74,8 +74,94 @@ describe("confirm card", () => {
     expect(screen.getByText("未执行")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /执行/ })).toBeNull();
     unmount();
-    wrap(<AiMessage m={stored({ tool_calls: [{ ...proposal, state: "confirmed" }] })} />);
+    // the run that followed executed the call
+    const executed = stored({ id: "m2", tool_calls: [{ ...proposal, id: "t2", state: "succeeded", result_summary: "标注层 词性 预标中" }] });
+    wrap(<AiMessage m={stored({ tool_calls: [{ ...proposal, state: "confirmed" }] })} next={executed} />);
     expect(screen.getByText("已执行")).toBeTruthy();
+  });
+
+  it("a confirmed card reads 已执行 only after the tool's result: 执行中 while the run goes on, 未执行 if it ended first", () => {
+    const card = stored({ tool_calls: [{ ...proposal, state: "confirmed" }] });
+    const state = (next?: ChainMessage) => {
+      const { unmount } = wrap(<AiMessage m={card} next={next} />);
+      const shown = document.querySelector(".cc-state")?.textContent;
+      unmount();
+      return shown;
+    };
+    const run = (over: Partial<ChainMessage>): ChainMessage => ({ ...stored({ id: "m2" }), ...over });
+    const call = (over: Partial<ToolCall>): ToolCall => ({ ...proposal, id: "t2", confirm: undefined, ...over });
+    expect(state(run({ status: "running" }))).toBe("执行中");
+    expect(state(run({ status: "running", tools: [call({ state: "running" })] }))).toBe("执行中");
+    expect(state(run({ status: "error", error: { code: "INTERNAL", message: "服务内部错误" } }))).toBe("未执行");
+    expect(state(run({ status: "stopped", tools: [call({ state: "cancelled" })] }))).toBe("未执行");
+    expect(state()).toBe("未执行");
+    // a call that ran and failed was executed: its error shows in the run's steps
+    expect(state(run({ status: "done", tools: [call({ state: "failed", result_summary: "FORBIDDEN" })] }))).toBe("已执行");
+    expect(state(run({ status: "done", tools: [call({ state: "succeeded" })] }))).toBe("已执行");
+  });
+
+  it("two confirmed items, the first done and then stopped: 执行中 while it runs, then 部分执行 with a mark per item (第三轮 #3)", () => {
+    const item = (id: string, text: string): ToolCall => ({
+      id,
+      name: "evidence.add",
+      args: { kind: "text", text },
+      state: "confirmed",
+      result_summary: "已确认执行",
+      confirm: { title: `加入证据篮：${text}`, lines: [] },
+    });
+    const run = (status: ChainMessage["status"], tools: ToolCall[]): ChainMessage => ({ ...stored({ id: "m2" }), status, tools });
+    const did = (from: ToolCall, id: string, state: ToolCall["state"]): ToolCall => ({ ...from, id, state, confirm: undefined, result_summary: "" });
+    const show = (card: ChainMessage, next: ChainMessage) => {
+      const { unmount } = wrap(<AiMessage m={card} next={next} />);
+      const seen = {
+        state: document.querySelector(".cc-state")?.textContent,
+        marks: [...document.querySelectorAll(".cc-item")].map((el) => el.querySelector(".cc-mark")?.textContent ?? null),
+      };
+      unmount();
+      return seen;
+    };
+
+    const [a, b] = [item("t1", "甲"), item("t2", "乙")];
+    const card = stored({ tool_calls: [a, b] });
+    expect(show(card, run("running", [did(a, "r1", "succeeded")]))).toEqual({ state: "执行中", marks: [null, null] });
+    expect(show(card, run("running", [did(a, "r1", "succeeded"), did(b, "r2", "running")]))).toEqual({ state: "执行中", marks: [null, null] });
+    expect(show(card, run("stopped", [did(a, "r1", "succeeded")]))).toEqual({ state: "部分执行", marks: ["已执行", "未执行"] });
+    expect(show(card, run("stopped", [did(a, "r1", "succeeded"), did(b, "r2", "cancelled")]))).toEqual({ state: "部分执行", marks: ["已执行", "未执行"] });
+    expect(show(card, run("stopped", []))).toEqual({ state: "未执行", marks: [null, null] });
+    expect(show(card, run("done", [did(a, "r1", "succeeded"), did(b, "r2", "failed")]))).toEqual({ state: "已执行", marks: [null, null] });
+
+    // the same call proposed twice: one result covers one item only
+    const twin = stored({ tool_calls: [a, { ...a, id: "t3" }] });
+    expect(show(twin, run("stopped", [did(a, "r1", "succeeded")]))).toEqual({ state: "部分执行", marks: ["已执行", "未执行"] });
+    expect(show(twin, run("done", [did(a, "r1", "succeeded"), did(a, "r2", "succeeded")]))).toEqual({ state: "已执行", marks: [null, null] });
+
+    // the arguments read back with their keys in another order are the same call
+    const reordered = { ...did(a, "r1", "succeeded"), args: { text: "甲", kind: "text" } };
+    expect(show(stored({ tool_calls: [a] }), run("done", [reordered]))).toEqual({ state: "已执行", marks: [null] });
+  });
+
+  it("one of two items confirmed (an API caller may confirm a subset), the first executed: reloaded, 部分执行 with 已执行 on the first (第四轮 #4)", () => {
+    const item = (id: string, text: string, state: ToolCall["state"]): ToolCall => ({
+      id,
+      name: "evidence.add",
+      args: { kind: "text", text },
+      state,
+      result_summary: "",
+      confirm: { title: `加入证据篮：${text}`, lines: [] },
+    });
+    const card: AgentMessage = { id: "m1", role: "assistant", content: "", parts: [], tool_calls: [item("t1", "甲", "confirmed"), item("t2", "乙", "needs_confirmation")], created_at: "2026-10-28T00:00:00Z" };
+    const run: AgentMessage = {
+      id: "m2",
+      role: "assistant",
+      content: "已加入。",
+      parts: [{ type: "text", text: "已加入。" }],
+      tool_calls: [{ id: "r1", name: "evidence.add", args: { text: "甲", kind: "text" }, state: "succeeded", result_summary: "已加入证据篮", duration_ms: 4 }],
+      created_at: "2026-10-28T00:00:01Z",
+    };
+    wrap(<AiMessage m={fromMessage(card)} next={fromMessage(run)} />);
+    expect(document.querySelector(".cc-state")?.textContent).toBe("部分执行");
+    expect([...document.querySelectorAll(".cc-mark")].map((e) => e.textContent)).toEqual(["已执行", "未执行"]);
+    expect(screen.queryByRole("button", { name: /执行/ })).toBeNull();
   });
 });
 
@@ -100,13 +186,15 @@ describe("stop and actions", () => {
   });
 
   it("the expanded chain lists the tool steps before the reasoning", () => {
-    const call: ToolCall = { id: "c1", name: "stats.collocations", args: { node: "翻译", window: 5, scope: { corpus_id: "c1" } }, state: "succeeded", result_summary: "搭配：62 行" };
+    const call: ToolCall = { id: "c1", name: "stats.collocations", args: { node: "翻译", window: 5, scope: { corpus_id: "c1" }, document_ordinal: 1, sentence_index: 1 }, state: "succeeded", result_summary: "搭配：62 行" };
     wrap(<AiMessage m={stored({ tool_calls: [call], parts: [{ type: "thinking", text: "Scope corpus d837a3b0-1111-4111-8111-111111111111 统计搭配。" }, { type: "text", text: "完成。" }] })} />);
     fireEvent.click(document.querySelector<HTMLButtonElement>(".think-head")!);
     const scroll = document.querySelector(".think-scroll")!;
     expect(scroll.firstElementChild?.className).toBe("steps");
     expect(scroll.querySelector(".step-title")?.textContent).toBe("计算搭配");
-    expect(scroll.querySelector(".step-args")?.textContent).toBe("节点词 翻译　窗口 5");
+    expect(scroll.querySelector(".step-args")?.textContent).toBe("节点词 翻译　窗口 5　文档 第 1 篇　句 第 2 句");
+    // numbers are mono, also inside 第 n 篇 / 第 n 句; the node word, the labels and the units are not
+    expect(Array.from(scroll.querySelectorAll(".step-args .mono")).map((e) => e.textContent)).toEqual(["5", "1", "2"]);
     expect(scroll.querySelector(".think-text")?.textContent).not.toMatch(/d837a3b0/);
   });
 });

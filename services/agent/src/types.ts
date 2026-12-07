@@ -41,6 +41,8 @@ export interface Message {
   created_at: string; duration_ms?: number | null;
   /** The user stopped this run. */
   stopped?: boolean;
+  /** The run failed: the `error` event it ended with (contracts/p2.md 第十二节). */
+  error?: { code: string; message: string };
   /** User messages sent from a page: the context the model saw with this question. */
   context?: PageContext;
 }

@@ -603,6 +603,8 @@ export interface AgentMessage {
   duration_ms?: number;
   /** The user stopped the run. */
   stopped?: boolean;
+  /** The run failed: the `error` event it ended with. */
+  error?: { code: string; message: string };
 }
 
 /** GET /agent/sessions/{id}, GET /agent/demo/sessions/{id}. A demo snapshot taken during a run reads `cancelled`. */

@@ -5,7 +5,7 @@ import type { ModelConfig } from './config.ts';
 
 export const PROVIDER = 'corpus-model';
 
-export type ModelErrorCode = 'MODEL_AUTH_FAILED' | 'MODEL_RATE_LIMITED' | 'MODEL_TIMEOUT' | 'MODEL_REQUEST_FAILED';
+export type ModelErrorCode = 'MODEL_AUTH_FAILED' | 'MODEL_RATE_LIMITED' | 'MODEL_TIMEOUT' | 'MODEL_CONTENT_REJECTED' | 'MODEL_REQUEST_FAILED';
 
 export interface ModelHandle {
   config: ModelConfig;
@@ -83,18 +83,19 @@ export const MODEL_RETRY_AFTER_MAX_MS = 60_000;
  * up to MODEL_RETRIES retries on 429, 408, 409, 5xx and connection errors, after the
  * server's Retry-After (more than MODEL_RETRY_AFTER_MAX_MS fails at once with that
  * delay in the message) or Pi's backoff (0.5 s, 1 s). The usage of a call is recorded
- * once, from the result of the request that answered.
+ * once, from the result of the request that answered. A failure is classified from the
+ * last attempt only: a 429 followed by timeouts is a timeout.
  * `onCall` receives the usage of every finished model call of the session.
  */
 export function trackModelRequests(session: AgentSession, config: ModelConfig, onCall?: (usage: CallUsage, model: string) => void) {
-  const seen: { status?: number; error?: unknown } = {};
+  let seen: { status?: number; error?: unknown } = {};
   const tracked: typeof fetch = async (input, init) => {
     try {
       const response = await fetch(input, init);
-      seen.status = response.status;
+      seen = { status: response.status };
       return response;
     } catch (error) {
-      seen.error = error;
+      seen = { error };
       throw error;
     }
   };
@@ -117,6 +118,8 @@ export function trackModelRequests(session: AgentSession, config: ModelConfig, o
     if (seen.status === 429) return 'MODEL_RATE_LIMITED';
     const name = (seen.error as Error | undefined)?.name;
     if (name === 'TimeoutError' || /time(d)?\s?out/i.test(errorMessage ?? '')) return 'MODEL_TIMEOUT';
+    // The provider's content review refused the request (DeepSeek: 400 "Content Exists Risk").
+    if (/Content Exists Risk/i.test(errorMessage ?? '')) return 'MODEL_CONTENT_REJECTED';
     return 'MODEL_REQUEST_FAILED';
   };
 }
@@ -125,5 +128,6 @@ export const MODEL_ERROR_TEXT: Record<ModelErrorCode, string> = {
   MODEL_AUTH_FAILED: '模型服务拒绝了密钥，请检查 MODEL_API_KEY',
   MODEL_RATE_LIMITED: '模型服务限流，请稍后重试',
   MODEL_TIMEOUT: '模型服务响应超时，请稍后重试',
+  MODEL_CONTENT_REJECTED: '模型服务的内容审核拒绝了这次请求，请换个问法或缩小语料范围后重试',
   MODEL_REQUEST_FAILED: '模型请求失败',
 };

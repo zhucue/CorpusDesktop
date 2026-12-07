@@ -5,9 +5,9 @@ import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ApiClient, ApiError, type DemoInfo, type User } from './api.ts';
 import type { Config } from './config.ts';
-import { Runner, sessionDir, type RunOptions } from './runner.ts';
-import type { SessionRecord, Store } from './store.ts';
-import type { PageContext, Scope, Session, ToolCall } from './types.ts';
+import { Runner, sessionDir, TurnRefused, type RunOptions, type Turn } from './runner.ts';
+import { INTERNAL_TEXT, type NewSession, type SessionRecord, type Store } from './store.ts';
+import type { Message, PageContext, Scope, Session, ToolCall } from './types.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_CONTENT = 20000;
@@ -109,7 +109,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
   }
 
   /** Reserve a run of the session for its owner: SESSION_BUSY, then TOO_MANY_RUNS (contracts/p9.md §二). */
-  function reserve(session: SessionRecord) {
+  function reserve(session: { id: string; owner_id: string }) {
     const result = runner.reserve(session.id, session.owner_id, config.maxRunsPerUser);
     if (result === 'busy') throw new HttpError(409, 'SESSION_BUSY', '会话正在运行');
     if (result === 'too_many') {
@@ -126,6 +126,15 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     if (used >= limit) throw new HttpError(429, 'LLM_QUOTA_EXCEEDED', `本月模型用量已达上限（${limit} token），请联系管理员`);
   }
 
+  /** `content` and the optional page `context` of a question (POST messages, POST sessions with a first question). */
+  function question(input: Record<string, unknown>): { content: string; options: RunOptions } {
+    const content = typeof input.content === 'string' ? input.content.trim() : '';
+    const context = parseContext(input.context);
+    if (!content) throw new HttpError(422, 'EMPTY_CONTENT', '消息不能为空');
+    if (content.length > MAX_CONTENT) throw new HttpError(422, 'CONTENT_TOO_LONG', `消息不能超过 ${MAX_CONTENT} 字`);
+    return { content, options: context ? { context } : {} };
+  }
+
   async function body(c: Context): Promise<Record<string, unknown>> {
     try {
       const value = await c.req.json();
@@ -139,7 +148,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
       return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
     }
     console.error(error);
-    return c.json({ error: { code: 'INTERNAL', message: '服务内部错误' } }, 500);
+    return c.json({ error: { code: 'INTERNAL', message: INTERNAL_TEXT } }, 500);
   });
 
   // Same CSRF rule as the api: cookie requests that change state need a known Origin.
@@ -162,6 +171,11 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     return c.json({ items, total: items.length });
   });
 
+  /**
+   * A new conversation. With `content` it starts with its first question in this one request: the session row is
+   * written with the turn (Runner.startTurn) and the response is the turn's SSE stream, opened by a `session` event.
+   * A refusal before the stream (422, 429, 503, …) is a plain error response and creates nothing.
+   */
   app.post('/agent/sessions', async c => {
     const user = await currentUser(c);
     const input = await body(c);
@@ -169,13 +183,17 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     if (!UUID.test(projectId)) throw new HttpError(422, 'INVALID_PROJECT', '需要 project_id');
     const scope = parseScope(input.scope);
     const title = typeof input.title === 'string' ? input.title.trim().slice(0, 200) : '';
+    const first = input.content === undefined ? null : question(input);
     await checkProject(c, projectId);
     const id = randomUUID();
-    const session = await store.createSession({
-      id, project_id: projectId, owner_id: user.id, title, scope, state: 'idle',
-      pi_session_path: sessionDir(config.dataDir, id),
-    });
-    return c.json(view(session), 201);
+    const session: NewSession = {
+      id, project_id: projectId, owner_id: user.id, title, scope, state: 'idle', pi_session_path: sessionDir(config.dataDir, id),
+    };
+    if (!first) return c.json(view(await store.createSession(session)), 201);
+    if (!config.model) throw new HttpError(503, 'MODEL_NOT_CONFIGURED', '未配置模型服务');
+    await checkQuota(user.id);
+    reserve(session);
+    return stream(c, session, first.content, { ...first.options, create: true });
   });
 
   /** The session with its messages. A run interrupted by a restart leaves running tool calls behind: they show
@@ -234,13 +252,20 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     return c.body(null, 204);
   });
 
-  /** Agent token, then the run as an SSE stream; the reservation is released by the run (or here on failure). */
-  async function stream(c: Context, session: SessionRecord, content: string, options: RunOptions) {
+  /**
+   * Agent token and the turn's rows, then the run as an SSE stream; the reservation is released by the run (or here
+   * on failure). A failure before the stream is a plain error response: the history is unchanged and the send can
+   * be retried.
+   */
+  async function stream(c: Context, session: NewSession, content: string, options: RunOptions) {
     let token: string;
+    let turn: Turn;
     try {
       ({ token } = await browserApi(c).post<{ token: string }>('/auth/agent-token', { project_id: session.project_id }));
+      turn = await runner.startTurn(session, content, options);
     } catch (error) {
       runner.release(session.id);
+      if (error instanceof TurnRefused) throw new HttpError(409, error.code, error.message);
       throw error;
     }
 
@@ -254,8 +279,10 @@ export function createApp(config: Config, store: Store, runner: Runner) {
       // Keep proxies from closing the stream while a tool waits on a background job.
       const ping = setInterval(() => { if (open) stream.write(': ping\n\n').catch(() => { open = false; }); }, 15000);
       try {
+        // A new conversation: the client learns its id (and the address to open) before anything else.
+        if (options.create) await emit('session', view(turn.session));
         // The run continues if the client disconnects; GET /agent/sessions/{id} shows its state.
-        await runner.run(session, content, token, emit, options);
+        await runner.run(turn, token, emit);
       } finally {
         clearInterval(ping);
       }
@@ -266,21 +293,23 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     const session = await ownSession(c, await currentUser(c));
     const input = await body(c);
     const regenerate = input.regenerate === true;
-    let content = typeof input.content === 'string' ? input.content.trim() : '';
-    let context = parseContext(input.context);
+    let options: RunOptions;
+    let content = '';
     if (regenerate) {
-      // Regenerate re-asks the last question with its page context; the old question and answer are replaced.
-      const last = (await store.listMessages(session.id)).findLast(message => message.role === 'user');
-      if (!last) throw new HttpError(409, 'NOTHING_TO_REGENERATE', '没有可以重新生成的回答');
-      content = last.content;
-      context = last.context;
+      // Regenerate asks the last question again with its page context. Which question is read once the session is
+      // held (Runner.startTurn): another window may have added a turn meanwhile. `message_id`: the reply the user
+      // clicked, refused with CONVERSATION_CHANGED when it is no longer the last message.
+      if (input.message_id !== undefined && typeof input.message_id !== 'string') {
+        throw new HttpError(422, 'INVALID_MESSAGE_ID', 'message_id 应为字符串');
+      }
+      options = { regenerate: input.message_id === undefined ? {} : { replyId: input.message_id } };
+    } else {
+      ({ content, options } = question(input));
     }
-    if (!content) throw new HttpError(422, 'EMPTY_CONTENT', '消息不能为空');
-    if (content.length > MAX_CONTENT) throw new HttpError(422, 'CONTENT_TOO_LONG', `消息不能超过 ${MAX_CONTENT} 字`);
     if (!config.model) throw new HttpError(503, 'MODEL_NOT_CONFIGURED', '未配置模型服务');
     await checkQuota(session.owner_id);
     reserve(session);
-    return stream(c, session, content, { regenerate, ...(context ? { context } : {}) });
+    return stream(c, session, content, options);
   });
 
   /**
@@ -301,6 +330,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     if (action === 'execute') reserve(session);
     else if (runner.reserve(session.id, session.owner_id) === 'busy') throw new HttpError(409, 'SESSION_BUSY', '会话正在运行');
     let calls: ToolCall[];
+    let answered: Message;
     try {
       const message = (await store.listMessages(session.id)).findLast(item => item.role === 'assistant');
       const found = ids.map(id => message?.tool_calls.find(call => call.id === id));
@@ -312,8 +342,9 @@ export function createApp(config: Config, store: Store, runner: Runner) {
         call.state = action === 'execute' ? 'confirmed' : 'declined';
         call.result_summary = action === 'execute' ? '已确认执行' : '已取消';
       }
-      await store.updateMessage(message.id, message);
+      answered = message;
       if (action === 'decline') {
+        await store.updateMessage(message.id, message);
         runner.release(session.id);
         return c.json({ message });
       }
@@ -321,7 +352,8 @@ export function createApp(config: Config, store: Store, runner: Runner) {
       runner.release(session.id);
       throw error;
     }
-    return stream(c, session, '', { confirmed: calls.map(call => structuredClone(call)) });
+    // execute: the answered card is stored with the new reply, so a failed start leaves the card to press again
+    return stream(c, session, '', { confirmed: calls.map(call => structuredClone(call)), answered });
   });
 
   return app;

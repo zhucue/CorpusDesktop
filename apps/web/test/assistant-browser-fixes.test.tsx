@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssistantContext } from "../src/components/shell/shell";
@@ -40,6 +40,7 @@ afterEach(() => {
   localStorage.clear();
   shell.assistantContext = null;
   shell.scope = { corpus_id: "c2" };
+  shell.projectId = "p1";
 });
 
 function wrap(path: string, node: React.ReactNode) {
@@ -89,7 +90,7 @@ describe("B15 concurrent run limit", () => {
   it(
     "shows the backend message, keeps the question, and sends again once another run stopped",
     async () => {
-      const session = { id: "s9", project_id: "p1", owner_id: "u1", title: "比较", scope: { corpus_id: "c2" }, state: "idle", created_at: "", updated_at: "", message_count: 0 };
+      const session = { id: "s9", project_id: "p1", owner_id: "u1", title: "比较", scope: { corpus_id: "c2" }, state: "running", created_at: "", updated_at: "", message_count: 2 };
       let limited = true;
       const posts: string[] = [];
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -97,16 +98,16 @@ describe("B15 concurrent run limit", () => {
         const method = init?.method ?? "GET";
         if (method === "POST") posts.push(url.pathname);
         if (url.pathname === "/agent/health") return json({ ok: true, model_id: "m" });
-        if (url.pathname === "/agent/sessions" && method === "POST") return json(session);
-        if (url.pathname === "/agent/sessions") return json({ items: [session], total: 1 });
-        if (url.pathname === "/agent/sessions/s9/messages") {
+        // a new conversation starts with its first question in one request; a refusal creates nothing
+        if (url.pathname === "/agent/sessions" && method === "POST") {
           if (limited) return json({ error: { code: "TOO_MANY_RUNS", message: "已有 2 个对话在运行，请等待完成或停止后再试" } }, 429);
           const done = { message: { id: "m1", role: "assistant", content: "好的", parts: [{ type: "text", text: "好的" }], tool_calls: [], created_at: "2026-11-07T00:00:00Z" } };
-          return new Response(`event: start\ndata: {"message_id":"m1"}\n\nevent: done\ndata: ${JSON.stringify(done)}\n\n`, {
+          return new Response(`event: session\ndata: ${JSON.stringify(session)}\n\nevent: start\ndata: {"message_id":"m1"}\n\nevent: done\ndata: ${JSON.stringify(done)}\n\n`, {
             status: 200,
             headers: { "Content-Type": "text/event-stream" },
           });
         }
+        if (url.pathname === "/agent/sessions") return json({ items: limited ? [] : [session], total: limited ? 0 : 1 });
         if (url.pathname === "/agent/sessions/s9") return json({ ...session, messages: [] });
         return json({});
       });
@@ -118,12 +119,12 @@ describe("B15 concurrent run limit", () => {
       expect(await screen.findByText("已有 2 个对话在运行，请等待完成或停止后再试", {}, WAIT)).toBeTruthy();
       const after = screen.getByLabelText("向助手提问") as HTMLTextAreaElement;
       expect(after.value).toBe("比较 big 和 large 的用法");
-      expect(posts).toEqual(["/agent/sessions", "/agent/sessions/s9/messages"]);
+      expect(posts).toEqual(["/agent/sessions"]);
 
       limited = false;
       fireEvent.click(screen.getByRole("button", { name: "发送" }));
       expect(await screen.findByText("好的", {}, WAIT)).toBeTruthy();
-      expect(posts).toEqual(["/agent/sessions", "/agent/sessions/s9/messages", "/agent/sessions/s9/messages"]);
+      expect(posts).toEqual(["/agent/sessions", "/agent/sessions"]);
       expect(screen.queryByText("已有 2 个对话在运行，请等待完成或停止后再试")).toBeNull();
     },
     SLOW,
@@ -161,4 +162,93 @@ describe("B16 drawer follows the corpus picked on the page", () => {
     },
     SLOW,
   );
+});
+
+describe("the drawer kept open while switching project (第四轮 #1)", () => {
+  /** The shell's project, switched from A to B by a button while the drawer stays open. */
+  function ProjectSwitch() {
+    const [project, setProject] = useState("pA");
+    shell.projectId = project;
+    return (
+      <>
+        <button type="button" onClick={() => setProject("pB")}>
+          切到项目 B
+        </button>
+        <AssistantDrawer onClose={() => {}} />
+      </>
+    );
+  }
+  const stream = (session: Record<string, unknown>, answer: string) =>
+    new Response(
+      [
+        `event: session\ndata: ${JSON.stringify(session)}\n\n`,
+        `event: start\ndata: {"message_id":"${session.id}-a"}\n\n`,
+        `event: done\ndata: ${JSON.stringify({ message: { id: `${session.id}-a`, role: "assistant", content: answer, parts: [{ type: "text", text: answer }], tool_calls: [], created_at: "2026-12-06T00:00:00Z" } })}\n\n`,
+      ].join(""),
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+  const conversation = (id: string, project: string) => ({ id, project_id: project, owner_id: "u1", title: "", scope: { corpus_id: "c2" }, state: "running", created_at: "", updated_at: "", message_count: 2 });
+
+  for (const outcome of ["refused", "accepted"] as const) {
+    it(
+      `A's first question ${outcome} after B is open: B's input, error and next question are B's own`,
+      async () => {
+        let answerA: (r: Response) => void = () => {};
+        const posts: { path: string; body: { project_id?: string } }[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(String(input), "http://x");
+          const method = init?.method ?? "GET";
+          const body = init?.body ? JSON.parse(String(init.body)) : {};
+          if (method === "POST") posts.push({ path: url.pathname, body });
+          if (url.pathname.startsWith("/api/")) return json({ items: [], total: 0 });
+          if (url.pathname === "/agent/health") return json({ ok: true, model_id: "m" });
+          if (url.pathname === "/agent/sessions" && method === "POST") {
+            if (body.project_id === "pA") return new Promise<Response>((resolve) => (answerA = resolve));
+            return stream(conversation("sB", "pB"), "B 的回答。");
+          }
+          if (url.pathname === "/agent/sessions") return json({ items: [], total: 0 });
+          if (url.pathname === "/agent/sessions/sB") return json({ ...conversation("sB", "pB"), state: "idle", messages: [] });
+          return json({ error: { code: "NOT_FOUND", message: "会话不存在" } }, 404);
+        });
+        wrap("/p/pA/search", <ProjectSwitch />);
+        let box = (await screen.findByLabelText("向助手提问", {}, WAIT)) as HTMLTextAreaElement;
+        await waitFor(() => expect(box.disabled).toBe(false), WAIT);
+        fireEvent.change(box, { target: { value: "A 的问题" } });
+        fireEvent.keyDown(box, { key: "Enter" });
+        await waitFor(() => expect(posts.map((p) => p.body.project_id)).toEqual(["pA"]), WAIT);
+
+        fireEvent.click(screen.getByRole("button", { name: "切到项目 B" }));
+        await waitFor(() => {
+          box = screen.getByLabelText("向助手提问") as HTMLTextAreaElement;
+          expect(box.disabled).toBe(false);
+          expect(box.value).toBe("");
+        }, WAIT);
+        fireEvent.change(box, { target: { value: "B 的草稿" } });
+
+        answerA(
+          outcome === "refused"
+            ? json({ error: { code: "TOO_MANY_RUNS", message: "已有 2 个对话在运行，请等待完成或停止后再试" } }, 429)
+            : stream(conversation("sA", "pA"), "A 的回答。"),
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(box.value).toBe("B 的草稿");
+        expect(document.body.textContent).not.toContain("已有 2 个对话在运行");
+        expect(document.body.textContent).not.toContain("A 的问题");
+        expect(document.body.textContent).not.toContain("A 的回答。");
+        expect(localStorage.getItem("drawer-session:pB")).toBeNull();
+
+        // B's next question starts B's own conversation
+        fireEvent.keyDown(box, { key: "Enter" });
+        await waitFor(() => expect(posts).toHaveLength(2), WAIT);
+        expect(posts[1].path).toBe("/agent/sessions");
+        expect(posts[1].body.project_id).toBe("pB");
+        expect(await screen.findByText("B 的回答。", {}, WAIT)).toBeTruthy();
+        expect(JSON.parse(localStorage.getItem("drawer-session:pB")!)).toBe("sB");
+        expect(localStorage.getItem("drawer-session:pA")).toBeNull();
+      },
+      SLOW,
+    );
+  }
 });

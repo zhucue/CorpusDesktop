@@ -14,7 +14,7 @@ import { ApiClient } from './api.ts';
 import type { Config } from './config.ts';
 import { MODEL_ERROR_TEXT, trackModelRequests, type CallUsage, type ModelHandle } from './model.ts';
 import { describeContext, describeScope, systemPrompt } from './prompt.ts';
-import type { Store, SessionRecord } from './store.ts';
+import { INTERNAL_TEXT, type NewSession, type Store, type SessionRecord } from './store.ts';
 import { researchSkills } from './skills.ts';
 import { piName, piTools, runConfirmed, toolSpecs, type ToolOutput } from './tools.ts';
 import type { Message, PageContext, Part, ToolCall } from './types.ts';
@@ -32,12 +32,44 @@ interface ActiveRun {
 }
 
 export interface RunOptions {
-  /** Replace the last question and everything after it (store rows and the Pi branch). */
-  regenerate?: boolean;
+  /** The conversation is new (POST /agent/sessions with its first question): its row is written with the turn. */
+  create?: boolean;
+  /** Ask the last question again, with its page context, replacing it and everything after it (store rows and the
+   * Pi branch). `replyId`: the reply the user asked to regenerate, which must still be the last message. */
+  regenerate?: { replyId?: string };
   /** Proposals the user confirmed: run them first (no user message), then let the model report. */
   confirmed?: ToolCall[];
+  /** Confirm runs: the message whose card was answered, stored with the turn's rows. */
+  answered?: Message;
   /** The page the question was asked from: prepended for the model, stored on the user message, not displayed. */
   context?: PageContext;
+}
+
+/** A turn whose rows are stored; `run` streams it. */
+export interface Turn {
+  /** The session as committed with the turn's rows (running). */
+  session: SessionRecord;
+  /** The question (for regenerate: the stored one); empty for a confirm run. */
+  content: string;
+  /** The page context the question was asked from. */
+  context?: PageContext;
+  options: RunOptions;
+  started: number;
+  /** The empty reply the run fills. */
+  assistant: Message;
+  /** Regenerate: the question asked again; the Pi branch moves to just before it. */
+  replaced: string | null;
+  /** Proposals the user declined in the previous answer: told to the model once, with this question. */
+  declined: string[];
+}
+
+/** The history no longer allows the turn: answered 409 with `code` (contracts/p2.md 第十二节). */
+export class TurnRefused extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 
 export function sessionDir(dataDir: string, sessionId: string) {
@@ -111,20 +143,56 @@ export class Runner {
     await run.session?.abort();
   }
 
-  /** Executes a reserved run to completion; always releases the reservation. */
-  async run(session: SessionRecord, content: string, token: string, emit: Emit, options: RunOptions = {}): Promise<void> {
-    const run = this.active.get(session.id)!;
-    const model = this.model!;
+  /**
+   * Stores a reserved run's rows before its stream starts, in one transaction with the session's running state: the
+   * question (none for a confirm run) and the empty reply; regenerate removes the old question and what follows; a
+   * confirm run stores the answered card. When this fails nothing changed: the send fails as a whole and can be
+   * retried. TurnRefused when the history no longer allows the turn.
+   */
+  async startTurn(session: NewSession, content: string, options: RunOptions = {}): Promise<Turn> {
     const started = Date.now();
-    const confirmed = options.confirmed ?? [];
-    const userMessage: Message = {
+    // Read once, with the session held: no other window adds or removes messages until this run ends, so this one
+    // read decides what regenerate asks again, with which page context, where the Pi branch moves and what it replaces.
+    const history = options.create ? [] : await this.store.listMessages(session.id);
+    let context = options.context;
+    let replaced: string | null = null;
+    const remove: string[] = [];
+    if (options.regenerate) {
+      const at = history.findLastIndex(message => message.role === 'user');
+      if (at < 0) throw new TurnRefused('NOTHING_TO_REGENERATE', '没有可以重新生成的回答');
+      const { replyId } = options.regenerate;
+      if (replyId !== undefined && history.at(-1)?.id !== replyId) throw new TurnRefused('CONVERSATION_CHANGED', '对话已有新消息，未重新生成');
+      content = replaced = history[at].content;
+      context = history[at].context;
+      remove.push(...history.splice(at).map(message => message.id));
+    }
+    // A proposal the user declined is told to the model once, with the next message.
+    const declined = history.findLast(message => message.role === 'assistant')?.tool_calls
+      .filter(call => call.state === 'declined').map(call => call.confirm?.title ?? call.name) ?? [];
+    const question: Message = {
       id: randomUUID(), role: 'user', content, parts: [{ type: 'text', text: content }], tool_calls: [],
-      created_at: new Date(started).toISOString(), ...(options.context ? { context: options.context } : {}),
+      created_at: new Date(started).toISOString(), ...(context ? { context } : {}),
     };
     const assistant: Message = {
       id: randomUUID(), role: 'assistant', content: '', parts: [], tool_calls: [],
       created_at: new Date(started + 1).toISOString(), duration_ms: null,
     };
+    const { id, project_id, owner_id, title, scope, state, pi_session_path } = session;
+    const stored = await this.store.beginTurn(session.id, {
+      ...(options.create ? { create: { id, project_id, owner_id, title, scope, state, pi_session_path } } : {}),
+      remove, ...(options.answered ? { update: options.answered } : {}),
+      insert: options.confirmed?.length ? [assistant] : [question, assistant],
+      ...(session.title || !content ? {} : { title: content.replace(/\s+/g, ' ').trim().slice(0, 40) }),
+    });
+    return { session: stored, content, ...(context ? { context } : {}), options, started, assistant, replaced, declined };
+  }
+
+  /** Streams a started turn to completion; always releases the reservation. */
+  async run(turn: Turn, token: string, emit: Emit): Promise<void> {
+    const { session, content, context, options, started, assistant, replaced, declined } = turn;
+    const run = this.active.get(session.id)!;
+    const model = this.model!;
+    const confirmed = options.confirmed ?? [];
     const parts = assistant.parts;
     const calls = assistant.tool_calls;
     let piSession: AgentSession | undefined;
@@ -146,23 +214,6 @@ export class Runner {
     };
 
     try {
-      const history = await this.store.listMessages(session.id);
-      let replaced: string | null = null;
-      if (options.regenerate) {
-        const at = history.findLastIndex(message => message.role === 'user');
-        if (at >= 0) {
-          replaced = history[at].content;
-          for (const message of history.splice(at)) await this.store.deleteMessage(message.id);
-        }
-      }
-      // A proposal the user declined is told to the model once, with the next message.
-      const declined = history.findLast(message => message.role === 'assistant')?.tool_calls
-        .filter(call => call.state === 'declined').map(call => call.confirm?.title ?? call.name) ?? [];
-      if (!confirmed.length) await this.store.insertMessage(session.id, userMessage);
-      await this.store.insertMessage(session.id, assistant);
-      await this.store.updateSession(session.id, {
-        state: 'running', ...(session.title || !content ? {} : { title: content.replace(/\s+/g, ' ').trim().slice(0, 40) }),
-      });
       emit('start', { message_id: assistant.id });
 
       // Part assembly: consecutive deltas of the same type extend the current part;
@@ -190,7 +241,7 @@ export class Runner {
       const dir = sessionDir(this.config.dataDir, session.id);
       mkdirSync(dir, { recursive: true });
 
-      const question = options.context ? `${describeContext(options.context)}\n\n${content}` : content;
+      const question = context ? `${describeContext(context)}\n\n${content}` : content;
       let prompt = question;
       if (confirmed.length) {
         const reports: string[] = [];
@@ -288,24 +339,25 @@ export class Runner {
       assistant.content = textOf(parts);
       assistant.duration_ms = Date.now() - started;
       if (cancelled) assistant.stopped = true;
-      await saving;
-      if (failed && !parts.length && !calls.length) await this.store.deleteMessage(assistant.id);
-      else await this.store.updateMessage(assistant.id, assistant);
       if (failed) {
         const code = classify(last?.errorMessage);
         console.error(`run ${session.id} failed: ${code} ${last?.errorMessage ?? ''}`);
-        final = ['error', { code, message: MODEL_ERROR_TEXT[code] }];
-      } else {
-        final = ['done', { message: assistant }];
+        assistant.error = { code, message: MODEL_ERROR_TEXT[code] };
       }
+      // A failed run keeps its reply, even an empty one: the stored error is what a reload shows.
+      await saving;
+      await this.store.updateMessage(assistant.id, assistant);
+      final = assistant.error ? ['error', assistant.error] : ['done', { message: assistant }];
     } catch (error) {
+      // The exception (paths, driver messages) stays in the log; the reader, demo visitors too, sees INTERNAL_TEXT.
       console.error(`run ${session.id} crashed`, error);
       for (const call of calls) if (call.state === 'running') call.state = 'failed';
       assistant.content = textOf(parts);
       assistant.duration_ms = Date.now() - started;
+      assistant.error = { code: 'INTERNAL', message: INTERNAL_TEXT };
       await saving;
       await this.store.updateMessage(assistant.id, assistant).catch(() => {});
-      final = ['error', { code: 'INTERNAL', message: (error as Error).message }];
+      final = ['error', assistant.error];
     } finally {
       piSession?.dispose();
       await Promise.all(recording);

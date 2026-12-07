@@ -16,9 +16,13 @@ const MAX_HITS = 20;
 
 const scopeKey = (s: Scope | null | undefined) => (!s ? "" : "subcorpus_id" in s ? `s:${s.subcorpus_id}` : `c:${s.corpus_id}`);
 
-/** 420 px side panel: the member's conversations, or for a demo visitor the chosen demo conversations. */
+/**
+ * 420 px side panel: the member's conversations, or for a demo visitor the chosen demo conversations. The member's
+ * drawer is mounted per project: switching project leaves the old one like any other page, its late answers are dropped.
+ */
 export default function AssistantDrawer({ onClose }: { onClose: () => void }) {
-  return useIsDemo() ? <DemoDrawer onClose={onClose} /> : <MemberDrawer onClose={onClose} />;
+  const shell = useShell();
+  return useIsDemo() ? <DemoDrawer onClose={onClose} /> : <MemberDrawer key={shell.projectId} onClose={onClose} />;
 }
 
 /**

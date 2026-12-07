@@ -23,18 +23,19 @@ export function newChain(now: number): ChainMessage {
   return { id: "", status: "running", parts: [], tools: [], startedAt: now, answerAt: null, durationMs: null, error: null };
 }
 
+/** A stored failed run shows as the live `error` event left it. */
 export function fromMessage(m: AgentMessage): ChainMessage {
   const created = Date.parse(m.created_at) || 0;
   const cancelled = m.stopped || m.tool_calls.some((t) => t.state === "cancelled");
   return {
     id: m.id,
-    status: m.tool_calls.some((t) => t.state === "running") ? "running" : cancelled ? "stopped" : "done",
+    status: m.tool_calls.some((t) => t.state === "running") ? "running" : m.error ? "error" : cancelled ? "stopped" : "done",
     parts: m.parts ?? (m.content ? [{ type: "text", text: m.content }] : []),
     tools: m.tool_calls ?? [],
     startedAt: created,
     answerAt: null,
     durationMs: m.duration_ms ?? null,
-    error: null,
+    error: m.error ?? null,
   };
 }
 
