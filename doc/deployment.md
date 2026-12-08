@@ -293,7 +293,7 @@ server {
 | 自动重启 | postgres、api、worker、worker-light、agent、web 为 `restart: unless-stopped`；手动 `stop` 后不自动拉起 | `deploy/compose.yaml` |
 | 日志上限 | json-file，单文件 20 MB，每容器保留 5 个 | `deploy/compose.yaml` |
 | 登录限流 | `POST /api/auth/login` 与 `POST /api/auth/password`（修改密码）共用一个限流区：每个客户端 IP 每分钟 10 次，可突发 5 次；超出返回 429 `LOGIN_RATE_LIMITED`（"登录尝试过多，请 1 分钟后再试"） | `deploy/nginx.conf` |
-| 容器健康检查 | api 请求 `/api/health`（含数据库）；worker、worker-light 检查 `/data/worker-health/<WORKER_ID>` 在 90 秒内更新过（每轮主循环与任务心跳更新），每 30 秒一次，启动宽限 60 秒 | `deploy/compose.yaml` |
+| 容器健康检查 | api 请求 `/api/health`（含数据库）；worker、worker-light 每轮主循环与任务心跳写入 `/data/worker-health/<WORKER_ID>`（内容为 `{"kinds": [...]}`，空列表表示全部任务类型），健康检查要求该文件在 90 秒内更新过，每 30 秒一次，启动宽限 60 秒 | `deploy/compose.yaml` |
 | 真实 IP | 来自 127.0.0.1 与私网段（10/8、172.16/12、192.168/16）的请求取 `X-Forwarded-For` 最后一个地址 | `deploy/nginx.conf` |
 | 接口文档 | `/api/docs`、`/api/openapi.json` 在 nginx 返回 404 | `deploy/nginx.conf` |
 | 安全响应头 | 页面与接口都带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: same-origin`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`（`always`，错误响应也带；`/index.html`、`/assets/` 单独重复一遍）；不加 CSP | `deploy/nginx.conf` |
@@ -352,7 +352,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml exec api python scr
 
 `scripts/healthcheck.sh` 在宿主机检查：`/api/health`、api / worker / worker-light 容器健康状态、数据盘剩余空间低于 10%、最近一次备份超过 26 小时。任一项失败时，若设置了 `ALERT_WEBHOOK_URL`（环境变量或 `deploy/.env`）则 POST `{"text": "..."}` 到该地址，退出码 1。可选环境变量：`HEALTH_URL`、`DATA_PATH`（检查剩余空间的目录，默认 Docker 数据目录）、`BACKUP_DIR`（默认 `tmp/backups`，与定时备份目录不同时须设置）、`BACKUP_MAX_HOURS`、`DISK_MIN_FREE`；非默认 Compose 项目名用 `-p`。
 
-管理员也可在设置 › 管理 › 系统查看各 worker 最近上报与健康、数据盘剩余、数据目录与检索缓存大小、最近备份时间（`BACKUP_DIR` 未挂载或为空时写“未找到”）。
+管理员也可在设置 › 管理 › 系统查看在线 worker（“任务类型”列显示中文名，历史离线节点折叠在“查看历史离线节点（N）”下；没有 worker 在线时，最近离线的一批显示为“无响应”）、数据盘剩余、数据目录与检索缓存大小、最近备份时间（`BACKUP_DIR` 未挂载或为空时写“未找到”）。
 
 cron 每 5 分钟执行：
 
