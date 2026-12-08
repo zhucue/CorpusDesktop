@@ -50,7 +50,9 @@ def corpus(owner, project):
     upload(owner, c["id"], {"a.txt": TEXT})
     drain()
     with transaction() as db:
-        db.get(Corpus, uuid.UUID(c["id"])).meta = {
+        row = db.get(Corpus, uuid.UUID(c["id"]))
+        row.meta = {  # keeps indexed_at from the index build
+            **(row.meta or {}),
             "license": "CC BY 4.0",
             "attribution": "某课题组",
             "version": "1",
@@ -149,17 +151,13 @@ def test_appendix_stat_and_sample_layer(
     assert r.status_code == 200, r.text
     out = r.json()
     md = out["markdown"]
-    # corpus size, license, index version; tool and platform versions
+    # corpus size, license, index date; tool versions
     assert (
         "**作文**（语言 en）：1 篇文档，2 句" in md
         and "许可：CC BY 4.0" in md
-        and "索引版本：v" in md
+        and "索引日期：" in md
     )
-    assert (
-        "Stanza" in md
-        and "CWB）3.5.0" in md
-        and "平台：语料检索、分析与标注研究平台 dev" in md
-    )
+    assert "Stanza" in md and "CWB）3.5.0" in md
     # the sampled search: its own section with the three formal counts (hits / sentences / documents)
     assert (
         "## 3 检索" in md
@@ -182,7 +180,7 @@ def test_appendix_stat_and_sample_layer(
     assert not any(
         c.startswith("作文") for c in cites
     )  # project corpora are not cited as data sets
-    assert cites[-1].startswith("语料检索、分析与标注研究平台 (Version dev)")
+    assert cites[-1].startswith("语料检索、分析与标注研究平台 [Computer software]")
 
     # DOCX: opens with python-docx, headings in 宋体, no shading
     r = owner.post(url, params={"format": "docx"}, json=body)
@@ -210,6 +208,41 @@ def test_appendix_stat_and_sample_layer(
     other = owner.post("/api/projects", json={"name": "另一个"}).json()
     r = owner.post(f"/api/projects/{other['id']}/method-appendix", json=body)
     assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_appendix_index_date_and_platform_version(
+    owner, project, corpus, monkeypatch
+):
+    """Readers get the index date and the release version; the internal index hash and "dev" stay out."""
+    from services.api.db import transaction
+    from services.api.models import Corpus
+
+    with transaction() as db:
+        row = db.get(Corpus, uuid.UUID(corpus["id"]))
+        indexed_at, index_hash = row.meta["indexed_at"], row.index_version
+    stat_id = make_stat(project, corpus, owner)
+    url = f"/api/projects/{project['id']}/method-appendix"
+    body = {"stat_ids": [stat_id], "style": "gbt7714"}
+
+    monkeypatch.delenv("APP_VERSION", raising=False)
+    out = owner.post(url, json=body).json()
+    md = out["markdown"]
+    assert f"索引日期：{indexed_at[:10]}" in md
+    # neither the corpus index version nor the statistic's ("v1"; the Stanza DOI holds "/v1/")
+    assert "索引版本" not in md and f"：{index_hash}" not in md and "：v1" not in md
+    assert "- 计算时间：" in md
+    assert "- 平台：语料检索、分析与标注研究平台\n" in md and "研究平台 dev" not in md
+    assert out["citations"][-1] == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+
+    monkeypatch.setenv("APP_VERSION", "dev")
+    out_dev = owner.post(url, json=body).json()
+    assert "- 平台：语料检索、分析与标注研究平台\n" in out_dev["markdown"]
+    assert "dev" not in out_dev["markdown"] and "dev" not in out_dev["citations"][-1]
+
+    monkeypatch.setenv("APP_VERSION", "1.2.0")
+    out = owner.post(url, json=body).json()
+    assert "- 平台：语料检索、分析与标注研究平台 1.2.0\n" in out["markdown"]
+    assert out["citations"][-1].startswith("语料检索、分析与标注研究平台[CP/OL]. 版本 1.2.0.")
 
 
 def test_appendix_sampled_aligned_search_listed_once(owner, project, corpus, sample_layer):

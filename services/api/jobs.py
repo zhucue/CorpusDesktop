@@ -19,6 +19,7 @@ from services.api.audit import record
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.models import (
+    JOB_STATES,
     AnnotationLayer,
     Corpus,
     Document,
@@ -329,19 +330,70 @@ def page_of_jobs(db, paging, stmt):
     return page
 
 
+def job_counts(db, stmt) -> dict:
+    """概况 of the jobs page over every job of the list (not one page), so 失败 matches the 失败 view's total:
+    running, queued, failed, and succeeded since local midnight (server TZ)."""
+    jobs = stmt.order_by(None).subquery()
+    by_state = dict(
+        db.execute(
+            select(jobs.c.state, func.count()).group_by(jobs.c.state)
+        ).all()
+    )
+    midnight = datetime.now().astimezone().replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    today = db.scalar(
+        select(func.count())
+        .select_from(jobs)
+        .where(jobs.c.state == "succeeded", jobs.c.finished_at >= midnight)
+    )
+    return {
+        "running": by_state.get("running", 0),
+        "queued": by_state.get("queued", 0),
+        "failed": by_state.get("failed", 0),
+        "succeeded_today": today or 0,
+    }
+
+
+def _filtered(stmt, user, state, mine):
+    """The 运行中 / 失败 / 我发起的 views of the jobs page: filtered before paging, so the total counts them."""
+    if state is not None:
+        if state not in JOB_STATES:
+            raise ApiError(422, "VALIDATION_ERROR", "未知任务状态")
+        stmt = stmt.where(Job.state == state)
+    if mine:
+        stmt = stmt.where(Job.owner_id == user.id)
+    return stmt
+
+
 @router.get("/projects/{project_id}/jobs")
-def list_jobs(project_id: UUID, user: CurrentUser, db: Db, paging: Paging):
+def list_jobs(
+    project_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    paging: Paging,
+    state: str | None = None,
+    mine: bool = False,
+):
     require_project(db, project_id, user)
     stmt = (
         select(Job)
         .where(Job.project_id == project_id)
         .order_by(Job.created_at.desc(), Job.id)
     )
-    return page_of_jobs(db, paging, stmt)
+    page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
+    return {**page, "counts": job_counts(db, stmt)}
 
 
 @router.get("/jobs")
-def list_builtin_jobs(user: CurrentUser, db: Db, paging: Paging, builtin: bool = False):
+def list_builtin_jobs(
+    user: CurrentUser,
+    db: Db,
+    paging: Paging,
+    builtin: bool = False,
+    state: str | None = None,
+    mine: bool = False,
+):
     """Jobs of built-in corpora (project_id null), for platform admins."""
     if not user.is_admin or token_project(user):
         raise forbidden()
@@ -352,7 +404,8 @@ def list_builtin_jobs(user: CurrentUser, db: Db, paging: Paging, builtin: bool =
         .where(Job.project_id.is_(None))
         .order_by(Job.created_at.desc(), Job.id)
     )
-    return page_of_jobs(db, paging, stmt)
+    page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
+    return {**page, "counts": job_counts(db, stmt)}
 
 
 @router.get("/jobs/{job_id}")

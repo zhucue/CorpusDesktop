@@ -67,6 +67,7 @@ from services.api.storage import (
     text_path,
 )
 from services.worker import annot_tasks, antconc_tasks, kb_tasks
+from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 
 EXPORT_PAGE = 1000
@@ -110,6 +111,9 @@ def _parse_batch(run):
             )
         except parsers.ParseError as e:
             raise JobFailed("PARSE_ERROR", str(e)) from e
+        except OSError as e:  # the upload is gone or unreadable: no server path in the message
+            log.exception("reading %s failed", path)
+            raise JobFailed(*system_failure(e, run.kind)) from e
         except Exception as e:  # a malformed file must not surface as INTERNAL
             log.exception("parsing %s failed", path)
             raise JobFailed("PARSE_ERROR", f"{path.name} 无法解析：{e}"[:500]) from e
@@ -2333,7 +2337,7 @@ def run_preannotate(run):
         message = (
             "预标已取消"
             if isinstance(e, Cancelled)
-            else getattr(e, "message", str(e))[:500]
+            else (system_failure(e) or (None, getattr(e, "message", str(e))[:500]))[1]
         )
         with transaction() as db:
             layer = db.get(AnnotationLayer, layer_id, with_for_update=True)

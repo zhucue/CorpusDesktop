@@ -39,6 +39,7 @@ from services.api.models import (
 from services.api.search import Scope, resolve_scope, scope_filter
 from services.api.storage import corpus_key, export_path, index_dir, kb_dir
 from services.worker import llm
+from services.worker.errors import system_failure
 from services.worker.main import JobFailed, log
 
 INSERT_BATCH = 200
@@ -178,7 +179,7 @@ def run_kb_import(run):
                 result["warning"] = "EMBED_UNAVAILABLE"
             run.succeed(db, result)
     except BaseException as e:
-        message = getattr(e, "message", None) or str(e)[:500] or "导入已取消"
+        message = (system_failure(e, "kb_import") or (None, getattr(e, "message", None) or str(e)[:500] or "导入已取消"))[1]
         with transaction() as db:
             doc = db.get(KbDocument, doc_id, with_for_update=True)
             if doc and doc.status != "ready":

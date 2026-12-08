@@ -337,11 +337,21 @@ def test_create_account_reset(owner, project, capsys, monkeypatch):
 
 
 def test_worker_health_file(monkeypatch, tmp_path):
+    import json
+    import os
     import time
 
     from services.worker import main as worker
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WORKER_KINDS", "export,stats")
     worker.touch_health()
     path = tmp_path / "worker-health" / worker.WORKER_ID
     assert time.time() - path.stat().st_mtime < 90
+    # the kinds it takes, for 管理 › 系统 (services/api/system.py reads them back)
+    assert json.loads(path.read_text(encoding="utf-8")) == {"kinds": ["export", "stats"]}
+    old = time.time() - 300
+    os.utime(path, (old, old))
+    worker.touch_health()  # later rounds only touch
+    assert time.time() - path.stat().st_mtime < 90
+    assert json.loads(path.read_text(encoding="utf-8")) == {"kinds": ["export", "stats"]}

@@ -10,7 +10,7 @@ CORPUS = {
     "documents": 2,
     "sentences": 1200,
     "tokens": 15342,
-    "index_version": "v7",
+    "indexed_at": "2026-11-02",
     "meta": {
         "license": "CC BY 2.0 FR",
         "attribution": "Tatoeba 贡献者",
@@ -64,7 +64,6 @@ KEYWORDS = {
         "log_ratio_ci_high",
         "bonferroni",
     ],
-    "index_version": "v3",
     "created_at": "2026-11-05 10:00 UTC",
 }
 FREQUENCY = {
@@ -139,7 +138,7 @@ def test_sections_and_metric_formulas():
     # corpus size, license, version, index version, subcorpus filter and size
     assert "2 篇文档，1,200 句，15,342 词（含标点）" in md
     assert (
-        "许可：CC BY 2.0 FR" in md and "版本：2026-10-01" in md and "索引版本：v7" in md
+        "许可：CC BY 2.0 FR" in md and "版本：2026-10-01" in md and "索引日期：2026-11-02" in md
     )
     assert (
         '子库「新闻」：筛选条件 `{"genre": "news"}`；1 篇文档，600 句，7,000 词' in md
@@ -225,7 +224,7 @@ def test_references_apa_and_gbt():
 
 def test_searches_agreement_and_minimal():
     data = {
-        "tools": {"platform": "dev", "cwb": "3.5.0", "en": True, "stanza": "1.10.1"},
+        "tools": {"platform": None, "cwb": "3.5.0", "en": True, "stanza": "1.10.1"},
         "searches": [
             {
                 "query": '"翻译"',
@@ -274,6 +273,11 @@ def test_searches_agreement_and_minimal():
     )
     assert any(c.startswith("Cohen, J. (1960).") for c in out["citations"])
     assert any(c.startswith("Krippendorff, K. (2004).") for c in out["citations"])
+    # a build without a release version names none (no "dev")
+    assert "- 平台：语料检索、分析与标注研究平台\n" in md
+    assert out["citations"][-1] == "语料检索、分析与标注研究平台 [Computer software]. https://github.com/zhucue/CorpusDesktop"
+    gbt = methods.build(data, "gbt7714")["citations"][-1]
+    assert gbt == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
 
 
 def test_metric_detection_and_bad_style():
@@ -282,5 +286,31 @@ def test_metric_detection_and_bad_style():
         "params": {"measures": ["mi3", "z"]},
     }
     assert methods.stat_metrics(stat) == ["mi3", "z", "delta_p"]
+    # AntConc snapshots and internal hashes never leak into the appendix text
+    ac = methods.build(
+        {
+            "tools": {"platform": None},
+            "stats": [
+                {
+                    "method": "keywords",
+                    "scope": "维基英文",
+                    "reference": "BE06",
+                    "params": {
+                        "profile": "antconc",
+                        "min_freq": 1,
+                        "min_range": 2,
+                        "stoplist": {"id": "0000-uuid", "name": "功能词", "words": ["the"]},
+                        "snapshot": {"target": {"index_version": "deadbeef12345678", "antconc_version": "cafebabe87654321"}},
+                        "recomputed_from": "11111111-2222-3333-4444-555555555555",
+                    },
+                    "totals": {"target_tokens": 1000, "ref_tokens": 2000, "cutoff": {"key": "x"}},
+                    "columns": [],
+                }
+            ],
+        },
+        "gbt7714",
+    )["markdown"]
+    assert "停用词表 功能词" in ac and "最低文档数 2" in ac
+    assert "deadbeef" not in ac and "cafebabe" not in ac and "11111111" not in ac and "0000-uuid" not in ac
     with pytest.raises(ValueError):
         methods.build({}, "mla")

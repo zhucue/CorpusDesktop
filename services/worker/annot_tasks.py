@@ -49,6 +49,7 @@ from services.api.models import (
 )
 from services.api.storage import export_path
 from services.worker import llm
+from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 
 BATCH = LLM_BATCH  # sentences per chat model call (the new-layer estimate uses the same number)
@@ -795,7 +796,7 @@ def run_preannotate_p5(run):
         message = (
             "预标已取消"
             if isinstance(e, Cancelled)
-            else getattr(e, "message", str(e))[:500]
+            else (system_failure(e) or (None, getattr(e, "message", str(e))[:500]))[1]
         )
         with transaction() as db:
             layer = db.get(AnnotationLayer, layer_id, with_for_update=True)

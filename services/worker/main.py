@@ -10,6 +10,7 @@ The compose healthcheck reads DATA_DIR/worker-health/<WORKER_ID> (touch_health).
 A cancelled job stops within about CANCEL_POLL_SECONDS + 1 s (Run.cancel). The worker taking small imports
 (worker-light) also runs the daily maintenance (services.worker.maintenance)."""
 
+import json
 import logging
 import os
 import socket
@@ -32,6 +33,7 @@ from services.api.jobs import (
     small_heavy,
 )
 from services.api.models import JOB_KINDS, Corpus, Job
+from services.worker.errors import system_failure
 
 log = logging.getLogger("worker")
 POLL_SECONDS = 1.0
@@ -199,11 +201,15 @@ def heartbeat(job_id):
 
 def touch_health():
     """DATA_DIR/worker-health/<WORKER_ID> mtime = last sign of life; the compose healthcheck wants it
-    fresher than 90 s. Touched every main-loop round and, during a job, with each heartbeat."""
+    fresher than 90 s. Touched every main-loop round and, during a job, with each heartbeat. The first write
+    holds {"kinds": [...]} (empty = all kinds) for 管理 › 系统."""
     try:
         path = data_dir() / "worker-health" / WORKER_ID
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
+        if path.is_file() and path.stat().st_size:
+            path.touch()
+        else:
+            path.write_text(json.dumps({"kinds": worker_kinds()}), encoding="utf-8")
     except OSError:
         log.exception("health file update failed")
 
@@ -320,7 +326,9 @@ def execute(run):
         return
     except Exception as e:
         log.exception("job %s crashed", run.id)
-        _fail(run, {"code": "INTERNAL", "message": str(e)[:500]})
+        # a missing file or full disk reads as such, without the server path; anything else keeps its message
+        code, message = system_failure(e, run.kind) or ("INTERNAL", str(e)[:500])
+        _fail(run, {"code": code, "message": message})
         return
     log.info("job %s done", run.id)
 

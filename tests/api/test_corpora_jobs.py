@@ -148,6 +148,62 @@ def test_failed_import_and_retry(owner, corpus):
     )  # not failed yet
 
 
+def test_import_of_a_vanished_upload_names_no_server_path(owner, corpus):
+    """The uploaded files are gone before the job runs (cleaned up, restored data volume): the job and the
+    corpus say so in Chinese; the server path and the Python errno text stay in the log."""
+    import shutil
+
+    from services.api.storage import upload_dir
+
+    job = upload(owner, corpus["id"], {"a.txt": TEXT_A}).json()
+    shutil.rmtree(upload_dir(job["id"]))
+    drain()
+    failed = owner.get(f"/api/jobs/{job['id']}").json()
+    assert failed["state"] == "failed"
+    assert failed["error"] == {
+        "code": "FILE_MISSING",
+        "message": "原上传文件已不存在，请重新上传",
+    }
+    c = owner.get(f"/api/corpora/{corpus['id']}").json()
+    assert c["status"] == "failed" and c["error"] == "原上传文件已不存在，请重新上传"
+
+
+def test_job_list_filters_before_paging(owner, corpus, member):
+    """失败 / 我发起的 on the jobs page: the filter applies before paging, so total counts the matches only."""
+    upload(owner, corpus["id"], {"bad.txt": "FAIL here"})
+    drain()
+    upload(owner, corpus["id"], {"a.txt": TEXT_A})
+    drain()
+    jobs = f"/api/projects/{corpus['project_id']}/jobs"
+    assert owner.get(jobs).json()["total"] >= 3  # two imports and the index build
+    failed = owner.get(jobs, params={"state": "failed", "page_size": 1}).json()
+    assert failed["total"] == 1 and failed["items"][0]["state"] == "failed"
+    editor = member("editor")
+    assert editor.get(jobs, params={"mine": 1}).json()["total"] == 0
+    assert owner.get(jobs, params={"mine": 1, "state": "failed"}).json()["total"] == 1
+    assert owner.get(jobs, params={"state": "lost"}).status_code == 422
+    # 概况 counts every job of the project whatever the view and page, so 失败 equals the 失败 view's total
+    counts = owner.get(jobs, params={"mine": 1, "page_size": 1}).json()["counts"]
+    assert counts["failed"] == failed["total"] == 1
+    assert counts["running"] == counts["queued"] == 0
+    assert counts["succeeded_today"] == owner.get(jobs, params={"state": "succeeded"}).json()["total"] >= 2
+
+
+def test_system_failure_messages():
+    """Other OS-level errors map the same way; any other exception is left to its own message."""
+    import errno
+
+    from services.worker.errors import system_failure
+
+    assert system_failure(FileNotFoundError(2, "No such file", "/data/x"), "export") == (
+        "FILE_MISSING",
+        "所需文件已不存在，请重试",
+    )
+    assert system_failure(OSError(errno.ENOSPC, "No space left", "/data/x"))[0] == "DISK_FULL"
+    assert "/data" not in system_failure(PermissionError(13, "denied", "/data/x"))[1]
+    assert system_failure(ValueError("命中超过 10000，请缩小范围或加条件")) is None
+
+
 def test_cancel_queued_and_finished(owner, corpus, member):
     job = upload(owner, corpus["id"], {"a.txt": TEXT_A}).json()
     assert member("viewer").post(f"/api/jobs/{job['id']}/cancel").status_code == 403

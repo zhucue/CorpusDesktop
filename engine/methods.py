@@ -3,12 +3,12 @@
 build(data, style) → {"markdown", "citations"}; only the parts present in `data` are written.
 
 data = {
-  "corpora": [{name, language, documents, sentences, tokens, index_version, meta: {license, attribution,
+  "corpora": [{name, language, documents, sentences, tokens, indexed_at (YYYY-MM-DD), meta: {license, attribution,
                source_url, version}, builtin: bool, subcorpora: [{name, filter, documents, sentences, tokens}]}],
-  "tools": {platform, jieba?, stanza?, cwb?, zh: bool, en: bool, ud: bool},
+  "tools": {platform (None: no release version, nothing written), jieba?, stanza?, cwb?, zh: bool, en: bool, ud: bool},
   "searches": [{query, scope, aligned?: {op, query}, counts?: {hits, sentences, documents, complete},
                 searched_at?, error?}],
-  "stats": [{method, params, scope, reference?, totals, columns: [key], index_version, created_at}],
+  "stats": [{method, params, scope, reference?, totals, columns: [key], created_at}],
   "layers": [{name, kind, label_set, labels, mode, annotators, items,
               agreement?: {kappa, alpha, n}, sample?: {query, scope, aligned, n, seed, total_hits, created_at},
               sample_summary?: {total_hits, sampled, coded, rejected, labels: [{label, count, pct, ci_low,
@@ -617,13 +617,32 @@ TOTALS = {
     "node_freq_b": "词元 B 频次",
     "items": "对比项数",
     "notes": "说明",
+    "types_compared": "检验词型数",
+    "docs": "文档数",
+    "types": "词种数",
+    "ttr": "TTR",
+    "target_docs": "目标文档数",
+    "target_tokens": "目标词数",
+    "target_types": "目标词种数",
+    "ref_docs": "参照文档数",
+    "ref_tokens": "参照词数",
+    "ref_types": "参照词种数",
+    "hidden": "停用词隐藏项数",
+    "excluded": "无法计算项数",
+    "m": "检验词型数",
+    "critical": "显著性临界值",
 }
+SKIP_TOTALS = {"cutoff", "truncated", "likelihood", "threshold", "effect", "negative", "rows_total", "rows_visible"}
 SKIP_PARAMS = {"method", "project_id", "scope", "target", "reference", "layers"}
 SKIP_PARAMS |= {
     "list_id",
     "query_layers",
     "item_scopes",
-}  # P10: written through other keys
+    "profile",
+    "snapshot",
+    "recomputed_from",
+    "stoplist_id",
+}  # P10 / P13: internal snapshots or written through other keys
 TESTS = {"mann_whitney": "Mann-Whitney U 检验", "spearman": "Spearman 秩相关"}
 VOCAB_BY = {"corpus": "全部范围", "document": "每篇文档"}
 
@@ -709,6 +728,37 @@ def _param(key, v, method=None):
         return f"显示前 {v}"
     if key == "exclude_punct":
         return "排除只由标点、符号、数字组成的项" if v else "保留标点与数字项"
+    if key == "case_sensitive":
+        return "区分大小写" if v else "不区分大小写"
+    if key == "min_range":
+        return f"最低文档数 {v}"
+    if key == "show_negative":
+        return "包含负关键词" if v else None
+    if key == "stoplist":
+        return f"停用词表 {v.get('name', '')}".strip() if isinstance(v, dict) and v.get("name") else None
+    if key == "likelihood":
+        names = {"ll4": "四项式对数似然比", "ll2": "二项式对数似然比"}
+        return f"似然公式 {names.get(v, v)}"
+    if key == "threshold":
+        names = {
+            "p05_bonf": "p < 0.05（Bonferroni 校正）",
+            "p01_bonf": "p < 0.01（Bonferroni 校正）",
+            "p001_bonf": "p < 0.001（Bonferroni 校正）",
+            "p0001_bonf": "p < 0.0001（Bonferroni 校正）",
+            "p05": "p < 0.05",
+            "p01": "p < 0.01",
+            "p001": "p < 0.001",
+            "p0001": "p < 0.0001",
+            "all": "全部显示",
+        }
+        return f"显著性门槛 {names.get(v, v)}"
+    if key == "effect":
+        names = {"dice": "Dice", "log_ratio": "Log Ratio", "mi": "MI", "t": "T", "logdice": "LogDice"}
+        return f"效应量 {names.get(v, v)}"
+    if key == "window_left":
+        return f"左窗口 {v}"
+    if key == "window_right":
+        return f"右窗口 {v}"
     if key == "field":
         return "按文档位置" if v == "position" else f"字段 {v}"
     if key == "bins":
@@ -795,7 +845,8 @@ def _corpus_lines(c):
     ):
         if meta.get(key):
             parts.append(f"{label}：{meta[key]}")
-    parts.append(f"索引版本：{c.get('index_version') or '—'}")
+    if c.get("indexed_at"):
+        parts.append(f"索引日期：{c['indexed_at']}")
     lines = ["- " + "；".join(parts)]
     for s in c.get("subcorpora") or []:
         size = f"{_n(s.get('documents', 0))} 篇文档，{_n(s.get('sentences', 0))} 句，{_n(s.get('tokens', 0))} 词"
@@ -827,7 +878,8 @@ def _tool_lines(t, refs):
         lines.append(
             f"- 检索与统计索引：IMS Open Corpus Workbench（CWB）{t['cwb']}（{refs.cite('evert2011')}）"
         )
-    lines.append(f"- 平台：{PLATFORM_NAME} {t.get('platform') or 'dev'}")
+    version = f" {t['platform']}" if t.get("platform") else ""
+    lines.append(f"- 平台：{PLATFORM_NAME}{version}")
     return lines
 
 
@@ -853,6 +905,8 @@ def _totals(totals):
     """Scalars and one level of dicts; lists (P10 groups, relations, notes …) are left out except notes."""
     out = []
     for k, v in (totals or {}).items():
+        if k in SKIP_TOTALS or v is None:
+            continue
         if isinstance(v, dict):
             inner = "，".join(
                 f"{TOTALS.get(a, a)} {_n(b)}"
@@ -891,9 +945,7 @@ def _stat_lines(sec, i, s, refs):
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")
-    lines.append(
-        f"- 索引版本：{s.get('index_version') or '—'}；计算时间：{s.get('created_at') or '—'}"
-    )
+    lines.append(f"- 计算时间：{s.get('created_at') or '—'}")
     lines.append("")
     return lines
 
@@ -992,10 +1044,12 @@ def _corpus_citation(c, style):
 
 
 def _platform_citation(version, style):
-    v = version or "dev"
+    """Without a release version (a development build) the entry carries none."""
     if style == "gbt7714":
-        return f"{PLATFORM_NAME}[CP/OL]. 版本 {v}. {PLATFORM_URL}."
-    return f"{PLATFORM_NAME} (Version {v}) [Computer software]. {PLATFORM_URL}"
+        v = f". 版本 {version}" if version else ""
+        return f"{PLATFORM_NAME}[CP/OL]{v}. {PLATFORM_URL}."
+    v = f" (Version {version})" if version else ""
+    return f"{PLATFORM_NAME}{v} [Computer software]. {PLATFORM_URL}"
 
 
 def build(data: dict, style: str = "gbt7714") -> dict:

@@ -73,6 +73,17 @@ def _time(t):
     return f"{t.astimezone(UTC):%Y-%m-%d %H:%M} UTC" if t else None
 
 
+def _date(iso):
+    """Day of an ISO timestamp (corpus meta indexed_at, UTC): readers get the date, not the internal index hash."""
+    return iso[:10] if isinstance(iso, str) and len(iso) >= 10 else None
+
+
+def _release_version() -> str | None:
+    """Release version for citations; unset or 'dev' builds carry no version string."""
+    v = (os.environ.get("APP_VERSION") or "").strip()
+    return None if not v or v.lower() == "dev" else v
+
+
 def _version(name):
     try:
         return pkg.version(name)
@@ -109,7 +120,7 @@ class _Corpora:
             entry[1].setdefault(f"sub:{sub.id}", (sub.name, sub))
             return f"{entry[0].name} / {sub.name}"
         if not scope.get("corpus_id"):
-            return "—"
+            return scope.get("name") or "—"
         entry = self._corpus(scope["corpus_id"])
         if entry is None:
             return "（语料库已删除）"
@@ -130,7 +141,7 @@ class _Corpora:
                 "name": corpus.name,
                 "language": corpus.language,
                 **(corpus.stats or {}),
-                "index_version": corpus.index_version,
+                "indexed_at": _date((corpus.meta or {}).get("indexed_at")),
                 "meta": corpus.meta or {},
                 "builtin": corpus.project_id is None,
                 "subcorpora": [],
@@ -164,7 +175,7 @@ class _Corpora:
                 lang_code(c.language) for c, _ in self.items.values() if c.id in auto
             }
         return {
-            "platform": (os.environ.get("APP_VERSION") or "").strip() or "dev",
+            "platform": _release_version(),
             "jieba": _version("jieba"),
             "stanza": _version("stanza"),
             "cwb": CWB_VERSION,
@@ -218,7 +229,6 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
         "reference": corpora.scope(reference) if reference else None,
         "totals": stat.totals,
         "columns": [c["key"] for c in stat.columns or []],
-        "index_version": stat.index_version,
         "created_at": _time(stat.created_at),
     }
 
