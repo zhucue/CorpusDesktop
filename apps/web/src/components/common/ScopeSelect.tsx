@@ -37,6 +37,7 @@ export function ScopeSelect({
     .filter((g) => g.options.length > 0);
   return (
     <Select
+      className="scope-select"
       size={size}
       style={{ width }}
       value={value ? scopeKey(value) : undefined}

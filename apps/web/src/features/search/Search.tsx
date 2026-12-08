@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Dropdown, Form, Input, Modal, Popover, Select } from "antd";
+import { App, Form, Input, Modal, Popover, Select, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
@@ -7,6 +7,7 @@ import {
   api,
   errorText,
   type Hit,
+  type Job,
   type MetadataField,
   type ParseCorpus,
   type ParseResult,
@@ -18,7 +19,7 @@ import {
   type SearchScope,
   type Span,
 } from "../../api";
-import { ErrorAlert, Empty, exportTip, IndexPendingNote, QueryChip, Sparkline, Tip } from "../../components/common";
+import { ErrorAlert, Empty, IndexPendingNote, QueryChip, Sparkline, Tip } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, type KwicMark, type KwicRow } from "../../components/results/Kwic";
@@ -29,6 +30,7 @@ import { useShell } from "../../components/shell/shell";
 import { describeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { useExportJob } from "../../lib/exportJob";
+import { JobWait } from "../../lib/jobWait";
 import { posLegend } from "../../lib/pos";
 import { distRows, type DistRow } from "../stats/columns";
 import { useStatJob } from "../stats/useStatJob";
@@ -43,7 +45,7 @@ import { posGroups } from "./posTags";
 import { convertScript, guessScript, scriptLabel } from "./script";
 import { sortNote, useCountPoll, type SearchCounts, type SearchPage } from "./countPoll";
 import { withCondition } from "./condition";
-import { AlignedInput, BreakdownMenu, hasPosition, isAlignedError, parseAlignedParam, POSITION_OFF, SampleDialog, TranslationsButton } from "./SearchTools";
+import { AlignedInput, AnalyzeMenu, ExportMenu, hasPosition, isAlignedError, parseAlignedParam, POSITION_OFF, SampleDialog } from "./SearchTools";
 import SemanticSearch from "./SemanticSearch";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDemoLanding } from "../demo/landing";
@@ -51,14 +53,16 @@ import "./search.css";
 
 const PAGE_SIZE = 50;
 
+/** Syntax chips: the first five show on the query card after 词性 ▾, the rest sit under 更多语法 ▾. */
+const CHIPS_SHOWN = 5;
 const CHIPS: [string, string, string][] = [
   ["词/n", "/n", "词 + 词性"],
   ["$3", " $3 ", "中间最多 3 个词"],
-  ["$2-5", " $2-5 ", "中间 2 到 5 个词"],
-  ["|", "|", "或"],
   ["+条件", " +", "同句须出现"],
   ["-排除", " -", "同句不出现"],
   ['"精确"', '""', "精确词形"],
+  ["$2-5", " $2-5 ", "中间 2 到 5 个词"],
+  ["|", "|", "或"],
   ["*", "*", "任意词"],
   ["?", "?", "任意单字"],
   ["{pos=}", "{pos=}", "词性属性，可接在词后"],
@@ -248,10 +252,59 @@ function PosPicker({ info, onInsert }: { info: ParseCorpus | undefined; onInsert
         </div>
       }
     >
-      <button className="chip" type="button" aria-label="插入词性">
-        词性{info ? ` · ${info.tagset_name}` : ""}
+      <button className="chip" type="button" aria-label="插入词性" aria-haspopup="dialog" title={info ? `词性体系 ${info.tagset_name}` : undefined}>
+        词性
+        <Icon name="down" size={12} />
       </button>
     </Popover>
+  );
+}
+
+/** 更多语法 ▾: the syntax chips beyond the first five, each with what it does. */
+function MoreSyntax({ onInsert }: { onInsert: (snippet: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomLeft"
+      content={
+        <div className="syntax-list" role="group" aria-label="更多语法">
+          {/* labels only; each explanation shows on hover or keyboard focus */}
+          {CHIPS.slice(CHIPS_SHOWN).map(([label, snippet, tip]) => (
+            <Tooltip key={label} title={tip} trigger={["hover", "focus"]} mouseEnterDelay={0.3}>
+              <button
+                className="chip"
+                type="button"
+                aria-label={`${label}：${tip}`}
+                onClick={() => {
+                  setOpen(false);
+                  onInsert(snippet);
+                }}
+              >
+                {label}
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      }
+    >
+      <button className="chip ui" type="button" aria-haspopup="dialog" aria-expanded={open}>
+        更多语法
+        <Icon name="down" size={12} />
+      </button>
+    </Popover>
+  );
+}
+
+/** A folded option row of the query card (标注层, 译文条件): one light tag until opened or set. */
+function FoldTag({ label, title, onOpen }: { label: string; title?: string; onOpen: () => void }) {
+  return (
+    <button className="chip ui fold-tag" type="button" aria-expanded={false} title={title} onClick={onOpen}>
+      {label}
+      <Icon name="down" size={12} />
+    </button>
   );
 }
 
@@ -281,12 +334,15 @@ function DistributionCard({
   field,
   rows,
   running,
+  job,
   error,
   picked,
   onPick,
   off,
 }: {
   off?: string;
+  /** the distribution job, for its place in the queue */
+  job?: Job;
   fields: string[];
   selected: string;
   onSelect: (field: string) => void;
@@ -338,7 +394,11 @@ function DistributionCard({
             ))}
           </div>
         )}
-        {running && !rows && <span className="small muted">计算中</span>}
+        {running && !rows && (
+          <span className="small muted">
+            <JobWait job={job}>计算中</JobWait>
+          </span>
+        )}
       </div>
       {!field ? null : error ? (
         <ErrorAlert error={error} />
@@ -502,6 +562,9 @@ export default function Search() {
   const [alignedQuery, setAlignedQuery] = useState("");
   const [sampling, setSampling] = useState(false);
   const [layerPick, setLayerPick] = useState<{ corpus: string | null; pos?: string | null; dep?: string | null; span?: string | null }>({ corpus: null });
+  // 标注层 / 译文条件 rows of the query card: a light tag until opened, open while they hold a value
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [alignedOpen, setAlignedOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastParams = useRef<string>("");
 
@@ -526,6 +589,16 @@ export default function Search() {
   const posLayer = pickLayer("pos");
   const depLayer = pickLayer("dep");
   const spanLayer = pickLayer("span");
+  const layerKinds = (["pos", "dep", "span"] as const).filter((k) => corpusLayers.some((l) => l.kind === k));
+  // a layer other than the corpus default (latest ready layer) counts as set
+  const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
+  const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
+  // the folded tag names the layers in effect on hover
+  const layerNames = layerKinds
+    .map((k) => corpusLayers.find((l) => l.id === pickLayer(k)))
+    .filter((l) => !!l)
+    .map((l) => `${l.kind === "pos" ? "词性" : l.kind === "dep" ? "依存" : "片段"}：${l.name}`)
+    .join("；");
   function layersFor(sc: SearchScope): SearchRequest["layers"] | undefined {
     const cid = describeScope(sc, allCorpora, allSubs).corpus?.id;
     const same = cid === info.corpus?.id;
@@ -745,8 +818,8 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing.saved]);
 
-  // The project scope changed elsewhere (palette, breadcrumb, header picker): a temporary filter no longer applies.
-  const shellScopeKey = JSON.stringify(shell.scope ?? null);
+  // The project scope changed elsewhere, or was picked again in the breadcrumb or palette: a temporary filter no longer applies.
+  const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
   const lastShellScope = useRef(shellScopeKey);
   useEffect(() => {
     if (lastShellScope.current === shellScopeKey) return;
@@ -850,6 +923,7 @@ export default function Search() {
   const terms = conditionTerms(result?.parse.conditions);
   const corpusName = info.corpus?.name ?? "";
   const parallel = !!info.corpus?.parallel;
+  const showAligned = parallel && (alignedOpen || !!alignedQuery.trim());
   const alignedError = isAlignedError(search.error) ? search.error : null;
   const rows: (KwicRow & { hit: Hit })[] = (result?.items ?? []).map((h) => ({
       id: h.hit_id,
@@ -936,16 +1010,6 @@ export default function Search() {
         actions={
           <>
             <SearchMode value={shownMode} onChange={setMode} semanticOff={hasPosition(scope) ? POSITION_OFF : undefined} />
-            {/* direct corpus / subcorpus picker (QA Q28) */}
-            <ScopeSelect
-              projectId={projectId}
-              value={tempScope ? null : shell.scope}
-              onChange={(sc) => {
-                setTempScope(null);
-                shell.setScope(sc);
-              }}
-              width={220}
-            />
             <DemoGuard action="saveQuery">
               <BarLabel label="保存查询">
                 <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={shownMode === "semantic" || !query.trim() || !scope || !!tempScope}>
@@ -1018,18 +1082,22 @@ export default function Search() {
               检索
             </button>
           </form>
-          <div className="row wrap">
+          <div className="row wrap q-tools">
             <span className="small muted" style={{ marginRight: 2 }}>
               插入
             </span>
             <PosPicker info={facts} onInsert={insert} />
-            {CHIPS.map(([label, snippet, tip]) => (
+            {CHIPS.slice(0, CHIPS_SHOWN).map(([label, snippet, tip]) => (
               <Tip key={label} title={tip}>
                 <button className="chip" type="button" onClick={() => insert(snippet)}>
                   {label}
                 </button>
               </Tip>
             ))}
+            <MoreSyntax onInsert={insert} />
+            {((layerKinds.length > 0 && !showLayers) || (parallel && !showAligned)) && <span className="q-sep" aria-hidden />}
+            {layerKinds.length > 0 && !showLayers && <FoldTag label="标注层" title={layerNames || undefined} onOpen={() => setLayersOpen(true)} />}
+            {parallel && !showAligned && <FoldTag label="译文条件" onOpen={() => setAlignedOpen(true)} />}
             {script && script !== "simplified" && <span className="tag t-gray">{scriptLabel[script]}</span>}
             {zh && (
               <Tip title="汉字串同时检索简体与繁体写法">
@@ -1044,12 +1112,18 @@ export default function Search() {
               <ParseLine query={query.trim()} parse={parseShown} error={parse.error} />
             </div>
           </div>
-          {corpusLayers.some((l) => l.kind === "pos" || l.kind === "dep" || l.kind === "span") && (
+          {showLayers && (
             <div className="layer-pick">
-              <span className="small muted">标注层</span>
-              {(["pos", "dep", "span"] as const).map((kind) => {
+              {layersSet ? (
+                <span className="small muted">标注层</span>
+              ) : (
+                <button className="fold-head" type="button" aria-expanded onClick={() => setLayersOpen(false)}>
+                  标注层
+                  <Icon name="up" size={12} />
+                </button>
+              )}
+              {layerKinds.map((kind) => {
                 const opts = corpusLayers.filter((l) => l.kind === kind);
-                if (!opts.length) return null;
                 const name = kind === "pos" ? "词性" : kind === "dep" ? "依存" : "片段";
                 return (
                   <Select
@@ -1065,7 +1139,7 @@ export default function Search() {
               })}
             </div>
           )}
-          {parallel && (
+          {showAligned && (
             <AlignedInput
               op={alignedOp}
               query={alignedQuery}
@@ -1074,6 +1148,8 @@ export default function Search() {
               scope={scope && corpusReady ? scope : null}
               error={alignedError}
               onSubmit={() => !parseBad && run()}
+              onFold={alignedQuery.trim() ? undefined : () => setAlignedOpen(false)}
+              autoFocus={alignedOpen}
             />
           )}
           {!scope && (
@@ -1133,6 +1209,7 @@ export default function Search() {
             field={distField}
             rows={dRows}
             running={dist.running}
+            job={dist.job}
             error={dist.error}
             picked={picked}
             onPick={pickDist}
@@ -1142,7 +1219,7 @@ export default function Search() {
 
         {(result || search.error) && (
           // a query with a syntax error greys out the previous results (QA Q23)
-          <section className="results-row" style={parseBad ? { opacity: 0.45 } : undefined}>
+          <section className="results-row insp-host" style={parseBad ? { opacity: 0.45 } : undefined}>
             <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
               <div className="card-head kwic-head">
                 <SegmentedCtx value={ctxMode} onChange={setCtxMode} />
@@ -1220,59 +1297,31 @@ export default function Search() {
                 </span>
                 <div className="grow" />
                 {sortNote(result, counts) && (
-                  <span className="muted" role="status">
+                  <span className="muted sort-note" role="status" title={sortNote(result, counts) ?? undefined}>
                     {sortNote(result, counts)}
                   </span>
                 )}
-                <DemoGuard action="statsCompute">
-                  <BreakdownMenu projectId={projectId} req={toolReq} fields={distFields} />
-                </DemoGuard>
-                {(parallel || !!req?.aligned) && (
-                  <DemoGuard action="statsCompute">
-                    <TranslationsButton projectId={projectId} req={toolReq} />
-                  </DemoGuard>
-                )}
-                <DemoGuard action="sample">
-                  <Tip title={hasPosition(req?.scope) ? POSITION_OFF : counts?.complete ? "从全部命中中抽样并逐条编码" : "计数完成后可抽样"}>
-                    <button className="btn s" type="button" disabled={!req || !counts?.complete || !counts.hits || hasPosition(req.scope)} onClick={() => setSampling(true)}>
-                      <Icon name="pen" size={14} />
-                      抽样编码
-                    </button>
-                  </Tip>
-                </DemoGuard>
-                <DemoGuard action="export">
-                  <Tip title={exportTip("导出 CSV")}>
-                    <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("csv")}>
-                      <Icon name="download" size={14} />
-                      CSV
-                    </button>
-                  </Tip>
-                </DemoGuard>
-                <DemoGuard action="export">
-                  <Tip title={exportTip("导出 XLSX")}>
-                    <button className="btn s" type="button" disabled={!req || exporter.busy} onClick={() => exportAs("xlsx")}>
-                      <Icon name="download" size={14} />
-                      XLSX
-                    </button>
-                  </Tip>
-                </DemoGuard>
-                <DemoGuard action="export">
-                  <Dropdown
-                    disabled={!req || exporter.busy || hasPosition(req.scope)}
-                    trigger={["click"]}
-                    menu={{
-                      items: [
-                        { key: "csv", label: "CSV" },
-                        { key: "xlsx", label: "XLSX" },
-                      ],
-                      onClick: ({ key }) => tidyExport(key as "csv" | "xlsx"),
+                <DemoGuard action="analyze">
+                  <AnalyzeMenu
+                    projectId={projectId}
+                    req={toolReq}
+                    fields={distFields}
+                    translations={parallel || !!req?.aligned}
+                    sample={{
+                      disabled: !req || !counts?.complete || !counts.hits || hasPosition(req.scope),
+                      title: hasPosition(req?.scope) ? POSITION_OFF : counts?.complete ? "从全部命中中抽样并逐条编码" : "计数完成后可抽样",
                     }}
-                  >
-                    <button className="btn s" type="button" disabled={!req || exporter.busy || hasPosition(req.scope)} title={hasPosition(req?.scope) ? POSITION_OFF : undefined}>
-                      <Icon name="download" size={14} />
-                      导出整洁数据
-                    </button>
-                  </Dropdown>
+                    onSample={() => setSampling(true)}
+                  />
+                </DemoGuard>
+                <DemoGuard action="export">
+                  <ExportMenu
+                    busy={exporter.busy}
+                    off={!req}
+                    tidyOff={hasPosition(req?.scope) ? POSITION_OFF : null}
+                    onHits={exportAs}
+                    onTidy={tidyExport}
+                  />
                 </DemoGuard>
               </div>
               <ErrorAlert error={parseBad || alignedError ? null : search.error} style={{ margin: 16 }} />

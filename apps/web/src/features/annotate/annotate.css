@@ -1,19 +1,41 @@
-/* Annotation workspace (doc/ui-design/annotate.html) */
-.ws { display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; gap: 20px; align-items: start; }
+/* Annotation workspace (doc/ui-design/annotate.html). The left and centre columns fill the viewport below the top bar
+   (56 + 24 padding above, 24 below) and stay put; the right column scrolls with the page. Column widths follow the width
+   the page has (sidebar, assistant drawer), not the viewport. */
+.content:has(> .ws) { container-type: inline-size; }
+.ws {
+  --ws-top: calc(80px + var(--banner-h));
+  --ws-h: max(420px, calc(100vh - 104px - var(--banner-h)));
+  display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; gap: 20px; align-items: start;
+}
 .ws-center.wide { grid-column: 2 / 4; }
 .ws-center .ant-tabs-nav { margin-bottom: 0; }
+.ws-left, .ws-center:not(.wide) { position: sticky; top: var(--ws-top); height: var(--ws-h); }
+/* the editor card takes the rest of the centre column; its body scrolls inside */
+.ws-center:not(.wide) > .panel-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.ws-center:not(.wide) > .panel-in > .ed-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.ws-center:not(.wide) > .panel-in > .ed-card > .card-pad { flex: 1 1 0; min-height: 0; overflow: auto; }
+/* sampling: the code card keeps its height, the summary below fills the rest */
+.ws-center:not(.wide) > .ed-card ~ .card { flex: 1 1 0; min-height: 0; overflow: auto; }
+/* the dependency tree sits in the middle of the editor and follows its size (DepGraph fit: scaled, or wrapped into rows
+   that scroll down); no sideways scroll, so no scroll-shadow bar */
+.ed-card > .card-pad:has(> .depwrap) { display: flex; flex-direction: column; }
+.ed-card .depwrap { flex: 1 1 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; background: none; }
+.ed-card .depwrap > .depsvg { margin-block: auto; }
 
 .layer-card { padding: 12px 10px; }
 .layer-item { position: relative; }
-.layer { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius); cursor: pointer; border: 1px solid transparent; transition: background var(--t-fast), border-color var(--t-fast); background: none; text-align: left; width: 100%; font: inherit; color: inherit; }
+.layer { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; border: 1px solid transparent; transition: background var(--t-fast), border-color var(--t-fast); background: none; text-align: left; width: 100%; font: inherit; color: inherit; }
 .layer:hover { background: var(--fill-hover); }
 .layer.on { background: var(--accent-tint); border-color: var(--accent-line); }
-.layer .li-title { display: flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; }
+/* the name gets the whole line (two lines at most); kind and corpus go to the last line */
+.layer .li-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.4; }
+.layer-item.manage .li-title { padding-right: 20px; }
+.layer .li-meta { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.layer .li-meta > .ic { flex-shrink: 0; }
 .layer-row { display: flex; align-items: center; gap: 10px; width: 100%; }
 .layer-del { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity var(--t-fast); background: var(--surface); }
 .layer-item:hover .layer-del, .layer-del:focus-visible { opacity: 1; }
-.layer-item:hover .li-title .tag { visibility: hidden; }
-.layer-err { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px 62px; font-size: 12px; color: var(--error); }
+.layer-err { display: flex; align-items: center; gap: 8px; padding: 0 10px 8px 60px; font-size: 12px; color: var(--error); }
 .err-text { color: var(--error); }
 
 .pring { width: 40px; height: 40px; flex-shrink: 0; position: relative; }
@@ -94,9 +116,18 @@
 /* stats tab */
 .annot-stats { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 
-@media (max-width: 1280px) {
-  .ws { grid-template-columns: 240px minmax(0, 1fr); }
+/* Three columns on laptops too (当前 / 标签 / 快捷键 stay beside the editor), with narrower side columns when the page
+   is under 1100 wide. Only when the editor would get under ~480 (e.g. the assistant drawer open at 1440) does the right
+   column move under the editor; the editor then scrolls with the page. */
+@container (max-width: 1099px) {
+  .ws { grid-template-columns: 220px minmax(0, 1fr) 248px; gap: 16px; }
+}
+@container (max-width: 839px) {
+  .ws { grid-template-columns: 220px minmax(0, 1fr); }
   .ws > aside, .ws-center.wide { grid-column: 2; }
+  .ws-center:not(.wide) { position: static; }
+}
+@media (max-width: 1280px) {
   .annot-stats { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -134,9 +165,8 @@
 .dis-sent mark { background: var(--mark-bg); color: var(--text); border-radius: 3px; padding: 0 2px; box-shadow: inset 0 -2px 0 var(--accent); }
 .export-scope { display: block; max-width: 320px; white-space: normal; line-height: 1.5; font-size: 12px; }
 .tgt-list { display: flex; flex-wrap: wrap; gap: 4px; }
-/* The left column stays in the viewport (below the 56 px top bar): layers and sentences scroll inside it, so J/K never scroll the page away from the editor. */
-.ws-left { position: sticky; top: 72px; height: calc(100vh - 88px); min-height: 420px; }
-.ws-left > .layer-card { flex: 0 1 auto; min-height: 0; max-height: min(40vh, 360px); display: flex; flex-direction: column; }
+/* The left column stays in the viewport (sticky, above): layers and sentences scroll inside it, so J/K never scroll the page away from the editor. */
+.ws-left > .layer-card { flex: 0 1 auto; min-height: 0; max-height: 55%; display: flex; flex-direction: column; }
 .ws-left > .layer-card .layer-list { flex: 1 1 auto; min-height: 0; max-height: none; }
 .ws-left > .stream-card { flex: 1 1 0; min-height: 220px; display: flex; flex-direction: column; }
 .ws-left > .stream-card .stream { flex: 1 1 auto; min-height: 0; max-height: none; }

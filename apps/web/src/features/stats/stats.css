@@ -1,7 +1,14 @@
-/* Parameter bar: fields wrap, 计算 stays at the end of the last row; validation text floats under its field
-   so an error never moves labels or other fields. */
-.params { display: flex; align-items: flex-end; gap: 14px; padding: 16px 20px 20px; }
-.params-fields { display: flex; align-items: flex-end; gap: 20px 14px; flex-wrap: wrap; flex: 1; min-width: 0; }
+/* Parameter card: the fields in a grid of equal columns (range, query and multi-select fields take two, `.wide`
+   marks other long ones; the controls fill their cell), then one bottom row with the check options and 计算.
+   Validation text floats under its field so an error never moves labels or other fields. */
+.params { display: flex; flex-direction: column; }
+.params-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); align-items: end; gap: 20px 12px; padding: 14px 18px 20px; min-width: 0; }
+.params-fields > .ant-form-item { min-width: 0; }
+.params-fields > .ant-form-item:is(.wide, :has(.scope-select, .ant-select-multiple)) { grid-column: span 2; }
+.params-fields > .ant-form-item :is(.ant-select, .ant-input-number, .ant-input, .ant-input-affix-wrapper) { width: 100% !important; min-width: 0 !important; max-width: none !important; }
+.params-fields > .cmp-items { grid-column: 1 / -1; }
+.params-foot { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; min-height: 48px; padding: 8px 18px; background: var(--surface-2); border-top: 1px solid var(--line-soft); border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
+.params-foot .ant-form-item { margin-bottom: 0; }
 .params-run { flex-shrink: 0; white-space: nowrap; }
 .params .ant-form-item { margin-bottom: 0; }
 .params .ant-form-item-control { position: relative; }
@@ -10,20 +17,29 @@
 .params .ant-form-item-margin-offset { display: none; }
 .params .ant-form-item-label { padding-bottom: 6px !important; }
 .params .ant-form-item-label > label { font-size: 12px; color: var(--text-2); font-weight: 500; height: auto; }
-.params .chk .ant-form-item-control-input { min-height: 32px; }
+.params-foot .chk .ant-form-item-control-input { min-height: 32px; }
 .res { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .res.res-dist { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 .res-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
+/* result card head: one row, then the meta line (it wraps only when the facts do not fit one line) */
+.card-head.res-head { flex-wrap: nowrap; }
+.res-head h2 { white-space: nowrap; }
+.res-count { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.res-meta-row { display: flex; gap: 2px 4px; padding: 7px 18px; border-bottom: 1px solid var(--line-soft); line-height: 18px; }
+.card > .res-meta-row:last-child { border-bottom: 0; }
 .head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; }
 .stat-scroll { max-height: 640px; overflow: auto; }
 .stat-tbl td, .stat-tbl th { padding: 9px 12px; white-space: nowrap; }
 .stat-tbl thead th { position: sticky; top: 0; z-index: 1; }
 .back[disabled] { opacity: .4; cursor: not-allowed; }
 .stat-tabs .ant-tabs-nav { margin-bottom: 0; }
+/* 更多方法 ▾ right after the last tab, not at the far end of the row */
+.stat-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-nav-wrap { flex: 0 1 auto; }
+.stat-tabs .ant-tabs-extra-content { margin-left: 16px; }
 .chart-card { position: sticky; top: 76px; }
 .col-tip { cursor: help; border-bottom: 1px dotted var(--line); }
-/* P10 对比: one row per item (标签 · 范围 · 查询式), full width of the parameter bar. */
-.cmp-items { flex-basis: 100%; display: flex; flex-direction: column; gap: 22px; }
+/* P10 对比: one row per item (标签 · 范围 · 查询式), full width of the parameter grid. */
+.cmp-items { display: flex; flex-direction: column; gap: 22px; }
 .cmp-item { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
 .cmp-item > .btn { margin-bottom: 4px; }
 /* P10 词汇画像: one card per relation; 近义词对比: three columns per relation. */

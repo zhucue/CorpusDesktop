@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Popconfirm } from "antd";
+import { App, Drawer, Popconfirm } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { agentApi, errorText, type AgentSession, type Scope, type ToolCall } from "../../api";
@@ -7,7 +7,8 @@ import { Empty, ErrorAlert } from "../../components/common";
 import { TOOL_COUNT, TOOL_VIEW } from "../../components/global/tools";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
-import { useShell } from "../../components/shell/shell";
+import { BarLabel } from "../../components/shell/barLabel";
+import { useShell, useViewportWidth } from "../../components/shell/shell";
 import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
 import { dayGroup, fmt, fmtRelative, fmtShortTime } from "../../lib/format";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
@@ -136,20 +137,46 @@ function DemoAssistantPage() {
   const current = convs.find((c) => c.id === sessionId)?.id ?? convs[0]?.id ?? null;
   const [items, setItems] = useState<ChatItem[]>([]);
   const onItems = useCallback((x: ChatItem[]) => setItems(x), []);
+  const rail = useRailLayout();
   return (
     <div className="asst-page">
-      <PageHeader title="助手" />
-      <div className="asst">
+      <PageHeader title="助手" actions={rail.button} />
+      <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <DemoSessionList projectId={projectId} current={current} />
         <section className="chat-col" aria-label="对话">
           {info.isPending ? null : (
             <AssistantPanel demo projectId={projectId} sessionId={current} scope={shell.scope} scopeLabel={shell.scopeInfo.name} onItems={onItems} />
           )}
         </section>
-        <Rail projectId={projectId} scope={shell.scope} items={items} />
+        {rail.wrap(<Rail projectId={projectId} scope={shell.scope} items={items} />)}
       </div>
     </div>
   );
+}
+
+/** Below 1360 the right column (当前范围, 引用结果, 工具) leaves the grid and opens as a drawer from the topbar. */
+const RAIL_DOCKED = 1360;
+
+function useRailLayout() {
+  const docked = useViewportWidth() >= RAIL_DOCKED;
+  const [open, setOpen] = useState(false);
+  const button = docked ? undefined : (
+    <BarLabel label="上下文">
+      <button className={`btn s ${open ? "on" : ""}`} type="button" aria-expanded={open} aria-controls="asst-rail" onClick={() => setOpen(!open)}>
+        <Icon name="columns" size={14} />
+        <span className="lbl">上下文</span>
+      </button>
+    </BarLabel>
+  );
+  const wrap = (rail: React.ReactElement) =>
+    docked ? (
+      rail
+    ) : (
+      <Drawer open={open} onClose={() => setOpen(false)} title="上下文" width={320} rootClassName="rail-drawer" styles={{ body: { padding: 0 } }}>
+        {rail}
+      </Drawer>
+    );
+  return { docked, button, wrap };
 }
 
 function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | null; items: ChatItem[] }) {
@@ -162,7 +189,7 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
   const stats = info.subcorpus?.stats ?? info.corpus?.stats;
   const [toolsOpen, setToolsOpen] = useState(false);
   return (
-    <aside className="rail" aria-label="上下文">
+    <aside className="rail" id="asst-rail" aria-label="上下文">
       <section>
         <h2>
           <Icon name="library" size={14} />
@@ -257,11 +284,12 @@ function MemberAssistantPage() {
   };
 
   const onCreated = useMemo(() => (s: AgentSession) => navigate(`/p/${projectId}/assistant/${s.id}`, { replace: true }), [navigate, projectId]);
+  const rail = useRailLayout();
 
   return (
     <div className="asst-page">
-      <PageHeader title="助手" />
-      <div className="asst">
+      <PageHeader title="助手" actions={rail.button} />
+      <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <SessionList projectId={projectId} current={sessionId ?? null} />
         <section className="chat-col" aria-label="对话">
           <div style={{ padding: "16px 32px 0", maxWidth: 884, margin: "0 auto", width: "100%" }}>
@@ -277,7 +305,7 @@ function MemberAssistantPage() {
             onItems={onItems}
           />
         </section>
-        <Rail projectId={projectId} scope={scope} items={items} />
+        {rail.wrap(<Rail projectId={projectId} scope={scope} items={items} />)}
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJob, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
 import { fmt } from "../../lib/format";
+import { JobWait } from "../../lib/jobWait";
 import { canWriteLayer, listOf, useLayers } from "./data";
 import { failedRetryBody, layerPct, modelName } from "./model";
 import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
@@ -70,20 +71,25 @@ function LayerItem({
   const multi = layer.mode === "multi";
   const agreement = useAgreement(layer.id, multi && layer.status === "ready");
   return (
-    <div className={`layer-item ${on ? "on" : ""}`}>
-      <button className={`layer ${on ? "on" : ""}`} type="button" aria-current={on ? "true" : undefined} onClick={onSelect} aria-label={`${layer.name}，${pct}%`}>
+    <div className={`layer-item ${on ? "on" : ""} ${canManage ? "manage" : ""}`}>
+      <button
+        className={`layer ${on ? "on" : ""}`}
+        type="button"
+        aria-current={on ? "true" : undefined}
+        onClick={onSelect}
+        aria-label={`${layer.name}，${pct}%`}
+        title={`${layer.name}
+${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_model)}`}
+      >
         <span className="layer-row">
           <ProgressRing pct={pct} ok={pct === 100} />
-          <span className="grow col" style={{ gap: 3, minWidth: 0 }}>
-            <span className="li-title">
-              <span className="ellipsis">{layer.name}</span>
-              <span className="tag t-gray" style={{ marginLeft: "auto" }}>
-                <Icon name={layerIcon[layer.kind]} size={12} />
-                {kindLabels[layer.kind]}
-              </span>
-            </span>
+          {/* the name gets its own line; kind and corpus (or the pre-annotation state) with the count below */}
+          <span className="grow col" style={{ gap: 2, minWidth: 0 }}>
+            <span className="li-title">{layer.name}</span>
             <span className="row between small muted" style={{ gap: 6 }}>
-              {busy ? (
+              {busy && job.data?.state === "queued" ? (
+                <JobWait job={job.data} className="ellipsis" />
+              ) : busy ? (
                 <span className="row gap-4">
                   <span className="spin" style={{ width: 10, height: 10, color: "var(--accent)" }} />
                   预标中{jp?.total ? ` ${fmt(jp.done)} / ${fmt(jp.total)}${jp.unit ? ` ${jp.unit}` : ""}` : ""}
@@ -91,15 +97,18 @@ function LayerItem({
               ) : layer.status === "failed" ? (
                 <span className="err-text">预标失败</span>
               ) : (
-                <span className="ellipsis mono" title={`${layer.corpus_name} · ${modelName(layer.source_model)}`}>
-                  {modelName(layer.source_model)}
+                <span className="li-meta">
+                  <Icon name={layerIcon[layer.kind]} size={12} />
+                  <span className="ellipsis">
+                    {kindLabels[layer.kind]} · {layer.corpus_name}
+                    {multi ? ` · ${layer.annotators?.length ?? 0} 名标注者` : ""}
+                  </span>
                 </span>
               )}
               <span className="num" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
                 {fmt(done)} / {fmt(layer.progress.total)}
               </span>
             </span>
-            <span className="small muted ellipsis">{multi ? `${layer.corpus_name} · ${layer.annotators?.length ?? 0} 名标注者` : layer.corpus_name}</span>
           </span>
         </span>
         {multi && agreement.data && (

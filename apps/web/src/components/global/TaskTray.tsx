@@ -1,15 +1,15 @@
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { App } from "antd";
+import { App, Tooltip } from "antd";
 import { useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
 import type { Job } from "../../api";
 import { isActiveJob, quietJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
 import { fmt, fmtDuration } from "../../lib/format";
-import { Empty, Progress, Sparkline, Tip } from "../common";
+import { queueLabel } from "../../lib/jobWait";
+import { Empty, Progress, Sparkline } from "../common";
 import { Icon } from "../Icon";
-import { jobKindIcon, pageIcon } from "../iconSets";
-import { useMainNarrow } from "../shell/shell";
+import { jobKindIcon } from "../iconSets";
 import { DemoGuard } from "../../features/demo/demo";
 
 export const jobKindLabels: Record<string, string> = {
@@ -39,14 +39,8 @@ export function progressUnit(j: Job): string {
   return j.progress.unit ?? /（(.+?)）$/.exec(j.progress.message)?.[1] ?? "";
 }
 
-/** A queued job's place: 前面还有 2 个任务 / 下一个执行; empty when the server gives none. */
-export function queueText(j: Job): string {
-  if (j.queue_ahead == null) return "";
-  return j.queue_ahead > 0 ? `前面还有 ${fmt(j.queue_ahead)} 个任务` : "下一个执行";
-}
-
 export function progressText(j: Job): string {
-  if (j.state === "queued") return queueText(j) ? `排队中 · ${queueText(j)}` : "排队中";
+  if (j.state === "queued") return queueLabel(j);
   if (j.state === "succeeded") return "已完成";
   if (j.state === "cancelled") return "已取消";
   const { done, total } = j.progress;
@@ -67,13 +61,13 @@ export function jobLink(j: Job, projectId: string): { to?: string; href?: string
   return { to: `/p/${projectId}/jobs?job=${j.id}` };
 }
 
-export function TaskTray({ projectId, open, onToggle }: { projectId: string; open: boolean; onToggle: () => void }) {
+/** 任务 at the foot of the sidebar: progress ring and running count; `rail` is the 60 px icon rail (label in a tip). */
+export function TaskTray({ projectId, open, onToggle, rail = false }: { projectId: string; open: boolean; onToggle: () => void; rail?: boolean }) {
   const jobs = useProjectJobs(projectId);
   const me = useMe();
   const builtin = useBuiltinJobs(!!me.data?.is_admin);
   const { notification } = App.useApp();
   const qc = useQueryClient();
-  const narrow = useMainNarrow();
   // Platform admins also see built-in corpus jobs, newest first together with the project's.
   const items = useMemo(() => {
     const own = jobs.data?.items ?? [];
@@ -81,7 +75,9 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
     if (!extra.length) return own;
     return [...own, ...extra].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   }, [jobs.data, builtin.data]);
-  const running = items.filter(isActiveJob);
+  const active = items.filter(isActiveJob);
+  const running = active.filter((j) => j.state === "running");
+  const queued = active.length - running.length;
   const prev = useRef<Map<string, Job["state"]> | null>(null);
   const speed = useRef(new Map<string, number[]>());
 
@@ -132,16 +128,20 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
     : running.length
       ? 0
       : 100;
-  const shown = [...running, ...items.filter((j) => !isActiveJob(j)).slice(0, Math.max(0, 4 - running.length))];
+  const shown = [...active, ...items.filter((j) => !isActiveJob(j)).slice(0, Math.max(0, 4 - active.length))];
   const anyFailed = items.slice(0, 5).some((j) => j.state === "failed");
-  const capLabel = running.length ? `${running.length} 个任务运行中` : "任务";
-  const capTip = running.length && withTotal.length ? `${capLabel}（${Math.round(pct)}%）` : capLabel;
+  // running and queued are counted apart: "1 个运行中（40%） · 1 个排队"; the badge counts what the label names
+  const label = running.length ? "运行中的任务" : queued ? "排队中的任务" : "最近任务";
+  const count = running.length || queued;
+  const tip =
+    [running.length ? `${running.length} 个运行中${withTotal.length ? `（${Math.round(pct)}%）` : ""}` : "", queued ? `${queued} 个排队` : ""].filter(Boolean).join(" · ") ||
+    "最近任务";
 
   return (
-    <div className="dock-item">
-      <div className={`dock-panel ${open ? "open" : ""}`} id="tray-panel" role="dialog" aria-label="任务">
+    <div className="side-tool-host">
+      <div className={`side-panel ${open ? "open" : ""}`} id="tray-panel" role="dialog" aria-label="任务">
         <div className="dp-head">
-          <b className="grow">{running.length ? "运行中的任务" : "最近任务"}</b>
+          <b className="grow tnum">{tip}</b>
           <Link className="btn xs ghost" to={`/p/${projectId}/jobs`}>
             全部任务
           </Link>
@@ -172,14 +172,14 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
                   {j.project_id === null && <span className="tag t-gray">内置</span>}
                   <span className="mono small muted">#{j.id.slice(0, 8)}</span>
                 </div>
-                {/* progress bars only while a job is queued or running; a finished one shows its state and time */}
-                {isActiveJob(j) && <Progress done={j.progress.done} total={j.progress.total} state={j.state} thin />}
+                {/* a bar only while a job runs: a queued one shows its place, a finished one its state and time */}
+                {j.state === "running" && <Progress done={j.progress.done} total={j.progress.total} state={j.state} thin />}
                 <div className="row small muted">
                   <span className="tnum grow ellipsis">
                     {j.state === "failed" ? (j.error?.message ?? "失败") : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j)}
                   </span>
-                  {isActiveJob(j) && deltas.length > 1 && <Sparkline values={deltas} w={48} h={14} label="处理速度" />}
-                  {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+                  {j.state === "running" && deltas.length > 1 && <Sparkline values={deltas} w={48} h={14} label="处理速度" />}
+                  {j.state === "running" && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
                   {j.state === "succeeded" && jobDuration(j) ? <span className="tnum">{jobDuration(j)}</span> : null}
                 </div>
               </div>
@@ -187,20 +187,22 @@ export function TaskTray({ projectId, open, onToggle }: { projectId: string; ope
           })}
         </div>
       </div>
-      {/* main-narrow: only the ring (or the tasks icon when idle); the label moves to the tooltip (contracts/p12.md §3.2) */}
-      <Tip title={narrow ? capTip : null}>
-        <button className="capsule" type="button" aria-expanded={open} aria-controls="tray-panel" aria-label={narrow ? capTip : undefined} onClick={onToggle}>
-          {running.length > 0 || anyFailed ? (
-            <svg className={`ring ${anyFailed && !running.length ? "err" : ""}`} viewBox="0 0 24 24" aria-hidden>
+      {/* the rail keeps the ring (clock when idle) and the running count; the label moves to the tip */}
+      <Tooltip title={rail ? tip : null} placement="right" mouseEnterDelay={0.3}>
+        <button className={`side-tool ${open ? "on" : ""}`} type="button" aria-expanded={open} aria-controls="tray-panel" aria-label={tip} onClick={onToggle}>
+          {running.length > 0 || (anyFailed && !queued) ? (
+            // without a total the ring turns (indeterminate); a recent failure with nothing running stays red
+            <svg className={`ring ${anyFailed && !running.length ? "err" : ""} ${running.length && !withTotal.length ? "indet" : ""}`} viewBox="0 0 24 24" aria-hidden>
               <circle className="bg" cx="12" cy="12" r="9" />
-              <circle className="fg" cx="12" cy="12" r="9" pathLength={100} strokeDasharray={100} strokeDashoffset={(100 - pct).toFixed(1)} />
+              <circle className="fg" cx="12" cy="12" r="9" pathLength={100} strokeDasharray={100} strokeDashoffset={running.length && !withTotal.length ? 75 : (100 - pct).toFixed(1)} />
             </svg>
           ) : (
-            <Icon name={pageIcon.jobs} className="cap-ic" />
+            <Icon name={queued ? "hourglass" : "clock"} size={18} />
           )}
-          <span className="cap-lbl">{capLabel}</span>
+          <span className="nav-txt">{label}</span>
+          {count > 0 && <span className="cnt">{count}</span>}
         </button>
-      </Tip>
+      </Tooltip>
     </div>
   );
 }

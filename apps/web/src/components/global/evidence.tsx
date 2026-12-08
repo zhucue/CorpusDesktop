@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App } from "antd";
+import { App, Tooltip } from "antd";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { MAX_PAGE_SIZE, api, errorText, type Evidence, type EvidenceInput, type Job, type Page } from "../../api";
@@ -8,10 +8,10 @@ import { DemoGuard } from "../../features/demo/demo";
 import { EVIDENCE_MIME, NotePicker, basketNoteText, evidenceMarkdown, writeEvidenceToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
 import { isActiveJob, quietJobs, useJob, useJobCreated } from "../../lib/data";
 import { JobDownloadLink, useJobDownload } from "../../lib/download";
+import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { cpSlice } from "../annot/spans";
 import { reducedMotion } from "../../theme/motion";
 import { Tip } from "../common";
-import { useMainNarrow } from "../shell/shell";
 import { Icon } from "../Icon";
 import { evidenceIcon } from "../iconSets";
 import { MethodAppendix } from "./MethodAppendix";
@@ -25,7 +25,7 @@ interface EvidenceState {
   find: (input: EvidenceInput) => Evidence | undefined;
   toggle: (input: EvidenceInput, from?: HTMLElement | null) => void;
   remove: (id: string) => void;
-  capsuleRef: React.RefObject<HTMLButtonElement | null>;
+  basketRef: React.RefObject<HTMLButtonElement | null>;
   bump: number;
   error: unknown;
   /** A mounted pin button's key (pinKey); the provider looks such keys up while the basket is partly loaded. */
@@ -87,9 +87,11 @@ function flyTo(from: HTMLElement, to: HTMLElement, text: string): Promise<void> 
   f.className = "fly";
   f.textContent = text;
   f.style.transform = `translate(${a.left}px, ${a.top}px)`;
+  // shrinks towards its left end, which lands on the basket icon in the sidebar (also in the 60 px rail)
+  f.style.transformOrigin = "0 50%";
   document.body.appendChild(f);
-  const dx = b.left + 30 - a.left;
-  const dy = b.top + 10 - a.top;
+  const dx = b.left + Math.min(12, b.width / 4) - a.left;
+  const dy = b.top + b.height / 2 - 12 - a.top;
   const anim = f.animate(
     [
       { transform: `translate(${a.left}px, ${a.top}px) scale(1)`, opacity: 1 },
@@ -107,7 +109,7 @@ function flyTo(from: HTMLElement, to: HTMLElement, text: string): Promise<void> 
 export function EvidenceProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const capsuleRef = useRef<HTMLButtonElement | null>(null);
+  const basketRef = useRef<HTMLButtonElement | null>(null);
   const [bump, setBump] = useState(0);
   const key = ["evidence", projectId];
   // pages of MAX_PAGE_SIZE loaded so far; 加载更多 raises it and refetches pages 1..n under the same key
@@ -193,14 +195,14 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
         message.info("已移出证据篮");
         return;
       }
-      const flight = from && capsuleRef.current ? flyTo(from, capsuleRef.current, input.text) : Promise.resolve();
+      const flight = from && basketRef.current ? flyTo(from, basketRef.current, input.text) : Promise.resolve();
       add.mutate(input);
       void flight;
     },
     [find, add, del, message],
   );
 
-  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), capsuleRef, bump, error: list.error, watch };
+  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), basketRef, bump, error: list.error, watch };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -294,7 +296,7 @@ function EvidenceBody({ it }: { it: Evidence }) {
   );
 }
 
-/** Basket export as a background job: toast at the top (the dock sits bottom right), download when done. */
+/** Basket export as a background job: toast at the top, download when done. */
 function useBasketExport(projectId: string) {
   const { message } = App.useApp();
   const download = useJobDownload();
@@ -307,10 +309,11 @@ function useBasketExport(projectId: string) {
       quietJobs.add(j.id);
       setJobId(j.id);
       jobCreated(projectId);
-      message.info(`已开始导出 ${format.toUpperCase()}`);
+      message.info({ key: queueNoticeKey(j.id), content: `已开始导出 ${format.toUpperCase()}` });
     },
     onError: (e) => message.error(errorText(e)),
   });
+  useQueueNotice(jobId ? job.data : null, `导出 ${(start.variables ?? "").toUpperCase()}`.trim());
   useEffect(() => {
     const j = job.data;
     if (!j || j.id !== jobId || isActiveJob(j)) return;
@@ -337,9 +340,9 @@ function useBasketExport(projectId: string) {
 }
 
 
-export function EvidenceBasket({ projectId, open, onToggle }: { projectId: string; open: boolean; onToggle: () => void }) {
+/** 证据篮 at the foot of the sidebar; `rail` is the 60 px icon rail (label in a tip, count as a badge). */
+export function EvidenceBasket({ projectId, open, onToggle, rail = false }: { projectId: string; open: boolean; onToggle: () => void; rail?: boolean }) {
   const ev = useEvidence();
-  const narrow = useMainNarrow();
   const { message } = App.useApp();
   const exportJob = useBasketExport(projectId);
   const [clearing, setClearing] = useState(false);
@@ -371,8 +374,8 @@ export function EvidenceBasket({ projectId, open, onToggle }: { projectId: strin
   }
 
   return (
-    <div className="dock-item">
-      <div className={`dock-panel ${open ? "open" : ""}`} id="ev-panel" role="dialog" aria-label="证据篮">
+    <div className="side-tool-host">
+      <div className={`side-panel ${open ? "open" : ""}`} id="ev-panel" role="dialog" aria-label="证据篮">
         <div className="dp-head">
           <Icon name="basket" size={14} />
           <b className="grow">证据篮</b>
@@ -461,24 +464,25 @@ export function EvidenceBasket({ projectId, open, onToggle }: { projectId: strin
       </div>
       {appendix && <MethodAppendix projectId={projectId} evidence onClose={() => setAppendix(false)} />}
       <NotePicker open={picking} projectId={projectId} title={`加入笔记 · ${n} 条证据`} defaultTitle="证据摘录" onClose={() => setPicking(false)} onPick={toNote} />
-      {/* label and count in their own elements: the narrow layout keeps only the icon and the badge, and names it in a tip */}
-      <Tip title={narrow ? `证据篮（${ev.total} 条）` : null}>
+      <Tooltip title={rail ? `证据篮（${ev.total} 条）` : null} placement="right" mouseEnterDelay={0.3}>
         <button
-          ref={ev.capsuleRef}
-          className="capsule"
+          ref={ev.basketRef}
+          className={`side-tool ${open ? "on" : ""}`}
           type="button"
           aria-expanded={open}
           aria-controls="ev-panel"
-          aria-label={narrow ? `证据篮（${ev.total} 条）` : undefined}
+          aria-label={`证据篮（${ev.total} 条）`}
           onClick={onToggle}
         >
-          <Icon name="basket" />
-          <span className="cap-lbl">证据篮</span>
-          <span className="cnt bump" key={ev.bump}>
-            {ev.total}
-          </span>
+          <Icon name="basket" size={18} />
+          <span className="nav-txt">证据篮</span>
+          {ev.total > 0 && (
+            <span className="cnt bump" key={ev.bump}>
+              {ev.total}
+            </span>
+          )}
         </button>
-      </Tip>
+      </Tooltip>
     </div>
   );
 }

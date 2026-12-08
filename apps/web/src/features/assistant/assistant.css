@@ -17,6 +17,17 @@
 .compact .chat-log { gap: 18px; }
 .compact .composer { padding: 0 14px 14px; }
 .rail { border-left: 1px solid var(--line); background: var(--surface); padding: 18px; display: flex; flex-direction: column; gap: 22px; overflow: auto; }
+.rail-drawer .rail { border-left: 0; height: 100%; }
+/* composer bottom row: the scope pill and model name shorten, the send button keeps its place */
+.composer-bar { flex-wrap: nowrap; min-width: 0; }
+.composer-bar .pill { min-width: 0; flex-shrink: 1; }
+.composer-bar .model-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; max-width: 160px; }
+/* below 1360 the right column opens as a drawer (AssistantPage useRailLayout); narrower list and chat padding */
+.asst.no-rail { grid-template-columns: 220px minmax(0, 1fr); }
+@media (max-width: 1359px) {
+  .chat:not(.compact) .chat-log { padding: 24px 20px 32px; }
+  .chat:not(.compact) .composer { padding: 0 20px 16px; }
+}
 .rail h2 { font-size: 13px; color: var(--text-2); font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; letter-spacing: 0; }
 .rail .ev { display: flex; gap: 10px; padding: 10px; border-radius: var(--radius); border: 1px solid var(--line-soft); background: var(--surface-2); font-size: 13px; animation: rise 360ms var(--ease-out) both; }
 .rail .ev + .ev { margin-top: 8px; }

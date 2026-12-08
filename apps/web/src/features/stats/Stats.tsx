@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Checkbox, Drawer, Form, Input, InputNumber, Popconfirm, Select, Tabs } from "antd";
+import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, MAX_PAGE_SIZE, api, errorCode, errorText, type StatMethod, type Corpus, type MetadataField, type Page, type Scope, type StatResult } from "../../api";
-import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton, Tip } from "../../components/common";
+import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
@@ -14,7 +14,8 @@ import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { describeScope, sameScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
-import { fmt, fmtRelative, fmtShortTime } from "../../lib/format";
+import { fmt, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
+import { JobWait } from "../../lib/jobWait";
 import { measureKey } from "./columns";
 import { type Body, fieldLabel, ParamsCard, POS_OPTIONS, scopeRule, toScope } from "./formParts";
 import { isP10, P10MethodForm } from "./P10Forms";
@@ -43,6 +44,9 @@ const METHODS: StatMethod[] = [
   "word_sketch",
   "sketch_diff",
 ];
+/** The method tabs: these six always, 译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
+ *  there shows at the end of the row while it is open. */
+const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
 /** Methods with the 排除标点和数字 option (word / lemma units). */
 const PUNCT_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "translations"];
 /** Methods with the 区分大小写 option (word / lemma values; merged case variants by default, contracts/p11.md §一). */
@@ -277,7 +281,7 @@ function MethodForm({
     </Form.Item>
   );
   const queryField = (placeholder: string) => (
-    <Form.Item name="query" label="查询式" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
+    <Form.Item name="query" label="查询式" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
       <Input className="mono" style={{ width: 200 }} placeholder={placeholder} />
     </Form.Item>
   );
@@ -285,7 +289,26 @@ function MethodForm({
 
   return (
     <>
-      <ParamsCard form={form} onSubmit={submit} running={running} blocked={notParallel}>
+      <ParamsCard
+        form={form}
+        onSubmit={submit}
+        running={running}
+        blocked={notParallel}
+        checks={
+          <>
+            {punctOption && (
+              <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
+                <Checkbox>排除标点和数字</Checkbox>
+              </Form.Item>
+            )}
+            {caseOption && (
+              <Form.Item name="case_sensitive" valuePropName="checked" initialValue={false} className="chk">
+                <Checkbox>区分大小写</Checkbox>
+              </Form.Item>
+            )}
+          </>
+        }
+      >
         {method === "keywords" ? (
           <>
             <Form.Item name="target" label="目标" rules={scopeRule("请选择目标")}>
@@ -308,7 +331,7 @@ function MethodForm({
           </Form.Item>
         )}
         {method === "collocations" && (
-          <Form.Item name="node" label="节点词" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
+          <Form.Item name="node" label="节点词" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
             <Input className="mono" style={{ width: 150 }} placeholder="翻译/v" />
           </Form.Item>
         )}
@@ -341,7 +364,7 @@ function MethodForm({
           </Form.Item>
         )}
         {labelUnit && (
-          <Form.Item name="layer_id" label={unit === "relation_label" ? "关系层" : "片段层"}>
+          <Form.Item name="layer_id" label={unit === "relation_label" ? "关系层" : "片段层"} className="wide">
             <Select allowClear style={{ width: 180 }} placeholder="最近更新的层" options={unitLayers.map((l) => ({ value: l.id, label: l.name }))} />
           </Form.Item>
         )}
@@ -368,7 +391,7 @@ function MethodForm({
             <Form.Item name="contains" label="包含词">
               <Input className="mono" placeholder="文化" style={{ width: 120 }} allowClear />
             </Form.Item>
-            <Form.Item name="pos_pattern" label="词性模式">
+            <Form.Item name="pos_pattern" label="词性模式" className="wide">
               <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
             </Form.Item>
           </>
@@ -438,21 +461,22 @@ function MethodForm({
         )}
         {method !== "distribution" && minFreq(defaultMinFreq)}
         {method !== "distribution" && top(method === "translations" ? 100 : 200)}
-        {punctOption && (
-          <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
-            <Checkbox>排除标点和数字</Checkbox>
-          </Form.Item>
-        )}
-        {caseOption && (
-          <Form.Item name="case_sensitive" valuePropName="checked" initialValue={false} className="chk">
-            <Checkbox>区分大小写</Checkbox>
-          </Form.Item>
-        )}
       </ParamsCard>
       {method === "keywords" && <ScriptWarning projectId={projectId} target={formScope} reference={ref} />}
       <IndexPendingNote corpus={scopeCorpus?.index_pending ? scopeCorpus : method === "keywords" ? describeScope(ref ?? null, corpora.data?.items ?? [], subs.data?.items ?? []).corpus : null} />
     </>
   );
+}
+
+/** Meta-line dates, short (the exact time is on hover). Index age: 3 天前 within 30 days, then the day; computed at:
+ *  the time today, else the day. The day is 10-28, or 2025-10-28 in another year. */
+function shortAge(s: string, clock = false): string {
+  const d = new Date(s);
+  const pad = (x: number) => String(x).padStart(2, "0");
+  if (clock && d.toDateString() === new Date().toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (!clock && Date.now() - d.getTime() < 30 * 86_400_000) return fmtRelative(s);
+  const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
 function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId: string; chartRef: React.Ref<EChartHandle> }) {
@@ -473,14 +497,15 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
 
   const t = stat.totals;
   const n = (v: number) => <span className="num">{fmt(v)}</span>;
-  // Token totals count every token, punctuation included, also when punctuation is left out of the rows.
+  // Token totals count every token, punctuation included, also when punctuation is left out of the rows; with
+  // 已排除标点和数字 on the same line saying so, the short form leaves （含标点） to the hover.
   const parts: React.ReactNode[] = [stat.scope.name];
   if (t.tokens != null)
     parts.push(
-      <>
-        {n(t.tokens)} 词（含标点）
+      <span title={`${fmt(t.tokens)} 词（含标点）`}>
+        {n(t.tokens)} 词{p.exclude_punct === true ? "" : "（含标点）"}
         {stat.method === "keywords" && t.reference && <> 对 {n(t.reference.tokens)} 词</>}
-      </>,
+      </span>,
     );
   // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
   const parallel = !!corpus?.parallel;
@@ -503,56 +528,61 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
   if (p.exclude_punct === true) parts.push(<>已排除标点和数字{t.excluded_tokens != null && <> {n(t.excluded_tokens)} 词</>}</>);
   // Data version in words (the index hash means nothing to users): computed on an older index, or when the index was built.
   if (corpus && corpus.index_version != null && String(corpus.index_version) !== String(stat.index_version)) parts.push("基于旧版索引");
-  else if (corpus?.meta?.indexed_at) parts.push(`索引更新 ${fmtRelative(corpus.meta.indexed_at)}`);
-  parts.push(fmtShortTime(stat.created_at));
-  parts.push(
-    <>
-      <span className="num">
-        {fmt(stat.rows.length)}
-        {stat.row_count > stat.rows.length ? ` / ${fmt(stat.row_count)}` : ""}
-      </span>{" "}
-      项
-    </>,
-  );
+  else if (corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
+  parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  // one compact line under the head: range, totals, options that change the numbers, data version, time
   const meta = (
-    <span className="res-meta">
+    <div className="res-meta res-meta-row">
       {parts.map((x, i) => (
         <span key={i}>
           {i > 0 && "· "}
           {x}
         </span>
       ))}
-    </span>
+    </div>
   );
 
+  // head: one row (method, rows shown / total, 方法说明, 导出 ▾), then the meta line
   const head = (
-    <div className="card-head">
-      <h2>{stat.method === "ngrams" ? `${(p as { n?: number }).n ?? ""}-gram` : methodLabels[stat.method]}</h2>
+    <>
+      <div className="card-head res-head">
+        <h2>{stat.method === "ngrams" ? `${(p as { n?: number }).n ?? ""}-gram` : methodLabels[stat.method]}</h2>
+        <span className="res-count">
+          <span className="num">
+            {fmt(stat.rows.length)}
+            {stat.row_count > stat.rows.length ? ` / ${fmt(stat.row_count)}` : ""}
+          </span>{" "}
+          项
+        </span>
+        <div className="grow" />
+        <span className="head-btns">
+          <DemoGuard action="methods">
+            <button className="btn xs" type="button" onClick={() => setAppendix(true)}>
+              方法说明
+            </button>
+          </DemoGuard>
+          <DemoGuard action="export">
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomRight"
+              disabled={exporter.busy}
+              menu={{
+                items: (["csv", "xlsx"] as const).map((f) => ({ key: f, label: <span title={exportTip(`导出 ${f.toUpperCase()}`)}>{f.toUpperCase()}</span> })),
+                onClick: ({ key }) => runExport(key as "csv" | "xlsx"),
+              }}
+            >
+              <button className="btn xs" type="button" disabled={exporter.busy} aria-haspopup="menu">
+                {exporter.busy ? <span className="spin" /> : null}
+                导出
+                <Icon name="down" size={12} />
+              </button>
+            </Dropdown>
+          </DemoGuard>
+        </span>
+        {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
+      </div>
       {meta}
-      <div className="grow" />
-      <span className="head-btns">
-        <DemoGuard action="methods">
-          <button className="btn xs" type="button" onClick={() => setAppendix(true)}>
-            方法说明
-          </button>
-        </DemoGuard>
-        <DemoGuard action="export">
-          <Tip title={exportTip("导出 CSV")}>
-            <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("csv")}>
-              CSV
-            </button>
-          </Tip>
-        </DemoGuard>
-        <DemoGuard action="export">
-          <Tip title={exportTip("导出 XLSX")}>
-            <button className="btn xs" type="button" disabled={exporter.busy} onClick={() => runExport("xlsx")}>
-              XLSX
-            </button>
-          </Tip>
-        </DemoGuard>
-      </span>
-      {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
-    </div>
+    </>
   );
   const table = (
     <div className="card" key="table">
@@ -756,6 +786,8 @@ export default function Stats() {
   const scopeCorpus = describeScope(shell.scope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
   const noParallel = !!scopeCorpus && !scopeCorpus.parallel;
   const disabledTab = (m: StatMethod) => m === "translations" && noParallel && tab !== "translations";
+  const onTabRow = (m: StatMethod) => COMMON_METHODS.includes(m) || (m === "translations" && !!scopeCorpus?.parallel);
+  const moreMethods = METHODS.filter((m) => !onTabRow(m));
   const [reference, setReference] = useState<Scope | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
@@ -843,15 +875,50 @@ export default function Stats() {
   }
 
   const off = running ? "计算中" : chartOffReason(stat);
-  const chartButton = (kind: "svg" | "png") => (
+  // one control for the chart image: SVG or PNG
+  const chartExport = (
     <DemoGuard action="export">
-      <BarLabel label={`导出图表 ${kind.toUpperCase()}`} tip={off ?? `导出图表 ${kind.toUpperCase()}（浅色、白底）`}>
-        <button className="btn s" type="button" disabled={!!off} onClick={() => exportChart(kind)}>
-          <Icon name="download" size={14} />
-          <span className="lbl">{kind.toUpperCase()}</span>
-        </button>
-      </BarLabel>
+      <Dropdown
+        trigger={["click"]}
+        disabled={!!off}
+        menu={{
+          items: [
+            { key: "svg", label: "SVG" },
+            { key: "png", label: "PNG" },
+          ],
+          onClick: ({ key }) => void exportChart(key as "svg" | "png"),
+        }}
+      >
+        <BarLabel label="导出图表" tip={off ?? "导出图表（浅色、白底）"}>
+          <button className="btn s" type="button" disabled={!!off} aria-haspopup="menu">
+            <Icon name="download" size={14} />
+            <span className="lbl">导出图表</span>
+          </button>
+        </BarLabel>
+      </Dropdown>
     </DemoGuard>
+  );
+  const moreMenu = (
+    <Dropdown
+      trigger={["click"]}
+      placement="bottomRight"
+      menu={{
+        items: moreMethods.map((m) => ({
+          key: m,
+          icon: <Icon name={methodIcon(m)} size={14} />,
+          label: disabledTab(m) ? <span title="仅平行语料">{methodLabels[m]}</span> : methodLabels[m],
+          disabled: disabledTab(m),
+        })),
+        selectable: true,
+        selectedKeys: [tab],
+        onClick: ({ key }) => setTab(key as StatMethod),
+      }}
+    >
+      <button className={`btn s more-methods ${moreMethods.includes(tab) ? "on" : ""}`} type="button" aria-haspopup="menu">
+        更多方法
+        <Icon name="down" size={14} />
+      </button>
+    </Dropdown>
   );
   return (
     <>
@@ -874,8 +941,7 @@ export default function Stats() {
                 </button>
               </BarLabel>
             </DemoGuard>
-            {chartButton("svg")}
-            {chartButton("png")}
+            {chartExport}
           </>
         }
       />
@@ -883,18 +949,13 @@ export default function Stats() {
         <Tabs
           activeKey={tab}
           onChange={(k) => setTab(k as StatMethod)}
-          items={METHODS.map((m) => ({
+          items={METHODS.filter((m) => onTabRow(m) || m === tab).map((m) => ({
             key: m,
             disabled: disabledTab(m),
-            label: disabledTab(m) ? (
-              <Tip title="仅平行语料">
-                <span>{methodLabels[m]}</span>
-              </Tip>
-            ) : (
-              methodLabels[m]
-            ),
+            label: methodLabels[m],
             icon: <Icon name={methodIcon(m)} size={14} />,
           }))}
+          tabBarExtraContent={{ right: moreMenu }}
           className="stat-tabs"
         />
         <div className="col gap-20 panel-in" key={tab}>
@@ -948,8 +1009,12 @@ export default function Stats() {
                 <span className="res-meta">
                   {live.job ? (
                     <>
-                      任务 #{live.job.id.slice(0, 8)} · {live.job.state === "queued" ? "排队中" : "计算中"}
-                      {live.job.progress.total ? ` · ${fmt(live.job.progress.done)} / ${fmt(live.job.progress.total)}` : ""}
+                      任务 #{live.job.id.slice(0, 8)} ·{" "}
+                      <JobWait job={live.job}>
+                        <span className="tnum">
+                          计算中{live.job.progress.total ? ` · ${fmt(live.job.progress.done)} / ${fmt(live.job.progress.total)}` : ""}
+                        </span>
+                      </JobWait>
                     </>
                   ) : (
                     "提交中"

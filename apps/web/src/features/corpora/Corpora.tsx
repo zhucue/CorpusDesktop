@@ -188,7 +188,7 @@ export default function Corpora() {
           <ErrorAlert error={corpora.error} style={{ margin: 16 }} />
           <Table<Corpus>
             className="corp"
-            scroll={{ x: 1120 }}
+            scroll={{ x: 984 }}
             rowKey="id"
             loading={corpora.isPending}
             dataSource={shown}
@@ -198,7 +198,7 @@ export default function Corpora() {
             columns={[
               {
                 title: "名称",
-                width: 220,
+                width: 184,
                 render: (_, c) => (
                   <div className="cname">
                     <span>{c.name}</span>
@@ -209,7 +209,7 @@ export default function Corpora() {
               },
               {
                 title: "许可",
-                width: 110,
+                width: 116,
                 ellipsis: true,
                 render: (_, c) => {
                   const rows = metaEntries(c.meta);
@@ -229,7 +229,7 @@ export default function Corpora() {
               },
               {
                 title: "语言 · 词性",
-                width: 120,
+                width: 112,
                 render: (_, c) => (
                   <span className="col" style={{ gap: 2 }}>
                     <span className="mono">{corpusLanguages(c)}</span>
@@ -241,7 +241,7 @@ export default function Corpora() {
               },
               {
                 title: "文档",
-                width: 120,
+                width: 104,
                 align: "right",
                 className: "num-col",
                 render: (_, c) =>
@@ -257,7 +257,7 @@ export default function Corpora() {
               },
               { title: "句", width: 84, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.sentences) },
               { title: "词", width: 96, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.tokens) },
-              { title: "状态", width: 130, render: (_, c) => <StatusCell c={c} /> },
+              { title: "状态", width: 120, render: (_, c) => <StatusCell c={c} /> },
               {
                 title: "索引更新",
                 width: 96,
@@ -270,11 +270,11 @@ export default function Corpora() {
                     <span>已建</span>
                   ),
               },
-              { title: "创建", width: 108, render: (_, c) => <RelTime at={c.created_at} /> },
               {
                 title: "",
-                width: 80,
+                width: 72,
                 align: "right",
+                fixed: "right",
                 render: (_, c) => {
                   const mine = c.project_id !== null ? editable : isAdmin;
                   if (!mine) return null;

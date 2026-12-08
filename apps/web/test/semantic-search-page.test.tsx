@@ -60,6 +60,12 @@ function mockApi() {
   return calls;
 }
 
+/** A 分析 ▾ / 导出 ▾ entry: [off, the reason or help shown on hover]. */
+function entryState(name: RegExp | string): [boolean, string | null] {
+  const item = screen.getByRole("menuitem", { name });
+  return [item.getAttribute("aria-disabled") === "true", item.querySelector("[title]")?.getAttribute("title") ?? null];
+}
+
 function renderPage(entry = "/p/p1/search") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -95,9 +101,8 @@ describe("search page modes", () => {
     fireEvent.change(screen.getByPlaceholderText("翻译/v +文化"), { target: { value: "语言" } });
     await waitFor(() => expect((screen.getByRole("button", { name: /检索/ }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: /检索/ }));
-    const btn = await screen.findByRole("button", { name: /导出整洁数据/ });
-    fireEvent.click(btn);
-    fireEvent.click(await screen.findByText("XLSX", { selector: ".ant-dropdown-menu-title-content" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^导出/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "整洁数据 XLSX" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/stats/tidy_export")).toBe(true));
     expect(calls.find((c) => c.path === "/api/stats/tidy_export")?.body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, queries: ["语言"], format: "xlsx" });
   });
@@ -109,22 +114,24 @@ describe("search page modes", () => {
     expect(await screen.findByText(/临时筛选 · 文档位置 10–20%/)).toBeTruthy();
     await waitFor(() => expect(calls.find((c) => c.path === "/api/search")?.body).toMatchObject({ scope, query: "语言" }));
     const off = "文档位置区间仅用于查看例句";
-    const breakdown = (await screen.findByRole("button", { name: /分解/ })) as HTMLButtonElement;
-    expect([breakdown.disabled, breakdown.title]).toEqual([true, off]);
-    const tidy = screen.getByRole("button", { name: /导出整洁数据/ }) as HTMLButtonElement;
-    expect([tidy.disabled, tidy.title]).toEqual([true, off]);
-    expect((screen.getByRole("button", { name: /抽样编码/ }) as HTMLButtonElement).disabled).toBe(true);
+    // 分析 ▾: 分解 and 抽样编码 are off, with the reason on hover
+    fireEvent.click(await screen.findByRole("button", { name: /分析/ }));
+    await waitFor(() => expect(entryState(/分解/)).toEqual([true, off]));
+    expect(entryState(/抽样编码/)[0]).toBe(true);
+    // 导出 ▾: the tidy data is off, with the reason
+    fireEvent.click(screen.getByRole("button", { name: /^导出/ }));
+    expect(entryState("整洁数据 XLSX")).toEqual([true, off]);
     const semantic = screen.getByRole("tab", { name: "语义" }) as HTMLButtonElement;
     expect([semantic.disabled, semantic.title]).toEqual([true, off]);
     // the hit export keeps the part
-    expect((screen.getByRole("button", { name: /^CSV$/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(entryState("命中 CSV")[0]).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     await waitFor(() => expect(calls.filter((c) => c.path === "/api/search").at(-1)?.body).toMatchObject({ scope: { corpus_id: "c1" } }));
     expect(screen.queryByText(/文档位置 10–20%/)).toBeNull();
-    await waitFor(() => expect((screen.getByRole("button", { name: /分解/ }) as HTMLButtonElement).disabled).toBe(false));
-    expect((screen.getByRole("button", { name: /导出整洁数据/ }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: /抽样编码/ }) as HTMLButtonElement).disabled).toBe(false);
+    await waitFor(() => expect(entryState(/分解/)[0]).toBe(false));
+    expect(entryState("整洁数据 XLSX")[0]).toBe(false);
+    expect(entryState(/抽样编码/)[0]).toBe(false);
     expect((screen.getByRole("tab", { name: "语义" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

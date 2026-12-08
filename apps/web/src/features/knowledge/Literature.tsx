@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { kbDocIcon } from "../../components/iconSets";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtBytes, fmtShortTime, fmtTime } from "../../lib/format";
+import { JobWait } from "../../lib/jobWait";
 import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 import { SendNotice, useModelHost } from "./SendNotice";
 import {
@@ -37,7 +38,7 @@ export function DocStatusTag({ doc }: { doc: KbDocument }) {
   );
 }
 
-/** Status cell: tag plus the import job's progress while it runs. */
+/** Status cell: tag plus the import job's place in the queue, or its progress while it runs. */
 function DocStatus({ doc }: { doc: KbDocument }) {
   const busy = isBusyDoc(doc);
   const job = useJob(busy ? importJobOf(doc) : null, 2000);
@@ -45,7 +46,9 @@ function DocStatus({ doc }: { doc: KbDocument }) {
   return (
     <div className="col" style={{ gap: 4, alignItems: "flex-start" }}>
       <DocStatusTag doc={doc} />
-      {busy && p && (
+      {/* the tag already says 排队中 for a queued document: only the place */}
+      {busy && <JobWait job={job.data} place={doc.status === "queued"} className="small muted" />}
+      {busy && p && job.data?.state === "running" && (
         <div style={{ width: 110 }}>
           <Progress done={p.done} total={p.total} state={job.data?.state} thin />
         </div>
@@ -102,6 +105,7 @@ function Pipe({ doc, size, editable, onRetry }: { doc: KbDocument; size?: number
           </span>
         ))}
       </div>
+      {isBusyDoc(doc) && <JobWait job={job.data} className="small muted" />}
       {doc.status === "failed" && (
         <div className="row small" style={{ color: "var(--err)" }}>
           <Icon name="alert" size={14} />
@@ -377,12 +381,14 @@ function Summary({ doc, editable }: { doc: KbDocument; editable: boolean }) {
             onConfirm={() => start.mutate()}
           >
             <button className="btn xs" type="button" disabled={running} onClick={() => !modelHost && start.mutate()}>
-              {running ? <span className="spin" style={{ width: 10, height: 10 }} /> : <Icon name="spark" size={14} />}
-              {running ? "生成中" : summary ? "重新生成" : "生成摘要"}
+              {state === "queued" ? <Icon name="hourglass" size={14} /> : running ? <span className="spin" style={{ width: 10, height: 10 }} /> : <Icon name="spark" size={14} />}
+              {state === "queued" ? "排队中" : running ? "生成中" : summary ? "重新生成" : "生成摘要"}
             </button>
           </Popconfirm>
         )}
       </div>
+      {/* waiting behind other jobs: the button reads 排队中, its place below */}
+      <JobWait job={job.data} place className="small muted" />
       <ErrorAlert error={start.error} />
       {state === "failed" && <div className="alert err">{job.data?.error?.message ?? "摘要失败"}</div>}
       {summary && doc.meta?.summary_truncated === true && typeof doc.meta?.summary_note === "string" && <div className="alert warn">{doc.meta.summary_note}</div>}

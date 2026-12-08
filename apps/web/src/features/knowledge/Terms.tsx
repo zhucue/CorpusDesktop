@@ -10,6 +10,7 @@ import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
+import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDebounced } from "../../lib/useDebounced";
 import { languageOptions } from "../corpora/UploadDialog";
@@ -434,10 +435,11 @@ function ExtractWatcher({ jobId, onDone }: { jobId: string; onDone: () => void }
     onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
+  const queued = state === "queued";
   return (
-    <span className="tag t-run">
-      <span className="spin" style={{ width: 9, height: 9 }} />
-      抽取中{job.data?.progress.total ? ` ${fmt(job.data.progress.done)} / ${fmt(job.data.progress.total)}` : ""}
+    <span className={`tag ${queued ? "t-gray" : "t-run"}`}>
+      {!queued && <span className="spin" style={{ width: 9, height: 9 }} />}
+      <JobWait job={job.data}>抽取中{job.data?.progress.total ? ` ${fmt(job.data.progress.done)} / ${fmt(job.data.progress.total)}` : ""}</JobWait>
     </span>
   );
 }
@@ -445,18 +447,27 @@ function ExtractWatcher({ jobId, onDone }: { jobId: string; onDone: () => void }
 export function useTermExport(projectId: string) {
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
-  return useMutation({
+  const [jobId, setJobId] = useState<string | null>(null);
+  const job = useJob(jobId);
+  const m = useMutation({
     mutationFn: (format: "csv" | "xlsx" | "tbx") => api.post<Job>(`/projects/${projectId}/kb/terms/export`, { format }),
-    onSuccess: () => {
+    onSuccess: (j) => {
+      setJobId(j.id);
       jobCreated(projectId);
-      message.success(
-        <span>
-          已创建导出任务，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
-        </span>,
-      );
+      message.success({
+        key: queueNoticeKey(j.id),
+        content: (
+          <span>
+            已创建导出任务，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+          </span>
+        ),
+      });
     },
     onError: (e) => message.error(errorText(e)),
   });
+  // a queued export says where it stands; the task tray takes it from there
+  useQueueNotice(jobId ? job.data : null, `导出 ${(m.variables ?? "").toUpperCase()}`.trim());
+  return m;
 }
 
 /* ---------- tab ---------- */

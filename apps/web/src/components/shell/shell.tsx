@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Scope } from "../../api";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
 import { useProjectScope } from "../../lib/scope";
@@ -13,7 +13,7 @@ export function useViewportWidth(): number {
   return useSyncExternalStore(onResize, () => window.innerWidth, () => 1440);
 }
 
-/** The main column is narrower than 760 px (`main-narrow` on the shell root): capsules and count cards go compact. */
+/** The main column is narrower than 760 px (`main-narrow` on the shell root): count cards go compact. */
 export const MainNarrowContext = createContext(false);
 export const useMainNarrow = () => useContext(MainNarrowContext);
 
@@ -31,6 +31,9 @@ interface ShellState {
   projectId: string;
   scope: Scope | null;
   setScope: (s: Scope | null) => void;
+  /** An explicit pick (breadcrumb, palette): counted, so a page drops its temporary range even when the value is the same. */
+  pickScope: (s: Scope) => void;
+  scopePicks: number;
   scopeInfo: ScopeInfo;
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean) => void;
@@ -72,6 +75,14 @@ export function ShellProvider({
 }) {
   // One scope per project for every page (lib/scope): stats tabs, search, breadcrumb and palette share it.
   const [scope, setScope] = useProjectScope(projectId);
+  const [scopePicks, setScopePicks] = useState(0);
+  const pickScope = useCallback(
+    (s: Scope) => {
+      setScope(s);
+      setScopePicks((n) => n + 1);
+    },
+    [setScope],
+  );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantContext, setAssistantContext] = useState<AssistantContext | null>(null);
   const corpora = useCorpora(projectId);
@@ -94,6 +105,8 @@ export function ShellProvider({
     projectId,
     scope,
     setScope,
+    pickScope,
+    scopePicks,
     scopeInfo,
     assistantOpen,
     setAssistantOpen,

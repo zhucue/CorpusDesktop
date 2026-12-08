@@ -32,6 +32,20 @@ import Stats from "../src/features/stats/Stats";
 import { sideOf } from "../src/features/stats/P10Results";
 
 const WAIT = { timeout: 10_000 };
+
+/** Methods beyond the six common ones: picked from 更多方法 ▾, then shown as the open tab.
+ *  Role queries are scoped to the menu and the tab row: a page-wide one costs seconds in jsdom. */
+async function openMethod(name: RegExp | string) {
+  fireEvent.click(await screen.findByText("更多方法", {}, WAIT));
+  const menu = await waitFor(() => {
+    const m = [...document.querySelectorAll<HTMLElement>(".ant-dropdown-menu")].find((x) => x.textContent?.includes("文本指标"));
+    if (!m) throw new Error("更多方法 menu not open");
+    return m;
+  }, WAIT);
+  fireEvent.click(within(menu).getByRole("menuitem", { name }));
+  const tabs = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!;
+  await waitFor(() => expect(within(tabs).getByRole("tab", { name, selected: true })).toBeTruthy(), WAIT);
+}
 const SLOW = 30_000;
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
 
@@ -132,7 +146,7 @@ describe("文本指标", () => {
   it("posts metrics, group and window", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /文本指标/ }, WAIT));
+    await openMethod(/文本指标/);
     await screen.findByText("STTR 窗口（词）", { selector: "label" }, WAIT);
     await pick("按元数据分组", "genre");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
@@ -201,7 +215,7 @@ describe("词汇等级", () => {
   it("defaults to a list in the corpus language and posts list and by", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /词汇等级/ }, WAIT));
+    await openMethod(/词汇等级/);
     await screen.findByText("NGSL 1.2（内置） · en", {}, WAIT);
     await pick("按", "每篇");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
@@ -216,7 +230,7 @@ describe("词汇等级", () => {
       return defaults(path);
     });
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /词汇等级/ }, WAIT));
+    await openMethod(/词汇等级/);
     fireEvent.click(await screen.findByRole("button", { name: /管理词表/ }, WAIT));
     const dialog = await screen.findByRole("dialog", {}, WAIT);
     expect(await within(dialog).findByText("NGSL · CC BY-SA 4.0", {}, WAIT)).toBeTruthy();
@@ -371,7 +385,7 @@ describe("对比", () => {
   it("posts 2 items with labels, ranges and queries; Mann-Whitney only for two items", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: "对比" }, WAIT));
+    await openMethod("对比");
     fireEvent.change(await screen.findByLabelText("第 1 项查询式", {}, WAIT), { target: { value: "big" } });
     fireEvent.change(screen.getByLabelText("第 2 项查询式"), { target: { value: "large" } });
     await pick("检验", "Mann-Whitney U（两项）");
@@ -509,7 +523,7 @@ describe("词汇画像", () => {
     shell.scope = { corpus_id: "c2" };
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /词汇画像/ }, WAIT));
+    await openMethod(/词汇画像/);
     fireEvent.change(await screen.findByPlaceholderText("make", {}, WAIT), { target: { value: "打" } });
     await pick("词性", "动词 VERB");
     await pick("依存层", "依存预标");
@@ -538,7 +552,7 @@ describe("词汇画像", () => {
       m === "POST" ? json({ error: { code: "NO_DEPENDENCIES", message: "该语料没有依存标注，请先在标注页建依存层" } }, 422) : defaults(path),
     );
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /词汇画像/ }, WAIT));
+    await openMethod(/词汇画像/);
     fireEvent.change(await screen.findByPlaceholderText("make", {}, WAIT), { target: { value: "打" } });
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     expect(await screen.findByText("该语料没有依存标注，请先在标注页建依存层", {}, WAIT)).toBeTruthy();
@@ -551,7 +565,7 @@ describe("近义词对比", () => {
   it("posts both lemmas and rejects the same lemma", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
-    fireEvent.click(await screen.findByRole("tab", { name: /近义词对比/ }, WAIT));
+    await openMethod(/近义词对比/);
     fireEvent.change(await screen.findByPlaceholderText("big", {}, WAIT), { target: { value: "big" } });
     fireEvent.change(screen.getByPlaceholderText("large"), { target: { value: "big" } });
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));

@@ -225,9 +225,9 @@ export default function Workspace({
   useEffect(() => {
     scrollWithin(streamRef.current, streamRef.current?.querySelector(".sent.on"));
   }, [sentKey, items.length]);
-  // A wide dependency tree scrolls itself to the selected token.
+  // A tree taller than the editor (rows wrapped) scrolls itself to the selected token.
   useEffect(() => {
-    scrollWithin(depRef.current, depRef.current?.querySelector(".dtk.sel"), "x");
+    scrollWithin(depRef.current, depRef.current?.querySelector(".dtk.sel"));
   }, [curTok, sentKey, s]);
 
   const graph = useMemo(() => graphOf(views), [views]);
@@ -378,6 +378,7 @@ export default function Workspace({
               onSelectArc={clickSelect}
               onHeadChange={canAnnotate ? changeHead : undefined}
               posColor={posColor}
+              fit
             />
           </div>
         )}

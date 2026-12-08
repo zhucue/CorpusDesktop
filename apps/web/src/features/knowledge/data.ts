@@ -73,11 +73,14 @@ export function useKbDocuments(projectId: string | undefined) {
   });
 }
 
+/** One document; refreshed every 2 s while it is queued or being processed, like the list, so an open detail moves on. */
 export function useKbDocument(id: string | null | undefined) {
   return useQuery({
     queryKey: ["kb-doc", id],
     queryFn: () => api.get<KbDocument>(`/kb/documents/${id}`),
     enabled: !!id,
+    refetchInterval: (q) => (q.state.data && isBusyDoc(q.state.data) ? 2000 : false),
+    meta: { background: true },
   });
 }
 

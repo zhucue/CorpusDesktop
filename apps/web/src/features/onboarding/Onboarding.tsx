@@ -8,6 +8,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { KwicTable } from "../../components/results/Kwic";
 import { isActiveJob, useCorpora, useCorpus, useJob, useProjectJobs, useProjects } from "../../lib/data";
 import { fmt, fmtRelative } from "../../lib/format";
+import { queueLabel } from "../../lib/jobWait";
 import AssistantPanel from "../assistant/AssistantPanel";
 import { useAgentHealth } from "../assistant/useAgentChat";
 import { TOOL_COUNT } from "../../components/global/tools";
@@ -119,8 +120,8 @@ export default function Onboarding() {
   const projectJobs = useProjectJobs(projectId ?? undefined);
   const indexJob = useMemo(() => {
     if (!importJob.data) return null;
-    return (projectJobs.data?.items ?? []).find((j) => j.kind === "index" && j.created_at >= importJob.data!.created_at) ?? null;
-  }, [projectJobs.data, importJob.data]);
+    return (projectJobs.data?.items ?? []).find((j) => j.kind === "index" && j.corpus_id === corpusId && j.created_at >= importJob.data!.created_at) ?? null;
+  }, [projectJobs.data, importJob.data, corpusId]);
   useEffect(() => {
     if (importJob.data?.state === "succeeded") qc.invalidateQueries({ queryKey: ["jobs", projectId] });
   }, [importJob.data?.state]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -493,13 +494,17 @@ export default function Onboarding() {
 
 function StageRow({ label, job, done, onRetry }: { label: string; job: Job | null; done?: boolean; onRetry: (j: Job) => void }) {
   const total = job?.progress.total ?? null;
+  // no bar before the stage has started (no job yet, or queued): the place in the queue takes the row
+  const started = job ? job.state !== "queued" : !!done;
   return (
     <div className="stage-row">
       <span>{label}</span>
-      {job ? <Progress done={job.progress.done} total={total} state={job.state} /> : <Progress done={done ? 1 : 0} total={1} state={done ? "succeeded" : "queued"} />}
-      <span className="tnum">
+      {started && (job ? <Progress done={job.progress.done} total={total} state={job.state} /> : <Progress done={1} total={1} state="succeeded" />)}
+      <span className="tnum" style={started ? undefined : { gridColumn: "2 / -1" }}>
         {job
-          ? job.state === "failed"
+          ? job.state === "queued"
+            ? queueLabel(job)
+            : job.state === "failed"
             ? "失败"
             : total
               ? `${fmt(job.progress.done)} / ${fmt(total)}`

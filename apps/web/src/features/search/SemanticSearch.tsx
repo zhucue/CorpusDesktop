@@ -104,7 +104,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
       </section>
 
       {(result.data || result.error || result.isFetching) && (
-        <section className="results-row">
+        <section className="results-row insp-host">
           <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
             <div className="card-head kwic-head">
               <h2 className="sec-title">相似句</h2>

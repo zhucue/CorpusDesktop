@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, type Job } from "../api";
 import { quietJobs, useJob, useJobCreated } from "./data";
 import { JobDownloadLink, useJobDownload } from "./download";
+import { queueNoticeKey, useQueueNotice } from "./jobWait";
 
 /**
  * Export as a background job: toast "已开始导出", poll it, download the file when it finishes (with a 下载 link in
@@ -24,10 +25,13 @@ export function useExportJob(projectId: string) {
       quietJobs.add(j.id);
       setJobId(j.id);
       jobCreated(projectId);
-      message.info(`已开始导出 ${req.label}`);
+      message.info({ key: queueNoticeKey(j.id), content: `已开始导出 ${req.label}` });
     },
     onError: (e) => message.error(errorText(e)),
   });
+
+  // a queued export says where it stands (the button only spins)
+  useQueueNotice(jobId ? job.data : null, `导出 ${start.variables?.label ?? ""}`.trim());
 
   useEffect(() => {
     const j = job.data;

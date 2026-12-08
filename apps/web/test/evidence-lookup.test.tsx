@@ -63,7 +63,7 @@ describe("pins beyond the loaded basket pages", () => {
         </App>
       </QueryClientProvider>,
     );
-    const count = () => container.querySelector(".capsule .cnt")?.textContent;
+    const count = () => container.querySelector(".side-tool .cnt")?.textContent;
     await waitFor(() => expect(count()).toBe("3"), WAIT);
     // e3 is not loaded, yet its row shows 已钉 from the lookup
     await waitFor(() => expect(screen.getByTestId("row3").textContent).toBe("已钉"), WAIT);

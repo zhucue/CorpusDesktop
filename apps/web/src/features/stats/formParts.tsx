@@ -31,14 +31,21 @@ export function toScope(v: unknown): Scope | undefined {
   return undefined;
 }
 
+/**
+ * Parameter card: the fields in a grid (a range, query or multi-select field takes two columns, `.wide` marks other
+ * long ones), then one bottom row with the check options on the left and 计算 on the right.
+ */
 export function ParamsCard({
   children,
+  checks,
   onSubmit,
   running,
   blocked,
   form,
 }: {
   children: React.ReactNode;
+  /** checkbox options (排除标点和数字, 区分大小写 …) for the bottom row */
+  checks?: React.ReactNode;
   onSubmit: () => void;
   running: boolean;
   /** The range does not suit the method (译法 on a non-parallel corpus). */
@@ -48,12 +55,16 @@ export function ParamsCard({
   return (
     <Form form={form} className="card params" layout="vertical" onFinish={onSubmit} requiredMark={false}>
       <div className="params-fields">{children}</div>
-      <DemoGuard action="statsCompute">
-        <button className="btn p params-run" type="submit" disabled={running || blocked}>
-          {running ? <span className="spin" /> : <Icon name="play" size={14} />}
-          计算
-        </button>
-      </DemoGuard>
+      <div className="params-foot">
+        {checks}
+        <div className="grow" />
+        <DemoGuard action="statsCompute">
+          <button className="btn p params-run" type="submit" disabled={running || blocked}>
+            {running ? <span className="spin" /> : <Icon name="play" size={14} />}
+            计算
+          </button>
+        </DemoGuard>
+      </div>
     </Form>
   );
 }

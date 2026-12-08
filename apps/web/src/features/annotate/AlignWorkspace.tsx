@@ -292,7 +292,7 @@ export default function AlignWorkspace({
   };
 
   const editor = (
-    <section className="card" aria-label="双语对照">
+    <section className="card ed-card" aria-label="双语对照">
       <div className="card-head">
         <h2>{word ? "词对齐" : "句对齐"}</h2>
         {sIdx != null && (

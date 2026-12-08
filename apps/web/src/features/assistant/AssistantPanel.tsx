@@ -247,7 +247,7 @@ export default function AssistantPanel({
                   }
                 }}
               />
-              <div className="row">
+              <div className="row composer-bar">
                 <Popover
                   open={scopeOpen && !!onScopeChange}
                   onOpenChange={setScopeOpen}
@@ -277,7 +277,11 @@ export default function AssistantPanel({
                   </Popover>
                 )}
                 <div className="grow" />
-                {health.data?.model_id && <span className="small muted mono">{health.data.model_id}</span>}
+                {health.data?.model_id && (
+                  <span className="small muted mono model-id" title={health.data.model_id}>
+                    {health.data.model_id}
+                  </span>
+                )}
                 {chat.running ? (
                   <button className="send stop" type="button" aria-label="停止" onClick={() => void chat.stop()}>
                     <Icon name="stop" />

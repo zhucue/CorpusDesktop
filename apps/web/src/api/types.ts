@@ -245,6 +245,8 @@ export interface Job {
   progress: { done: number; total: number | null; message: string; unit?: string };
   /** Queued jobs: jobs of the same lane ahead of it (running or queued earlier). */
   queue_ahead?: number | null;
+  /** The corpus an import, index or other corpus-level job works on; null for the rest. */
+  corpus_id?: string | null;
   /** export: {rows, hits, filename}; stats: {stat_id} */
   result: { rows?: number; hits?: number; filename?: string; stat_id?: string; [k: string]: unknown } | null;
   error: { code: string; message: string } | null;

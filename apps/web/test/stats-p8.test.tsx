@@ -210,8 +210,16 @@ describe("stats page forms", () => {
   it("命中分解 posts query and by; 译法 is off for a non-parallel range", async () => {
     const posts = mockFetch((m, path) => (m === "POST" ? { id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
-    const tab = await screen.findByRole("tab", { name: /译法/ }, WAIT);
-    await waitFor(() => expect(tab.getAttribute("aria-disabled")).toBe("true"), WAIT);
+    // 译法 is not on the tab row for this range; under 更多方法 ▾ it is off
+    // (role queries are scoped to the tab row and the menu: a page-wide one costs seconds in jsdom)
+    fireEvent.click(await screen.findByText("更多方法", {}, WAIT));
+    const menu = await waitFor(() => {
+      const m = document.querySelector<HTMLElement>(".ant-dropdown-menu");
+      if (!m) throw new Error("更多方法 menu not open");
+      return m;
+    }, WAIT);
+    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: /译法/ }).getAttribute("aria-disabled")).toBe("true"), WAIT);
+    expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /译法/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /命中分解/ }));
     fireEvent.change(await screen.findByPlaceholderText("翻译/v", {}, WAIT), { target: { value: "翻译/v" } });
@@ -220,6 +228,21 @@ describe("stats page forms", () => {
     await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/breakdown")).toBe(true), WAIT);
     const body = posts.find((p) => p.path === "/api/stats/breakdown")!.body;
     expect(body).toMatchObject({ project_id: "p1", scope: { corpus_id: "c1" }, query: "翻译/v", by: "left1", top: 200, min_freq: 1 });
+  }, SLOW);
+
+  it("a queued statistic shows its place in the queue, then 计算中 once it runs", async () => {
+    let ahead: number | null = 2;
+    const job = () => ({ id: "j1", kind: "stats", state: ahead == null ? "running" : "queued", queue_ahead: ahead, progress: { done: 0, total: 0, message: "" }, result: null });
+    mockFetch((m, path) => (m === "POST" || path === "/api/jobs/j1" ? job() : defaults(path)));
+    renderAt("/p/p1/stats", <Stats />);
+    await screen.findByText("部分", { selector: "label" }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: /计算/ }));
+    expect(await screen.findByText("排队中 · 前面还有 2 个任务", {}, WAIT)).toBeTruthy();
+    ahead = 0;
+    expect(await screen.findByText("排队中 · 下一个执行", {}, WAIT)).toBeTruthy();
+    ahead = null;
+    expect(await screen.findByText("计算中", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByText(/排队中/)).toBeNull();
   }, SLOW);
 
   it("频次 sends parts; 关键词 sends direction and items", async () => {
@@ -259,7 +282,13 @@ describe("stats page forms", () => {
       return defaults(path);
     });
     renderAt("/p/p1/stats", <Stats />);
-    const tab = await screen.findByRole("tab", { name: /译法/ }, WAIT);
+    // a parallel range shows 译法 on the tab row (queries scoped as above)
+    const tabRow = await waitFor(() => {
+      const t = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]");
+      if (!t) throw new Error("no tab row");
+      return t;
+    }, WAIT);
+    const tab = await within(tabRow).findByRole("tab", { name: /译法/ }, WAIT);
     await waitFor(() => expect(tab.getAttribute("aria-disabled")).toBe("false"), WAIT);
     fireEvent.click(tab);
     fireEvent.change(await screen.findByPlaceholderText("翻译", {}, WAIT), { target: { value: "翻译" } });
@@ -274,7 +303,7 @@ describe("stats page forms", () => {
       top: 100,
       exclude_punct: true,
     });
-    const card = (await screen.findByRole("button", { name: "方法说明" }, { timeout: 15_000 })).closest(".card") as HTMLElement;
+    const card = (await screen.findByText("方法说明", { selector: "button" }, { timeout: 15_000 })).closest(".card") as HTMLElement;
     expect(jobDone).toBe(true);
     expect(within(card).getByText(/有对齐/)).toBeTruthy();
     expect(within(card).getByText(/无对齐/)).toBeTruthy();

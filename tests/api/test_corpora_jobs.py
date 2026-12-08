@@ -29,6 +29,7 @@ def test_import_index_ready(owner, project, corpus):
     assert r.status_code == 200, r.text
     job = r.json()
     assert job["kind"] == "import" and job["state"] == "queued"
+    assert job["corpus_id"] == corpus["id"]
     assert owner.get(f"/api/corpora/{corpus['id']}").json()["status"] == "importing"
 
     upload(

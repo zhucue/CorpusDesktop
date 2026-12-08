@@ -181,7 +181,7 @@ export function P10MethodForm({
         )}
         {method === "vocab_profile" && (
           <>
-            <Form.Item name="list_id" label="词表" rules={[{ required: true, message: "请选择词表" }, listExists]}>
+            <Form.Item name="list_id" label="词表" className="wide" rules={[{ required: true, message: "请选择词表" }, listExists]}>
               <Select style={{ width: 220 }} loading={lists.isFetching} options={(lists.data ?? []).map((l) => ({ value: l.id, label: vocabListLabel(l) }))} labelRender={listLabel} />
             </Form.Item>
             <Form.Item label=" ">
@@ -240,7 +240,7 @@ export function P10MethodForm({
               )}
             </Form.List>
             {groupField("by", "按字段")}
-            <Form.Item name="test" label="检验" initialValue="none">
+            <Form.Item name="test" label="检验" initialValue="none" className="wide">
               <Select
                 style={{ width: 200 }}
                 options={TESTS.map((t) => ({
@@ -279,7 +279,7 @@ export function P10MethodForm({
               <Select allowClear placeholder="全部" options={POS_OPTIONS} style={{ width: 136 }} />
             </Form.Item>
             {chinese && (
-              <Form.Item name="dep" label="依存层">
+              <Form.Item name="dep" label="依存层" className="wide">
                 <Select allowClear style={{ width: 180 }} placeholder="最新依存预标层" options={depLayers.map((l) => ({ value: l.id, label: l.name }))} />
               </Form.Item>
             )}

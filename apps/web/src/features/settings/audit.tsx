@@ -31,6 +31,7 @@ export const auditActionLabels: Record<string, string> = {
   "invite.create": "生成邀请链接",
   "invite.revoke": "作废邀请链接",
   "user.register": "通过邀请开通账号",
+  project_stat_profile: "更改统计口径",
 };
 
 const targetTypeLabels: Record<string, string> = {

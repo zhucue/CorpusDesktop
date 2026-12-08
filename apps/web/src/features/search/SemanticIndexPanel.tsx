@@ -5,6 +5,7 @@ import { api, errorText } from "../../api";
 import { ErrorAlert, Progress } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtRelative } from "../../lib/format";
+import { JobWait } from "../../lib/jobWait";
 import { estimateText, useBuildSemantic, useSemanticIndex, type SemanticIndex } from "./semantic";
 
 const STATUS: Record<SemanticIndex["status"], { label: string; cls: string }> = {
@@ -33,12 +34,14 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
   if (q.error) return <ErrorAlert error={q.error} />;
   const s = q.data;
   if (!s) return null;
-  const v = STATUS[s.status];
+  const job = s.job;
+  // a build waiting behind other jobs reads 排队中 (its place beside it) until it runs
+  const queued = s.status === "building" && job?.state === "queued";
+  const v = queued ? { label: "排队中", cls: "t-gray" } : STATUS[s.status];
   const langs = Object.entries(s.languages ?? {});
   const language = pick ?? s.language ?? ALL;
   const target = language ? (s.languages[language] ?? 0) : s.sentences;
   const tooLarge = target > s.max_sentences;
-  const job = s.job;
   const running = s.status === "building" && job;
   const langLabel = s.language ? `${s.language} · ` : "";
   return (
@@ -46,7 +49,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
       <div className="row wrap" style={{ gap: 8 }}>
         <span className="stat-label">语义索引</span>
         <span className={`tag ${v.cls}`}>
-          {s.status === "building" && <span className="dot pulse" />}
+          {s.status === "building" && !queued && <span className="dot pulse" />}
           {v.label}
         </span>
         {s.status === "ready" && (
@@ -58,7 +61,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
         {s.status === "stale" && <span className="small sub">{s.error ?? `文档有增删：索引 ${langLabel}${fmt(s.indexed ?? 0)} 句，需重建`}</span>}
         {running && (
           <span className="small sub tnum">
-            {job.state === "queued" ? `排队中${job.queue_ahead ? `，前面 ${job.queue_ahead} 个任务` : ""}` : `${fmt(job.progress.done)} / ${fmt(job.progress.total ?? target)} 句`}
+            <JobWait job={job} place>{`${fmt(job.progress.done)} / ${fmt(job.progress.total ?? target)} 句`}</JobWait>
           </span>
         )}
         <div className="grow" />

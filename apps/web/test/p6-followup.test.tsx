@@ -124,7 +124,7 @@ describe("job filter and permissions", () => {
     ]);
     expect(filterJobs(items, "mine", undefined)).toEqual([]);
     expect(filterJobs(items, "failed", "u1")).toHaveLength(2);
-    expect(filterJobs(items, "active", "u1").map((j) => j.id)).toEqual([
+    expect(filterJobs([...items, job({ id: "d4444444-x", state: "queued" })], "running", "u1").map((j) => j.id)).toEqual([
       OTHERS_RUNNING.id,
     ]);
   });

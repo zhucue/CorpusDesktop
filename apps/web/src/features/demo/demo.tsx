@@ -12,7 +12,7 @@ import "./demo.css";
 export type DemoAction =
   | "saveQuery"
   | "export"
-  | "sample"
+  | "analyze"
   | "evidence"
   | "upload"
   | "statsCompute"
@@ -25,7 +25,7 @@ export type DemoAction =
 export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   saveQuery: { title: "登录后可保存查询", body: "保存后可在命令面板里再次打开。" },
   export: { title: "登录后可导出", body: "导出检索、统计结果和证据。" },
-  sample: { title: "登录后可抽样编码", body: "从检索结果抽样并逐条编码。" },
+  analyze: { title: "登录后可分析检索结果", body: "分解命中、统计译法、抽样编码。" },
   evidence: { title: "登录后可使用证据篮", body: "钉住例句和统计数字，加入笔记或生成方法附录。" },
   upload: { title: "登录后可上传语料", body: "在自己的项目中上传 TXT、DOCX、PDF、CSV、TMX 等语料。" },
   statsCompute: { title: "登录后可重新计算", body: "修改参数并计算新的统计结果。" },

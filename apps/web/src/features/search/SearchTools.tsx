@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Dropdown, Form, Input, InputNumber, Modal, Select } from "antd";
+import { App, Dropdown, Form, Input, InputNumber, Modal, Select, type MenuProps } from "antd";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorText, type AlignedCondition, type BreakdownBy, type Job, type LabelSet, type ParseResult, type SearchRequest, type SearchScope } from "../../api";
-import { ErrorAlert, Tip } from "../../components/common";
-import { Icon } from "../../components/Icon";
+import { ErrorAlert, exportTip } from "../../components/common";
+import { Icon, type IconName } from "../../components/Icon";
+
+type MenuItem = NonNullable<MenuProps["items"]>[number];
 import { useJob, useJobCreated } from "../../lib/data";
+import { useQueueNotice } from "../../lib/jobWait";
 import { useDebounced } from "../../lib/useDebounced";
 import { useLabelSets } from "../annotate/data";
 import { fieldLabel } from "./fields";
@@ -37,6 +40,8 @@ export function AlignedInput({
   scope,
   error,
   onSubmit,
+  onFold,
+  autoFocus,
 }: {
   op: "+" | "-";
   query: string;
@@ -45,6 +50,9 @@ export function AlignedInput({
   scope: SearchScope | null;
   error: unknown;
   onSubmit: () => void;
+  /** folds the row back to its tag on the query card (only while it is empty) */
+  onFold?: () => void;
+  autoFocus?: boolean;
 }) {
   const q = useDebounced(query.trim(), 300);
   const parse = useQuery({
@@ -59,7 +67,14 @@ export function AlignedInput({
   return (
     <div className="col gap-4">
       <div className="row" style={{ gap: 8 }}>
-        <span className="small muted">译文条件</span>
+        {onFold ? (
+          <button className="fold-head" type="button" aria-expanded onClick={onFold}>
+            译文条件
+            <Icon name="up" size={12} />
+          </button>
+        ) : (
+          <span className="small muted">译文条件</span>
+        )}
         <Select
           size="small"
           value={op}
@@ -79,6 +94,7 @@ export function AlignedInput({
           placeholder="对齐句中的查询式，如 translate"
           status={bad || error ? "error" : undefined}
           aria-label="译文条件查询式"
+          autoFocus={autoFocus}
           allowClear
           style={{ maxWidth: 360 }}
         />
@@ -125,6 +141,8 @@ function useStatLaunch(projectId: string) {
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = start.isPending || (!!jobId && (state === undefined || state === "queued" || state === "running"));
+  // the 分析 button only spins: a queued statistic says where it stands
+  useQueueNotice(jobId ? job.data : null, start.variables?.method === "translations" ? "统计译法" : "分解");
   return { busy, run: (method: string, body: object) => start.mutate({ method, body }) };
 }
 
@@ -143,75 +161,104 @@ export const POSITION_OFF = "文档位置区间仅用于查看例句";
 /** The search runs on one document-position part (回到例句 of a 文档位置 distribution row). */
 export const hasPosition = (scope: SearchScope | null | undefined) => !!scope && "position" in scope && !!scope.position;
 
-export function BreakdownMenu({ projectId, req, fields }: { projectId: string; req: SearchRequest | null; fields: string[] }) {
+/** A menu entry; `title` (why it is off, or short help) shows on hover. */
+const entry = (key: string, text: string, icon: IconName, disabled: boolean, title?: string, extra: Partial<MenuItem> = {}): MenuItem =>
+  ({ key, label: <span title={title}>{text}</span>, icon: <Icon name={icon} size={14} />, disabled, ...extra }) as MenuItem;
+
+/**
+ * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 统计译法 (parallel
+ * ranges or with a translation condition) and 抽样编码. The statistics open on the stats page when done.
+ */
+export function AnalyzeMenu({
+  projectId,
+  req,
+  fields,
+  translations,
+  sample,
+  onSample,
+}: {
+  projectId: string;
+  req: SearchRequest | null;
+  fields: string[];
+  translations: boolean;
+  /** 抽样编码: off until the count is complete, and for a document-position part; the title says why or what it does */
+  sample: { disabled: boolean; title: string };
+  onSample: () => void;
+}) {
   const launch = useStatLaunch(projectId);
   const offTip = hasPosition(req?.scope) ? POSITION_OFF : req?.aligned ? ALIGNED_OFF : null;
-  const off = !req || launch.busy || !!offTip;
-  const items = [
-    ...BREAKDOWN.map(([k, label]) => ({ key: k, label })),
-    ...(fields.filter((f) => f !== "position").length
-      ? [
-          { type: "divider" as const },
-          ...fields.filter((f) => f !== "position").map((f) => ({ key: `meta:${f}`, label: `按${fieldLabel(f)}` })),
-        ]
-      : []),
+  const statOff = !req || launch.busy || !!offTip;
+  const meta = fields.filter((f) => f !== "position");
+  const items: MenuItem[] = [
+    entry("breakdown", "分解", "table", statOff, offTip ?? "命中频次分解，结果在统计页", {
+      children: [
+        ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
+        ...(meta.length ? [{ type: "divider" as const }, ...meta.map((f) => ({ key: `by:meta:${f}`, label: `按${fieldLabel(f)}` }))] : []),
+      ],
+    }),
+    ...(translations ? [entry("translations", "统计译法", "align", statOff, offTip ?? "对齐句中的译文词，结果在统计页")] : []),
+    entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
+  const pick = (key: string) => {
+    if (key === "sample") return onSample();
+    if (!req) return;
+    const base = { project_id: projectId, scope: req.scope, query: req.query, ...(req.layers ? { layers: req.layers } : {}) };
+    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2, exclude_punct: true });
+    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), top: 200, min_freq: 1 });
+  };
   return (
-    <Dropdown
-      trigger={["click"]}
-      disabled={off}
-      menu={{
-        items,
-        onClick: ({ key }) =>
-          req &&
-          launch.run("breakdown", {
-            project_id: projectId,
-            scope: req.scope,
-            query: req.query,
-            by: key,
-            top: 200,
-            min_freq: 1,
-            ...(req.layers ? { layers: req.layers } : {}),
-          }),
-      }}
-    >
-      <button className="btn s" type="button" disabled={off} title={offTip ?? "命中频次分解，结果在统计页"}>
-        {launch.busy ? <span className="spin" /> : <Icon name="table" size={14} />}
-        分解
+    <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items, onClick: ({ key }) => pick(key) }}>
+      <button className="btn s" type="button" aria-haspopup="menu">
+        {launch.busy ? <span className="spin" /> : <Icon name="sigma" size={14} />}
+        分析
         <Icon name="down" size={14} />
       </button>
     </Dropdown>
   );
 }
 
-export function TranslationsButton({ projectId, req }: { projectId: string; req: SearchRequest | null }) {
-  const launch = useStatLaunch(projectId);
-  const offTip = hasPosition(req?.scope) ? POSITION_OFF : req?.aligned ? ALIGNED_OFF : null;
+/** 导出 ▾ on the result bar: the hits (CSV / XLSX, also for a document-position part) and the tidy data of the query. */
+export function ExportMenu({
+  busy,
+  off,
+  tidyOff,
+  onHits,
+  onTidy,
+}: {
+  busy: boolean;
+  /** no search yet */
+  off: boolean;
+  /** why the tidy export is off, else null */
+  tidyOff: string | null;
+  onHits: (format: "csv" | "xlsx") => void;
+  onTidy: (format: "csv" | "xlsx") => void;
+}) {
+  const items: MenuItem[] = [
+    entry("hits:csv", "命中 CSV", "download", false, exportTip("导出 CSV")),
+    entry("hits:xlsx", "命中 XLSX", "download", false, exportTip("导出 XLSX")),
+    { type: "divider" },
+    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? undefined),
+    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? undefined),
+  ];
   return (
-    <Tip title={offTip ?? "对齐句中的译文词，结果在统计页"}>
-      <button
-        className="btn s"
-        type="button"
-        disabled={!req || launch.busy || !!offTip}
-        onClick={() =>
-          req &&
-          launch.run("translations", {
-            project_id: projectId,
-            scope: req.scope,
-            query: req.query,
-            unit: "word",
-            measure: "dice",
-            top: 100,
-            min_freq: 2,
-            exclude_punct: true,
-            ...(req.layers ? { layers: req.layers } : {}),
-          })
-        }
-      >
-        {launch.busy ? <span className="spin" /> : <Icon name="align" size={14} />}
-        统计译法
+    <Dropdown
+      trigger={["click"]}
+      placement="bottomRight"
+      disabled={off || busy}
+      menu={{
+        items,
+        onClick: ({ key }) => {
+          const [what, format] = key.split(":") as ["hits" | "tidy", "csv" | "xlsx"];
+          (what === "hits" ? onHits : onTidy)(format);
+        },
+      }}
+    >
+      <button className="btn s" type="button" aria-haspopup="menu" disabled={off || busy}>
+        {busy ? <span className="spin" /> : <Icon name="download" size={14} />}
+        导出
+        <Icon name="down" size={14} />
       </button>
-    </Tip>
+    </Dropdown>
   );
 }
 

@@ -8,8 +8,9 @@ import { Markdown } from "../../components/common/Markdown";
 import { searchHref } from "../../components/global/CommandPalette";
 import { useEvidence } from "../../components/global/evidence";
 import { Icon, type IconName } from "../../components/Icon";
-import { useJobCreated } from "../../lib/data";
+import { useJob, useJobCreated } from "../../lib/data";
 import { fmtShortTime } from "../../lib/format";
+import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useAutosave, type SaveState } from "./autosave";
 import { createNote, knowledgeHref, locatorText, useKbDocument } from "./data";
@@ -139,21 +140,29 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
       message.error(errorText(e));
     }
   }
+  const [exportId, setExportId] = useState<string | null>(null);
+  const exported = useJob(exportId);
   const exportJob = useMutation({
     mutationFn: async (format: "docx" | "md") => {
       await auto.flush();
       return api.post<Job>(`/kb/documents/${note.id}/export`, { format });
     },
-    onSuccess: () => {
+    onSuccess: (j) => {
+      setExportId(j.id);
       jobCreated(note.project_id);
-      message.success(
-        <span>
-          已创建导出任务，<Link to={`/p/${note.project_id}/jobs`}>查看任务</Link>
-        </span>,
-      );
+      message.success({
+        key: queueNoticeKey(j.id),
+        content: (
+          <span>
+            已创建导出任务，<Link to={`/p/${note.project_id}/jobs`}>查看任务</Link>
+          </span>
+        ),
+      });
     },
     onError: (e) => message.error(errorText(e)),
   });
+  // a queued export says where it stands; the task tray takes it from there
+  useQueueNotice(exportId ? exported.data : null, `导出 ${(exportJob.variables ?? "").toUpperCase()}`.trim());
   const del = useMutation({
     mutationFn: () => api.del(`/kb/documents/${note.id}`),
     onSuccess: () => {

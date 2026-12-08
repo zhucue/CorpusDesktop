@@ -1,4 +1,14 @@
-.query-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.query-card { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+/* chip row: 词性 ▾, five syntax chips, 更多语法 ▾, the folded option tags, 简繁通查 and the parse line */
+.q-tools { gap: 6px; }
+.q-tools .chip { padding: 0 8px; }
+.q-tools .chip .ic { width: 12px; height: 12px; margin-right: -2px; color: var(--text-3); }
+.q-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--line); flex-shrink: 0; }
+.fold-tag { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); }
+.fold-tag:hover { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.fold-head { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
+.fold-head:hover { background: var(--fill-hover); color: var(--text-2); }
+.syntax-list { display: flex; flex-wrap: wrap; gap: 6px; max-width: 248px; }
 .parse { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; min-height: 26px; }
 .parse .ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .parse .bad { color: var(--error); display: inline-flex; align-items: center; gap: 4px; }
@@ -7,7 +17,14 @@
 .count-card { display: flex; align-items: flex-end; gap: 12px; }
 .count-card > div:first-child { flex: 1; }
 .dist { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
-.kwic-head { flex-wrap: wrap; }
+/* result bar: one row on laptops (语境长度, 排序, 结果内筛选, 词性, then 分析 ▾ and 导出 ▾). When the card is narrower
+   than its controls (1024 with the nav open, the assistant drawer) it wraps, and the menus keep to the right. */
+.kwic-head { flex-wrap: wrap; gap: 8px; }
+.kwic-head > * { flex-shrink: 0; }
+.kwic-head > .grow { flex-shrink: 1; }
+.kwic-head > .grow + :not(.sort-note), .kwic-head > .sort-note + * { margin-left: auto; }
+/* the sort note only takes the room left, truncated, so it never pushes the bar to a second row */
+.kwic-head .sort-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .pager { display: flex; gap: 4px; }
 .pager button { min-width: 30px; height: 30px; border-radius: 6px; border: 1px solid transparent; background: none; cursor: pointer; font-family: var(--mono); font-size: 12px; color: var(--text-2); transition: background var(--t-fast), color var(--t-fast); display: inline-grid; place-items: center; }
 .pager button:hover:not([disabled]) { background: var(--fill-hover); }
@@ -26,7 +43,6 @@
 .hist-item .meta { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-item .num { font-size: 12px; color: var(--text-2); text-align: right; }
 .hist-item .q { justify-self: start; }
-.results-row { display: flex; gap: 20px; align-items: flex-start; }
 .layer-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
 .attr-tag b { font-weight: 600; }
 .kwic .row-acts { white-space: nowrap; }
@@ -44,5 +60,3 @@
 .kwic-scroll { overflow-x: auto; }
 .kwic-scroll .kwic { min-width: 680px; }
 
-/* The dock (任务 / 证据篮 pills, fixed bottom right) must not cover the inspector's last fields (QA Q34). */
-.results-row .inspector.ctx { max-height: calc(100vh - 160px); }

@@ -44,7 +44,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .app.side-collapsed { --side-w: 60px; }
 .side {
   width: var(--side-w); flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--line); overflow: hidden auto;
-  padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: var(--banner-h); height: calc(100vh - var(--banner-h)); z-index: 26;
+  padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: var(--banner-h); height: calc(100vh - var(--banner-h)); z-index: 45;
   transition: width 220ms var(--ease-out), padding 220ms var(--ease-out);
 }
 .side-head { display: flex; align-items: flex-start; gap: 4px; }
@@ -118,46 +118,53 @@ h1, h2, h3, h4, p { margin: 0; }
 .cmdk-trigger .grow { text-align: left; }
 .theme-btn .ic { transition: transform 400ms var(--ease-spring); }
 .theme-btn.spin-once .ic { transform: rotate(180deg); }
-/* the pager stays clear of the capsules */
-@media (max-width: 1439px) {
-  .content { padding-bottom: 80px; }
-}
-.has-asst .content { padding-bottom: 80px; }
 
-/* breadcrumbs */
-/* the crumbs keep the project monogram and part of a name; below that the bar compacts instead */
-.crumbs { display: flex; align-items: center; gap: 2px; min-width: 96px; }
-.crumbs:has(> .row + .row) { min-width: 132px; }
-.crumb { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast); max-width: 220px; min-width: 0; }
-.crumb > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* breadcrumbs: every segment opens its switch menu (chevron). They keep their full names (up to the max width)
+   and do not shrink before fit-5, so the bar compacts other controls first instead of cutting a name to a fragment. */
+.crumbs { display: flex; align-items: center; gap: 2px; flex-shrink: 0; min-width: 0; }
+.crumb { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast); max-width: 220px; min-width: 0; }
+.crumb-lbl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.crumb-chev { width: 12px; height: 12px; margin-left: -2px; color: var(--text-4); flex-shrink: 0; transition: transform var(--t-base) var(--ease-out), color var(--t-fast); }
 .crumb:hover { background: var(--fill-hover); color: var(--text); }
+.crumb:hover .crumb-chev { color: var(--text-2); }
+.crumb.ant-dropdown-open { background: var(--fill-hover); color: var(--text); }
+.crumb.ant-dropdown-open .crumb-chev { color: var(--text-2); transform: rotate(180deg); }
 .crumbs .crumb.last { color: var(--text); font-weight: 600; }
-.crumb.placeholder { color: var(--text-3); }
+.crumb.placeholder { color: var(--text-3); font-weight: 400 !important; }
 .crumbs .sep { width: 14px; height: 14px; color: var(--text-4); flex-shrink: 0; }
-@media (max-width: 1359px) {
-  .crumb { max-width: 160px; }
-}
+/* long crumb menus: a name filter above the list */
+.crumb-pop { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); padding: 8px 4px 4px; min-width: 220px; }
+.crumb-pop > .ant-input-affix-wrapper { margin: 0 4px 4px; width: calc(100% - 8px); }
+.crumb-pop .ant-dropdown-menu { box-shadow: none; padding: 0; }
+.crumb-none { padding: 8px 12px; color: var(--text-3); font-size: 13px; }
 /* topbar steps by its measured width (AppShell useBarFit); the open drawer starts at fit-2 */
 .topbar.fit-1 .cmdk-trigger .grow, .topbar.fit-1 .cmdk-trigger kbd { display: none; }
 .topbar.fit-1 .cmdk-trigger { min-width: 0; padding: 0 8px; }
 .topbar.fit-2 { gap: 12px; padding: 0 20px; }
 .topbar.fit-2 .tb-actions > .ant-select { max-width: 140px; }
-.topbar.fit-2 .crumbs > .row:first-child .crumb > span:last-child { display: none; }
-.topbar.fit-2 .crumbs > .row:has(.crumb.last.placeholder) { display: none; }
-.topbar.fit-2 .crumbs:not(:has(> .row + .row)) { min-width: 36px; }
 .topbar.fit-3 { gap: 10px; padding: 0 16px; }
 .topbar.fit-3 .tb-actions .btn .lbl { display: none; }
-.topbar.fit-3 .crumbs { min-width: 36px; overflow: hidden; padding: 2px; margin: -2px; }
 .topbar.fit-4 { gap: 8px; padding: 0 12px; }
-.topbar.fit-4 .crumbs { display: none; }
+.topbar.fit-4 .c-project .crumb-lbl, .topbar.fit-4 .c-project .crumb-chev { display: none; }
+.topbar.fit-4 .c-sub .crumb.placeholder .crumb-lbl { display: none; }
 .topbar.fit-4 > .tip-host > .btn .lbl, .topbar.fit-4 > .btn .lbl { display: none; }
 .topbar.fit-4 .tb-actions { gap: 6px; }
 .topbar.fit-4 .tb-actions > .ant-select { max-width: 104px; }
 .topbar.fit-4 .seg-mini button { padding: 0 6px; }
 .topbar.fit-4 .tb-actions .ant-segmented-item-label { padding: 0 6px; }
-/* page buttons whose label is bare text show only their icon too (the text stays as the accessible name) */
+/* page buttons whose label is bare text show only their icon too (the text stays as the accessible name); the
+   crumbs may now shrink, each to a readable minimum, with the full name on hover */
 .topbar.fit-5 .tb-actions .btn:has(> .ic) { font-size: 0; gap: 0; }
-.topbar.fit-6 > h1 { display: none; }
+.topbar.fit-5 .crumbs { flex-shrink: 1; }
+.topbar.fit-5 .crumb-seg { flex-shrink: 1; }
+.topbar.fit-5 .c-corpus .crumb { min-width: 104px; }
+.topbar.fit-5 .c-sub .crumb { min-width: 76px; }
+/* fit-6: one compact scope button is left: the corpus (shortened) and the subcorpus chevron */
+.topbar.fit-6 .c-project, .topbar.fit-6 .c-corpus > .sep { display: none; }
+.topbar.fit-6 .c-corpus .crumb { min-width: 64px; max-width: 120px; }
+.topbar.fit-6 .c-sub .crumb { min-width: 0; }
+.topbar.fit-6 .c-sub .crumb-lbl { display: none; }
+.topbar.fit-7 > h1 { display: none; }
 
 .monogram { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
 .monogram.lg { width: 28px; height: 28px; border-radius: 8px; font-size: 13px; }
@@ -347,12 +354,18 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .insp-body + .insp-body { border-top: 1px solid var(--line-soft); }
 .insp-foot { display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-soft); }
 .has-asst .inspector { display: none; }
-/* below 1440 the inspector overlays the page; its close button and Esc (AppShell) dismiss it */
-@media (max-width: 1439px) {
-  .inspector { position: fixed; right: 16px; top: calc(72px + var(--banner-h)); z-index: 40; box-shadow: var(--shadow-dialog); max-height: calc(100vh - 92px - var(--banner-h)); }
-  /* As an overlay the empty context inspector would cover the query card; it appears once a row is chosen. */
-  .inspector.no-hit { display: none; }
+/* The inspector slides in from the right over the results area only (search results, the jobs table): both share
+   one grid cell, and it sticks below the topbar while the results scroll. It never covers the query card or the
+   cards above the results, and the results keep their full width. Close button and Esc (AppShell) dismiss it. */
+.insp-host { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.insp-host > * { grid-area: 1 / 1; }
+.insp-host > .inspector {
+  justify-self: end; z-index: 6; margin-right: -1px; top: calc(72px + var(--banner-h)); max-height: calc(100vh - 88px - var(--banner-h));
+  box-shadow: var(--shadow-dialog); animation: insp-in 280ms var(--ease-out) both;
 }
+/* the empty context inspector would only cover results; it appears once a row is chosen */
+.insp-host > .inspector.no-hit { display: none; }
+@keyframes insp-in { from { opacity: 0; transform: translateX(24px); } }
 
 /* query chip (syntax colouring) */
 .q { display: inline-block; font-family: var(--mono); font-size: 12.5px; line-height: 1.7; padding: 1px 8px; border-radius: 6px; background: var(--fill); color: var(--text); white-space: pre-wrap; word-break: break-all; }
@@ -532,31 +545,34 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .pin-btn .ic { width: 14px; height: 14px; }
 .fly { position: fixed; z-index: 400; max-width: 180px; padding: 4px 10px; border-radius: 999px; background: var(--accent-solid); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: var(--shadow-pop); left: 0; top: 0; }
 
-/* dock: task tray + evidence basket */
-.dock { position: fixed; right: 24px; bottom: 20px; z-index: 90; display: flex; align-items: flex-end; gap: 10px; transition: right 380ms var(--ease-out); }
-.has-asst .dock { right: 444px; }
-@media (max-width: 1359px) {
-  .has-asst .dock { right: 380px; }
-}
-.dock-item { position: relative; }
-.capsule { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font: inherit; font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; transition: transform var(--t-base) var(--ease-out), box-shadow var(--t-base); animation: rise 400ms var(--ease-out) both; }
-.capsule:hover { transform: translateY(-2px); box-shadow: var(--shadow-dialog); }
-.capsule .cnt { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent-solid); color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 600; }
-.capsule .cnt.bump { animation: bump 460ms var(--ease-spring); }
+/* 任务 and 证据篮 at the foot of the sidebar, above 设置: nav-style rows with a count badge (the tray shows a progress
+   ring while jobs run); on the 60 px rail icons with a corner badge and the label in a tip. Panels open beside the
+   sidebar at its foot. */
+.side-tools { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--line-soft); }
+.side-tool { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 12px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast); }
+.side-tool:hover, .side-tool.on { background: var(--fill-hover); color: var(--text); }
+.side-tool > .ic { color: var(--text-3); transition: color var(--t-fast); }
+.side-tool:hover > .ic, .side-tool.on > .ic { color: var(--text-2); }
+.side-tool .nav-txt { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.side-tool .cnt { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent-solid); color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 600; }
+.side-tool .cnt.bump { animation: bump 460ms var(--ease-spring); }
+.side-tool .ring { width: 18px; height: 18px; flex-shrink: 0; }
+.app.side-collapsed .side-tools { width: 40px; }
+.app.side-collapsed .side-tool { justify-content: center; padding: 0; gap: 0; }
+.app.side-collapsed .side-tool .cnt { position: absolute; top: 0; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; border-radius: 8px; box-shadow: 0 0 0 2px var(--surface); }
 @keyframes bump { 35% { transform: scale(1.45); } }
 .ring { width: 22px; height: 22px; display: block; }
 .ring circle { fill: none; stroke-width: 3; }
 .ring .bg { stroke: var(--fill); }
 .ring .fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 500ms var(--ease-out); }
 .ring.err .fg { stroke: var(--error-solid); }
-/* main-narrow: 40 px capsules — the basket keeps its icon and count badge, the tray its ring (tasks icon when idle) */
-.capsule .cap-ic { display: none; }
-.main-narrow .capsule { width: 40px; padding: 0; gap: 0; justify-content: center; position: relative; }
-.main-narrow .capsule .cap-lbl { display: none; }
-.main-narrow .capsule .cap-ic { display: inline-block; }
-.main-narrow .capsule .cnt { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; }
-.dock-panel { position: absolute; right: 0; bottom: 52px; width: 340px; display: flex; flex-direction: column; max-height: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog); transform-origin: bottom right; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden; pointer-events: none; transition: opacity 200ms, transform 280ms var(--ease-spring), visibility 0s linear 280ms; }
-.dock-panel.open { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity 200ms, transform 280ms var(--ease-spring); }
+.ring.indet { animation: spin 1.2s linear infinite; }
+.side-panel {
+  position: fixed; left: calc(var(--side-w) + 8px); bottom: 16px; z-index: 46; width: 340px; display: flex; flex-direction: column; max-height: min(440px, calc(100vh - 32px - var(--banner-h)));
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog); transform-origin: bottom left;
+  opacity: 0; transform: translateX(-8px) scale(.96); visibility: hidden; pointer-events: none; transition: opacity 200ms, transform 280ms var(--ease-spring), visibility 0s linear 280ms;
+}
+.side-panel.open { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity 200ms, transform 280ms var(--ease-spring); }
 .dp-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line-soft); border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; }
 .dp-head b { font-weight: 600; font-size: 13px; }
 .dp-body { flex: 1; overflow: auto; padding: 6px 8px; }
@@ -620,13 +636,13 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 /* Fixed and sticky parts of page styles start below the demo bar and beside the rail. */
 .app .hist { top: calc(56px + var(--banner-h)); left: var(--side-w); }
 .app .asst-page { height: calc(100vh - var(--banner-h)); }
-.app .ws-left { top: calc(72px + var(--banner-h)); height: calc(100vh - 88px - var(--banner-h)); }
 .app .chart-card { top: calc(76px + var(--banner-h)); }
-.app .results-row .inspector.ctx { max-height: calc(100vh - 160px - var(--banner-h)); }
 
 /* Ant Design touch-ups */
 .ant-message-notice-content { background: var(--toast-bg) !important; color: var(--toast-text) !important; border-radius: var(--radius-md) !important; box-shadow: var(--shadow-pop) !important; }
 .ant-message-notice-content a { color: #84CAFF; }
+/* a queued job's notice (lib/jobWait useQueueNotice): hourglass, then "导出 CSV · 排队中 · 前面还有 2 个任务" */
+.ant-message-custom-content > .queue-ic { margin-right: 8px; vertical-align: -2px; opacity: .8; }
 .ant-table-wrapper .num-col { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 /* a word unit beside a number (47,533 句对) keeps the interface font */
 .ant-table-wrapper .num-col .unit { font-family: var(--font); font-size: 12px; color: var(--text-3); }

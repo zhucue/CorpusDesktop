@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, codeBeside, errorText, type Job, type Page, type User } from "../../api";
 import { Empty, ErrorAlert, JobStateTag, Progress, RelTime, Sparkline, Tip } from "../../components/common";
-import { hasDownload, jobDuration, jobKindLabels, progressText, queueText } from "../../components/global/TaskTray";
+import { hasDownload, jobDuration, jobKindLabels, progressText } from "../../components/global/TaskTray";
+import { queueText } from "../../lib/jobWait";
 import { Icon, type IconName } from "../../components/Icon";
 import { jobKindIcon, jobStateIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
@@ -15,11 +16,12 @@ import { fmt, fmtDuration, fmtTime } from "../../lib/format";
 import "./jobs.css";
 
 const PAGE_SIZE = 50;
-export type JobFilter = "all" | "active" | "failed" | "mine";
+export type JobFilter = "all" | "running" | "failed" | "mine";
 type Act = "cancel" | "retry";
 
 export function filterJobs(items: Job[], filter: JobFilter, meId: string | undefined): Job[] {
-  if (filter === "active") return items.filter(isActiveJob);
+  // 运行中 lists running jobs only, as its summary count does; queued ones have their own count
+  if (filter === "running") return items.filter((j) => j.state === "running");
   if (filter === "failed") return items.filter((j) => j.state === "failed");
   if (filter === "mine") return items.filter((j) => !!meId && j.owner_id === meId);
   return items;
@@ -265,7 +267,7 @@ export default function Jobs() {
               onChange={setFilter}
               options={[
                 { value: "all", label: "全部" },
-                { value: "active", label: "运行中" },
+                { value: "running", label: "运行中" },
                 { value: "failed", label: "失败" },
                 { value: "mine", label: "我发起的" },
               ]}
@@ -287,8 +289,9 @@ export default function Jobs() {
             </div>
           ))}
         </section>
-        <div className="row" style={{ alignItems: "flex-start", gap: 20 }}>
-          <section className="card grow" style={{ minWidth: 0 }}>
+        {/* the detail inspector slides in over the table only (app.css .insp-host) */}
+        <div className="insp-host">
+          <section className="card" style={{ minWidth: 0 }}>
             <ErrorAlert error={jobs.error} style={{ margin: 16 }} />
             <Table<Job>
               className="jobs"

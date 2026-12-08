@@ -1,5 +1,5 @@
 import { useIsFetching, useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { Dropdown, Spin, Tooltip, type MenuProps } from "antd";
+import { Dropdown, Input, Spin, Tooltip, type InputRef, type MenuProps } from "antd";
 import { LogIn, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -31,8 +31,6 @@ const NAV: [string, string, IconName][] = [
   ["assistant", "助手", pageIcon.assistant],
   ["jobs", "任务", pageIcon.jobs],
 ];
-const EVIDENCE_PAGES = ["search", "stats", "assistant", "annotate", "knowledge", "settings"];
-
 export function usePageId(): string {
   return useLocation().pathname.split("/")[3] ?? "corpora";
 }
@@ -80,7 +78,7 @@ function useSideCollapse(drawer: boolean, vw: number): { collapsed: boolean; tog
   return { collapsed, toggle };
 }
 
-/** Main column width, measured: below 760 the capsules and count cards go compact (§3.2 `main-narrow`). */
+/** Main column width, measured: below 760 the count cards go compact (§3.2 `main-narrow`). */
 function useMeasureNarrow(ref: React.RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -95,13 +93,16 @@ function useMeasureNarrow(ref: React.RefObject<HTMLElement | null>): boolean {
 
 /**
  * Topbar compaction by the width the bar actually has (side, drawer and page actions all change it), not by the
- * viewport. Cumulative steps, styled as `fit-1` … `fit-6` on the bar:
- * 1 palette trigger as an icon · 2 has-asst rule: tools into 更多, tighter spacing, scope select ≤ 140 · 3 page-action
- * labels hidden · 4 crumbs hidden, 助手 as an icon, tighter page controls · 5 every page button as an icon · 6 page
- * title hidden. The open drawer sets step 2 as the floor (§3.2). The bar steps up while it overflows and back down once
- * the width it needed is there again.
+ * viewport. Cumulative steps, styled as `fit-1` … `fit-7` on the bar:
+ * 1 palette trigger as an icon · 2 has-asst rule: tools into 更多, tighter spacing (with the drawer open the project
+ * crumb also keeps only its monogram) · 3 page-action labels hidden · 4 project crumb as its monogram, the 不限子库
+ * placeholder as its chevron, 助手 as an icon, tighter page controls · 5 every page button as an icon, crumbs may shrink
+ * to a readable minimum · 6 one compact scope button: no project crumb, the corpus shortened, the subcorpus as its
+ * chevron · 7 page title hidden. The crumbs keep their full names (each up to its max width) through
+ * step 3, so the bar runs out of room and steps up before a name is cut to a few characters. The open drawer sets
+ * step 2 as the floor (§3.2). The bar steps up while it overflows and back down once the width it needed is there.
  */
-const BAR_STEPS = 6;
+const BAR_STEPS = 7;
 const STEP_CLASS = Array.from({ length: BAR_STEPS + 1 }, (_, n) => Array.from({ length: n }, (_, i) => ` fit-${i + 1}`).join(""));
 function useBarFit(floor: number) {
   const ref = useRef<HTMLElement>(null);
@@ -165,7 +166,7 @@ function NavList({ items, projectId, collapsed }: { items: [string, string, Icon
 
 const ROLE_LABEL = { owner: "负责人", editor: "编辑者", annotator: "标注者", viewer: "查看者" } as const;
 
-function SideNav({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+function SideNav({ collapsed, onToggle, tools }: { collapsed: boolean; onToggle: () => void; tools: React.ReactNode }) {
   const projectId = useProjectId();
   const project = useProject();
   const me = useMe();
@@ -219,6 +220,7 @@ function SideNav({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       </RailTip>
       <NavList items={NAV} projectId={projectId} collapsed={collapsed} />
       <div className="side-spacer" />
+      {tools}
       {!demo && <NavList items={[["settings", "设置", pageIcon.settings]]} projectId={projectId} collapsed={collapsed} />}
       {demo ? (
         <div className="me">
@@ -278,7 +280,7 @@ const ANY_SUB = "__any__";
 
 /** Menu entries of one breadcrumb segment: projects, the project's corpora, or the subcorpora of the corpus in scope. */
 function useCrumbMenu(group: CrumbGroup): { items: MenuProps["items"]; selected: string[]; pick: (key: string) => void } {
-  const { projectId, scopeInfo, setScope } = useShell();
+  const { projectId, scopeInfo, pickScope: setScope } = useShell();
   const projects = useProjects();
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
@@ -323,13 +325,32 @@ function useCrumbMenu(group: CrumbGroup): { items: MenuProps["items"]; selected:
   };
 }
 
+const CRUMB_CLASS: Record<CrumbGroup, string> = { 项目: "c-project", 语料库: "c-corpus", 子库: "c-sub" };
+
+/** Menus longer than this get a name filter at the top. */
+const CRUMB_FILTER_AT = 8;
+
 function Crumb({ group, label, last, placeholder, mono }: { group: CrumbGroup; label: string; last: boolean; placeholder?: boolean; mono?: boolean }) {
   const menu = useCrumbMenu(group);
   const demo = useIsDemo();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const filterRef = useRef<InputRef>(null);
+  const all = menu.items ?? [];
+  const long = all.filter((i) => i && "label" in i).length > CRUMB_FILTER_AT;
+  const needle = q.trim().toLowerCase();
+  const items = needle ? all.filter((i) => i && "label" in i && String(i.label).toLowerCase().includes(needle)) : all;
+  const show = (o: boolean) => {
+    setOpen(o);
+    if (!o) setQ("");
+    else if (long) setTimeout(() => filterRef.current?.focus(), 0);
+  };
+  // the full name on hover once the bar has to shorten it
   const button = (
-    <button type="button" className={`crumb ${last ? "last" : ""} ${placeholder ? "placeholder" : ""}`} aria-haspopup="menu" aria-label={`切换${group}：${label}`}>
+    <button type="button" className={`crumb ${last ? "last" : ""} ${placeholder ? "placeholder" : ""}`} aria-haspopup="menu" aria-label={`切换${group}：${label}`} title={label}>
       {mono && <Monogram name={label || "项目"} />}
-      <span>{label}</span>
+      <span className="crumb-lbl">{label}</span>
+      <Icon name="down" size={12} className="crumb-chev" />
     </button>
   );
   // The demo visitor has one project: switching is gated like the sidebar's project button.
@@ -337,7 +358,28 @@ function Crumb({ group, label, last, placeholder, mono }: { group: CrumbGroup; l
   return (
     <Dropdown
       trigger={["click"]}
-      menu={{ items: menu.items, selectable: true, selectedKeys: menu.selected, onClick: ({ key }) => menu.pick(key), style: { maxHeight: 360, overflowY: "auto" } }}
+      open={open}
+      onOpenChange={show}
+      menu={{
+        items,
+        selectable: true,
+        selectedKeys: menu.selected,
+        onClick: ({ key }) => {
+          show(false);
+          menu.pick(key);
+        },
+        style: { maxHeight: 360, overflowY: "auto" },
+      }}
+      popupRender={
+        long
+          ? (node) => (
+              <div className="crumb-pop">
+                <Input ref={filterRef} size="small" allowClear placeholder={`筛选${group}`} aria-label={`筛选${group}`} value={q} onChange={(e) => setQ(e.target.value)} />
+                {items.length ? node : <div className="crumb-none">无匹配</div>}
+              </div>
+            )
+          : undefined
+      }
     >
       {button}
     </Dropdown>
@@ -358,7 +400,7 @@ export function ScopeCrumbs({ depth = 3 }: { depth?: 1 | 3 }) {
   return (
     <nav className="crumbs" aria-label="范围">
       {segs.map((s, i) => (
-        <span key={s.group} className="row" style={{ gap: 2, minWidth: 0 }}>
+        <span key={s.group} className={`row crumb-seg ${CRUMB_CLASS[s.group]}`} style={{ gap: 2, minWidth: 0 }}>
           {i > 0 && <Icon name="right" className="sep" />}
           <Crumb group={s.group} label={s.label} last={i === segs.length - 1} placeholder={s.placeholder} mono={s.mono} />
         </span>
@@ -492,11 +534,11 @@ function MoreMenu({ demo }: { demo: boolean }) {
 }
 
 /**
- * Below 1440 the inspector is an overlay (app.css); Esc closes it through its own close button, unless the key
- * belongs to a dialog, menu or dropdown.
+ * The inspector is a drawer over the results area (app.css); Esc closes it through its own close button, unless the
+ * key belongs to a dialog, menu or dropdown.
  */
-function closeOverlayInspector(e: KeyboardEvent) {
-  if (e.defaultPrevented || window.innerWidth >= 1440) return;
+function closeInspector(e: KeyboardEvent) {
+  if (e.defaultPrevented) return;
   if (e.target instanceof Element && e.target.closest(".ant-modal-root, .ant-drawer, .ant-dropdown, .ant-popover, .ant-select")) return;
   const close = document.querySelector<HTMLButtonElement>(".main .inspector .card-head button[aria-label^='关闭']");
   if (close && close.offsetParent !== null) close.click();
@@ -520,7 +562,8 @@ function ShellFrame() {
   useEffect(() => {
     if (!panel) return;
     const close = (e: MouseEvent) => {
-      if (!(e.target instanceof HTMLElement) || !e.target.closest(".dock")) setPanel(null);
+      // Element, not HTMLElement: a press on the button's SVG icon is inside too (then the button's click toggles it)
+      if (!(e.target instanceof Element) || !e.target.closest(".side-tools")) setPanel(null);
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
@@ -530,7 +573,7 @@ function ShellFrame() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setPanel(null);
-        closeOverlayInspector(e);
+        closeInspector(e);
       }
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "/") {
@@ -549,11 +592,18 @@ function ShellFrame() {
   }, []);
 
   const cls = ["app", drawer && "has-asst", side.collapsed && "side-collapsed", narrow && "main-narrow", demo && "demo"].filter(Boolean).join(" ");
+  // 任务 and 证据篮 at the foot of the sidebar; their panels open beside it (app.css .side-panel)
+  const tools = (
+    <div className="side-tools" role="group" aria-label="任务与证据篮">
+      <TaskTray projectId={projectId} rail={side.collapsed} open={panel === "tray"} onToggle={() => setPanel(panel === "tray" ? null : "tray")} />
+      <EvidenceBasket projectId={projectId} rail={side.collapsed} open={panel === "ev"} onToggle={() => setPanel(panel === "ev" ? null : "ev")} />
+    </div>
+  );
   return (
     <MainNarrowContext.Provider value={narrow}>
       {demo && <DemoBanner />}
       <div className={cls}>
-        <SideNav collapsed={side.collapsed} onToggle={side.toggle} />
+        <SideNav collapsed={side.collapsed} onToggle={side.toggle} tools={tools} />
         <main className="main" ref={mainRef}>
           <ErrorBoundary key={pageKey(loc.pathname)} resetKey={loc.pathname}>
             <Suspense fallback={<Spin style={{ margin: 80 }} />}>
@@ -566,12 +616,6 @@ function ShellFrame() {
             <AssistantDrawer onClose={() => shell.setAssistantOpen(false)} />
           </Suspense>
         )}
-        <div className="dock">
-          <TaskTray projectId={projectId} open={panel === "tray"} onToggle={() => setPanel(panel === "tray" ? null : "tray")} />
-          {EVIDENCE_PAGES.includes(page) && (
-            <EvidenceBasket projectId={projectId} open={panel === "ev"} onToggle={() => setPanel(panel === "ev" ? null : "ev")} />
-          )}
-        </div>
       </div>
     </MainNarrowContext.Provider>
   );
@@ -621,6 +665,6 @@ export default function AppShell() {
 }
 
 function PaletteHost({ open, q, onClose }: { open: boolean; q: string; onClose: () => void }) {
-  const { projectId, scope, setScope } = useShell();
-  return <CommandPalette open={open} initial={q} projectId={projectId} onClose={onClose} scope={scope} setScope={setScope} />;
+  const { projectId, scope, pickScope } = useShell();
+  return <CommandPalette open={open} initial={q} projectId={projectId} onClose={onClose} scope={scope} setScope={pickScope} />;
 }

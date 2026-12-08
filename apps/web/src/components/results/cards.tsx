@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import type { EvidenceInput, JobKind, JobState, Scope } from "../../api";
 import { useJob } from "../../lib/data";
 import { fmt, fmtValue } from "../../lib/format";
+import { JobWait } from "../../lib/jobWait";
 import { Empty, JobStateTag, Progress } from "../common";
 import { PinButton } from "../global/evidence";
 import { jobKindLabels } from "../global/TaskTray";
@@ -373,9 +374,12 @@ export function JobStatusCard(p: JobStatusProps) {
       }
     >
       <div className="ou-body col" style={{ gap: 6 }}>
-        <Progress done={progress.done} total={progress.total} state={state} />
+        {/* a bar only while it runs: a queued job shows its place, a finished one its state tag and counts */}
+        {state === "running" && <Progress done={progress.done} total={progress.total} state={state} />}
         <div className="row small muted">
-          <span className="tnum grow">{progress.total ? `${fmt(progress.done)} / ${fmt(progress.total)}` : `已处理 ${fmt(progress.done)}`}</span>
+          <span className="tnum grow">
+            <JobWait job={{ state, queue_ahead: live.data?.queue_ahead }}>{progress.total ? `${fmt(progress.done)} / ${fmt(progress.total)}` : `已处理 ${fmt(progress.done)}`}</JobWait>
+          </span>
           <span>{live.data?.error?.message ?? progress.message}</span>
         </div>
       </div>

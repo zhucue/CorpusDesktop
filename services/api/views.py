@@ -230,6 +230,8 @@ def job_view(j):
         "owner_id": j.owner_id,
         "owner_email": owner.email if owner else None,
         "summary": job_summary(db, j) if db else j.kind,
+        # the corpus an import, index or corpus-level job works on (pages match a corpus status to its job)
+        "corpus_id": (j.params or {}).get("corpus_id"),
         "queue_ahead": _queue_ahead(db, j),
         "kind": j.kind,
         "state": j.state,
