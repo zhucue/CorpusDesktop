@@ -8,14 +8,17 @@ import { listOf } from "../../lib/data";
 import { fmt } from "../../lib/format";
 
 export const VOCAB_LANGUAGES = [
-  { value: "zh", label: "中文 zh" },
-  { value: "en", label: "英文 en" },
-  { value: "ja", label: "日文 ja" },
-  { value: "fr", label: "法文 fr" },
-  { value: "de", label: "德文 de" },
-  { value: "es", label: "西班牙文 es" },
-  { value: "ru", label: "俄文 ru" },
+  { value: "zh", label: "中文" },
+  { value: "en", label: "英语" },
+  { value: "ja", label: "日语" },
+  { value: "fr", label: "法语" },
+  { value: "de", label: "德语" },
+  { value: "es", label: "西班牙语" },
+  { value: "ru", label: "俄语" },
 ];
+
+/** 英语 for en; an unknown code as it is. */
+export const languageName = (code: string) => VOCAB_LANGUAGES.find((l) => l.value === code)?.label ?? code;
 
 /** GET /projects/{id}/vocab-lists: built-in lists (project_id null) and the project's own. */
 export function useVocabLists(projectId: string) {
@@ -26,7 +29,7 @@ export function useVocabLists(projectId: string) {
 }
 
 export function vocabListLabel(l: Pick<VocabList, "name" | "project_id" | "language">): string {
-  return `${l.name}${l.project_id === null ? "（内置）" : ""} · ${l.language}`;
+  return `${l.name}${l.project_id === null ? "（内置）" : ""}${l.language ? ` · ${languageName(l.language)}` : ""}`;
 }
 
 /** 管理词表: lists with levels and source; editors upload CSV / TXT (`词,等级` per line) and delete project lists. */
@@ -64,72 +67,95 @@ export function VocabListsDialog({ open, onClose, projectId, editable }: { open:
   const items = lists.data ?? [];
 
   return (
-    <Modal title="管理词表" open={open} onCancel={onClose} footer={null} width={640} destroyOnHidden>
+    <Modal title="管理词表" open={open} onCancel={onClose} footer={null} width={720} destroyOnHidden>
       <div className="col gap-16">
         <ErrorAlert error={lists.error} />
         {lists.isPending && <Skeleton rows={3} />}
         {lists.data && items.length === 0 && <Empty icon="layers" text="暂无词表" />}
         {items.length > 0 && (
-          <table className="tbl mid vocab-tbl">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>语言</th>
-                <th>等级</th>
-                <th className="r">词条</th>
-                <th>来源 · 许可</th>
-                <th style={{ width: 44 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((l) => (
-                <tr key={l.id}>
-                  <td style={{ fontWeight: 500 }}>
-                    {l.name}
-                    {l.project_id === null && <span className="tag t-info" style={{ marginLeft: 6 }}>内置</span>}
-                  </td>
-                  <td className="mono">{l.language}</td>
-                  <td className="ellipsis" style={{ maxWidth: 160 }} title={l.levels.join("、")}>
-                    {l.levels.join("、")}
-                  </td>
-                  <td className="r num">{l.entries != null ? fmt(l.entries) : "—"}</td>
-                  <td className="ellipsis" style={{ maxWidth: 180 }} title={[l.source, l.license].filter(Boolean).join(" · ")}>
-                    {[l.source, l.license].filter(Boolean).join(" · ") || "—"}
-                  </td>
-                  <td className="r">
-                    {editable && l.project_id !== null && (
-                      <Popconfirm title={`删除词表“${l.name}”？`} okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate(l.id)}>
-                        <button className="btn ghost icon danger" type="button" aria-label={`删除 ${l.name}`}>
-                          <Icon name="trash" size={14} />
-                        </button>
-                      </Popconfirm>
-                    )}
-                  </td>
+          <div className="stat-scroll vocab-tbl-wrap">
+            <table className="tbl mid vocab-tbl">
+              <colgroup>
+                <col className="c-name" />
+                <col className="c-lang" />
+                <col className="c-lvl" />
+                <col className="c-cnt" />
+                <col className="c-src" />
+                <col className="c-act" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>语言</th>
+                  <th>等级</th>
+                  <th className="r">词条</th>
+                  <th>来源 · 许可</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {items.map((l) => (
+                  <tr key={l.id}>
+                    <td className="vocab-name" title={l.name}>
+                      <span className="vocab-name-in">
+                        <span className="ellipsis">{l.name}</span>
+                        {l.project_id === null && <span className="tag t-info">内置</span>}
+                      </span>
+                    </td>
+                    <td className="nowrap">{languageName(l.language)}</td>
+                    <td className="ellipsis" title={l.levels.join("、")}>
+                      {l.levels.join("、")}
+                    </td>
+                    <td className="r num">{l.entries != null ? fmt(l.entries) : "—"}</td>
+                    <td className="ellipsis" title={[l.source, l.license].filter(Boolean).join(" · ")}>
+                      {[l.source, l.license].filter(Boolean).join(" · ") || "—"}
+                    </td>
+                    <td className="r vocab-act">
+                      {editable && l.project_id !== null && (
+                        <Popconfirm title={`删除词表“${l.name}”？`} okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate(l.id)}>
+                          <button className="btn ghost icon danger" type="button" aria-label={`删除 ${l.name}`}>
+                            <Icon name="trash" size={14} />
+                          </button>
+                        </Popconfirm>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         {editable && (
           <div className="col gap-12 vocab-upload">
             <h3>上传词表</h3>
-            <div className="row gap-12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div className="vocab-form">
               <label className="col" style={{ gap: 4 }}>
                 <span className="small">名称</span>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="HSK 3.0" style={{ width: 180 }} maxLength={100} aria-label="名称" />
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="HSK 3.0" maxLength={100} aria-label="名称" />
               </label>
               <label className="col" style={{ gap: 4 }}>
                 <span className="small">语言</span>
-                <Select value={language} onChange={setLanguage} options={VOCAB_LANGUAGES} style={{ width: 140 }} aria-label="语言" />
+                <Select value={language} onChange={setLanguage} options={VOCAB_LANGUAGES} aria-label="语言" />
               </label>
-              <label className="col" style={{ gap: 4 }}>
+              <div className="col" style={{ gap: 4, minWidth: 0 }}>
                 <span className="small">文件（CSV / TXT，每行 词,等级）</span>
-                <input ref={input} type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="词表文件" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              </label>
-              <button className="btn p s" type="button" disabled={!file || !name.trim() || upload.isPending} onClick={() => upload.mutate()}>
-                {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={14} />}
-                上传
-              </button>
+                <div className="file-pick">
+                  <input ref={input} id="vocab-file" className="sr-only" type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="词表文件" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                  <label htmlFor="vocab-file" className="btn">
+                    <Icon name="file" size={14} />
+                    选择文件
+                  </label>
+                  <span className={`ellipsis small ${file ? "" : "muted"}`} title={file?.name}>
+                    {file ? file.name : "未选择"}
+                  </span>
+                </div>
+              </div>
+              <div className="vocab-submit">
+                <button className="btn p" type="button" disabled={!file || !name.trim() || upload.isPending} onClick={() => upload.mutate()}>
+                  {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={14} />}
+                  上传
+                </button>
+              </div>
             </div>
             <ErrorAlert error={upload.error} />
           </div>

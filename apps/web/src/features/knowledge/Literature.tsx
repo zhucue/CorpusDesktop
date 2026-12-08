@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Drawer, Popconfirm } from "antd";
+import { App, Drawer, Modal, Popconfirm } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, errorText, type Job, type KbChunk, type KbDocument, type Page } from "../../api";
@@ -10,7 +10,7 @@ import { kbDocIcon } from "../../components/iconSets";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtBytes, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
-import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
+import { promptDemo, useIsDemo } from "../demo/demo";
 import { SendNotice, useModelHost } from "./SendNotice";
 import {
   ACCEPT_KB,
@@ -75,7 +75,7 @@ function stagesOf(doc: KbDocument): StageState[] {
   }
 }
 
-function Pipe({ doc, size, editable, onRetry }: { doc: KbDocument; size?: number; editable: boolean; onRetry: () => void }) {
+function Pipe({ doc, size, editable, onRetry, compact = false }: { doc: KbDocument; size?: number; editable: boolean; onRetry: () => void; compact?: boolean }) {
   const job = useJob(isBusyDoc(doc) ? importJobOf(doc) : null, 2000);
   const st = stagesOf(doc);
   const p = job.data?.progress;
@@ -86,12 +86,12 @@ function Pipe({ doc, size, editable, onRetry }: { doc: KbDocument; size?: number
   ];
   const names = ["解析", "分段", "向量化"];
   return (
-    <div className="pipe">
-      <div className="row between sm">
-        <b style={{ fontWeight: 500 }} className="ellipsis">
+    <div className={`pipe ${compact ? "compact" : ""}`}>
+      <div className="row between sm" style={{ minWidth: 0 }}>
+        <b style={{ fontWeight: 500 }} className="ellipsis" title={doc.title}>
           {doc.title}
         </b>
-        {size != null && <span className="mono small muted">{fmtBytes(size)}</span>}
+        {size != null && <span className="tnum small muted nowrap">{fmtBytes(size)}</span>}
       </div>
       <div className="stages">
         {st.map((s, i) => (
@@ -107,9 +107,11 @@ function Pipe({ doc, size, editable, onRetry }: { doc: KbDocument; size?: number
       </div>
       {isBusyDoc(doc) && <JobWait job={job.data} className="small muted" />}
       {doc.status === "failed" && (
-        <div className="row small" style={{ color: "var(--err)" }}>
+        <div className="row small pipe-err">
           <Icon name="alert" size={14} />
-          <span className="grow">{doc.error || "导入失败"}</span>
+          <span className={`grow ${compact ? "ellipsis" : ""}`} title={compact ? (doc.error ?? undefined) : undefined}>
+            {doc.error || "导入失败"}
+          </span>
           {editable && (
             <button className="btn xs" type="button" onClick={onRetry}>
               <Icon name="retry" size={14} />
@@ -139,18 +141,15 @@ export function useReimport(projectId: string) {
   });
 }
 
-/** Dropzone + URL import + pipelines of the imports that are running, failed or started here. */
-export function ImportCard({ projectId, docs, editable }: { projectId: string; docs: KbDocument[]; editable: boolean }) {
+const isLiterature = (d: KbDocument) => d.kind === "literature" || d.kind === "url";
+
+/** Files and web links submitted from the 导入 dialog or dropped on the page; `recent` lists what was started here. */
+function useKbImport(projectId: string) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
-  const [drag, setDrag] = useState(false);
-  const [url, setUrl] = useState("");
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [recent, setRecent] = useState<string[]>([]);
-  const input = useRef<HTMLInputElement>(null);
-  const reimport = useReimport(projectId);
-  const isDemo = useIsDemo();
 
   const done = (list: KbDocument[]) => {
     for (const d of list) if (d.job_id) importJobs.set(d.id, d.job_id);
@@ -179,13 +178,12 @@ export function ImportCard({ projectId, docs, editable }: { projectId: string; d
     mutationFn: (u: string) => api.post<KbDocument>(`/projects/${projectId}/kb/documents`, { url: u }),
     onSuccess: (d) => {
       done([d]);
-      setUrl("");
       message.success("已提交网页导入");
     },
     onError: (e) => message.error(errorText(e)),
   });
 
-  function pick(list: FileList | null) {
+  function pick(list: FileList | File[] | null) {
     const files = Array.from(list ?? []);
     if (!files.length) return;
     const bad = files.filter((f) => !EXT.test(f.name));
@@ -194,85 +192,193 @@ export function ImportCard({ projectId, docs, editable }: { projectId: string; d
     if (big.length) message.error(`文件超过 50 MB：${big.map((f) => f.name).join("、")}`);
     const ok = files.filter((f) => EXT.test(f.name) && f.size <= MAX_KB_BYTES);
     if (ok.length) upload.mutate(ok);
-    if (input.current) input.current.value = "";
   }
 
-  const literature = docs.filter((d) => d.kind === "literature" || d.kind === "url");
-  const shown = literature.filter((d) => isBusyDoc(d) || d.status === "failed" || recent.includes(d.id)).slice(0, 8);
+  return { upload, addUrl, pick, sizes, recent };
+}
 
+type KbImport = ReturnType<typeof useKbImport>;
+
+/** 导入 (top bar, or files dropped on the page): dropzone, web link, and the pipelines of what was submitted here. */
+function ImportDialog({ open, onClose, imp, docs, editable, onRetry }: { open: boolean; onClose: () => void; imp: KbImport; docs: KbDocument[]; editable: boolean; onRetry: (id: string) => void }) {
+  const { message } = App.useApp();
+  const [drag, setDrag] = useState(false);
+  const [url, setUrl] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const shown = imp.recent.map((id) => docs.find((d) => d.id === id)).filter((d): d is KbDocument => !!d && isLiterature(d)).slice(0, 8);
   return (
-    <div className="card" id="kb-import">
-      <div className="card-head">
-        <h2>导入</h2>
-      </div>
-      <div className="card-pad col gap-12">
-        {editable || isDemo ? (
-          <>
-            <DemoGuard action="knowledge">
-              <label
-                className={`dropzone ${drag ? "drag" : ""}`}
-                htmlFor="kb-file"
-                data-demo-key="kb-import"
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDrag(true);
-                }}
-                onDragLeave={() => setDrag(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDrag(false);
-                  // demo visitor: a dropped file answers like a click on the zone (登录后可编辑知识库)
-                  if (isDemo) promptDemo("kb-import");
-                  else pick(e.dataTransfer.files);
-                }}
-              >
-                {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={20} />}
-                <b style={{ fontWeight: 600, color: "var(--text)" }}>拖入文件或点击选择</b>
-                <span className="small muted">PDF · DOCX · Markdown · TXT，单个 ≤ 50 MB</span>
-                <input id="kb-file" ref={input} type="file" className="sr-only" multiple accept={ACCEPT_KB} disabled={isDemo} onChange={(e) => pick(e.target.files)} />
-              </label>
-            </DemoGuard>
-            <form
-              className="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (isDemo) return;
-                const u = url.trim();
-                if (!/^https?:\/\/\S+$/i.test(u)) {
-                  message.error("请输入以 http:// 或 https:// 开头的网页链接");
-                  return;
-                }
-                addUrl.mutate(u);
-              }}
-            >
-              <label htmlFor="kb-url" className="sr-only">
-                网页链接
-              </label>
-              <input className="input s" id="kb-url" placeholder="或粘贴网页链接" value={url} onChange={(e) => setUrl(e.target.value)} />
-              <DemoGuard action="knowledge">
-                <button className="btn s" type="submit" disabled={!url.trim() || addUrl.isPending}>
-                  添加
-                </button>
-              </DemoGuard>
-            </form>
-          </>
-        ) : (
-          <div className="muted sm">查看者不能导入文献</div>
-        )}
+    <Modal
+      title="导入文献"
+      open={open}
+      onCancel={onClose}
+      centered
+      rootClassName="modal-scroll"
+      width={560}
+      footer={
+        <button className="btn" type="button" onClick={onClose}>
+          完成
+        </button>
+      }
+    >
+      <div className="col gap-12">
+        <label
+          className={`dropzone ${drag ? "drag" : ""}`}
+          htmlFor="kb-file"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            imp.pick(e.dataTransfer.files);
+          }}
+        >
+          {imp.upload.isPending ? <span className="spin" /> : <Icon name="upload" size={20} />}
+          <b style={{ fontWeight: 600, color: "var(--text)" }}>拖入文件或点击选择</b>
+          <span className="small muted">PDF · DOCX · Markdown · TXT，单个 ≤ 50 MB</span>
+          <input
+            id="kb-file"
+            ref={input}
+            type="file"
+            className="sr-only"
+            multiple
+            accept={ACCEPT_KB}
+            onChange={(e) => {
+              imp.pick(e.target.files);
+              if (input.current) input.current.value = "";
+            }}
+          />
+        </label>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const u = url.trim();
+            if (!/^https?:\/\/\S+$/i.test(u)) {
+              message.error("请输入以 http:// 或 https:// 开头的网页链接");
+              return;
+            }
+            imp.addUrl.mutate(u, { onSuccess: () => setUrl("") });
+          }}
+        >
+          <label htmlFor="kb-url" className="sr-only">
+            网页链接
+          </label>
+          <input className="input s" id="kb-url" placeholder="或粘贴网页链接" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button className="btn s" type="submit" disabled={!url.trim() || imp.addUrl.isPending}>
+            添加
+          </button>
+        </form>
         {shown.length > 0 && (
           <div>
             {shown.map((d) => (
-              <Pipe key={d.id} doc={d} size={sizes[d.id]} editable={editable} onRetry={() => reimport.mutate(d.id)} />
+              <Pipe key={d.id} doc={d} size={imp.sizes[d.id]} editable={editable} onRetry={() => onRetry(d.id)} />
             ))}
           </div>
         )}
       </div>
+    </Modal>
+  );
+}
+
+/** Above the table while imports run or have failed: one compact line per document. */
+function ImportStrip({ docs, sizes, editable, onRetry }: { docs: KbDocument[]; sizes: Record<string, number>; editable: boolean; onRetry: (id: string) => void }) {
+  const shown = docs.filter((d) => isLiterature(d) && (isBusyDoc(d) || d.status === "failed")).slice(0, 6);
+  if (!shown.length) return null;
+  return (
+    <div className="card kb-strip" aria-label="导入进度">
+      {shown.map((d) => (
+        <Pipe key={d.id} compact doc={d} size={sizes[d.id]} editable={editable} onRetry={() => onRetry(d.id)} />
+      ))}
     </div>
   );
 }
 
+/**
+ * 文献: the import strip and the full-width table. 导入 opens the dialog; files dropped anywhere on the page open it
+ * and start uploading (a demo visitor gets the sign-in prompt instead).
+ */
+export function LiteratureTab({
+  projectId,
+  docs,
+  loading,
+  error,
+  canAdd,
+  importOpen,
+  onImportOpen,
+  onOpen,
+}: {
+  projectId: string;
+  docs: KbDocument[];
+  loading: boolean;
+  error: unknown;
+  canAdd: boolean;
+  importOpen: boolean;
+  onImportOpen: (open: boolean) => void;
+  onOpen: (id: string) => void;
+}) {
+  const imp = useKbImport(projectId);
+  const reimport = useReimport(projectId);
+  const isDemo = useIsDemo();
+  const [over, setOver] = useState(false);
+  const dropTo = useRef<(files: FileList) => void>(() => {});
+  dropTo.current = (files) => {
+    if (isDemo) {
+      promptDemo("kb-import");
+      return;
+    }
+    onImportOpen(true);
+    imp.pick(files);
+  };
+  const accepts = canAdd || isDemo;
+
+  useEffect(() => {
+    if (!accepts) return;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setOver(true);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      setOver(false);
+      // the dialog's own dropzone has taken it
+      if (e.defaultPrevented || !hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer?.files.length) dropTo.current(e.dataTransfer.files);
+    };
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [accepts]);
+
+  return (
+    <section role="tabpanel" id="kb-p-lit" className="kb-lit">
+      {over && !importOpen && (
+        <div className="kb-drop" aria-hidden>
+          <Icon name="upload" size={20} />
+          松开即导入文献
+        </div>
+      )}
+      <ImportStrip docs={docs} sizes={imp.sizes} editable={canAdd} onRetry={(id) => reimport.mutate(id)} />
+      <DocTable docs={docs} loading={loading} error={error} onOpen={onOpen} />
+      {canAdd && <ImportDialog open={importOpen} onClose={() => onImportOpen(false)} imp={imp} docs={docs} editable={canAdd} onRetry={(id) => reimport.mutate(id)} />}
+    </section>
+  );
+}
+
 export function DocTable({ docs, onOpen, loading, error }: { docs: KbDocument[]; onOpen: (id: string) => void; loading: boolean; error: unknown }) {
-  const literature = docs.filter((d) => d.kind === "literature" || d.kind === "url");
+  const literature = docs.filter(isLiterature);
   return (
     <div className="card">
       <div className="card-head">
@@ -311,7 +417,7 @@ export function DocTable({ docs, onOpen, loading, error }: { docs: KbDocument[];
                   </span>
                 </td>
                 <td className="r num">{d.chunk_count ? fmt(d.chunk_count) : <span className="muted">—</span>}</td>
-                <td className="mono small muted">{fmtShortTime(d.created_at)}</td>
+                <td className="mono small muted nowrap">{fmtShortTime(d.created_at)}</td>
                 <td>
                   <DocStatus doc={d} />
                 </td>
@@ -397,8 +503,11 @@ function Summary({ doc, editable }: { doc: KbDocument; editable: boolean }) {
   );
 }
 
-/** 标题 / 作者 / 年份 for citing: shown in the details list, edited in place (title and meta.author / meta.year). */
-function CiteFields({ doc, editable }: { doc: KbDocument; editable: boolean }) {
+/**
+ * Type and status tags with the 编辑 action on one line, then the details list; 标题 / 作者 / 年份 for citing are
+ * edited in place (title and meta.author / meta.year).
+ */
+function DocDetails({ doc, editable, tags, source, after }: { doc: KbDocument; editable: boolean; tags: React.ReactNode; source: React.ReactNode; after: React.ReactNode }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [editing, setEditing] = useState(false);
@@ -419,46 +528,54 @@ function CiteFields({ doc, editable }: { doc: KbDocument; editable: boolean }) {
     },
     onError: (e) => message.error(errorText(e)),
   });
-  if (editing)
-    return (
-      <>
-        <dt>标题</dt>
-        <dd>
-          <input className="input s" aria-label="标题" value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} />
-        </dd>
-        <dt>作者</dt>
-        <dd>
-          <input className="input s" aria-label="作者" value={author} maxLength={200} onChange={(e) => setAuthor(e.target.value)} />
-        </dd>
-        <dt>年份</dt>
-        <dd className="row" style={{ gap: 8 }}>
-          <input className="input s" aria-label="年份" style={{ width: 90 }} value={year} inputMode="numeric" onChange={(e) => setYear(e.target.value)} />
-          {badYear && <span className="small" style={{ color: "var(--err)" }}>四位数年份</span>}
-          <div className="grow" />
-          <button className="btn xs" type="button" onClick={() => setEditing(false)}>
-            取消
-          </button>
-          <button className="btn xs p" type="button" disabled={badYear || save.isPending} onClick={() => save.mutate()}>
-            保存
-          </button>
-        </dd>
-      </>
-    );
   return (
-    <>
-      <dt>作者</dt>
-      <dd className="row" style={{ gap: 8 }}>
-        <span className="grow">{doc.meta?.author ? String(doc.meta.author) : <span className="muted">—</span>}</span>
-        {editable && (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="row" style={{ gap: 6 }}>
+        {tags}
+        <div className="grow" />
+        {editable && !editing && (
           <button className="btn xs ghost" type="button" onClick={() => setEditing(true)}>
             <Icon name="edit" size={14} />
             编辑标题、作者、年份
           </button>
         )}
-      </dd>
-      <dt>年份</dt>
-      <dd className="num">{doc.meta?.year != null ? String(doc.meta.year) : <span className="muted">—</span>}</dd>
-    </>
+      </div>
+      <dl className="kv">
+        {source}
+        {editing ? (
+          <>
+            <dt>标题</dt>
+            <dd>
+              <input className="input s" aria-label="标题" value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} />
+            </dd>
+            <dt>作者</dt>
+            <dd>
+              <input className="input s" aria-label="作者" value={author} maxLength={200} onChange={(e) => setAuthor(e.target.value)} />
+            </dd>
+            <dt>年份</dt>
+            <dd className="row" style={{ gap: 8 }}>
+              <input className="input s" aria-label="年份" style={{ width: 90 }} value={year} inputMode="numeric" onChange={(e) => setYear(e.target.value)} />
+              {badYear && <span className="small" style={{ color: "var(--err)" }}>四位数年份</span>}
+              <div className="grow" />
+              <button className="btn xs" type="button" onClick={() => setEditing(false)}>
+                取消
+              </button>
+              <button className="btn xs p" type="button" disabled={badYear || save.isPending} onClick={() => save.mutate()}>
+                保存
+              </button>
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>作者</dt>
+            <dd>{doc.meta?.author ? String(doc.meta.author) : <span className="muted">—</span>}</dd>
+            <dt>年份</dt>
+            <dd className="num">{doc.meta?.year != null ? String(doc.meta.year) : <span className="muted">—</span>}</dd>
+          </>
+        )}
+        {after}
+      </dl>
+    </div>
   );
 }
 
@@ -523,13 +640,8 @@ export function DocDrawer({
       destroyOnHidden
       title={
         d && (
-          <span className="row" style={{ minWidth: 0 }}>
-            <span className="ellipsis">{d.title}</span>
-            <span className="tag t-gray">
-              <Icon name={kbDocIcon(d.kind, d.source, d.title)} size={12} />
-              {kindLabels[d.kind]}
-            </span>
-            <DocStatusTag doc={d} />
+          <span className="ellipsis" style={{ display: "block" }} title={d.title}>
+            {d.title}
           </span>
         )
       }
@@ -558,7 +670,7 @@ export function DocDrawer({
               </button>
             )}
             <Popconfirm title="删除这篇文档及其片段？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
-              <button className="btn s danger" type="button">
+              <button className="btn s danger quiet" type="button">
                 <Icon name="trash" size={14} />
                 删除
               </button>
@@ -571,21 +683,39 @@ export function DocDrawer({
       <ErrorAlert error={doc.error} />
       {d && (
         <div className="col gap-20">
-          <dl className="kv">
-            <dt>来源</dt>
-            <dd className="mono small">{/^https?:\/\//i.test(d.source) ? <a href={d.source} target="_blank" rel="noreferrer">{d.source}</a> : d.source}</dd>
-            <CiteFields doc={d} editable={editable} />
-            {d.meta?.pages != null && (
+          <DocDetails
+            doc={d}
+            editable={editable}
+            tags={
               <>
-                <dt>页数</dt>
-                <dd className="num">{fmt(d.meta.pages)}</dd>
+                <span className="tag t-gray">
+                  <Icon name={kbDocIcon(d.kind, d.source, d.title)} size={12} />
+                  {kindLabels[d.kind]}
+                </span>
+                <DocStatusTag doc={d} />
               </>
-            )}
-            <dt>片段</dt>
-            <dd className="num">{fmt(d.chunk_count)}</dd>
-            <dt>导入</dt>
-            <dd className="num">{fmtTime(d.created_at)}</dd>
-          </dl>
+            }
+            source={
+              <>
+                <dt>来源</dt>
+                <dd className="mono small">{/^https?:\/\//i.test(d.source) ? <a href={d.source} target="_blank" rel="noreferrer">{d.source}</a> : d.source}</dd>
+              </>
+            }
+            after={
+              <>
+                {d.meta?.pages != null && (
+                  <>
+                    <dt>页数</dt>
+                    <dd className="num">{fmt(d.meta.pages)}</dd>
+                  </>
+                )}
+                <dt>片段</dt>
+                <dd className="num">{fmt(d.chunk_count)}</dd>
+                <dt>导入</dt>
+                <dd className="num">{fmtTime(d.created_at)}</dd>
+              </>
+            }
+          />
           {d.status === "failed" && (
             <div className="alert err" role="alert">
               <Icon name="alert" size={14} />

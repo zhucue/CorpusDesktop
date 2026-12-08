@@ -170,7 +170,8 @@ describe("stop and actions", () => {
     wrap(<AiMessage m={stored({ stopped: true })} onRegenerate={() => {}} noteTitle="x" />);
     expect(screen.getByText("已停止")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /复制/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /保存为笔记/ })).toBeNull();
+    // no 笔记 ▾ (保存为新笔记 / 插入到已有笔记) without an answer
+    expect(screen.queryByRole("button", { name: /笔记/ })).toBeNull();
     expect(screen.getByRole("button", { name: /重新生成/ })).toBeTruthy();
   });
 

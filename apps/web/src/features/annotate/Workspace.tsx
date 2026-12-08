@@ -3,7 +3,7 @@ import { Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AnnotStatus, LabelDef, Layer } from "../../api";
-import { DepGraph } from "../../components/annot/DepGraph";
+import { DepCanvas } from "../../components/annot/DepCanvas";
 import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
@@ -12,7 +12,7 @@ import { posCat } from "../../lib/pos";
 import { useAnnotActions, useLabelSets, useLayerDocs, useSentence, useSentenceList } from "./data";
 import { LabelPanel } from "./LabelPanel";
 import { graphOf, isPending, keyCommand, labelValue, nextPending, sourceText, tokenViews, type Command, type TokView } from "./model";
-import { controlKey, scrollWithin, typingTarget, useEditorFocus } from "./Stream";
+import { controlKey, EditorBar, loadsUpTo, scrollWithin, typingTarget, useEditorFocus } from "./Stream";
 import { DiffTab, StatsTab } from "./Tabs";
 import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 
@@ -99,7 +99,6 @@ export default function Workspace({
     editorFocus.focus();
     select(index);
   };
-  const depRef = useRef<HTMLDivElement>(null);
 
   const [tab, setTab] = useState<Tab>(() => (["diff", "stats"].includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "edit"));
   const [posColor, setPosColor] = useState(false);
@@ -107,7 +106,8 @@ export default function Workspace({
   const streamRef = useRef<HTMLDivElement>(null);
   const { act, confirmSentence, resetSentence } = useAnnotActions(layer, projectId);
 
-  const pendingHere = views.filter(isPending).length;
+  const pendingIdx = useMemo(() => views.filter(isPending).map((v) => v.index), [views]);
+  const pendingHere = pendingIdx.length;
   const remaining = docList.reduce((n, d) => n + d.pending, 0);
 
   function go(doc: string | null, idx: number | null) {
@@ -225,10 +225,10 @@ export default function Workspace({
   useEffect(() => {
     scrollWithin(streamRef.current, streamRef.current?.querySelector(".sent.on"));
   }, [sentKey, items.length]);
-  // A tree taller than the editor (rows wrapped) scrolls itself to the selected token.
+  const lastIdx = items[items.length - 1]?.sentence_index;
   useEffect(() => {
-    scrollWithin(depRef.current, depRef.current?.querySelector(".dtk.sel"));
-  }, [curTok, sentKey, s]);
+    if (loadsUpTo(sIdx, lastIdx, items.some((x) => x.sentence_index === sIdx), !!list.hasNextPage, list.isFetchingNextPage)) void list.fetchNextPage();
+  }, [sIdx, lastIdx, list.hasNextPage, list.isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const graph = useMemo(() => graphOf(views), [views]);
   const headOptions = useMemo(
@@ -341,16 +341,6 @@ export default function Workspace({
         <span className="remain-head">
           剩余 <b className="num">{fmt(remaining)}</b> 句
         </span>
-        <div className="legend">
-          <span>
-            <span className="lg-s" />
-            建议
-          </span>
-          <span>
-            <span className="lg-c" />
-            已确认
-          </span>
-        </div>
         <span className="pos-toggle">
           <Tip title="词性着色（P）">
             <button className="switch" type="button" role="switch" aria-checked={posColor} aria-label="词性着色" onClick={() => setPosColor((v) => !v)} />
@@ -366,21 +356,25 @@ export default function Workspace({
         ) : !s ? (
           sent.isFetching || list.isPending ? <Skeleton rows={3} /> : <Empty icon="pilcrow" text="选择句子" />
         ) : layer.kind === "pos" ? (
-          <PosRow views={views} selected={curTok} onSelect={clickSelect} posColor={posColor} />
+          <>
+            <EditorBar />
+            <PosRow views={views} selected={curTok} onSelect={clickSelect} posColor={posColor} />
+          </>
         ) : (
-          <div className="depwrap" ref={depRef}>
-            <DepGraph
+          <>
+            <EditorBar />
+            <DepCanvas
               key={sentKey}
               tokens={graph.tokens}
               arcs={graph.arcs}
+              pending={pendingIdx}
               selected={curTok}
               onSelectToken={clickSelect}
               onSelectArc={clickSelect}
               onHeadChange={canAnnotate ? changeHead : undefined}
               posColor={posColor}
-              fit
             />
-          </div>
+          </>
         )}
       </div>
     </section>
@@ -458,22 +452,23 @@ export default function Workspace({
               )}
             </div>
             <div className="remain">
-              <span className="small muted">本句</span>
-              <span className="num">{pendingHere}</span>
-              <span className="small muted">处待确认</span>
-              <div className="grow" />
-              <DemoGuard action="annotate">
-                <Tip title="整句确认（Shift+Enter）">
-                  <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || pendingHere === 0} onClick={() => run({ type: "confirmSentence" })}>
-                    整句确认
+              <span className="remain-n">
+                本句 <b className="num">{pendingHere}</b> 处待确认
+              </span>
+              <span className="remain-act">
+                <DemoGuard action="annotate">
+                  <Tip title="整句确认（Shift+Enter）">
+                    <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || pendingHere === 0} onClick={() => run({ type: "confirmSentence" })}>
+                      整句确认
+                    </button>
+                  </Tip>
+                </DemoGuard>
+                <Popconfirm title="本句回到预标值？" okText="重置" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => s && resetSentence(s)} disabled={!canAnnotate}>
+                  <button className="btn xs ghost" type="button" disabled={!canAnnotate}>
+                    重置
                   </button>
-                </Tip>
-              </DemoGuard>
-              <Popconfirm title="本句回到预标值？" okText="重置" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => s && resetSentence(s)} disabled={!canAnnotate}>
-                <button className="btn xs ghost" type="button" disabled={!canAnnotate}>
-                  重置
-                </button>
-              </Popconfirm>
+                </Popconfirm>
+              </span>
             </div>
             {!canAnnotate && !isDemo && <div className="small muted">{readOnlyNote}</div>}
           </>
@@ -481,7 +476,7 @@ export default function Workspace({
           <span className="small muted">选择一个词</span>
         )}
       </section>
-      <LabelPanel ref={searchRef} set={set} current={cur?.status === "rejected" ? null : (cur?.label ?? null)} disabled={!canAnnotate || !cur} colors={layer.kind === "pos" ? (posColor ? "pos" : "none") : "set"} onPick={pick} />
+      <LabelPanel ref={searchRef} set={set} current={cur?.status === "rejected" ? null : (cur?.label ?? null)} disabled={!canAnnotate || !cur} colors={layer.kind === "pos" ? "pos" : "set"} onPick={pick} />
       <section className="card card-pad" aria-label="快捷键">
         <div className="row" style={{ marginBottom: 10 }}>
           <Icon name="keyboard" size={14} className="muted" />

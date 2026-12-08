@@ -1,24 +1,45 @@
-export const fmt = (n: number | null | undefined, digits = 0) =>
-  n == null || Number.isNaN(n) ? "" : Number(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const MINUS = "−";
+
+/** A negative takes the true minus sign (U+2212); a value that rounds to zero takes none. */
+const signed = (n: number, abs: string) => (n < 0 && /[1-9]/.test(abs) ? `${MINUS}${abs}` : abs);
 
 /**
- * Exactly `digits` decimals with separators; negatives take the true minus sign (U+2212), a value that rounds to
- * zero takes none. Page text only: exports and stored text keep plain numbers.
+ * Page text of a number: separators, `digits` decimals, true minus for negatives. Display only: exports, stored
+ * text and values sent back to the API keep plain numbers.
  */
-export function fmtFixed(n: number, digits: number): string {
-  const s = fmt(Math.abs(n), digits);
-  return n < 0 && /[1-9]/.test(s) ? `−${s}` : s;
+export const fmt = (n: number | null | undefined, digits = 0) =>
+  n == null || Number.isNaN(Number(n))
+    ? ""
+    : signed(Number(n), Math.abs(Number(n)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+
+/** Exactly `digits` decimals with separators, so a column lines up; true minus, never −0. */
+export function fmtFixed(n: number | null | undefined, digits: number): string {
+  return fmt(n, digits);
 }
 
-/** Integers print with separators; other numbers keep up to `digits` decimals. */
+/** Integers print with separators; other numbers keep up to `digits` decimals. True minus for negatives. */
 export function fmtValue(v: unknown, digits = 2): string {
   if (v == null || v === "") return "";
   if (typeof v !== "number") return String(v);
   if (Number.isInteger(v)) return fmt(v);
-  return v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 1) });
+  return signed(v, Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 1) }));
 }
 
-export const fmtTime = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("zh-CN", { hour12: false }) : "");
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** 2026/11/07 (local date, zero-padded). */
+export function fmtDate(s: string | number | Date | null | undefined): string {
+  if (s == null || s === "") return "";
+  const d = new Date(s);
+  return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`;
+}
+
+/** 2026/11/07 15:30:32 (local time, zero-padded, 24 h). */
+export const fmtTime = (s: string | null | undefined) => {
+  if (!s) return "";
+  const d = new Date(s);
+  return `${fmtDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
 
 /** 刚刚 / 5 分钟前 / 3 小时前 / 2 天前; from 30 days on, the date. */
 export function fmtRelative(s: string | null | undefined, now = Date.now()): string {
@@ -31,16 +52,17 @@ export function fmtRelative(s: string | null | undefined, now = Date.now()): str
   if (h < 24) return `${h} 小时前`;
   const d = Math.floor(h / 24);
   if (d < 30) return `${d} 天前`;
-  return new Date(t).toLocaleDateString("zh-CN");
+  return fmtDate(t);
 }
 
+/** 16:41 today; 11-07 16:41 this year; 2025/11/07 for an earlier year. */
 export function fmtShortTime(s: string | null | undefined): string {
   if (!s) return "";
   const d = new Date(s);
   const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (d.getFullYear() !== now.getFullYear()) return fmtDate(d);
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 export function fmtDuration(ms: number): string {
@@ -86,15 +108,14 @@ export function fmtVersion(v: number | string | null | undefined): string {
 /** Accounts are matched on the trimmed, lower-case address (the backend stores it that way). */
 export const normalizeEmail = (v: string | undefined) => (v ?? "").trim().toLowerCase();
 
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-/** 2026-12-13 18:00 (local time). */
+/** 2026/12/13 18:00 (local time). */
 export function fmtMinute(s: string): string {
   const d = new Date(s);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${fmtDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** 12-13 18:00 (local time). */
+/** 12-13 18:00 (local time; month and day only, as in lists). */
 export function fmtMonthMinute(s: string): string {
-  return fmtMinute(s).slice(5);
+  const d = new Date(s);
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }

@@ -46,7 +46,8 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(screen.getByText("主语")).toBeTruthy();
     const row = screen.getByText("decision").closest("tr")!;
     expect(within(row).getByText("40")).toBeTruthy();
-    expect(within(row).getByText("11.2")).toBeTruthy();
+    // scores to two decimals
+    expect(within(row).getByText("11.20")).toBeTruthy();
     // a row without search_query is not a link
     expect(screen.getByText("mistake").closest("tr")!.getAttribute("role")).toBeNull();
     fireEvent.click(row);
@@ -72,7 +73,8 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(within(columns[1]).getByText("无")).toBeTruthy();
     const number = within(columns[2]).getByText("number").closest("tr")!;
     expect(within(number).getByText("20")).toBeTruthy();
-    expect(within(number).getByText("-10.2")).toBeTruthy();
+    // the true minus sign, two decimals
+    expect(within(number).getByText("−10.20")).toBeTruthy();
     fireEvent.click(within(columns[0]).getByText("deal").closest("tr")!);
     expect(where().searchParams.get("q")).toBe("{lemma=big} {lemma=deal}");
     // a sketch on a dependency layer searches the same layer

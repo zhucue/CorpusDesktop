@@ -4,7 +4,7 @@ import type { SearchScope } from "../api";
 import { Empty } from "../components/common";
 import { Card, ResultContext } from "../components/results/cards";
 import { Icon } from "../components/Icon";
-import { fmt, fmtValue } from "../lib/format";
+import { fmt, fmtFixed } from "../lib/format";
 
 type Aligned = { op: "+" | "-"; query: string };
 
@@ -67,8 +67,8 @@ export function BreakdownTableCard(p: BreakdownTableProps) {
                 <tr key={i} style={{ ["--i" as string]: i }}>
                   <td style={{ fontWeight: 500 }}>{r.item}</td>
                   <td className="r num">{fmt(r.hits)}</td>
-                  <td className="r num">{fmtValue(r.pct, 1)}</td>
-                  <td className="r num">{fmtValue(r.per_million, 1)}</td>
+                  <td className="r num">{fmtFixed(r.pct, 2)}</td>
+                  <td className="r num">{fmtFixed(r.per_million, 2)}</td>
                   <td className="r">
                     <button
                       className="back"
@@ -136,9 +136,9 @@ export function TranslationTableCard(p: TranslationTableProps) {
                 <tr key={i} style={{ ["--i" as string]: i }}>
                   <td style={{ fontWeight: 500 }}>{r.item}</td>
                   <td className="r num">{fmt(r.cooc)}</td>
-                  <td className="r num">{fmtValue(r.pct, 1)}</td>
+                  <td className="r num">{fmtFixed(r.pct, 2)}</td>
                   <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                    {fmtValue(r.score)}
+                    {fmtFixed(r.score, 2)}
                   </td>
                   <td className="r">
                     <button className="back" type="button" disabled={!r.search_query || !r.search_aligned?.query} onClick={() => open(r)}>

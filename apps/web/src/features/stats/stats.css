@@ -1,10 +1,20 @@
 /* Parameter card: the fields in a grid of equal columns (range, query and multi-select fields take two, `.wide`
-   marks other long ones; the controls fill their cell), then one bottom row with the check options and 计算.
+   marks other long ones, `.span3` three; the controls fill their cell). With check options a bottom row holds them
+   and 计算; without, 计算 takes the last column of the last row of fields.
    Validation text floats under its field so an error never moves labels or other fields. */
 .params { display: flex; flex-direction: column; }
-.params-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); align-items: end; gap: 20px 12px; padding: 14px 18px 20px; min-width: 0; }
+.params-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-items: end; gap: 20px 12px; padding: 14px 18px 20px; min-width: 0; }
 .params-fields > .ant-form-item { min-width: 0; }
 .params-fields > .ant-form-item:is(.wide, :has(.scope-select, .ant-select-multiple)) { grid-column: span 2; }
+.params-fields > .ant-form-item.span3 { grid-column: span 3; }
+.params-run-cell { grid-column: -2 / -1; justify-self: end; display: flex; align-items: center; gap: 8px; }
+.params-run-cell.with-fold { grid-column: span 2 / -1; }
+/* after a result: one line of the result's parameters and 调整参数; the fields stay mounted, hidden */
+.params.collapsed > :is(.params-fields, .params-foot) { display: none; }
+.params-sum { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px 8px 18px; }
+.params-sum-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); }
+/* 对比: 添加一项 opens the row of 按字段 / 检验 / 计算 */
+.cmp-add { align-self: end; }
 .params-fields > .ant-form-item :is(.ant-select, .ant-input-number, .ant-input, .ant-input-affix-wrapper) { width: 100% !important; min-width: 0 !important; max-width: none !important; }
 .params-fields > .cmp-items { grid-column: 1 / -1; }
 .params-foot { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; min-height: 48px; padding: 8px 18px; background: var(--surface-2); border-top: 1px solid var(--line-soft); border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
@@ -19,13 +29,41 @@
 .params .ant-form-item-label > label { font-size: 12px; color: var(--text-2); font-weight: 500; height: auto; }
 .params-foot .chk .ant-form-item-control-input { min-height: 32px; }
 .res { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.res.res-dist { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+/* wide tables (频次 / 搭配 / 关键词 / 对比): on a wide page the table takes the room and the chart a fixed column that
+   stays in view; on a narrower page the chart goes above and the table gets the full width */
+.stat-body { container-type: inline-size; }
+.res.res-wide { grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); }
+@container (max-width: 1199px) {
+  .res.res-wide { grid-template-columns: minmax(0, 1fr); }
+  .res.res-wide > .chart-card { order: -1; position: static; padding: 12px 18px; gap: 8px; }
+  /* the chart above keeps to a band that scales with viewport height (floor ~152px) so ≥5 table rows show at 1280×720 */
+  .res.res-wide > .chart-card [role="img"] { max-height: clamp(152px, calc(35vh - 100px), 260px); }
+}
+@media (max-height: 800px) {
+  .content:has(> .stat-tabs) { padding-top: 16px; gap: 14px; }
+  .stat-body { gap: 14px; }
+  .stat-body .res { gap: 14px; }
+  .stat-body .stat-tbl :is(td, th) { padding: 5px 12px; }
+}
+/* the off-list words under the chart: the column scrolls with the page */
+.res-side > .chart-card { position: static; }
+/* n-gram: a list of phrases; the phrase column takes the spare width, the numbers stay together on the right */
+.card.res-ngram { max-width: 960px; }
+.res-ngram .stat-tbl th:nth-child(2) { width: 100%; }
+.res-ngram .stat-tbl .cell-bar { min-width: 120px; }
 .res-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
 /* result card head: one row, then the meta line (it wraps only when the facts do not fit one line) */
 .card-head.res-head { flex-wrap: nowrap; }
 .res-head h2 { white-space: nowrap; }
 .res-count { font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.res-meta-row { display: flex; gap: 2px 4px; padding: 7px 18px; border-bottom: 1px solid var(--line-soft); line-height: 18px; }
+.res-meta-row { padding: 7px 18px; border-bottom: 1px solid var(--line-soft); line-height: 18px; }
+/* each fact carries its dot on the left; the dot of a fact that starts a line falls outside and is clipped */
+.meta-clip { overflow: hidden; }
+.res-meta.meta-line { display: flex; flex-wrap: wrap; gap: 2px 0; margin-left: -14px; }
+.meta-line > span { position: relative; padding-left: 14px; white-space: nowrap; }
+.meta-line .sep { position: absolute; left: 0; width: 14px; text-align: center; font-style: normal; color: var(--text-4); }
+.res-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); font-size: 12.5px; line-height: 18px; color: var(--text-2); }
+.res-note .icon, .res-note svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
 .card > .res-meta-row:last-child { border-bottom: 0; }
 .head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; }
 .stat-scroll { max-height: 640px; overflow: auto; }
@@ -44,11 +82,51 @@
 .cmp-item > .btn { margin-bottom: 4px; }
 /* P10 词汇画像: one card per relation; 近义词对比: three columns per relation. */
 .sketch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; align-items: start; }
+.sketch-code { font-weight: 400; font-size: 12px; color: var(--text-3); }
 .sketch-col .stat-tbl td, .sketch-col .stat-tbl th { padding: 6px 12px; }
+.sketch-body { max-height: 380px; overflow: auto; }
 .sketch-none { padding: 12px 16px; }
 .diff-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line-soft); }
 .diff-col + .diff-col { border-left: 1px solid var(--line-soft); }
 .diff-col h4 { margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .diff-col .stat-tbl td, .diff-col .stat-tbl th { padding: 6px 12px; }
+.diff-col tr.diff-empty td { height: 96px; text-align: center; vertical-align: middle; color: var(--text-4); background: none; }
 @media (max-width: 900px) { .diff-cols { grid-template-columns: 1fr; } .diff-col + .diff-col { border-left: 0; border-top: 1px solid var(--line-soft); } }
 .vocab-upload { border-top: 1px solid var(--line-soft); padding-top: 16px; }
+.vocab-tbl-wrap { max-height: 280px; max-width: 100%; overflow: auto; }
+.vocab-tbl { table-layout: fixed; width: 100%; }
+.vocab-tbl col.c-name { width: 27%; }
+.vocab-tbl col.c-lang { width: 76px; }
+.vocab-tbl col.c-lvl { width: 24%; }
+.vocab-tbl col.c-cnt { width: 76px; }
+.vocab-tbl col.c-act { width: 40px; }
+.vocab-tbl .vocab-name { font-weight: 500; overflow: hidden; }
+.vocab-tbl .vocab-name-in { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vocab-tbl .vocab-name-in .tag { flex-shrink: 0; }
+.vocab-tbl .vocab-act { padding-left: 4px; padding-right: 8px; }
+.vocab-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 12px; align-items: end; }
+.vocab-form .ant-select { width: 100%; }
+.vocab-submit { justify-self: end; }
+.file-pick { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.file-pick label.btn { flex-shrink: 0; }
+.file-pick input:focus-visible + label { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.tidy-scope .ant-select { width: 100% !important; }
+
+/* 对比: test results in a strip of label · value pairs */
+.test-strip { padding: 4px 0; }
+.test-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 20px; padding: 8px 18px; }
+.test-line h3 { margin: 0; min-width: 150px; font-size: 13px; font-weight: 600; }
+.test-line .tv { display: inline-flex; align-items: baseline; gap: 6px; }
+.test-line .tk { font-size: 12px; color: var(--text-3); }
+.test-line .tv b { font-size: 14px; font-weight: 600; }
+.test-line .tv.tl { min-width: 48px; font-weight: 500; }
+/* 词汇等级: off-list words in three compact columns */
+.offlist { list-style: none; margin: 0; padding: 6px 18px 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; max-height: 320px; overflow: auto; }
+.offlist li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+/* 统计结果 drawer: method tags of one width, so the titles line up; the time ends the line */
+.saved-tag { min-width: 76px; justify-content: center; flex-shrink: 0; }
+.saved-meta { display: flex; gap: 8px; min-width: 0; }
+.saved-meta > .ellipsis { flex: 1; min-width: 0; }
+.saved-time { flex-shrink: 0; }
+.test-line .test-tbl { width: auto; min-width: 320px; }
+.test-line .test-tbl :is(td, th) { padding: 4px 14px 4px 0; }

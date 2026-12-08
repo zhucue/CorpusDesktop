@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Corpus, type Job } from "../src/api";
-import { jobTitle, progressText } from "../src/components/global/TaskTray";
+import { jobErrorText, jobTitle, progressText, railCount } from "../src/components/global/TaskTray";
 import { corpusLanguages, corpusProfile } from "../src/features/corpora/CorpusMeta";
 import { draftFrom, metadataFromDraft } from "../src/features/corpora/MetadataInput";
 import { dedupeFiles } from "../src/features/corpora/UploadDialog";
@@ -33,6 +33,22 @@ describe("job text", () => {
     expect(progressText(running)).toBe("100 / 228 字");
     // older jobs carry the unit in the message
     expect(progressText(job({ state: "running", progress: { done: 2, total: 5, message: "建索引（文档）" } }))).toBe("2 / 5 文档");
+  });
+
+  it("never shows a server path from an older failure", () => {
+    const raw = "a.txt 无法解析：[Errno 2] No such file or directory: '/data/uploads/17f8c0ea/a.txt'";
+    expect(jobErrorText({ message: raw })).toBe("a.txt 无法解析：原文件已不存在，请重新上传");
+    expect(jobErrorText({ message: "[Errno 13] Permission denied: '/data/x'" })).toBe("服务器读写文件失败，请重试");
+    expect(jobErrorText({ message: "原上传文件已不存在，请重新上传" })).toBe("原上传文件已不存在，请重新上传");
+  });
+
+  it("an AntConc index job names its kind once", () => {
+    const j = { kind: "antconc_index", summary: "AntConc 口径索引 · 小说", progress: { done: 0, total: null, message: "" } } as unknown as Parameters<typeof jobTitle>[0];
+    expect(jobTitle(j)).toBe("AntConc 口径索引 · 小说");
+  });
+
+  it("the 60 px rail badge stops at 99+", () => {
+    expect([railCount(7), railCount(99), railCount(100), railCount(205)]).toEqual(["7", "99", "99+", "99+"]);
   });
 });
 

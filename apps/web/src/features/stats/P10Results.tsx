@@ -1,11 +1,12 @@
-import { Alert, Select } from "antd";
+import { Select } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
 import { Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
-import { fmtFixed, fmtValue } from "../../lib/format";
+import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { COLUMN_TIPS, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
+import { fieldLabel } from "./formParts";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
 import { rowSearchHref, statLayers } from "./StatTable";
 
@@ -73,7 +74,7 @@ export function metricGroups(stat: StatResult): TextMetricGroup[] {
 
 const metricLabel = (stat: StatResult, key: string) => stat.columns.find((c) => c.key === key)?.label ?? TEXT_METRICS.find((m) => m.key === key)?.label ?? key;
 
-function notesOf(stat: StatResult): string[] {
+export function notesOf(stat: StatResult): string[] {
   const n = stat.totals.notes;
   return Array.isArray(n) ? n : n ? [n] : [];
 }
@@ -105,7 +106,6 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
   }, [stat, metric, gk, groups]);
   const build = useCallback((t: ChartTokens) => boxplotOption(t, boxes, metricLabel(stat, metric)), [boxes, metric, stat]);
   const metricsInGroups = metricCols.filter((c) => groups.some((g) => g.mean && c.key in g.mean));
-  const notes = notesOf(stat);
   const chart = metricCols.length > 0 && (
     <ChartCard
       title={`箱线图 · ${metricLabel(stat, metric)}`}
@@ -115,24 +115,23 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
     </ChartCard>
   );
 
+  // the notes sit under the result head (ResultView); the group summary is full width above the box plot
   return (
     <div className="col gap-20">
       {table}
-      {notes.length > 0 && <Alert type="info" showIcon message={notes.join("；")} />}
-      {/* without groups the box plot takes the whole row */}
       {groups.length === 0 ? (
         chart
       ) : (
-        <div className="res">
+        <>
           <div className="card">
             <div className="card-head">
-              <h2>分组汇总 · {field}</h2>
+              <h2>分组汇总 · {fieldLabel(field ?? "")}</h2>
             </div>
             <div className="stat-scroll">
               <table className="tbl mid stat-tbl" aria-label="分组汇总">
                 <thead>
                   <tr>
-                    <th>{field}</th>
+                    <th>{fieldLabel(field ?? "")}</th>
                     <th className="r">文档数</th>
                     {metricsInGroups.map((c) => (
                       <th key={c.key} className="r">
@@ -159,7 +158,7 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
             </div>
           </div>
           {chart}
-        </div>
+        </>
       )}
     </div>
   );
@@ -199,37 +198,29 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
   const words = stat.totals.off_list ?? [];
   if (!words.length) return null;
   const scope = stat.rows[0]?.search_scope ?? { corpus_id: stat.scope.corpus_id };
+  // compact columns of 词 · 词次 under the chart
   return (
     <div className="card" aria-label="表外词">
       <div className="card-head">
         <h2>表外词 · 前 {words.length}</h2>
+        <span className="res-meta">词次</span>
       </div>
-      <div className="stat-scroll" style={{ maxHeight: 320 }}>
-        <table className="tbl mid stat-tbl">
-          <thead>
-            <tr>
-              <th>词</th>
-              <th className="r">词次</th>
-            </tr>
-          </thead>
-          <tbody>
-            {words.map((w) => (
-              <tr key={w.item}>
-                <td style={{ fontWeight: 500 }}>{w.item}</td>
-                <td className="r num">
-                  {w.search_query ? (
-                    <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope))}>
-                      {colText("freq", w.freq)}
-                    </button>
-                  ) : (
-                    colText("freq", w.freq)
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="offlist">
+        {words.map((w) => (
+          <li key={w.item}>
+            <span className="ellipsis" title={w.item}>
+              {w.item}
+            </span>
+            {w.search_query ? (
+              <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope))}>
+                {colText("freq", w.freq)}
+              </button>
+            ) : (
+              <span className="num">{colText("freq", w.freq)}</span>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -244,15 +235,16 @@ function VocabView({ stat, projectId, table, chartRef }: { stat: StatResult; pro
     },
     [categories, series],
   );
+  // the off-list words go under the chart, so the two columns end near each other
   return (
     <div className="res">
-      <div className="col gap-20">
-        {table}
+      {table}
+      <div className="col gap-20 res-side">
+        <ChartCard title="等级覆盖率 · 词次 %">
+          <EChart ref={chartRef} build={build} height={Math.max(120, categories.length * 28 + 48)} label="词汇等级堆叠柱图" />
+        </ChartCard>
         <OffListCard stat={stat} projectId={projectId} />
       </div>
-      <ChartCard title="等级覆盖率 · 词次 %">
-        <EChart ref={chartRef} build={build} height={Math.max(120, categories.length * 28 + 48)} label="词汇等级堆叠柱图" />
-      </ChartCard>
     </div>
   );
 }
@@ -265,6 +257,7 @@ function pmColumns(stat: StatResult): StatColumn[] {
   return pm.length ? pm : nums;
 }
 
+/** Test results in one strip above the comparison: label, then value pairs on one line. */
 function TestCard({ stat }: { stat: StatResult }) {
   const t = stat.totals;
   const test = t.test as CompareTestResult | null | undefined;
@@ -272,36 +265,35 @@ function TestCard({ stat }: { stat: StatResult }) {
   const lr = num(t.comparison?.log_ratio);
   if (!test && ll == null && lr == null) return null;
   const cell = (label: string, v: string) => (
-    <div className="col" style={{ gap: 2 }}>
-      <span className="small muted">{label}</span>
-      <span className="num" style={{ fontSize: 16, fontWeight: 600 }}>
-        {v}
-      </span>
-    </div>
+    <span className="tv">
+      <span className="tk">{label}</span>
+      <b className="num">{v}</b>
+    </span>
   );
   return (
-    <div className="card card-pad col gap-12" aria-label="检验结果">
+    <div className="card test-strip" aria-label="检验结果">
       {(ll != null || lr != null) && (
-        <div className="row gap-20" style={{ flexWrap: "wrap" }}>
-          <h3 style={{ minWidth: 120 }}>两项差异</h3>
+        <div className="test-line">
+          <h3>两项差异</h3>
           {ll != null && cell("LL", `${measure(ll)}${t.comparison?.significance ? ` ${t.comparison.significance}` : ""}`)}
           {lr != null && cell("Log Ratio", colText("log_ratio", lr))}
         </div>
       )}
       {test?.method === "mann_whitney" && (
-        <div className="row gap-20" style={{ flexWrap: "wrap" }}>
-          <h3 style={{ minWidth: 120 }}>Mann-Whitney U</h3>
+        <div className="test-line">
+          <h3>Mann-Whitney U</h3>
           {cell("U", measure(test.u))}
           {cell("z", measure(test.z))}
           {cell("p", fmtP(test.p))}
           {cell("r", measure(test.r))}
-          {cell("n", `${test.n1} / ${test.n2} 篇`)}
+          {cell("n", `${fmt(test.n1)} / ${fmt(test.n2)} 篇`)}
         </div>
       )}
+      {/* one row per item, so the numbers line up */}
       {test?.method === "spearman" && (
-        <div className="col gap-12">
-          <h3>Spearman · {test.field}</h3>
-          <table className="tbl mid" aria-label="Spearman">
+        <div className="test-line">
+          <h3>Spearman · {fieldLabel(test.field)}</h3>
+          <table className="tbl test-tbl" aria-label="Spearman">
             <thead>
               <tr>
                 <th>项</th>
@@ -348,9 +340,10 @@ function CompareView({ stat, table, chartRef }: { stat: StatResult; table: React
   return (
     <div className="col gap-20">
       <TestCard stat={stat} />
-      <div className="res">
+      {/* by a field: a column pair per item, a wide table */}
+      <div className={`res ${by ? "res-wide" : ""}`}>
         {table}
-        <ChartCard title={by ? `每百万词 · 按 ${by}` : "每百万词"}>
+        <ChartCard title={by ? `每百万词 · 按 ${fieldLabel(by)}` : "每百万词"}>
           <EChart ref={chartRef} build={build} height={280} label="对比图" />
         </ChartCard>
       </div>
@@ -360,16 +353,27 @@ function CompareView({ stat, table, chartRef }: { stat: StatResult; table: React
 
 // ---------- 词汇画像 / 近义词对比 ----------
 
-/** Relation columns in totals.relations order ({key, label}); rows grouped by values.relation (the key). */
-function relationsOf(stat: StatResult): { name: string; rows: StatRow[] }[] {
-  const by = new Map<string, { name: string; rows: StatRow[] }>();
-  for (const r of stat.totals.relations ?? []) by.set(r.key, { name: r.label, rows: [] });
+/** Relation columns in totals.relations order ({key, label}); rows grouped by values.relation (the key).
+ *  When two relations share a Chinese title after stripping `(code)`, `dup` marks them so the header appends `· code`. */
+function relationsOf(stat: StatResult): { name: string; code: string; dup: boolean; rows: StatRow[] }[] {
+  const by = new Map<string, { name: string; code: string; rows: StatRow[] }>();
+  const add = (key: string, label: string) => by.set(key, { ...relationName(label, key), rows: [] });
+  for (const r of stat.totals.relations ?? []) add(r.key, r.label);
   for (const r of stat.rows) {
     const key = String(r.values.relation ?? "");
-    if (!by.has(key)) by.set(key, { name: String(r.values.relation_label ?? key), rows: [] });
+    if (!by.has(key)) add(key, String(r.values.relation_label ?? key));
     by.get(key)!.rows.push(r);
   }
-  return [...by.values()];
+  const list = [...by.values()];
+  const counts = new Map<string, number>();
+  for (const r of list) counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
+  return list.map((r) => ({ ...r, dup: (counts.get(r.name) ?? 0) > 1 && !!r.code && r.code !== r.name }));
+}
+
+/** 所修饰的词（amod） → 所修饰的词, with the UD code kept for the hover. */
+function relationName(label: string, key: string): { name: string; code: string } {
+  const m = /^(.+?)\s*[（(]([^（()）]+)[)）]\s*$/.exec(label);
+  return m ? { name: m[1], code: m[2] } : { name: label, code: key };
 }
 
 function collocateOf(stat: StatResult, r: StatRow): string {
@@ -408,15 +412,26 @@ function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: st
         </div>
       ) : (
         <div className="sketch-grid">
-          {rels.map((rel) => (
-            <section className="card sketch-col" key={rel.name} aria-label={rel.name}>
+          {rels.map((rel) => {
+            const label = rel.dup ? `${rel.name} · ${rel.code}` : rel.name;
+            return (
+            <section className="card sketch-col" key={rel.code + rel.name} aria-label={label}>
               <div className="card-head">
-                <h3>{rel.name}</h3>
+                <h3 title={rel.code}>
+                  {rel.name}
+                  {rel.dup && (
+                    <span className="sketch-code">
+                      {" · "}
+                      <span className="mono">{rel.code}</span>
+                    </span>
+                  )}
+                </h3>
                 <span className="res-meta num">{rel.rows.length}</span>
               </div>
               {rel.rows.length === 0 ? (
                 <div className="sketch-none muted">无</div>
               ) : (
+                <div className="sketch-body">
                 <table className="tbl mid stat-tbl">
                   <thead>
                     <tr>
@@ -439,9 +454,11 @@ function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: st
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </section>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -472,7 +489,8 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
   const diff = (r: StatRow) => num(r.values.diff) ?? 0;
   const list = (rows: StatRow[], side: Side) => {
     const sorted = [...rows].sort((x, y) => (side === "b" ? diff(x) - diff(y) : diff(y) - diff(x)));
-    if (!sorted.length) return <div className="sketch-none muted">无</div>;
+    // an empty column keeps its header, so the three columns stay aligned
+    const span = side === "common" ? 4 : 3;
     return (
       <table className="tbl mid stat-tbl">
         <thead>
@@ -486,6 +504,11 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
           </tr>
         </thead>
         <tbody>
+          {!sorted.length && (
+            <tr className="diff-empty">
+              <td colSpan={span}>{side === "common" ? "无共同搭配" : "无搭配"}</td>
+            </tr>
+          )}
           {sorted.map((r, i) => (
             <tr key={r.key + i}>
               <td>
@@ -508,10 +531,20 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
           <Empty icon="diff" text="当前参数下无搭配" />
         </div>
       ) : (
-        rels.map((rel) => (
-          <section className="card" key={rel.name} aria-label={rel.name}>
+        rels.map((rel) => {
+          const label = rel.dup ? `${rel.name} · ${rel.code}` : rel.name;
+          return (
+          <section className="card" key={rel.code + rel.name} aria-label={label}>
             <div className="card-head">
-              <h3>{rel.name}</h3>
+              <h3 title={rel.code}>
+                {rel.name}
+                {rel.dup && (
+                  <span className="sketch-code">
+                    {" · "}
+                    <span className="mono">{rel.code}</span>
+                  </span>
+                )}
+              </h3>
             </div>
             <div className="diff-cols">
               {(
@@ -531,7 +564,8 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
               ))}
             </div>
           </section>
-        ))
+          );
+        })
       )}
     </div>
   );

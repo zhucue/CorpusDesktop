@@ -84,7 +84,11 @@ describe("P3 annotation components", () => {
     );
     expect(await screen.findByText("预标差异")).toBeTruthy();
     expect(screen.getByText("1 处改动")).toBeTruthy();
-    expect(document.querySelector('[data-row="human"] .dtok.chg')!.textContent).toBe("被AUX");
+    // the changed token: pre-annotation struck above the human value
+    const chg = document.querySelector(".dtok.chg")!;
+    expect(chg.querySelector("b")!.textContent).toBe("被");
+    expect(chg.querySelector('s[data-row="model"]')!.textContent).toBe("ADP");
+    expect(chg.querySelector('[data-row="human"]')!.textContent).toBe("AUX");
     expect(screen.getByRole("link", { name: /在标注中打开/ }).getAttribute("href")).toBe("/p/p1/annotate?layer=L9&doc=doc1&s=3");
   });
 });

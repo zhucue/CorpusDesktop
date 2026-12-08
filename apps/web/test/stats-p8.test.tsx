@@ -188,8 +188,15 @@ describe("new columns", () => {
           search_query: '"的"',
           search_scope: { corpus_id: "c1" },
         },
+        // a column empty in every row is left out (dispersion over one part): this row keeps DP on the page
+        {
+          key: "了",
+          values: { item: "了", target_freq: 7, pct_diff: 5, odds_ratio: 1.1, log_ratio_ci_low: 0.1, log_ratio_ci_high: 0.3, bonferroni: "", dp: 0.31 },
+          search_query: '"了"',
+          search_scope: { corpus_id: "c1" },
+        },
       ],
-      row_count: 1,
+      row_count: 2,
     };
     const { container } = renderAt("/p/p1/stats", <StatTable stat={stat} projectId="p1" />);
     expect(screen.getByText("12,345")).toBeTruthy();
@@ -311,5 +318,20 @@ describe("stats page forms", () => {
     expect(screen.getByTestId("appendix").textContent).toContain("p1:st1");
     fireEvent.click(screen.getByRole("button", { name: "关闭附录" }));
     expect(screen.queryByTestId("appendix")).toBeNull();
+  }, SLOW);
+});
+
+describe("parameters after a result", () => {
+  it("fold to the result's parameters in one line; 调整参数 opens the form with them", async () => {
+    shell.scope = { corpus_id: "c2" };
+    mockFetch((_m, path) => (path === "/api/stats/st1" ? translations : defaults(path)));
+    const { container } = renderAt("/p/p1/stats?stat=st1", <Stats />);
+    expect(await screen.findByText("Tatoeba 中英 · 翻译 · 词形 · Dice", {}, WAIT)).toBeTruthy();
+    const card = container.querySelector(".card.params")!;
+    expect(card.classList.contains("collapsed")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /调整参数/ }));
+    expect(card.classList.contains("collapsed")).toBe(false);
+    expect(screen.queryByRole("button", { name: /调整参数/ })).toBeNull();
+    expect((screen.getByPlaceholderText("翻译") as HTMLInputElement).value).toBe("翻译");
   }, SLOW);
 });

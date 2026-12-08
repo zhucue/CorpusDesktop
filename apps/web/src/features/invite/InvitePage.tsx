@@ -4,11 +4,14 @@ import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, api, errorCode, type InviteInfo, type User } from "../../api";
 import { ErrorAlert } from "../../components/common";
+import { BrandMark } from "../../components/common/BrandMark";
 import { Icon } from "../../components/Icon";
 import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
 import { useMe } from "../../lib/data";
 import { fmt, normalizeEmail } from "../../lib/format";
 import "../auth/login.css";
+import { ThemeCorner } from "../../components/global/ThemeCorner";
+import { PasswordInput } from "../auth/ChangePassword";
 import { useDemoInfo } from "../demo/demo";
 import { CLOSED_BY_CODE, NAME_MAX, PASSWORD_MAX, PASSWORD_MIN, inviteClosedText, registerProblem, type InviteClosed } from "./inviteText";
 import "./invite.css";
@@ -68,7 +71,7 @@ export default function InvitePage() {
         </ErrorAlert>
       </>
     );
-  else if (closed) body = <Closed kind={closed} info={info.data} demoOpen={!!demo.data?.open} />;
+  else if (closed) body = <Closed kind={closed} info={info.data} demoOpen={!!demo.data?.open} signedIn={!!member} />;
   else if (info.error)
     body = (
       <>
@@ -90,7 +93,24 @@ export default function InvitePage() {
             来自「{info.data.note}」邀请 · 剩余 <span className="num">{fmt(info.data.remaining)}</span> 个名额
           </span>
         </div>
-        {!member && <RegisterForm path={path} demoSession={!!me.data?.is_demo} onClosed={setClosedBy} onDone={setDoneFor} />}
+        {member ? (
+          // a member's session: 进入工作台, or sign out to open a new account with this link
+          <div className="invite-signed">
+            <div className="invite-who">
+              当前已登录 <span className="mono">{member.email}</span>
+            </div>
+            <Link className="btn p" to="/">
+              进入工作台
+            </Link>
+            <button className="btn" type="button" disabled={leaving} onClick={() => void signOut()}>
+              {leaving && <span className="spin" />}
+              退出并开通新账号
+            </button>
+            {leaveError != null && <ErrorAlert error={leaveError} />}
+          </div>
+        ) : (
+          <RegisterForm path={path} demoSession={!!me.data?.is_demo} onClosed={setClosedBy} onDone={setDoneFor} />
+        )}
       </>
     );
 
@@ -98,20 +118,7 @@ export default function InvitePage() {
     <div className="login-page invite-page dotgrid">
       <span className="glow a" aria-hidden />
       <span className="glow b" aria-hidden />
-      {member && !doneFor && (
-        <div className="invite-who">
-          <span className="grow">
-            当前已登录 <span className="mono">{member.email}</span>
-          </span>
-          <Link className="btn s" to="/">
-            进入工作台
-          </Link>
-          <button className="btn s ghost" type="button" disabled={leaving} onClick={() => void signOut()}>
-            退出并开通新账号
-          </button>
-          {leaveError != null && <ErrorAlert error={leaveError} style={{ width: "100%" }} />}
-        </div>
-      )}
+      <ThemeCorner />
       <main className="card login invite">{body}</main>
     </div>
   );
@@ -120,9 +127,7 @@ export default function InvitePage() {
 function Head() {
   return (
     <>
-      <span className="brand-mark">
-        <Icon name="hash" size={20} />
-      </span>
+      <BrandMark size={26} />
       <h1>开通平台账号</h1>
     </>
   );
@@ -131,9 +136,7 @@ function Head() {
 function Checking() {
   return (
     <div className="col" style={{ gap: 14 }} aria-busy="true" aria-label="正在校验邀请链接">
-      <span className="brand-mark">
-        <Icon name="hash" size={20} />
-      </span>
+      <BrandMark size={26} />
       <span className="skel h20" style={{ width: "50%" }} />
       <span className="skel h20" />
       <span className="skel h20" style={{ width: "80%" }} />
@@ -142,60 +145,31 @@ function Checking() {
   );
 }
 
-function Closed({ kind, info, demoOpen }: { kind: InviteClosed; info: InviteInfo | undefined; demoOpen: boolean }) {
+function Closed({ kind, info, demoOpen, signedIn }: { kind: InviteClosed; info: InviteInfo | undefined; demoOpen: boolean; signedIn: boolean }) {
   const t = inviteClosedText(kind, info);
   return (
     <div className="invite-closed" role="alert">
-      <span className="empty-ic" aria-hidden>
-        <Icon name="link" size={20} />
+      {/* revoked: red; expired, used up or unknown: amber */}
+      <span className="invite-closed-ic" data-kind={kind === "revoked" ? "err" : "warn"} aria-hidden>
+        <Icon name={kind === "revoked" ? "ban" : "alert"} size={20} />
       </span>
       <h1>{t.title}</h1>
       <p>{t.body}</p>
-      <Link className="btn p" to="/login">
-        去登录
-      </Link>
+      {signedIn ? (
+        <Link className="btn p" to="/">
+          进入工作台
+        </Link>
+      ) : (
+        <Link className="btn p" to="/login">
+          去登录
+        </Link>
+      )}
       {demoOpen && (
         <Link className="btn demo-entry" to="/demo">
           浏览示例项目
+          <Icon name="right" size={14} />
         </Link>
       )}
-    </div>
-  );
-}
-
-function PasswordInput({
-  id,
-  value,
-  onChange,
-  placeholder,
-  invalid,
-  disabled,
-}: {
-  id: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  invalid: boolean;
-  disabled: boolean;
-}) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="pw-wrap">
-      <input
-        className="input"
-        id={id}
-        type={show ? "text" : "password"}
-        autoComplete="new-password"
-        maxLength={PASSWORD_MAX}
-        placeholder={placeholder}
-        value={value}
-        aria-invalid={invalid}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <button className="btn ghost icon" type="button" aria-label={show ? "隐藏密码" : "显示密码"} onClick={() => setShow((s) => !s)}>
-        <Icon name="eye" size={14} />
-      </button>
     </div>
   );
 }
@@ -264,6 +238,7 @@ function RegisterForm({
             type="email"
             autoComplete="username"
             maxLength={254}
+            placeholder="name@university.edu.cn"
             value={email}
             aria-invalid={!!problem && problem.includes("邮箱")}
             onChange={(e) => setEmail(e.target.value)}
@@ -284,14 +259,14 @@ function RegisterForm({
         </div>
         <div className="field">
           <label htmlFor="iv-pw">密码</label>
-          <PasswordInput id="iv-pw" value={password} onChange={setPassword} placeholder="输入密码" invalid={!!problem && problem.startsWith("密码")} disabled={busy} />
+          <PasswordInput id="iv-pw" value={password} onChange={setPassword} placeholder="输入密码" maxLength={PASSWORD_MAX} invalid={!!problem && problem.startsWith("密码")} disabled={busy} />
           <span className="pw-hint" data-state={pwState}>
             至少 {PASSWORD_MIN} 位字符
           </span>
         </div>
         <div className="field">
           <label htmlFor="iv-again">确认密码</label>
-          <PasswordInput id="iv-again" value={again} onChange={setAgain} placeholder="再次输入密码" invalid={!!problem && problem.startsWith("两次")} disabled={busy} />
+          <PasswordInput id="iv-again" value={again} onChange={setAgain} placeholder="再次输入密码" maxLength={PASSWORD_MAX} invalid={!!problem && problem.startsWith("两次")} disabled={busy} />
         </div>
       </fieldset>
       {problem ? (

@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Popconfirm } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorText, type Job, type Layer, type LayerDocument, type LayerKind } from "../../api";
 import { Empty, ErrorAlert, exportTip, Skeleton, Tip } from "../../components/common";
@@ -17,6 +17,7 @@ import { canWriteLayer, listOf, useLayers } from "./data";
 import { failedRetryBody, layerPct, modelName } from "./model";
 import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
 import { KappaGauge, meanKappa, useAgreement } from "./Agreement";
+import { scrollWithin } from "./Stream";
 import AlignWorkspace from "./AlignWorkspace";
 import SpanWorkspace from "./SpanWorkspace";
 import Workspace from "./Workspace";
@@ -99,8 +100,10 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
               ) : (
                 <span className="li-meta">
                   <Icon name={layerIcon[layer.kind]} size={12} />
+                  {/* the kind never gives way; the corpus name takes the ellipsis */}
+                  <span className="li-kind">{kindLabels[layer.kind]}</span>
                   <span className="ellipsis">
-                    {kindLabels[layer.kind]} · {layer.corpus_name}
+                    · {layer.corpus_name}
                     {multi ? ` · ${layer.annotators?.length ?? 0} 名标注者` : ""}
                   </span>
                 </span>
@@ -243,6 +246,25 @@ export default function Annotate() {
 
   // Collapsed, the list shows only the current layer; expanded it scrolls on its own (many layers never push the editor away).
   const shownLayers = layersCollapsed && layer ? list.filter((l) => l.id === layer.id) : list;
+  const layerListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = layerListRef.current;
+    if (!el) return;
+    const keep = () => scrollWithin(el, el.querySelector(".layer.on"));
+    keep();
+    if (typeof ResizeObserver === "undefined") return;
+    // Rows grow as their progress and failures load: keep the current layer in view until the list is scrolled by hand.
+    const ro = new ResizeObserver(keep);
+    for (const row of el.children) ro.observe(row);
+    const stop = () => ro.disconnect();
+    el.addEventListener("wheel", stop, { passive: true });
+    el.addEventListener("pointerdown", stop);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", stop);
+      el.removeEventListener("pointerdown", stop);
+    };
+  }, [layer?.id, shownLayers.length]);
   const layerList = (
     <section className="card layer-card" aria-label="标注层">
       <div className="row between" style={{ padding: "2px 4px 8px" }}>
@@ -268,7 +290,7 @@ export default function Annotate() {
           )}
         </span>
       </div>
-      <div className="col gap-4 layer-list">
+      <div className="col gap-4 layer-list" ref={layerListRef}>
         {shownLayers.map((l) => (
           <LayerItem
             key={l.id}

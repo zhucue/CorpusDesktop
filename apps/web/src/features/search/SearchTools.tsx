@@ -293,12 +293,16 @@ export function SampleDialog({
   onClose,
   projectId,
   req,
+  query,
   hits,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
+  /** the request the tools count (简繁通查: the query with its other spellings) */
   req: SearchRequest | null;
+  /** the query as the user wrote it, for the summary and the default layer name */
+  query?: string;
   hits: number | null;
 }) {
   const [form] = Form.useForm<SampleForm>();
@@ -334,18 +338,35 @@ export function SampleDialog({
       navigate(`/p/${projectId}/annotate?layer=${r.layer_id}`);
     },
   });
+  const shown = query || req?.query || "";
   return (
-    <Modal title="抽样编码" open={open} footer={null} onCancel={onClose} destroyOnHidden>
+    <Modal
+      title="抽样编码"
+      open={open}
+      onCancel={onClose}
+      destroyOnHidden
+      footer={
+        <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn" type="button" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn p" type="button" disabled={create.isPending || !req} onClick={() => form.submit()}>
+            {create.isPending && <span className="spin" />}
+            抽样并开始编码
+          </button>
+        </div>
+      }
+    >
       {req && (
         <Form<SampleForm>
           form={form}
           layout="vertical"
           requiredMark={false}
-          initialValues={{ n: Math.min(100, hits ?? 100), name: `抽样 · ${req.query}`.slice(0, 200) }}
+          initialValues={{ n: Math.min(100, hits ?? 100), name: `抽样 · ${shown}`.slice(0, 200) }}
           onFinish={(v) => create.mutate(v)}
         >
           <div className="small muted" style={{ marginBottom: 12 }}>
-            {req.query}
+            {shown}
             {req.aligned ? ` · 译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : ""}
             {hits != null ? ` · ${hits} 条命中` : ""}
           </div>
@@ -385,7 +406,7 @@ export function SampleDialog({
                     aria-label="标签集"
                   />
                 </Form.Item>
-                <button className="btn s" type="button" onClick={() => setNewSet(true)}>
+                <button className="btn" type="button" onClick={() => setNewSet(true)}>
                   <Icon name="plus" size={14} />
                   新建
                 </button>
@@ -395,11 +416,7 @@ export function SampleDialog({
           <Form.Item name="name" label="层名" rules={[{ required: true, whitespace: true, message: "请输入层名" }]}>
             <Input maxLength={200} />
           </Form.Item>
-          <ErrorAlert error={create.error ?? labelSets.error} style={{ marginBottom: 12 }} />
-          <button className="btn p" type="submit" disabled={create.isPending}>
-            {create.isPending && <span className="spin" />}
-            抽样并开始编码
-          </button>
+          <ErrorAlert error={create.error ?? labelSets.error} />
         </Form>
       )}
     </Modal>

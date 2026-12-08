@@ -71,6 +71,20 @@ describe("code points", () => {
     const at = text.indexOf("cafe");
     expect(rangeToCp(root, select([node, at], [node, at + 5]))).toEqual({ start: 4, end: 9 }); // café = 5 code points
   });
+
+  it("puts the tag of a span that ends inside a word after the word, on the word's line", () => {
+    const text = "many informations about";
+    const spans = [
+      { id: "a", start: 5, end: 16, label: "用词", status: "suggested" as const, color: 1 }, // information|s
+      { id: "b", start: 0, end: 17, label: "搭配", status: "suggested" as const, color: 2 }, // many informations
+    ];
+    const { container } = render(<SpanText pieces={[{ key: "s", cp: 0, text }]} spans={spans} />);
+    expect(container.querySelector(".sglue")!.textContent).toBe("s用词搭配"); // the word's last part and both tags stay together
+    expect(container.querySelector(".span-flow")!.textContent).toBe("many informations用词搭配 about");
+    // Chinese text has no word boundaries: the tag follows the span's last character
+    const zh = render(<SpanText pieces={[{ key: "z", cp: 0, text: "翻译成英文" }]} spans={[{ id: "c", start: 0, end: 2, label: "动词", status: "suggested", color: 1 }]} />);
+    expect(zh.container.querySelector(".span-flow")!.textContent).toBe("翻译动词成英文");
+  });
 });
 
 describe("alignment link toggle", () => {

@@ -3,7 +3,7 @@ import { App, Input, Select } from "antd";
 import { useState } from "react";
 import { api, errorText, type Adjudication, type Agreement, type CursorPage, type Disagreement, type LabelDef, type Layer } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
-import { fmt } from "../../lib/format";
+import { fmt, fmtValue } from "../../lib/format";
 import { labelName } from "./model";
 import { fmtKappa, kappaBand } from "./spanModel";
 
@@ -61,10 +61,25 @@ export function KappaGauge({ value, annotators }: { value: number | null; annota
   );
 }
 
+/**
+ * Short annotator names: the e-mail before @ (the full address as tooltip), the whole address when two annotators
+ * share that part.
+ */
+export function shortNames(emails: string[]): Map<string, string> {
+  const local = (e: string) => e.split("@")[0] || e;
+  const count = new Map<string, number>();
+  for (const e of emails) count.set(local(e), (count.get(local(e)) ?? 0) + 1);
+  return new Map(emails.map((e) => [e, (count.get(local(e)) ?? 0) > 1 ? e : local(e)]));
+}
+
 /** Annotator progress, pairwise κ matrix, α and per-label κ. */
 export function AgreementView({ data, labels }: { data: Agreement; labels?: LabelDef[] }) {
   const people = data.annotators;
-  const name = (id: string) => people.find((p) => p.user_id === id)?.email ?? id.slice(0, 8);
+  const short = shortNames(people.map((p) => p.email));
+  const name = (id: string) => {
+    const e = people.find((p) => p.user_id === id)?.email;
+    return e ? (short.get(e) ?? e) : id.slice(0, 8);
+  };
   const cell = (a: string, b: string) => data.pairwise.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
   const mean = meanKappa(data);
   return (
@@ -94,10 +109,16 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
         </div>
         {data.lenient ? (
           <div className="card card-pad">
-            <div className="stat-label">重叠宽松 κ / α</div>
-            <div className="count">
-              <span className="n" data-testid="lenient">
-                {fmtKappa(meanKappa({ ...data, pairwise: data.lenient.pairwise }))} / {fmtKappa(data.lenient.alpha)}
+            <div className="stat-label">重叠宽松</div>
+            {/* two values: each on its own short line so the card keeps the height of the others */}
+            <div className="count kpi-pair" data-testid="lenient">
+              <span>
+                <i>κ</i>
+                {fmtKappa(meanKappa({ ...data, pairwise: data.lenient.pairwise }))}
+              </span>
+              <span>
+                <i>α</i>
+                {fmtKappa(data.lenient.alpha)}
               </span>
             </div>
           </div>
@@ -126,7 +147,7 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
                     <th />
                     {people.map((p) => (
                       <th key={p.user_id} className="r ellipsis" title={p.email}>
-                        {p.email}
+                        {name(p.user_id)}
                       </th>
                     ))}
                   </tr>
@@ -135,7 +156,7 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
                   {people.map((row) => (
                     <tr key={row.user_id}>
                       <th className="ellipsis" title={row.email} scope="row">
-                        {row.email}
+                        {name(row.user_id)}
                       </th>
                       {people.map((col) => {
                         if (col.user_id === row.user_id)
@@ -217,7 +238,8 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
 export function valueText(v: unknown, name: (label: string) => string = (l) => l): string {
   if (v == null) return "未标注";
   if (typeof v === "string") return v === NONE ? "未标注" : name(v);
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "number") return fmtValue(v);
+  if (typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return v.map((x) => valueText(x, name)).join("；");
   const o = v as Record<string, unknown>;
   if (Array.isArray(o.src_tokens) || Array.isArray(o.tgt_tokens)) return `${(o.src_tokens as number[] | undefined)?.join(",") ?? ""} → ${(o.tgt_tokens as number[] | undefined)?.join(",") ?? ""}`;
@@ -233,7 +255,21 @@ export function valueText(v: unknown, name: (label: string) => string = (l) => l
 
 const isAdjudicated = (d: Disagreement) => !!d.adjudicated;
 
-function Adjudicate({ d, layerId, labels, canAdjudicate, email }: { d: Disagreement; layerId: string; labels: LabelDef[]; canAdjudicate: boolean; email: (id: string, fallback?: string) => string }) {
+function Adjudicate({
+  d,
+  layerId,
+  labels,
+  canAdjudicate,
+  email,
+  who,
+}: {
+  d: Disagreement;
+  layerId: string;
+  labels: LabelDef[];
+  canAdjudicate: boolean;
+  email: (id: string, fallback?: string) => string;
+  who: (id: string, fallback?: string) => string;
+}) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [custom, setCustom] = useState<string>("");
@@ -284,7 +320,7 @@ function Adjudicate({ d, layerId, labels, canAdjudicate, email }: { d: Disagreem
         {d.values.map((v) => (
           <div className="row dis-val" key={v.annotator_id}>
             <span className="ellipsis dis-who" title={email(v.annotator_id, v.email)}>
-              {email(v.annotator_id, v.email)}
+              {who(v.annotator_id, v.email)}
             </span>
             <span className="mono grow">{valueText(v.value, name)}</span>
             {canAdjudicate && (
@@ -338,6 +374,11 @@ export function AgreementTab({ layer, labels, canAdjudicate }: { layer: Layer; l
   const [only, setOnly] = useState(true);
   const items = (dis.data?.pages.flatMap((p) => p.items) ?? []).filter((d) => !only || !isAdjudicated(d));
   const email = (id: string, fallback?: string) => fallback ?? q.data?.annotators.find((a) => a.user_id === id)?.email ?? id.slice(0, 8);
+  const short = shortNames(q.data?.annotators.map((a) => a.email) ?? []);
+  const who = (id: string, fallback?: string) => {
+    const e = email(id, fallback);
+    return short.get(e) ?? (e.includes("@") ? e.split("@")[0] : e);
+  };
   return (
     <div className="col gap-20">
       <ErrorAlert error={q.error} />
@@ -360,7 +401,7 @@ export function AgreementTab({ layer, labels, canAdjudicate }: { layer: Layer; l
         ) : (
           <div className="diff-list">
             {items.map((d) => (
-              <Adjudicate key={`${d.target_kind}:${d.target_key}`} d={d} layerId={layer.id} labels={labels} canAdjudicate={canAdjudicate} email={email} />
+              <Adjudicate key={`${d.target_kind}:${d.target_key}`} d={d} layerId={layer.id} labels={labels} canAdjudicate={canAdjudicate} email={email} who={who} />
             ))}
           </div>
         )}

@@ -46,7 +46,7 @@ export function useSessions(projectId: string, enabled = true) {
 }
 
 /** GET /agent/sessions/{id} or, for a demo visitor, GET /agent/demo/sessions/{id}. */
-const detailKey = (demo: boolean, sessionId: string | null) => [demo ? "agent-demo-session" : "agent-session", sessionId];
+export const detailKey = (demo: boolean, sessionId: string | null) => [demo ? "agent-demo-session" : "agent-session", sessionId];
 
 export function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
   const items = detail.messages.map((m) =>

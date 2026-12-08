@@ -60,3 +60,15 @@ export function guessScript(sample: string): Script | null {
 }
 
 export const scriptLabel: Record<Script, string> = { simplified: "简体", traditional: "繁体", mixed: "简繁混合" };
+
+/**
+ * A query as the user wrote it: alternatives that are only the other spellings of their first word (简繁通查,
+ * `翻译|翻譯` → `翻译`) collapse to that word. Display only; the tools run the query as searched.
+ */
+export function plainQuery(q: string): string {
+  return q.replace(/[^\s|+\-"()]+(?:\|[^\s|+\-"()]+)+/g, (alts) => {
+    const [first, ...rest] = alts.split("|");
+    const base = convertScript(first, "simplified");
+    return rest.every((p) => p !== first && convertScript(p, "simplified") === base) ? first : alts;
+  });
+}

@@ -33,22 +33,16 @@ export function HealthNotice({ compact }: { compact?: boolean }) {
   );
 }
 
-/** Demo visitor: the question box stays, disabled, with 登录 (ends the demo session first). */
-function DemoComposer({ compact }: { compact?: boolean }) {
+/** Demo visitor: one line in place of the question box, with 登录 (ends the demo session first). */
+function DemoComposer() {
   const endDemo = useEndDemo();
   return (
     <div className="composer">
-      <div className="composer-box">
-        <label htmlFor={compact ? "ask-mini" : "ask"} className="sr-only">
-          向助手提问
-        </label>
-        <textarea id={compact ? "ask-mini" : "ask"} rows={2} disabled placeholder="登录后可向助手提问" />
-        <div className="row">
-          <div className="grow" />
-          <button className="btn s p" type="button" onClick={() => void endDemo()}>
-            登录
-          </button>
-        </div>
+      <div className="composer-box demo-ask">
+        <span className="grow">登录后可向助手提问</span>
+        <button className="btn s p" type="button" onClick={() => void endDemo()}>
+          登录
+        </button>
       </div>
     </div>
   );
@@ -216,7 +210,7 @@ export default function AssistantPanel({
         </div>
         {beforeComposer}
         {demo ? (
-          <DemoComposer compact={compact} />
+          <DemoComposer />
         ) : (
           <div className="composer">
             {compact && <HealthNotice compact />}

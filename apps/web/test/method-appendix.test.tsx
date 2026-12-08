@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EvidenceBasket, EvidenceProvider } from "../src/components/global/evidence";
 import { MethodAppendix } from "../src/components/global/MethodAppendix";
+import { markdownHtml } from "../src/components/common/Markdown";
 
 const WAIT = { timeout: 10_000 };
 const SLOW = 20_000;
@@ -48,6 +49,14 @@ function renderIt(node: React.ReactNode) {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe("bare URLs", () => {
+  it("end before full-width punctuation", () => {
+    const html = markdownHtml("链接：https://tatoeba.org/zh-cn/downloads；许可：CC BY 2.0 FR。见 https://a.org/x。");
+    expect(html).toContain('<a href="https://tatoeba.org/zh-cn/downloads">https://tatoeba.org/zh-cn/downloads</a>；许可：CC BY 2.0 FR');
+    expect(html).toContain('<a href="https://a.org/x">https://a.org/x</a>。');
+  });
+});
+
 describe("method appendix dialog", () => {
   it(
     "previews the appendix, switches citation style, downloads DOCX and opens the note picker",
@@ -59,6 +68,8 @@ describe("method appendix dialog", () => {
       const onClose = vi.fn();
       renderIt(<MethodAppendix projectId="p1" statIds={["s1"]} layerIds={["l1"]} onClose={onClose} />);
       expect(await screen.findByRole("heading", { name: "1 语料" }, WAIT)).toBeTruthy();
+      // the dialog head names it; the preview does not repeat the H1
+      expect(screen.queryByRole("heading", { name: "方法附录" })).toBeNull();
       const first = calls.find((c) => c.path === "/api/projects/p1/method-appendix")!;
       expect(first.body).toEqual({ stat_ids: ["s1"], searches: [], layer_ids: ["l1"], evidence: false, style: "gbt7714" });
 

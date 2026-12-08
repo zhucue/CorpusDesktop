@@ -20,6 +20,7 @@
 .rail-drawer .rail { border-left: 0; height: 100%; }
 /* composer bottom row: the scope pill and model name shorten, the send button keeps its place */
 .composer-bar { flex-wrap: nowrap; min-width: 0; }
+.composer-box.demo-ask { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; color: var(--text-3); font-size: 14px; }
 .composer-bar .pill { min-width: 0; flex-shrink: 1; }
 .composer-bar .model-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; max-width: 160px; }
 /* below 1360 the right column opens as a drawer (AssistantPage useRailLayout); narrower list and chat padding */
@@ -34,13 +35,19 @@
 .rail .ev .cite { flex-shrink: 0; margin: 1px 0 0; }
 .ui-block { min-width: 0; }
 .chat-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* a soft edge over the last lines while the reader is away from the bottom; the pill sits on it, right-aligned with
+   the conversation column (not over the middle of a card) */
+.chat-body::after { content: ""; position: absolute; left: 0; right: 12px; bottom: 0; height: 40px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg)); opacity: 0; transition: opacity 200ms ease; }
+.chat-body:has(.to-bottom[data-show="true"])::after { opacity: 1; }
+.compact .chat-body::after { background: linear-gradient(to bottom, transparent, var(--surface)); }
 .to-bottom {
-  position: absolute; left: 50%; bottom: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
+  position: absolute; right: max(32px, calc(50% - 378px)); bottom: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
   /* translucent: a chart under it stays readable */
   background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(6px); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer;
-  opacity: 0; visibility: hidden; transform: translate(-50%, 8px) scale(.96); transition: opacity 200ms ease, transform 280ms var(--ease-spring), visibility 0s linear 280ms, background var(--t-fast);
+  opacity: 0; visibility: hidden; transform: translateY(8px) scale(.96); transition: opacity 200ms ease, transform 280ms var(--ease-spring), visibility 0s linear 280ms, background var(--t-fast);
 }
-.to-bottom[data-show="true"] { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 200ms ease, transform 280ms var(--ease-spring), visibility 0s, background var(--t-fast); }
+.compact .to-bottom { right: 18px; }
+.to-bottom[data-show="true"] { opacity: 1; visibility: visible; transform: translateY(0); transition: opacity 200ms ease, transform 280ms var(--ease-spring), visibility 0s, background var(--t-fast); }
 .to-bottom:hover { background: var(--bg); color: var(--text); }
 
 /* confirm card for proposed write operations */
@@ -62,6 +69,9 @@
 /* trace line with nothing to expand (a reply that failed before any output) */
 .think-head.static { cursor: default; }
 .think-head.static:hover { background: none; }
+/* a failed reply: the trace line carries the error mark, not the thinking spark */
+.think.error .think-head .spark-ic { color: var(--err); }
+.think.error .think-label { color: var(--err); }
 
 /* Markdown in answers */
 .answer .md-h { font-size: 15px; font-weight: 600; line-height: 1.6; margin: 4px 0 -4px; }
@@ -93,7 +103,7 @@
 .tool-grp-head:hover { background: var(--fill); }
 .tool-grp-head .chev { color: var(--text-4); transition: transform 240ms var(--ease-out); }
 .tool-grp[data-open="false"] .tool-grp-head .chev { transform: rotate(-90deg); }
-.tool-used { font-size: 12px; color: var(--accent-text); }
+.tool-used { font-size: 12px; color: var(--accent-text); background: var(--accent-tint); padding: 1px 6px; border-radius: 999px; margin-right: 6px; line-height: 18px; }
 .tool-items { list-style: none; margin: 0 0 4px; padding: 0 0 0 26px; display: flex; flex-direction: column; }
 .tool-items li { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 13px; color: var(--text-2); }
 .tool-items li.used { color: var(--accent-text); }

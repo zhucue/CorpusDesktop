@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import { Link, useNavigate } from "react-router";
 import type { EvidenceInput, JobKind, JobState, Scope } from "../../api";
 import { useJob } from "../../lib/data";
-import { fmt, fmtValue } from "../../lib/format";
+import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { Empty, JobStateTag, Progress } from "../common";
 import { PinButton } from "../global/evidence";
@@ -138,7 +138,8 @@ export interface FreqChartProps {
 export function FreqChartCard(p: FreqChartProps) {
   const { projectId, scope } = useContext(ResultContext);
   const navigate = useNavigate();
-  const rows = (p.rows ?? []).slice(0, p.top || 10);
+  // bar length is the value: longest first, whatever order the rows came in
+  const rows = [...(p.rows ?? [])].sort((a, b) => b.value - a.value).slice(0, p.top || 10);
   const max = Math.max(...rows.map((r) => r.value), 1);
   return (
     <Card
@@ -171,7 +172,7 @@ export function FreqChartCard(p: FreqChartProps) {
                 </span>
                 <span className="val">
                   {fmtValue(r.value)}
-                  {r.per_million != null ? ` · ${fmtValue(r.per_million, 1)}` : ""}
+                  {r.per_million != null ? ` · ${fmtFixed(r.per_million, 2)}` : ""}
                 </span>
               </div>
             ))}
@@ -221,7 +222,7 @@ export function CollocationTableCard(p: CollocationTableProps) {
                 <td style={{ fontWeight: 500 }}>{r.collocate}</td>
                 <td className="r num">{fmt(r.freq)}</td>
                 <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                  {fmtValue(r.score)}
+                  {fmtFixed(r.score, 2)}
                 </td>
                 <td className="r">
                   <button className="back" type="button" onClick={() => navigate(searchUrl(projectId, `${p.node}${gap}"${r.collocate}"`, scope))}>
@@ -280,7 +281,7 @@ export function KeywordTableCard(p: KeywordTableProps) {
                 <td className="mono">{r.word}</td>
                 <td className="r num">{fmt(r.target_freq)}</td>
                 <td className="r num">{fmt(r.reference_freq)}</td>
-                <td className="r num">{fmtValue(r.score)}</td>
+                <td className="r num">{fmtFixed(r.score, 2)}</td>
               </tr>
             ))}
           </tbody>
@@ -305,8 +306,8 @@ export function DistributionChartCard(p: DistributionChartProps) {
       <div className="ou-body">
         <div className="vbars">
           {rows.map((r, i) => (
-            <div className="vbar" key={i} style={{ ["--i" as string]: i }} title={`${r.bin} · ${fmt(r.hits)} 命中 · ${fmtValue(r.per_million, 1)} 每百万`}>
-              <em>{fmtValue(r.per_million, 1)}</em>
+            <div className="vbar" key={i} style={{ ["--i" as string]: i }} title={`${r.bin} · ${fmt(r.hits)} 命中 · ${fmtFixed(r.per_million ?? 0, 1)} 每百万`}>
+              <em>{fmtFixed(r.per_million ?? 0, 1)}</em>
               <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 82).toFixed(1)}%` }} />
               <span>{r.bin}</span>
             </div>

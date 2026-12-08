@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { api, type DiffResult, type Layer, type LayerStats } from "../../api";
-import { DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
+import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
 import { Empty, ErrorAlert, Progress, Skeleton } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { EChart, type ChartTokens } from "../../components/results/EChart";
@@ -41,8 +41,7 @@ export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string 
   return (
     <section className="card" aria-label="预标差异">
       <div className="card-head">
-        <h2>预标 / 人工</h2>
-        <span className="mono small muted">{layer.source_model}</span>
+        <DiffKey modelSource={layer.source_model} />
         <div className="grow" />
         <span className="pos-toggle">
           <button className="switch" type="button" role="switch" aria-checked={onlyChanged} aria-label="只看改动" onClick={() => setOnlyChanged((v) => !v)} />
@@ -82,7 +81,14 @@ export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string 
                   编辑
                 </button>
               </div>
-              <DiffRows tokens={toks} modelSource={layer.source_model} colorPos={layer.kind === "pos"} />
+              <DiffRows
+                key={`${onlyChanged}:${filter}`}
+                tokens={toks}
+                colorPos={layer.kind === "pos"}
+                showKey={false}
+                collapse={onlyChanged}
+                focus={filter === "all" ? undefined : [filter]}
+              />
             </div>
           ))}
         </div>
@@ -91,7 +97,7 @@ export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string 
   );
 }
 
-const UNIT_NAMES: Record<Layer["kind"], string> = { pos: "token", dep: "token", span: "片段", relation: "关系", alignment: "对齐" };
+const UNIT_NAMES: Record<Layer["kind"], string> = { pos: "词数", dep: "词数", span: "片段数", relation: "关系数", alignment: "对齐数" };
 
 /** "回到例句" for a label row: the search counts the same layer ({pos=}, {dep=}, [标签] with layers=…); null for other kinds. */
 export function labelSearchHref(projectId: string, layer: Pick<Layer, "id" | "kind" | "corpus_id">, label: string): string | null {

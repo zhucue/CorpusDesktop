@@ -4,6 +4,9 @@ import type { LayerDocument } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { fmt } from "../../lib/format";
+import { scrollWithin } from "../../components/annot/scroll";
+
+export { scrollWithin };
 
 export interface StreamItem {
   key: number;
@@ -52,6 +55,11 @@ export function Stream({
   useEffect(() => {
     scrollWithin(ref.current, ref.current?.querySelector(".sent.on"));
   }, [current, docId, items.length]);
+  // A sentence opened further down (link, 统计 → 回到例句): load the list up to it so it shows and is highlighted.
+  const lastKey = items[items.length - 1]?.key;
+  useEffect(() => {
+    if (loadsUpTo(current, lastKey, items.some((x) => x.key === current), hasMore, loadingMore)) onMore();
+  }, [current, lastKey, hasMore, loadingMore]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="card stream-card" aria-label={title}>
       <div className="row between" style={{ padding: "2px 6px 8px" }}>
@@ -143,6 +151,30 @@ export function Stream({
   );
 }
 
+/** Top line of the editor body: optional controls on the left, the 建议 / 已确认 key on the right. */
+export function EditorBar({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="ed-bar">
+      {children}
+      <div className="legend">
+        <span>
+          <span className="lg-s" />
+          建议
+        </span>
+        <span>
+          <span className="lg-c" />
+          已确认
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Whether the sentence list should load its next page to reach `current` (at most ~15 pages ahead). */
+export function loadsUpTo(current: number | null, lastKey: number | undefined, listed: boolean, hasMore: boolean, loadingMore: boolean): boolean {
+  return current != null && lastKey != null && !listed && hasMore && !loadingMore && lastKey < current && current - lastKey <= 300;
+}
+
 /** The editor ignores single-key shortcuts while typing or inside overlays. */
 export function typingTarget(t: EventTarget | null): boolean {
   return t instanceof Element && !!t.closest("input, textarea, select, [contenteditable='true'], .ant-modal-wrap, .ant-select-dropdown, .ant-popover");
@@ -184,16 +216,4 @@ export function useEditorFocus() {
     if (el && el.ownerDocument.activeElement !== el) el.focus({ preventScroll: true });
   }, []);
   return { ref, focus };
-}
-
-/** Scroll `el` into view inside `container` only (never the page), by as little as needed. */
-export function scrollWithin(container: HTMLElement | null, el: Element | null | undefined, axis: "x" | "y" = "y") {
-  if (!container || !el) return;
-  const c = container.getBoundingClientRect();
-  const r = el.getBoundingClientRect();
-  if (axis === "y") {
-    if (r.top < c.top) container.scrollTop -= c.top - r.top + 8;
-    else if (r.bottom > c.bottom) container.scrollTop += r.bottom - c.bottom + 8;
-  } else if (r.left < c.left) container.scrollLeft -= c.left - r.left + 24;
-  else if (r.right > c.right) container.scrollLeft += r.right - c.right + 24;
 }

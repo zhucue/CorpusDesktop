@@ -14,6 +14,7 @@ import { reducedMotion } from "../../theme/motion";
 import { Tip } from "../common";
 import { Icon } from "../Icon";
 import { evidenceIcon } from "../iconSets";
+import { railCount } from "./TaskTray";
 import { MethodAppendix } from "./MethodAppendix";
 
 interface EvidenceState {
@@ -478,7 +479,7 @@ export function EvidenceBasket({ projectId, open, onToggle, rail = false }: { pr
           <span className="nav-txt">证据篮</span>
           {ev.total > 0 && (
             <span className="cnt bump" key={ev.bump}>
-              {ev.total}
+              {rail ? railCount(ev.total) : ev.total}
             </span>
           )}
         </button>

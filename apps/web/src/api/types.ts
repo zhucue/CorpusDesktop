@@ -254,6 +254,11 @@ export interface Job {
   finished_at: string | null;
 }
 
+/** GET …/jobs: one page of the view, and 概况 over every job of the list whatever the view (server midnight for today). */
+export interface JobPage extends Page<Job> {
+  counts: { running: number; queued: number; failed: number; succeeded_today: number };
+}
+
 /** CSV/TSV column mapping for one upload batch; metadata null = every other column. */
 export interface TableMapping {
   text: string[];

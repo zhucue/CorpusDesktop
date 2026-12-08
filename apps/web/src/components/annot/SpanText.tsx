@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AnnotStatus } from "../../api";
 import { stackArcs } from "./geometry";
-import { boundaryToCp, cpLength, cpSlice, normalizeSelection, rangeToCp, segmentText, spanLevels } from "./spans";
+import { boundaryToCp, cpLength, cpSlice, glueStart, normalizeSelection, rangeToCp, segmentText, spanLevels, tagAnchor } from "./spans";
 import "./annot.css";
 
 /** A run of text in the flow; `cp` is the code point of its first character (document or sentence based). */
@@ -42,10 +42,13 @@ interface ArcView {
   y2: number;
   label: string;
   status: AnnotStatus;
+  /** First label of a shared arc: the background behind the whole label group. */
+  bg?: { x: number; w: number };
 }
 
 const LEVEL = 20;
 const MIN_ARC = 40;
+const LABEL_GAP = 4;
 
 /**
  * Arc end points: span centres, except for spans whose centres are close (nested spans such as book ⊂ three book),
@@ -159,37 +162,42 @@ export function SpanText({
       const right = Math.max(...line.map((r) => r.right));
       return { x: (left + right) / 2 - r0.left, y: top - r0.top, left: left - r0.left, right: right - r0.left, rects };
     };
-    const work = relations
-      .filter((r) => r.status !== "rejected" || r.id === selectedRelation)
-      .map((r) => {
-        const fa = firstLine(r.from);
-        const fb = firstLine(r.to);
+    // Relations between the same two spans in the same direction share one arc; their labels sit side by side on it.
+    const groups = new Map<string, FlowRelation[]>();
+    for (const r of relations) {
+      if (r.status === "rejected" && r.id !== selectedRelation) continue;
+      const k = `${r.from}>${r.to}`;
+      groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    const work = [...groups.values()]
+      .map((rs) => {
+        const fa = firstLine(rs[0].from);
+        const fb = firstLine(rs[0].to);
         if (!fa || !fb) return null;
         const [ax, bx] = anchors(fa, fb);
         const a = { ...fa, x: ax };
         const b = { ...fb, x: bx };
-        return { r, a, b, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x), mx: (a.x + b.x) / 2, lw: lw(r.label), lvl: 1 };
+        const widths = rs.map((r) => lw(r.label));
+        const total = widths.reduce((x, y) => x + y, 0) + LABEL_GAP * (rs.length - 1);
+        return { rs, widths, a, b, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x), mx: (a.x + b.x) / 2, lw: total, lvl: 1 };
       })
       .filter((x): x is NonNullable<typeof x> => !!x);
     stackArcs(work);
     const maxLvl = Math.max(0, ...work.map((w) => w.lvl));
-    const list = work.map((w) => {
+    const list = work.flatMap((w) => {
       const y = Math.min(w.a.y, w.b.y) - 3;
       const h = 10 + w.lvl * LEVEL;
       const cy = y - h * 1.33;
       const y1 = w.a.y - 3;
       const y2 = w.b.y - 3;
-      return {
-        id: w.r.id,
-        path: `M${w.a.x} ${y1} C${w.a.x} ${cy} ${w.b.x} ${cy} ${w.b.x} ${y2}`,
-        mx: w.mx,
-        my: y - h,
-        lw: w.lw,
-        x2: w.b.x,
-        y2,
-        label: w.r.label,
-        status: w.r.status,
-      };
+      const path = `M${w.a.x} ${y1} C${w.a.x} ${cy} ${w.b.x} ${cy} ${w.b.x} ${y2}`;
+      let left = w.mx - w.lw / 2;
+      return w.rs.map((r, k) => {
+        const mx = left + w.widths[k] / 2;
+        left += w.widths[k] + LABEL_GAP;
+        const bg = k === 0 && w.rs.length > 1 ? { x: w.mx - w.lw / 2, w: w.lw } : undefined;
+        return { id: r.id, path, mx, my: y - h, lw: w.widths[k], x2: w.b.x, y2, label: r.label, status: r.status, bg };
+      });
     });
     setArcs((prev) => (JSON.stringify(prev) === JSON.stringify({ list, top: maxLvl }) ? prev : { list, top: maxLvl }));
     if (selected && onBoundary) {
@@ -270,11 +278,6 @@ export function SpanText({
   }
 
   /* ---------- render ---------- */
-  const endsAt = useMemo(() => {
-    const m = new Map<number, FlowSpan[]>();
-    for (const s of shown) if (s.id !== "__pending") m.set(s.end, [...(m.get(s.end) ?? []), s as FlowSpan]);
-    return m;
-  }, [shown]);
 
   const tag = (s: FlowSpan) => (
     <span
@@ -305,10 +308,19 @@ export function SpanText({
       <div ref={flow} className="span-flow" role="document" aria-label={label} onMouseUp={onMouseUp} onClick={onSelectSpan ? clickSpan : undefined}>
         {pieces.map((p, pi) => {
           const len = cpLength(p.text);
+          const chars = [...p.text];
           const local = shown
             .filter((s) => s.end > p.cp && s.start < p.cp + len)
             .map((s) => ({ ...s, start: Math.max(s.start, p.cp) - p.cp, end: Math.min(s.end, p.cp + len) - p.cp }));
-          const segs = segmentText(len, local, levels);
+          // label tags of spans ending in this piece, placed after the word the span ends in (inner span first)
+          const tagsAt = new Map<number, FlowSpan[]>();
+          for (const s of [...shown].sort((x, y) => x.end - y.end || y.start - x.start)) {
+            if (s.id === "__pending" || s.end <= p.cp || s.end > p.cp + len) continue;
+            const at = tagAnchor(chars, s.end - p.cp);
+            tagsAt.set(at, [...(tagsAt.get(at) ?? []), s as FlowSpan]);
+          }
+          const cuts = [...tagsAt.keys()].flatMap((at) => [at, glueStart(chars, at) ?? at]);
+          const segs = segmentText(len, local, levels, cuts);
           const prevEnd = pi > 0 ? pieces[pi - 1].cp + cpLength(pieces[pi - 1].text) : p.cp;
           return (
             <Fragment key={p.key}>
@@ -330,11 +342,17 @@ export function SpanText({
                       </span>
                     );
                   }
-                  const ends = endsAt.get(p.cp + g.end) ?? [];
-                  return (
-                    <Fragment key={g.start}>
+                  const ends = tagsAt.get(g.end);
+                  // the tags stay on the line of the word (or short text) before them
+                  return ends && g.end - g.start <= 24 ? (
+                    <span key={g.start} className="sglue">
                       {node}
                       {ends.map(tag)}
+                    </span>
+                  ) : (
+                    <Fragment key={g.start}>
+                      {node}
+                      {ends?.map(tag)}
                     </Fragment>
                   );
                 })}
@@ -349,6 +367,12 @@ export function SpanText({
             <g key={a.id} className={`rarc ${a.status} ${a.id === selectedRelation ? "on" : ""}`} data-rel={a.id}>
               <path className="draw" style={{ ["--i" as string]: i }} pathLength={a.status === "suggested" || a.status === "rejected" ? undefined : 1} d={a.path} />
               <polygon points={`${a.x2 - 4},${a.y2 - 7} ${a.x2 + 4},${a.y2 - 7} ${a.x2},${a.y2}`} />
+            </g>
+          ))}
+          {/* labels after all arcs: a shared arc never runs over the labels of its group */}
+          {arcs.list.map((a) => (
+            <g key={a.id} className={`rarc ${a.status} ${a.id === selectedRelation ? "on" : ""}`}>
+              {a.bg && <rect className="rbg" x={a.bg.x} y={a.my - 9} width={a.bg.w} height={16} rx={4} />}
               <g
                 className={`rlab ${onSelectRelation ? "click" : ""}`}
                 onClick={onSelectRelation ? () => onSelectRelation(a.id) : undefined}

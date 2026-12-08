@@ -61,15 +61,25 @@ describe("diff view", () => {
     ]);
   });
 
-  it("renders two lines with changed and rejected tokens highlighted", () => {
-    render(<DiffRows tokens={diffTokens(S, "pos")} modelSource="jieba 0.42" humanSource="人工" />);
-    const human = document.querySelector('[data-row="human"]')!;
-    const model = document.querySelector('[data-row="model"]')!;
-    expect(human.querySelectorAll(".dtok.chg")).toHaveLength(1);
-    expect(human.querySelector(".dtok.chg")!.textContent).toBe("被AUX");
-    expect(model.querySelector(".dtok.rej")!.textContent).toBe("成ADP");
-    expect(human.querySelector(".dtok.pend")!.textContent).toBe("本待办");
+  it("shows a changed token's pre-annotation struck above the human value, inline with the other tokens", () => {
+    render(<DiffRows tokens={diffTokens(S, "pos")} modelSource="jieba 0.42" />);
+    expect([...document.querySelectorAll(".diff-flow > .dtok b")].map((b) => b.textContent)).toEqual(["这", "本", "书", "被", "翻译", "成", "英文"]);
+    const chg = document.querySelectorAll(".dtok.chg");
+    expect(chg).toHaveLength(1);
+    expect(chg[0].querySelector('s[data-row="model"]')!.textContent).toBe("ADP");
+    expect(chg[0].querySelector('[data-row="human"]')!.textContent).toBe("AUX");
+    expect(document.querySelector(".dtok.rej")!.textContent).toBe("成ADP拒绝");
+    expect(document.querySelector(".dtok.pend")!.textContent).toBe("本NOUN");
     expect(screen.getByText("jieba 0.42")).toBeTruthy();
+  });
+
+  it("folds unchanged runs into a pill, keeping one token of context, and opens it on click", () => {
+    render(<DiffRows tokens={diffTokens(S, "pos")} collapse showKey={false} />);
+    const forms = () => [...document.querySelectorAll(".diff-flow > .dtok b")].map((b) => b.textContent);
+    // 这 本 fold; 书 stays as context before 被 (changed); 翻译 sits between 被 and 成 (rejected); 英文 is context after 成
+    expect(forms()).toEqual(["书", "被", "翻译", "成", "英文"]);
+    fireEvent.click(screen.getByRole("button", { name: "… 2 词一致 …" }));
+    expect(forms()).toEqual(["这", "本", "书", "被", "翻译", "成", "英文"]);
   });
 
   it("loads GET /layers/{id}/diff with only_changed, shows the counts bar and filters blocks", async () => {

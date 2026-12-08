@@ -190,6 +190,22 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
           ) : (
             <b className="grow">{title}</b>
           )}
+          {editable && (
+            <span
+              className={`small nowrap ${auto.state === "error" ? "" : "muted"}`}
+              style={auto.state === "error" ? { color: "var(--err)" } : undefined}
+              title={`更新于 ${fmtShortTime(note.updated_at)}`}
+              data-testid="save-state"
+            >
+              {saveLabel[auto.state]}
+              {auto.state === "error" && auto.error ? `：${errorText(auto.error)}` : ""}
+            </span>
+          )}
+          {editable && auto.state !== "saved" && (
+            <button className="btn xs" type="button" disabled={auto.state === "saving"} onClick={() => void auto.flush()}>
+              保存
+            </button>
+          )}
           {editable && !preview && ev && (
             <Dropdown
               trigger={["click"]}
@@ -220,6 +236,32 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
               预览
             </button>
           </div>
+          <DemoGuard action="export">
+            <Dropdown
+              trigger={["click"]}
+              disabled={exportJob.isPending}
+              menu={{
+                items: [
+                  { key: "docx", label: "DOCX" },
+                  { key: "md", label: "Markdown" },
+                ],
+                onClick: ({ key }) => exportJob.mutate(key as "docx" | "md"),
+              }}
+            >
+              <button className="btn xs" type="button" disabled={exportJob.isPending}>
+                <Icon name="download" size={14} />
+                导出
+                <Icon name="down" size={12} />
+              </button>
+            </Dropdown>
+          </DemoGuard>
+          {editable && (
+            <Popconfirm title="删除这篇笔记？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
+              <button className="btn xs ghost icon danger" type="button" aria-label="删除笔记">
+                <Icon name="trash" size={14} />
+              </button>
+            </Popconfirm>
+          )}
         </div>
         {conflict && (
           <div className="card-pad col" style={{ gap: 8, paddingBottom: 0 }}>
@@ -266,40 +308,6 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
                 if (raw) void recordRef(JSON.parse(raw) as EvidenceItem);
               }}
             />
-          )}
-        </div>
-        <div className="card-foot">
-          {editable && (
-            <>
-              <span className={`small ${auto.state === "error" ? "" : "muted"}`} style={auto.state === "error" ? { color: "var(--err)" } : undefined} data-testid="save-state">
-                {saveLabel[auto.state]}
-                {auto.state === "error" && auto.error ? `：${errorText(auto.error)}` : ""}
-              </span>
-              <button className="btn s" type="button" disabled={auto.state === "saved" || auto.state === "saving"} onClick={() => void auto.flush()}>
-                保存
-              </button>
-            </>
-          )}
-          <div className="grow" />
-          <span className="small muted">更新于 {fmtShortTime(note.updated_at)}</span>
-          <DemoGuard action="export">
-            <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("docx")}>
-              <Icon name="download" size={14} />
-              DOCX
-            </button>
-          </DemoGuard>
-          <DemoGuard action="export">
-            <button className="btn s" type="button" disabled={exportJob.isPending} onClick={() => exportJob.mutate("md")}>
-              <Icon name="download" size={14} />
-              Markdown
-            </button>
-          </DemoGuard>
-          {editable && (
-            <Popconfirm title="删除这篇笔记？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
-              <button className="btn s ghost danger" type="button" aria-label="删除笔记">
-                <Icon name="trash" size={14} />
-              </button>
-            </Popconfirm>
           )}
         </div>
       </article>
@@ -369,7 +377,7 @@ export default function NotesTab({
       <div className="card" style={{ padding: 10 }}>
         {(editable || isDemo) && (
           <DemoGuard action="knowledge">
-            <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} disabled={create.isPending} onClick={() => create.mutate()}>
+            <button className="btn s soft" type="button" style={{ width: "100%", marginBottom: 6 }} disabled={create.isPending} onClick={() => create.mutate()}>
               <Icon name="plus" size={14} />
               新建笔记
             </button>

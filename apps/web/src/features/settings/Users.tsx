@@ -148,8 +148,9 @@ export default function Users() {
       <InviteCard />
       <section className="card" aria-label="用户">
         <div className="card-head">
-          <h2 className="grow">用户</h2>
+          <h2>用户</h2>
           <span className="small muted num">{fmt(users.data?.total ?? 0)} <span className="unit">人</span></span>
+          <div className="grow" />
           <Input
             allowClear
             size="small"
@@ -159,7 +160,7 @@ export default function Users() {
             onChange={(e) => setQ(e.target.value)}
             style={{ width: 200 }}
           />
-          <button className="btn s p" type="button" onClick={() => setCreating(true)}>
+          <button className="btn s soft" type="button" onClick={() => setCreating(true)}>
             <Icon name="plus" size={14} />
             新建
           </button>

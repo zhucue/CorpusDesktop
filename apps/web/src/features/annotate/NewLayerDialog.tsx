@@ -31,6 +31,11 @@ interface Values {
 
 export const kindLabels: Record<LayerKind, string> = { pos: "词性", dep: "依存", span: "片段", relation: "关系", alignment: "对齐" };
 const KINDS: LayerKind[] = ["pos", "dep", "span", "relation", "alignment"];
+const SCOPES: [NonNullable<Values["scope"]>, string][] = [
+  ["all", "全部文档"],
+  ["subcorpus", "子库"],
+  ["documents", "指定文档"],
+];
 
 /** Built-in label set templates offered for span / relation layers (contracts/p5.md §二). */
 export const TEMPLATES: { name: string; label: string; kind: "span" | "relation" }[] = [
@@ -92,6 +97,7 @@ function DocumentPicker({ corpusId, value, onChange }: { corpusId?: string; valu
       searchValue={input}
       onSearch={setInput}
       placeholder="按标题搜索文档"
+      aria-label="文档"
       loading={docs.isFetching}
       value={value}
       onChange={(v: string[]) => onChange?.(v)}
@@ -405,31 +411,33 @@ export default function NewLayerDialog({
             <Checkbox>预标（每位标注者得到同一份模型建议，会影响独立标注和一致性）</Checkbox>
           </Form.Item>
         )}
-        <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-          <Form.Item name="scope" label="范围" style={{ width: 140 }}>
+        <Form.Item name="scope" hidden>
+          <Input />
+        </Form.Item>
+        <Form.Item label="范围" style={scope === "all" ? undefined : { marginBottom: 8 }}>
+          <div className="seg-mini" role="tablist" aria-label="范围">
+            {SCOPES.map(([v, label]) => (
+              <button key={v} type="button" role="tab" aria-selected={scope === v} onClick={() => form.setFieldValue("scope", v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Form.Item>
+        {scope === "subcorpus" && (
+          <Form.Item name="subcorpus_id" rules={[{ required: true, message: "选择子库" }]}>
             <Select
-              options={[
-                { value: "all", label: "全部文档" },
-                { value: "subcorpus", label: "子库" },
-                { value: "documents", label: "指定文档" },
-              ]}
+              aria-label="子库"
+              placeholder={subs.length ? "选择子库" : "该语料库没有子库"}
+              loading={subcorpora.isPending}
+              options={subs.map((x) => ({ value: x.id, label: `${x.name} · ${fmt(x.stats.documents)} 篇` }))}
             />
           </Form.Item>
-          {scope === "subcorpus" && (
-            <Form.Item name="subcorpus_id" label="子库" style={{ flex: 1, minWidth: 0 }} rules={[{ required: true, message: "选择子库" }]}>
-              <Select
-                placeholder={subs.length ? "选择子库" : "该语料库没有子库"}
-                loading={subcorpora.isPending}
-                options={subs.map((x) => ({ value: x.id, label: `${x.name} · ${fmt(x.stats.documents)} 篇` }))}
-              />
-            </Form.Item>
-          )}
-          {scope === "documents" && (
-            <Form.Item name="document_ids" label="文档" style={{ flex: 1, minWidth: 0 }} rules={[{ required: true, message: "选择文档" }]}>
-              <DocumentPicker corpusId={scopeCorpusId} />
-            </Form.Item>
-          )}
-        </div>
+        )}
+        {scope === "documents" && (
+          <Form.Item name="document_ids" rules={[{ required: true, message: "选择文档" }]}>
+            <DocumentPicker corpusId={scopeCorpusId} />
+          </Form.Item>
+        )}
         {usesModel && (
           <div className="small" style={{ marginBottom: 8 }} aria-live="polite">
             {estimate.data ? (
@@ -445,7 +453,7 @@ export default function NewLayerDialog({
         )}
         {usesModel && <SendNotice what="所选句子" host={modelHost} style={{ marginBottom: 12 }} />}
         <ErrorAlert error={create.error ?? labelSets.error} style={{ marginBottom: 12 }} />
-        <div className="row" style={{ justifyContent: "flex-end" }}>
+        <div className="form-foot">
           <button className="btn" type="button" onClick={onClose}>
             取消
           </button>

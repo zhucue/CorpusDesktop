@@ -169,6 +169,7 @@ function DemoConfig({ demo }: { demo: AdminDemo & { project: NonNullable<AdminDe
     });
 
   return (
+    <div className="col" style={{ gap: 12 }}>
     <div className="demo-config">
       <section className="demo-convs" aria-label="演示对话">
         <div className="row between">
@@ -209,14 +210,16 @@ function DemoConfig({ demo }: { demo: AdminDemo & { project: NonNullable<AdminDe
           </button>
         </div>
         <Input.TextArea id="demo-hint" value={hint} maxLength={HINT_MAX} showCount autoSize={{ minRows: 4, maxRows: 8 }} onChange={(e) => setHintEdit(e.target.value)} />
-        <ErrorAlert error={save.error} />
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button className="btn p" type="button" disabled={save.isPending || (!convsChanged && !hintChanged)} onClick={() => save.mutate()}>
-            {save.isPending && <span className="spin" />}
-            保存
-          </button>
-        </div>
       </section>
+    </div>
+    <ErrorAlert error={save.error} />
+    {/* one 保存 for both columns */}
+    <div className="demo-foot">
+      <button className="btn p" type="button" disabled={save.isPending || (!convsChanged && !hintChanged)} onClick={() => save.mutate()}>
+        {save.isPending && <span className="spin" />}
+        保存
+      </button>
+    </div>
     </div>
   );
 }
@@ -241,7 +244,7 @@ export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<type
             <button className={`btn s ${replacing ? "on" : ""}`} type="button" aria-pressed={replacing} onClick={onReplace}>
               更换
             </button>
-            <button className="btn s danger" type="button" onClick={() => setStopping(true)}>
+            <button className="btn s danger quiet" type="button" onClick={() => setStopping(true)}>
               停用
             </button>
           </>

@@ -4,8 +4,9 @@ import { Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
-import { COLUMN_TIPS, fmtStat, num, rowLabel } from "./columns";
+import { COLUMN_LABELS, COLUMN_TIPS, fmtStat, num, rowLabel } from "./columns";
 import { methodLabels } from "./methodLabels";
+import { fieldLabel } from "../search/fields";
 
 
 /**
@@ -48,6 +49,27 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
   };
 }
 
+/**
+ * Columns the table shows: without columns that are empty in every row (dispersion over one document), and without
+ * 分布部分数 when the parts are the documents (it repeats 文档频率).
+ */
+export function shownColumns(stat: StatResult): StatColumn[] {
+  const parts = (stat.params as { parts?: unknown } | null)?.parts;
+  const docParts = (parts === "document" || parts === undefined) && stat.columns.some((c) => c.key === "doc_freq");
+  return stat.columns.filter((c) => {
+    if (c.key === "range" && docParts && stat.method === "frequency") return false;
+    return stat.rows.length === 0 || stat.rows.some((r) => r.values[c.key] != null && r.values[c.key] !== "");
+  });
+}
+
+/** A column's name on the page: tool terms in words (NormRange → 文档占比), the group / value column of 文本指标 and
+ * 对比 by its metadata field's Chinese name. */
+export function columnLabel(stat: StatResult, c: StatColumn): string {
+  if (COLUMN_LABELS[c.key]) return COLUMN_LABELS[c.key];
+  if ((c.key === "group" && stat.method === "text_metrics") || (c.key === "value" && stat.method === "compare")) return fieldLabel(c.label);
+  return c.label;
+}
+
 /** Keyword columns computed with 0.5 smoothing when a count is 0 (row.values.smoothed). */
 const SMOOTHED_COLUMNS = new Set(["pct_diff", "odds_ratio"]);
 
@@ -82,20 +104,23 @@ export function StatTable({
     return s?.search_query ? s : undefined;
   };
   const coll = stat.method === "collocations";
+  const columns = shownColumns(stat);
+  // a rank column (名次) numbers the rows already
+  const numbered = !stat.columns.some((c) => c.key === "rank");
 
   return (
     <table className="tbl mid stat-tbl">
       <thead>
         <tr>
-          <th style={{ width: 44 }}>#</th>
-          {stat.columns.map((c) => (
+          {numbered && <th style={{ width: 44 }}>#</th>}
+          {columns.map((c) => (
             <th key={c.key} className={c.type === "number" ? "r" : undefined}>
               {COLUMN_TIPS[c.key] ? (
                 <Tip title={COLUMN_TIPS[c.key]}>
-                  <span className="col-tip">{c.label}</span>
+                  <span className="col-tip">{columnLabel(stat, c)}</span>
                 </Tip>
               ) : (
-                c.label
+                columnLabel(stat, c)
               )}
               {c.unit ? <span className="muted"> · {c.unit}</span> : null}
             </th>
@@ -106,15 +131,15 @@ export function StatTable({
       <tbody className="stagger">
         {stat.rows.map((row, i) => (
           <tr key={row.key + i} style={{ ["--i" as string]: i }} className={selected === i ? "sel" : undefined}>
-            <td className="mono muted small">{i + 1}</td>
-            {stat.columns.map((c) => {
+            {numbered && <td className="mono muted small">{i + 1}</td>}
+            {columns.map((c) => {
               const v = row.values[c.key];
               const isNum = c.type === "number";
               return (
                 <td
                   key={c.key}
                   className={isNum ? "r num" : undefined}
-                  style={c.key === highlight ? { color: "var(--accent)", fontWeight: 600 } : c.type === "string" && c === stat.columns[0] ? { fontWeight: 500 } : undefined}
+                  style={c.key === highlight ? { color: "var(--accent)", fontWeight: 600 } : c.type === "string" && c === stat.columns.find((x) => x.type === "string") ? { fontWeight: 500 } : undefined}
                 >
                   {itemSearch(c.key, row) && v != null ? (
                     <button
@@ -156,8 +181,9 @@ export function StatTable({
                       <Icon name="right" size={14} />
                     </button>
                   </>
-                ) : stat.method === "text_metrics" || row.searches ? null : (
-                  <button className="back" type="button" disabled={!row.search_query} onClick={() => go(row.search_query, row)}>
+                ) : stat.method === "text_metrics" || row.searches || !row.search_query ? null : (
+                  // a row without a query (an item no search can find) has no examples to open
+                  <button className="back" type="button" onClick={() => go(row.search_query, row)}>
                     回到例句
                     <Icon name="right" size={14} />
                   </button>

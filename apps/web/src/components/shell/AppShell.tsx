@@ -9,6 +9,7 @@ import { useCorpora, useMe, useProject, useProjectId, useProjects, useSubcorpora
 import { readJson, writeJson } from "../../lib/storage";
 import { useTheme } from "../../theme/theme";
 import { Avatar, Monogram, Tip } from "../common";
+import { BrandMark } from "../common/BrandMark";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import CommandPalette from "../global/CommandPalette";
 import { EvidenceBasket, EvidenceProvider } from "../global/evidence";
@@ -49,13 +50,16 @@ function RailTip({ title, show, children }: { title: React.ReactNode; show: bool
 }
 
 const SIDEBAR_KEY = "sidebar-collapsed";
-/** Opening the assistant below this width folds an expanded sidebar for the time the drawer is open (contracts/p12.md §3.3, §七 1). */
-const FOLD_WITH_ASSISTANT = 1440;
+/**
+ * Opening the assistant at this width or less folds an expanded sidebar for the time the drawer is open (contracts/p12.md
+ * §3.3, §七 1): at 1440 the expanded sidebar left the results narrower than at 1280 with the rail.
+ */
+const FOLD_WITH_ASSISTANT = 1520;
 /** Below this width the sidebar starts folded when the user has not chosen (§3.3 rule 3). */
 const FOLD_BY_DEFAULT = 1120;
 
 /**
- * Sidebar state: the user's choice (button or `[`) is kept in localStorage; opening the assistant below 1440 folds an
+ * Sidebar state: the user's choice (button or `[`) is kept in localStorage; opening the assistant up to 1520 folds an
  * expanded sidebar without touching that choice, and a toggle while the drawer is open holds until it closes.
  */
 function useSideCollapse(drawer: boolean, vw: number): { collapsed: boolean; toggle: () => void } {
@@ -68,7 +72,7 @@ function useSideCollapse(drawer: boolean, vw: number): { collapsed: boolean; tog
     if (!drawer) setWhileDrawer(null);
   }, [drawer]);
   const base = pref ?? vw < FOLD_BY_DEFAULT;
-  const collapsed = drawer ? (whileDrawer ?? (vw < FOLD_WITH_ASSISTANT || base)) : base;
+  const collapsed = drawer ? (whileDrawer ?? (vw <= FOLD_WITH_ASSISTANT || base)) : base;
   const toggle = () => {
     const next = !collapsed;
     setPref(next);
@@ -193,9 +197,7 @@ function SideNav({ collapsed, onToggle, tools }: { collapsed: boolean; onToggle:
       <div className="side-head">
         <RailTip title="语料研究平台" show={collapsed}>
           <Link className="brand" to={`/p/${projectId}/corpora`} aria-label="语料研究平台">
-            <span className="brand-mark">
-              <Icon name="hash" />
-            </span>
+            <BrandMark />
             <span className="brand-txt">语料研究平台</span>
           </Link>
         </RailTip>

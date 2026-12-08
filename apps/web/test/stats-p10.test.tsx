@@ -28,7 +28,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 }));
 vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () => null }));
 
-import Stats from "../src/features/stats/Stats";
+import Stats, { paramLine } from "../src/features/stats/Stats";
 import { sideOf } from "../src/features/stats/P10Results";
 
 const WAIT = { timeout: 10_000 };
@@ -148,7 +148,7 @@ describe("文本指标", () => {
     renderAt("/p/p1/stats");
     await openMethod(/文本指标/);
     await screen.findByText("STTR 窗口（词）", { selector: "label" }, WAIT);
-    await pick("按元数据分组", "genre");
+    await pick("按元数据分组", "体裁");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/text_metrics")).toBeTruthy(), WAIT);
     const body = posted(calls, "/api/stats/text_metrics")!;
@@ -216,7 +216,7 @@ describe("词汇等级", () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
     await openMethod(/词汇等级/);
-    await screen.findByText("NGSL 1.2（内置） · en", {}, WAIT);
+    await screen.findByText("NGSL 1.2（内置） · 英语", {}, WAIT);
     await pick("按", "每篇");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/vocab_profile")).toBeTruthy(), WAIT);
@@ -322,24 +322,24 @@ describe("词汇等级", () => {
   /** Opens the 词表 menu; returns its options once the existing lists are in it. */
   async function openListMenu() {
     fireEvent.mouseDown(listField().querySelector(".ant-select-selector")!);
-    const first = (await screen.findAllByText("NGSL 1.2（内置） · en", { selector: ".ant-select-item-option-content" }, WAIT)).at(-1)!;
+    const first = (await screen.findAllByText("NGSL 1.2（内置） · 英语", { selector: ".ant-select-item-option-content" }, WAIT)).at(-1)!;
     return Array.from(first.closest(".ant-select-item-option")!.parentElement!.querySelectorAll(".ant-select-item-option"));
   }
 
   it("a deleted list shows its saved name, collapsed and open never its id; 计算 asks for an existing list", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : path === "/api/stats/vp9" ? goneStat({ id: gone, name: "旧词表", language: "en", builtin: false }) : defaults(path)));
     renderAt("/p/p1/stats?stat=vp9");
-    expect(await screen.findByText("旧词表 · en", { selector: ".ant-select-selection-item" }, WAIT)).toBeTruthy();
+    expect(await screen.findByText("旧词表 · 英语", { selector: ".ant-select-selection-item" }, WAIT)).toBeTruthy();
     // the menu offers the existing lists only
     const opts = await openListMenu();
-    expect(opts.map((o) => o.textContent)).toEqual(["NGSL 1.2（内置） · en", "HSK 3.0 · zh"]);
-    expect(opts.map((o) => o.getAttribute("title"))).toEqual(["NGSL 1.2（内置） · en", "HSK 3.0 · zh"]);
+    expect(opts.map((o) => o.textContent)).toEqual(["NGSL 1.2（内置） · 英语", "HSK 3.0 · 中文"]);
+    expect(opts.map((o) => o.getAttribute("title"))).toEqual(["NGSL 1.2（内置） · 英语", "HSK 3.0 · 中文"]);
     expect(leaksGone()).toBe(false);
     fireEvent.keyDown(listField().querySelector("input")!, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     expect(await screen.findByText("词表「旧词表」已删除，请另选词表", {}, WAIT)).toBeTruthy();
     expect(posted(calls, "/api/stats/vocab_profile")).toBeUndefined();
-    await pick("词表", "NGSL 1.2（内置） · en");
+    await pick("词表", "NGSL 1.2（内置） · 英语");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/vocab_profile")).toMatchObject({ list_id: "ngsl" }), WAIT);
   }, SLOW);
@@ -374,10 +374,11 @@ describe("词汇等级", () => {
       row_count: 1,
     };
     mockFetch((_m, path) => (path === "/api/stats/vp2" ? stat : defaults(path)));
-    renderAt("/p/p1/stats?stat=vp2");
+    const { container } = renderAt("/p/p1/stats?stat=vp2");
     expect(await screen.findByText("80.50", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("表外 %")).toBeTruthy();
-    expect(screen.getByText(/按每篇/)).toBeTruthy();
+    // the result's meta line (the folded parameter line says it too)
+    expect(within(container.querySelector<HTMLElement>(".res-meta-row")!).getByText(/按每篇/)).toBeTruthy();
   }, SLOW);
 });
 
@@ -473,7 +474,7 @@ describe("对比", () => {
     expect(within(table).getByText("0.61")).toBeTruthy();
     expect(within(table).getByText("4.00e-4")).toBeTruthy();
     expect(within(table).getByText("−0.20")).toBeTruthy();
-    expect(screen.getByText("每百万词 · 按 year")).toBeTruthy();
+    expect(screen.getByText("每百万词 · 按 年份")).toBeTruthy();
     // a by row has no single 回到例句; each item's hits open that item narrowed to the value
     expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "4" }));
@@ -546,6 +547,50 @@ describe("词汇画像", () => {
     expect(JSON.parse(screen.getByTestId("layers").textContent!)).toEqual({ dep: "L9" });
   }, SLOW);
 
+  it("appends relation code when two cards share a Chinese relation title, and collapses open params", async () => {
+    const dupSketch: StatResult = {
+      ...sketch,
+      id: "ws-dup",
+      totals: {
+        ...sketch.totals,
+        relations: [
+          { key: "advmod", label: "修饰语（advmod）", freq: 15, rows: 1 },
+          { key: "prt", label: "修饰语（compound:prt）", freq: 2, rows: 1 },
+          { key: "object", label: "宾语（obj）", freq: 17, rows: 1 },
+        ],
+      },
+      rows: [
+        { key: "advmod\thow", values: { relation: "advmod", relation_label: "修饰语（advmod）", collocate: "how", freq: 11, logdice: 9.91 }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "prt\tup", values: { relation: "prt", relation_label: "修饰语（compound:prt）", collocate: "up", freq: 10, logdice: 9.96 }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "object\tchange", values: { relation: "object", relation_label: "宾语（obj）", collocate: "change", freq: 15, logdice: 10.44 }, search_query: null, search_scope: { corpus_id: "c1" } },
+      ],
+    };
+    mockFetch((_m, path) => (path === "/api/stats/ws-dup" ? dupSketch : defaults(path)));
+    renderAt("/p/p1/stats?stat=ws-dup");
+    expect(await screen.findByRole("region", { name: "修饰语 · advmod" }, WAIT)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "修饰语 · compound:prt" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "宾语" })).toBeTruthy();
+
+    // Expand parameter card with 调整参数, then fold it back with 收起 without recomputing
+    fireEvent.click(screen.getByRole("button", { name: /调整参数/ }));
+    const foldBtn = await screen.findByRole("button", { name: /收起/ }, WAIT);
+    fireEvent.click(foldBtn);
+    expect(await screen.findByRole("button", { name: /调整参数/ }, WAIT)).toBeTruthy();
+
+    // AntConc keyword params without unit/measure omit empty fragments (no double dots)
+    const acKw = {
+      ...base,
+      id: "ac1",
+      method: "keywords" as const,
+      scope: { corpus_id: "c1", subcorpus_id: null, name: "维基百科英文 1000 篇" },
+      params: { profile: "antconc", reference: { wordlist: "be06", name: "BE06" }, min_freq: 1 },
+      columns: [],
+      rows: [],
+      row_count: 0,
+    };
+    expect(paramLine(acKw)).toBe("维基百科英文 1000 篇 对 BE06 · 最低频次 1");
+  }, SLOW);
+
   it("NO_DEPENDENCIES shows the backend message and a link to the annotate page", async () => {
     shell.scope = { corpus_id: "c2" };
     mockFetch((m, path) =>
@@ -602,7 +647,9 @@ describe("近义词对比", () => {
     };
     mockFetch((_m, path) => (path === "/api/stats/sd1" ? stat : defaults(path)));
     renderAt("/p/p1/stats?stat=sd1");
-    const rel = await screen.findByRole("region", { name: "所修饰的词（amod）" }, WAIT);
+    const rel = await screen.findByRole("region", { name: "所修饰的词" }, WAIT);
+    // the UD code is on hover
+    expect(within(rel).getByRole("heading", { name: "所修饰的词" }).getAttribute("title")).toBe("amod");
     const colA = within(rel).getByLabelText("偏 big");
     const common = within(rel).getByLabelText("共同");
     const colB = within(rel).getByLabelText("偏 large");

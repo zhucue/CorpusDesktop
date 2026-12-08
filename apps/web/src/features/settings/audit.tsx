@@ -90,13 +90,14 @@ export function AuditTable({
       dataSource={items}
       locale={{ emptyText: "暂无记录" }}
       pagination={total > pageSize ? { current: page, pageSize, total, showSizeChanger: false, onChange: onPage } : false}
-      scroll={{ x: 760 }}
+      // 对象 takes the rest, at least 220 px: a usual 账号 · email stays on one line
+      scroll={{ x: 720 + (projectName ? 110 : 0) + (showIp ? 130 : 0) }}
       columns={[
         { title: "时间", width: 170, render: (_, e) => <span className="num small">{fmtTime(e.at)}</span> },
         { title: "操作人", width: 200, render: (_, e) => <span className="ellipsis">{actorText(e)}</span> },
         { title: "操作", width: 130, render: (_, e) => actionLabel(e.action) },
         { title: "对象", render: (_, e) => targetText(e) },
-        ...(projectName ? [{ title: "项目", width: 160, render: (_: unknown, e: AuditEntry) => projectName(e) }] : []),
+        ...(projectName ? [{ title: "项目", width: 110, ellipsis: true, render: (_: unknown, e: AuditEntry) => projectName(e) }] : []),
         ...(showIp ? [{ title: "IP", width: 130, render: (_: unknown, e: AuditEntry) => <span className="mono small">{e.ip ?? ""}</span> }] : []),
       ]}
     />

@@ -14,6 +14,23 @@
 .kwic .al.none { font-style: italic; }
 .kwic .src .loc { display: block; font-size: 11px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; }
 
+/* full table: source and sentence number on one line, so a row is one line high */
+.kwic .src-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.kwic .src-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kwic .src-line .loc { display: inline; flex-shrink: 0; }
+
+/* parallel corpora: the translation is a compact second line across the context columns, part of its row */
+.kwic tr.has-al td { border-bottom: 0; padding-bottom: 2px; }
+.kwic tr.kwic-al td { padding-top: 0; padding-bottom: 9px; }
+.kwic tr.kwic-al td:first-child { padding-left: 16px; }
+.kwic tr.kwic-al .al { margin-top: 0; font-size: 12.5px; line-height: 1.5; }
+.kwic:not(.wrap) tr.kwic-al .al { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kwic tbody tr.has-al:hover + tr.kwic-al td, .kwic tbody tr.has-al:has(+ tr.kwic-al:hover) td { background: var(--surface-2); }
+.kwic tbody tr.has-al.sel + tr.kwic-al td, .kwic tbody tr.kwic-al.sel td { background: var(--accent-fill); }
+
+/* POS colouring: an underline that is clipped with its text, so no stray line runs under the ellipsis */
+.kwic.poscolor .pw { border-bottom: 0; padding-bottom: 0; text-decoration: underline 2px var(--pc); text-underline-offset: 4px; text-decoration-skip-ink: none; }
+
 /* labelled row buttons: 依存 / 术语 / 钉住 */
 .kwic:not(.compact) .row-acts .pin-btn { width: auto; min-width: 26px; padding: 0 6px; gap: 3px; display: inline-flex; align-items: center; font: inherit; font-size: 12px; }
 .kwic .act-l { font-size: 12px; line-height: 1; }

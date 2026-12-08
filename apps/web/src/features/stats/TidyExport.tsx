@@ -37,8 +37,8 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
   return (
     <Modal title="导出整洁数据" open={open} onCancel={onClose} okText="导出" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ disabled: exporter.busy }} width={480} forceRender>
       <Form form={form} layout="vertical" requiredMark={false} onFinish={submit} initialValues={{ metrics: false, format: "csv" }}>
-        <Form.Item name="scope" label="范围" rules={scopeRule()}>
-          <ScopeSelect projectId={projectId} value={form.getFieldValue("scope")} onChange={() => {}} width={300} />
+        <Form.Item name="scope" label="范围" rules={scopeRule()} className="tidy-scope">
+          <ScopeSelect projectId={projectId} value={form.getFieldValue("scope")} onChange={() => {}} />
         </Form.Item>
         <Form.Item
           name="queries"

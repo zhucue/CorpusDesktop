@@ -8,7 +8,7 @@ import { Icon } from "../../components/Icon";
 import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
-import { type Body, fieldLabel, ParamsCard, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { type Body, fieldLabel, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
 import { useVocabLists, VocabListsDialog, vocabListLabel } from "./VocabLists";
 
 /** Methods added in P10 (contracts/p10.md §一、§二、§四、§五); their forms and results live in P10Forms / P10Results. */
@@ -62,6 +62,8 @@ export function P10MethodForm({
   initial,
   running,
   onRun,
+  fold,
+  submitRef,
 }: {
   method: StatMethod;
   projectId: string;
@@ -70,6 +72,8 @@ export function P10MethodForm({
   initial?: StatResult;
   running: boolean;
   onRun: (body: Body) => void;
+  fold?: ParamsFold;
+  submitRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [form] = Form.useForm();
   const corpora = useCorpora(projectId);
@@ -166,7 +170,7 @@ export function P10MethodForm({
 
   return (
     <>
-      <ParamsCard form={form} onSubmit={submit} running={running}>
+      <ParamsCard form={form} onSubmit={submit} running={running} fold={fold} submitRef={submitRef}>
         {!isCompare && scopeField}
         {method === "text_metrics" && (
           <>
@@ -208,6 +212,7 @@ export function P10MethodForm({
           <>
             <Form.List name="items">
               {(rows, { add, remove }) => (
+                <>
                 <div className="cmp-items">
                   {rows.map((row, i) => (
                     <div className="cmp-item" key={row.key}>
@@ -220,23 +225,28 @@ export function P10MethodForm({
                       <Form.Item name={[row.name, "query"]} label={i === 0 ? "查询式" : undefined} rules={required("请输入查询式")}>
                         <Input className="mono" style={{ width: 220 }} placeholder="翻译/v" aria-label={`第 ${i + 1} 项查询式`} />
                       </Form.Item>
-                      <button className="btn ghost icon" type="button" aria-label={`删除第 ${i + 1} 项`} disabled={rows.length <= 2} onClick={() => remove(row.name)}>
-                        <Icon name="x" size={14} />
-                      </button>
+                      {/* two items at least: × shows from the third */}
+                      {rows.length > 2 && (
+                        <button className="btn ghost icon" type="button" aria-label={`删除第 ${i + 1} 项`} onClick={() => remove(row.name)}>
+                          <Icon name="x" size={14} />
+                        </button>
+                      )}
                     </div>
                   ))}
-                  <div>
-                    <button
-                      className="btn s"
-                      type="button"
-                      disabled={rows.length >= MAX_ITEMS}
-                      onClick={() => add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? scope ?? undefined, query: "" })}
-                    >
-                      <Icon name="plus" size={14} />
-                      添加一项
-                    </button>
-                  </div>
                 </div>
+                {/* 添加一项 starts the row of 按字段 / 检验 / 计算 */}
+                <div className="cmp-add">
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={rows.length >= MAX_ITEMS}
+                    onClick={() => add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? scope ?? undefined, query: "" })}
+                  >
+                    <Icon name="plus" size={14} />
+                    添加一项
+                  </button>
+                </div>
+                </>
               )}
             </Form.List>
             {groupField("by", "按字段")}

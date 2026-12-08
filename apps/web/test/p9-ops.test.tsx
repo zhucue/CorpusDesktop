@@ -7,6 +7,7 @@ import { ApiError, codeLabel } from "../src/api";
 import { IndexPendingNote, INDEX_PENDING_TEXT } from "../src/components/common";
 import { FeedbackButton } from "../src/components/shell/Feedback";
 import Settings from "../src/features/settings/Settings";
+import { splitWorkers } from "../src/features/settings/AdminPanels";
 
 // antd tables and modals render slowly under a loaded full run
 configure({ asyncUtilTimeout: 8000 });
@@ -217,7 +218,10 @@ describe("settings · 管理", () => {
           embed: { mode: "local", host: null, model: "minilm", ready: true },
           workers: [
             { id: "worker-light-1", kinds: ["import", "stats"], last_seen: "2026-11-06T00:00:00Z", healthy: true },
+            { id: "worker-new", kinds: [], last_seen: "2026-11-06T00:00:00Z", healthy: true },
             { id: "worker-heavy-1", kinds: ["preannotate"], last_seen: null, healthy: false },
+            // replaced by the last redeploy an hour ago: offline, folded with the rest
+            { id: "worker-replaced", kinds: null, last_seen: new Date(Date.now() - 3600_000).toISOString(), healthy: false },
           ],
           disk: { path: "/data", total: 100 * 1024 ** 3, free: 40 * 1024 ** 3 },
           search_cache_bytes: 2048,
@@ -230,9 +234,26 @@ describe("settings · 管理", () => {
     await screen.findByText("1.2.0");
     expect(screen.getByText("api.example.com · qwen-plus")).toBeTruthy();
     expect(screen.getByText("worker-light-1")).toBeTruthy();
-    expect(screen.getByText("无响应")).toBeTruthy();
+    // the kinds each worker reported: [] takes every kind
+    expect(screen.getByText("导入、统计")).toBeTruthy();
+    expect(screen.getByText("全部")).toBeTruthy();
+    // every worker not online folds under 历史离线节点
+    expect(screen.queryByText("worker-heavy-1")).toBeNull();
+    expect(screen.queryByText("worker-replaced")).toBeNull();
+    expect(screen.queryByText("无响应")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "查看历史离线节点（2）" }));
+    expect(screen.getByText("worker-heavy-1")).toBeTruthy();
+    expect(screen.getAllByText("无响应")).toHaveLength(2);
     expect(screen.getByText(/可用 40\.0 GB \/ 共 100\.0 GB/)).toBeTruthy();
     expect(screen.getByText("未找到")).toBeTruthy();
+  });
+
+  it("system: with no worker online, the last to report stay in view", () => {
+    const at = (min: number) => new Date(Date.parse("2026-12-08T10:00:00Z") - min * 60_000).toISOString();
+    const w = (id: string, min: number | null) => ({ id, kinds: [], last_seen: min == null ? null : at(min), healthy: false });
+    const { shown, folded } = splitWorkers([w("old", 600), w("a", 1), w("b", 3), w("never", null)]);
+    expect(shown.map((x) => x.id)).toEqual(["a", "b"]);
+    expect(folded.map((x) => x.id)).toEqual(["old", "never"]);
   });
 
   it("is hidden from non-admins", async () => {

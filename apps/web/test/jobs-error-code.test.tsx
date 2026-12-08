@@ -44,7 +44,7 @@ function renderAt(path: string) {
         : p === "/api/projects/p1"
           ? { id: "p1", name: "P", role: "owner", created_at: "" }
           : p === "/api/projects/p1/jobs"
-            ? { items: [ZH, EN], total: 2 }
+            ? { items: [ZH, EN], total: 2, counts: { running: 0, queued: 0, failed: 0, succeeded_today: 0 } }
             : p === `/api/jobs/${ZH.id}`
               ? ZH
               : p === `/api/jobs/${EN.id}`

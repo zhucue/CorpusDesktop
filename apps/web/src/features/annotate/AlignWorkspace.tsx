@@ -15,7 +15,7 @@ import { AlignmentStatsCard } from "./AlignStats";
 import { useLayerDocs } from "./data";
 import { useAlignActions, useAlignPair, useAlignPairs, useAnnotatorView } from "./spanData";
 import { fmtScore, isSuggested, pairDone, tokenForms } from "./spanModel";
-import { controlKey, Stream, typingTarget } from "./Stream";
+import { controlKey, EditorBar, Stream, typingTarget } from "./Stream";
 import { StatsTab } from "./Tabs";
 import { sourceText, statusView } from "./Workspace";
 import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
@@ -305,19 +305,6 @@ export default function AlignWorkspace({
         <span className="remain-head">
           剩余 <b className="num">{fmt(remaining)}</b> 句
         </span>
-        {annot.options.length > 0 && (
-          <Select size="small" style={{ width: 150 }} aria-label="标注者" value={annot.value ?? ""} options={annot.options} onChange={(v: string) => annot.setValue(v || null)} />
-        )}
-        <div className="legend">
-          <span>
-            <span className="lg-s" />
-            建议
-          </span>
-          <span>
-            <span className="lg-c" />
-            已确认
-          </span>
-        </div>
         {pairs[0] && (
           <PinButton
             input={{ kind: "text", ref: { document_id: pairs[0].src.document_id }, text: `${pairs[0].src.text} ↔ ${pairs.map((p) => p.tgt?.text ?? "").join(" ")}`, source: `${layer.name} · 句 ${pairs[0].src.sentence_index + 1}` }}
@@ -330,7 +317,13 @@ export default function AlignWorkspace({
         ) : pairs.length === 0 ? (
           list.isPending || one.isFetching ? <Skeleton rows={4} /> : <Empty icon="languages" text="选择句对" />
         ) : (
-          pairs.map((p) => (
+          <>
+          <EditorBar>
+            {annot.options.length > 0 && (
+              <Select size="small" style={{ width: 150 }} aria-label="标注者" value={annot.value ?? ""} options={annot.options} onChange={(v: string) => annot.setValue(v || null)} />
+            )}
+          </EditorBar>
+          {pairs.map((p) => (
             <div className="bi-pair" key={`${p.tgt?.document_id}:${p.tgt?.sentence_index}`}>
               {pairHead(p)}
               {word && p.tgt ? (
@@ -357,7 +350,8 @@ export default function AlignWorkspace({
                 </div>
               )}
             </div>
-          ))
+          ))}
+          </>
         )}
         {!word && pairs.length > 0 && (
           <div className="row small" style={{ gap: 8, marginTop: 4 }}>
@@ -461,9 +455,9 @@ export default function AlignWorkspace({
               </DemoGuard>
             </div>
             <div className="remain">
-              <span className="small muted">本句</span>
-              <span className="num">{suggested}</span>
-              <span className="small muted">条待确认</span>
+              <span className="remain-n">
+                本句 <b className="num">{suggested}</b> 条待确认
+              </span>
             </div>
           </>
         ) : (

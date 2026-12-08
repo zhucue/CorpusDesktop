@@ -15,8 +15,10 @@
 .st.done { color: var(--text-2); }
 .ob-card { overflow: hidden; box-shadow: var(--shadow-pop); border-radius: var(--radius-xl); }
 .ob-card .track { display: flex; transition: transform 560ms cubic-bezier(.34, 1.28, .64, 1); }
-.pane { flex: 0 0 100%; min-width: 0; padding: 28px 32px 24px; display: flex; flex-direction: column; gap: 18px; min-height: 440px; }
-.pane[aria-hidden="true"] { visibility: hidden; transition: visibility 0s linear 560ms; }
+/* each step as tall as its content: the card follows the current step (a step left behind folds once the slide ends) */
+.ob-card .track { align-items: flex-start; }
+.pane { flex: 0 0 100%; min-width: 0; padding: 28px 32px 24px; display: flex; flex-direction: column; gap: 18px; min-height: 240px; max-height: 2000px; }
+.pane[aria-hidden="true"] { visibility: hidden; max-height: 0; overflow: hidden; transition: visibility 0s linear 560ms, max-height 0s linear 560ms; }
 .pane > h2 { font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: 0; }
 .ob-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line-soft); background: var(--surface-2); }
 /* antd 的 height:100% 在定高的 flex 链里会按父高解析，文件列表被挤出拖拽区并盖住导入按钮 */
@@ -27,16 +29,17 @@
 .opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-fill); }
 .opt[aria-checked="true"]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-solid); box-shadow: inset 0 0 0 4px var(--surface); }
 .opt b { font-weight: 600; }
+.opt .opt-tag { align-self: flex-start; margin-top: auto; }
 .stage-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) 150px; gap: 12px; align-items: center; font-size: 13px; }
 .stage-row .tnum { text-align: right; color: var(--text-2); }
 .hint { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
 .sum { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line-soft); animation: rise 360ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 80ms); }
 .sum:last-child { border-bottom: 0; }
 .sum .si { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--success-soft); color: var(--success); }
-.go-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.go { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--text); background: var(--surface); }
+.go-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.go { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--text); background: var(--surface); }
 .go:hover { color: var(--text); }
 .go .gi { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-tint); color: var(--accent-text); }
-.ob-chat { height: 380px; display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
+.ob-chat { height: clamp(260px, calc(100vh - 400px), 380px); display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
 .ob-chat .chat { min-height: 0; }
 @media (prefers-reduced-motion: reduce) { .ob-card .track { transition: none; } }

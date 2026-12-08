@@ -16,8 +16,8 @@ import {
   type LlmUsageReport,
   type Page,
 } from "../../api";
-import { ErrorAlert, JobStateTag, RelTime, jobStateView } from "../../components/common";
-import { jobKindLabels } from "../../components/global/TaskTray";
+import { ErrorAlert, JobStateTag, RelTime, Tip, jobStateView } from "../../components/common";
+import { jobErrorText, jobKindLabels } from "../../components/global/TaskTray";
 import { Icon } from "../../components/Icon";
 import { isActiveJob, pageOf } from "../../lib/data";
 import { fmt, fmtBytes, fmtTime } from "../../lib/format";
@@ -132,8 +132,9 @@ export function AdminProjects() {
       <DemoCard demo={demo} replacing={replacing} onReplace={() => setReplacing((r) => !r)} />
       <section className="card" aria-label="全部项目">
         <div className="card-head">
-          <h2 className="grow">项目</h2>
+          <h2>项目</h2>
           <span className="small muted num">{fmt(projects.data?.total ?? 0)} <span className="unit">个</span></span>
+          <div className="grow" />
           <Segmented
             size="small"
             value={deleted ? "deleted" : "live"}
@@ -178,7 +179,7 @@ export function AdminProjects() {
             { title: "语料库", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
             { title: "标注层", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
             { title: "文献", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.kb_documents)}</span> },
-            { title: "占用", width: 90, align: "right", render: (_, p) => <span className="num">{fmtBytes(p.disk_bytes)}</span> },
+            { title: "占用", width: 90, align: "right", render: (_, p) => <span className="tnum">{fmtBytes(p.disk_bytes)}</span> },
             deleted
               ? { title: "删除于", width: 110, render: (_, p) => <RelTime at={p.deleted_at} /> }
               : { title: "创建", width: 110, render: (_, p) => <RelTime at={p.created_at} /> },
@@ -251,8 +252,9 @@ export function AdminJobs() {
   return (
     <section className="card" aria-label="全部任务">
       <div className="card-head">
-        <h2 className="grow">任务</h2>
+        <h2>任务</h2>
         <span className="small muted num">{fmt(total)} <span className="unit">个</span></span>
+        <div className="grow" />
         <Select
           size="small"
           aria-label="状态"
@@ -283,28 +285,35 @@ export function AdminJobs() {
         dataSource={jobs.data?.items}
         pagination={total > PAGE_SIZE ? { current: page, pageSize: PAGE_SIZE, total, showSizeChanger: false, onChange: setPage } : false}
         locale={{ emptyText: "暂无任务" }}
-        // fixed layout (ellipsis columns): 对象 takes the rest, at least 264 px
-        scroll={{ x: 1140 }}
+        // fixed layout (ellipsis columns): 对象 takes the rest; all eight columns fit the 1280 window
+        scroll={{ x: 1000 }}
         columns={[
           { title: "类型", width: 104, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
           { title: "对象", ellipsis: true, render: (_, j) => j.summary ?? "" },
           {
             title: "项目",
-            width: 160,
+            width: 140,
             ellipsis: true,
             render: (_, j) => (j.project_id ? (j.project_name ?? <span className="mono small">{j.project_id.slice(0, 8)}</span>) : <span className="tag t-gray">内置</span>),
           },
-          { title: "发起人", width: 200, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
+          { title: "发起人", width: 170, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
           { title: "状态", width: 90, render: (_, j) => <JobStateTag state={j.state} /> },
           {
             title: "错误",
-            width: 160,
-            render: (_, j) => (j.error ? <span className="err-text small">{j.error.message}</span> : null),
+            width: 140,
+            // one line; the whole message on hover
+            ellipsis: { showTitle: false },
+            render: (_, j) =>
+              j.error ? (
+                <Tip title={jobErrorText(j.error)}>
+                  <span className="err-text small">{jobErrorText(j.error)}</span>
+                </Tip>
+              ) : null,
           },
           { title: "创建", width: 100, render: (_, j) => <RelTime at={j.created_at} /> },
           {
             title: "",
-            width: 70,
+            width: 64,
             render: (_, j) =>
               isActiveJob(j) && (
                 <Popconfirm title="取消该任务？" okText="取消任务" cancelText="返回" okButtonProps={{ danger: true }} onConfirm={() => cancel.mutate(j)}>
@@ -505,8 +514,9 @@ export function AdminFeedback() {
   return (
     <section className="card" aria-label="反馈">
       <div className="card-head">
-        <h2 className="grow">反馈</h2>
+        <h2>反馈</h2>
         <span className="small muted num">{fmt(data?.total ?? 0)} <span className="unit">条</span></span>
+        <div className="grow" />
         <Segmented
           size="small"
           value={status}
@@ -544,7 +554,7 @@ export function AdminFeedback() {
             title: "状态",
             width: 160,
             render: (_, f) => (
-              <span className="col" style={{ gap: 2 }}>
+              <span className="col" style={{ gap: 2, alignItems: "flex-start" }}>
                 {f.status === "done" ? <span className="tag t-ok">已处理</span> : <span className="tag t-run">未处理</span>}
                 {f.admin_note && <span className="small">{f.admin_note}</span>}
               </span>
@@ -582,9 +592,60 @@ function embedText(e: AdminSystem["embed"]): string {
   return [where, e.model, e.ready ? null : "未就绪"].filter(Boolean).join(" · ");
 }
 
+type SystemWorker = AdminSystem["workers"][number];
+/** Workers that stopped within this time of the last one to report went down together (a crash, not a redeploy). */
+const DOWN_TOGETHER_MS = 10 * 60 * 1000;
+const seenAt = (w: SystemWorker) => (w.last_seen ? Date.parse(w.last_seen) : -Infinity);
+
+/**
+ * Every redeploy replaces the worker containers, so the list shows the online ones and folds the rest under
+ * 历史离线节点. With none online, the last to report stay in view as 无响应, so a crash shows.
+ */
+export function splitWorkers(workers: SystemWorker[]): { shown: SystemWorker[]; folded: SystemWorker[] } {
+  const online = workers.filter((w) => w.healthy);
+  const newest = Math.max(...workers.map(seenAt));
+  const shown = online.length ? online : workers.filter((w) => w.last_seen && newest - seenAt(w) < DOWN_TOGETHER_MS);
+  const folded = workers.filter((w) => !shown.includes(w)).sort((a, b) => seenAt(b) - seenAt(a));
+  return { shown, folded };
+}
+
+/** What the worker reported it takes: [] = every kind; null = not reported (a worker from before kinds were sent). */
+export function workerKindsText(kinds: SystemWorker["kinds"]): string {
+  if (kinds == null) return "—";
+  const list = Array.isArray(kinds) ? kinds : [kinds];
+  return list.length ? list.map((k) => jobKindLabels[k] ?? k).join("、") : "全部";
+}
+
+function WorkerTable({ workers }: { workers: SystemWorker[] }) {
+  return (
+    <table className="tbl mid">
+      <thead>
+        <tr>
+          <th>节点</th>
+          <th>任务类型</th>
+          <th>最近上报</th>
+          <th>状态</th>
+        </tr>
+      </thead>
+      <tbody>
+        {workers.map((w) => (
+          <tr key={w.id}>
+            <td className="mono small">{w.id}</td>
+            <td className={`small${w.kinds == null ? " muted" : ""}`}>{workerKindsText(w.kinds)}</td>
+            <td>{w.last_seen ? <RelTime at={w.last_seen} /> : <span className="muted small">—</span>}</td>
+            <td>{w.healthy ? <span className="tag t-ok">正常</span> : <span className="tag t-err">无响应</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export function AdminSystemPanel() {
   const sys = useQuery({ queryKey: ["admin-system"], queryFn: () => api.get<AdminSystem>("/admin/system"), refetchInterval: 30_000 });
   const d = sys.data;
+  const [history, setHistory] = useState(false);
+  const { shown, folded } = splitWorkers(d?.workers ?? []);
   return (
     <section className="card" aria-label="系统">
       <div className="card-head">
@@ -607,24 +668,22 @@ export function AdminSystemPanel() {
               {d.workers.length === 0 ? (
                 <span className="err-text">没有 worker 上报</span>
               ) : (
-                <table className="tbl mid">
-                  <tbody>
-                    {d.workers.map((w) => (
-                      <tr key={w.id}>
-                        <td className="mono small">{w.id}</td>
-                        <td className="small">{Array.isArray(w.kinds) ? w.kinds.join("、") : (w.kinds ?? "")}</td>
-                        <td>{w.last_seen ? <RelTime at={w.last_seen} /> : <span className="muted small">—</span>}</td>
-                        <td>{w.healthy ? <span className="tag t-ok">正常</span> : <span className="tag t-err">无响应</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="col" style={{ gap: 8, alignItems: "flex-start" }}>
+                  {shown.length > 0 && <WorkerTable workers={shown} />}
+                  {folded.length > 0 && (
+                    <button className="btn xs ghost" type="button" aria-expanded={history} onClick={() => setHistory((h) => !h)}>
+                      <Icon name={history ? "up" : "down"} size={12} />
+                      {history ? "收起历史离线节点" : `查看历史离线节点（${fmt(folded.length)}）`}
+                    </button>
+                  )}
+                  {history && folded.length > 0 && <WorkerTable workers={folded} />}
+                </div>
               )}
             </dd>
             <dt>磁盘</dt>
             <dd>
               {d.disk?.total != null && d.disk.free != null ? (
-                <span className="num">
+                <span className="tnum">
                   <span className="mono">{d.disk.path}</span> 可用 {fmtBytes(d.disk.free)} / 共 {fmtBytes(d.disk.total)}
                 </span>
               ) : (
@@ -632,9 +691,9 @@ export function AdminSystemPanel() {
               )}
             </dd>
             <dt>数据目录</dt>
-            <dd className="num">{fmtBytes(d.data_bytes)}</dd>
+            <dd className="tnum">{fmtBytes(d.data_bytes)}</dd>
             <dt>检索缓存</dt>
-            <dd className="num">{fmtBytes(d.search_cache_bytes)}</dd>
+            <dd className="tnum">{fmtBytes(d.search_cache_bytes)}</dd>
             <dt>最近备份</dt>
             <dd>{d.last_backup_at ? fmtTime(d.last_backup_at) : "未找到"}</dd>
           </dl>

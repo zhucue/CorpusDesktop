@@ -78,16 +78,18 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
                 <span className="unit">词</span>
               </div>
             </div>
-            <div title={c.index_version != null ? `版本 ${fmtVersion(c.index_version)}` : undefined}>
-              <div className="stat-label">索引更新</div>
-              <div className="count">{c.index_version == null ? "—" : c.meta?.indexed_at ? fmtRelative(c.meta.indexed_at) : "已建"}</div>
-            </div>
           </div>
           <div className="row">
             <StatusCell c={c} />
             <div className="grow" />
             <span className="small muted">
-              {corpusProfile(c).join(" · ")} · 创建于 {fmtTime(c.created_at)}
+              {corpusProfile(c).join(" · ")}
+              {c.index_version != null && (
+                <span title={`索引版本 ${fmtVersion(c.index_version)}${c.meta?.indexed_at ? ` · ${fmtTime(c.meta.indexed_at)}` : ""}`}>
+                  {" "}· 索引更新 {c.meta?.indexed_at ? fmtRelative(c.meta.indexed_at) : "已建"}
+                </span>
+              )}{" "}
+              · 创建于 {fmtTime(c.created_at)}
             </span>
           </div>
           {c.description && <p className="sm sub">{c.description}</p>}
@@ -106,12 +108,19 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
   );
 }
 
+/** Row numbers and ids a table export carries along (idx, id, pandas index): left out of the preview column, kept in the document view. */
+const INTERNAL_FIELD = /^(idx|id|index|__index_level_\d+__|unnamed: ?\d+)$/i;
+export function researchFields(m: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !INTERNAL_FIELD.test(k)));
+}
+
 function Documents({ corpusId, editable }: { corpusId: string; editable: boolean }) {
   const projectId = useProjectId();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
   const [editing, setEditing] = useState<Doc | null>(null);
   const [viewing, setViewing] = useState<Doc | null>(null);
   const docs = useQuery({
@@ -137,15 +146,26 @@ function Documents({ corpusId, editable }: { corpusId: string; editable: boolean
   return (
     <>
       <div className="docs-tools">
-        <Input.Search
-          placeholder="标题"
+        <Input
+          placeholder="按标题筛选，回车"
+          aria-label="按标题筛选"
           allowClear
           size="small"
-          onSearch={(v) => {
-            setQ(v.trim());
+          prefix={<Icon name="search" size={14} className="muted" />}
+          value={typed}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            // cleared: the full list again
+            if (!e.target.value && q) {
+              setQ("");
+              setPage(1);
+            }
+          }}
+          onPressEnter={() => {
+            setQ(typed.trim());
             setPage(1);
           }}
-          style={{ width: 220 }}
+          style={{ width: 240 }}
         />
         <div className="grow" />
         <span className="small muted num">{fmt(docs.data?.total ?? 0)} <span className="unit">篇</span></span>
@@ -163,7 +183,7 @@ function Documents({ corpusId, editable }: { corpusId: string; editable: boolean
           { title: "标题", dataIndex: "title", ellipsis: true },
           { title: "句", width: 80, align: "right", className: "num-col", render: (_, d) => fmt(d.sentences) },
           { title: "词", width: 90, align: "right", className: "num-col", render: (_, d) => fmt(d.tokens) },
-          { title: "元数据", ellipsis: true, render: (_, d) => <span className="small muted">{metadataText(d.metadata)}</span> },
+          { title: "元数据", ellipsis: true, render: (_, d) => <span className="small muted">{metadataText(researchFields(d.metadata)) || "—"}</span> },
           {
             title: "",
             width: 76,
@@ -366,7 +386,7 @@ function MetadataFields({ corpusId }: { corpusId: string }) {
             <td>
               <span className="tag t-gray">{f.type === "number" ? "数值" : "文本"}</span>
             </td>
-            <td className="small sub">{(f.values ?? []).slice(0, 12).join("、") + ((f.values?.length ?? 0) > 12 ? " …" : "")}</td>
+            <td className="small sub">{f.values?.length ? (f.values ?? []).slice(0, 12).join("、") + (f.values.length > 12 ? " …" : "") : <span className="muted">—</span>}</td>
           </tr>
         ))}
       </tbody>

@@ -107,9 +107,9 @@ export interface Segment {
   ids: string[];
 }
 
-/** Split [0, length) at every span boundary; each piece lists the spans covering it. */
-export function segmentText<T extends SpanLike>(length: number, spans: T[], levels: Map<string, number>): Segment[] {
-  const cuts = new Set([0, length]);
+/** Split [0, length) at every span boundary (and at `extra` positions); each piece lists the spans covering it. */
+export function segmentText<T extends SpanLike>(length: number, spans: T[], levels: Map<string, number>, extra: number[] = []): Segment[] {
+  const cuts = new Set([0, length, ...extra.filter((x) => x > 0 && x < length)]);
   for (const s of spans) {
     cuts.add(Math.max(0, Math.min(length, s.start)));
     cuts.add(Math.max(0, Math.min(length, s.end)));
@@ -127,6 +127,27 @@ export function segmentText<T extends SpanLike>(length: number, spans: T[], leve
     out.push({ start: a, end: b, ids });
   }
   return out;
+}
+
+/** Letters of scripts written with spaces between words (a label tag must not split such a word). */
+const isWordChar = (ch: string | undefined) => !!ch && /[\p{L}\p{N}\p{M}]/u.test(ch) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(ch);
+
+/**
+ * Where the label tag of a span ending at `end` goes (code points in `chars`): a span that ends inside a word
+ * (information|s) gets its tag after the word, so the tag never splits it.
+ */
+export function tagAnchor(chars: string[], end: number): number {
+  let at = end;
+  if (!isWordChar(chars[at - 1])) return at;
+  while (at < chars.length && isWordChar(chars[at])) at++;
+  return at;
+}
+
+/** Start of the word that ends at `at` (kept on one line with the tag there); null after a non-word character or a very long word. */
+export function glueStart(chars: string[], at: number): number | null {
+  let s = at;
+  while (s > 0 && at - s < 24 && isWordChar(chars[s - 1])) s--;
+  return s < at && at - s < 24 ? s : null;
 }
 
 /** Colour index 1–8 for a label: its position in the label set, else a stable hash. */

@@ -52,7 +52,7 @@ export default function Subcorpora({
   const isDemo = useIsDemo();
 
   return (
-    <section className="card" aria-label="子库">
+    <section className="card subs" aria-label="子库">
       <div className="card-head">
         <h2 className="grow">子库</h2>
         <span className="small muted num">{items.length} <span className="unit">个</span></span>
@@ -106,16 +106,16 @@ export default function Subcorpora({
           ))}
         </div>
       )}
-      <Modal title="新建子库" open={creating} footer={null} onCancel={() => setCreating(false)} destroyOnHidden width={560}>
-        <CreateSubcorpus
-          corpora={corpora.filter((c) => c.status === "ready" || c.status === "stale")}
-          onDone={(s) => {
-            setCreating(false);
-            qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
-            message.success(`已创建子库「${s.name}」`);
-          }}
-        />
-      </Modal>
+      <CreateSubcorpus
+        open={creating}
+        onClose={() => setCreating(false)}
+        corpora={corpora.filter((c) => c.status === "ready" || c.status === "stale")}
+        onDone={(s) => {
+          setCreating(false);
+          qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
+          message.success(`已创建子库「${s.name}」`);
+        }}
+      />
     </section>
   );
 }
@@ -143,7 +143,7 @@ export function buildFilter(fields: MetadataField[], values: FormValues["fields"
   return filter;
 }
 
-function CreateSubcorpus({ corpora, onDone }: { corpora: Corpus[]; onDone: (s: Subcorpus) => void }) {
+function CreateSubcorpus({ open, onClose, corpora, onDone }: { open: boolean; onClose: () => void; corpora: Corpus[]; onDone: (s: Subcorpus) => void }) {
   const projectId = useProjectId();
   const [form] = Form.useForm<FormValues>();
   const corpusId = Form.useWatch("corpus_id", form);
@@ -163,12 +163,25 @@ function CreateSubcorpus({ corpora, onDone }: { corpora: Corpus[]; onDone: (s: S
   });
 
   return (
+    <Modal
+      title="新建子库"
+      open={open}
+      onCancel={onClose}
+      okText="创建"
+      cancelText="取消"
+      onOk={() => form.submit()}
+      okButtonProps={{ loading: create.isPending }}
+      destroyOnHidden
+      width={560}
+      centered
+      rootClassName="modal-scroll"
+    >
     <Form form={form} layout="vertical" onFinish={create.mutate} requiredMark={false}>
       <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-        <Input maxLength={100} />
+        <Input maxLength={100} placeholder="如：2020 年后新闻" />
       </Form.Item>
       <Form.Item name="corpus_id" label="语料库" rules={[{ required: true, message: "请选择语料库" }]}>
-        <Select options={corpora.map((c) => ({ value: c.id, label: c.name }))} onChange={() => form.setFieldValue("fields", undefined)} />
+        <Select placeholder="选择所属语料库" options={corpora.map((c) => ({ value: c.id, label: c.name }))} onChange={() => form.setFieldValue("fields", undefined)} />
       </Form.Item>
       {fields.isFetching && <Spin />}
       <ErrorAlert error={fields.error} style={{ marginBottom: 12 }} />
@@ -193,9 +206,7 @@ function CreateSubcorpus({ corpora, onDone }: { corpora: Corpus[]; onDone: (s: S
         ),
       )}
       <ErrorAlert error={create.error} style={{ marginBottom: 12 }} />
-      <button className="btn p" type="submit" disabled={create.isPending}>
-        创建
-      </button>
     </Form>
+    </Modal>
   );
 }

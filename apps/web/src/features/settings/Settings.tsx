@@ -126,7 +126,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
       {isOwner && (
         <div className="danger-zone">
           <div className="grow" />
-          <button className="btn s danger" type="button" onClick={() => setDeleting(true)}>
+          <button className="btn s danger quiet" type="button" onClick={() => setDeleting(true)}>
             <Icon name="trash" size={14} />
             删除项目
           </button>
@@ -238,8 +238,9 @@ function ProjectAudit({ projectId }: { projectId: string }) {
   return (
     <section className="card span-2" aria-label="项目审计">
       <div className="card-head">
-        <h2 className="grow">审计</h2>
+        <h2>审计</h2>
         <span className="small muted num">{fmt(audit.data?.total ?? 0)} <span className="unit">条</span></span>
+        <div className="grow" />
       </div>
       <ErrorAlert error={audit.error} style={{ margin: 16 }} />
       <AuditTable items={audit.data?.items} total={audit.data?.total ?? 0} page={page} pageSize={AUDIT_PAGE} loading={audit.isPending} onPage={setPage} />
@@ -288,15 +289,15 @@ function ProjectSettings() {
   });
 
   return (
+    // two columns: 项目 and 成员 on the left, 角色权限 and 最近删除 on the right; 审计 across both
     <div className="settings-grid">
+      <div className="settings-col">
       {project.data && <ProjectCard key={project.data.id} project={project.data} isOwner={isOwner} />}
-      <div>
-        <DeletedProjects />
-      </div>
       <section className="card">
         <div className="card-head">
-          <h2 className="grow">成员</h2>
+          <h2>成员</h2>
           <span className="small muted num">{members.data?.total ?? 0} <span className="unit">人</span></span>
+          <div className="grow" />
         </div>
         {isOwner && (
           <div className="add-member">
@@ -360,6 +361,8 @@ function ProjectSettings() {
           ]}
         />
       </section>
+      </div>
+      <div className="settings-col">
       <section className="card" aria-label="角色权限">
         <div className="card-head">
           <h2>角色权限</h2>
@@ -389,6 +392,8 @@ function ProjectSettings() {
           </tbody>
         </table>
       </section>
+      <DeletedProjects />
+      </div>
       {isOwner && <ProjectAudit projectId={projectId} />}
     </div>
   );
@@ -476,7 +481,7 @@ export default function Settings() {
         <div role="tabpanel">
           {tab === "project" && <ProjectSettings />}
           {tab === "account" && (
-            <div className="settings-narrow">
+            <div className="settings-pair">
               <PasswordCard />
               <LlmUsageCard />
             </div>

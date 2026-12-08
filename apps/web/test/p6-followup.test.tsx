@@ -149,6 +149,8 @@ describe("jobs page", () => {
         return {
           items: [MINE_FAILED, OTHERS_FAILED, OTHERS_RUNNING],
           total: 3,
+          // 概况 comes from the API over every job, not from this page
+          counts: { running: 1, queued: 0, failed: 12, succeeded_today: 4 },
         };
       throw new Error(path);
     });
@@ -164,6 +166,8 @@ describe("jobs page", () => {
     expect(screen.getAllByRole("button", { name: /重试/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "取消" })).toBeNull();
     expect(screen.queryByText("内置语料任务")).toBeNull();
+    const card = (label: string) => screen.getByText(label, { selector: ".stat-label" }).nextElementSibling?.textContent;
+    expect([card("运行中"), card("失败"), card("今日完成")]).toEqual(["1", "12", "4"]);
 
     fireEvent.click(screen.getByText("我发起的"));
     await waitFor(() =>
@@ -177,7 +181,7 @@ describe("jobs page", () => {
       if (path === "/api/auth/me") return { ...me, is_admin: true };
       if (path === "/api/projects/p1")
         return { id: "p1", name: "P", role: "owner", created_at: "" };
-      if (path === "/api/projects/p1/jobs") return { items: [], total: 0 };
+      if (path === "/api/projects/p1/jobs") return { items: [], total: 0, counts: { running: 0, queued: 0, failed: 0, succeeded_today: 0 } };
       if (path === "/api/jobs" && q.get("builtin") === "1")
         return {
           items: [
@@ -191,6 +195,7 @@ describe("jobs page", () => {
             }),
           ],
           total: 1,
+          counts: { running: 1, queued: 0, failed: 0, succeeded_today: 0 },
         };
       throw new Error(path);
     });

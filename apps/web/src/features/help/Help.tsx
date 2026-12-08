@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Segmented } from "antd";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api } from "../../api";
 import { ErrorAlert, QueryChip, Skeleton, Tip } from "../../components/common";
@@ -257,6 +257,33 @@ function ErrorsSection() {
   );
 }
 
+/** The section whose head is in the upper part of the window: the one the reader is on. */
+function useActiveSection(): string {
+  const [active, setActive] = useState(SECTIONS[0].id);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const seen = new Set<string>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const id = e.target.id.replace(/^help-/, "");
+          if (e.isIntersecting) seen.add(id);
+          else seen.delete(id);
+        }
+        const first = SECTIONS.find((s) => seen.has(s.id));
+        if (first) setActive(first.id);
+      },
+      { rootMargin: "0px 0px -60% 0px" },
+    );
+    for (const s of SECTIONS) {
+      const el = document.getElementById(`help-${s.id}`);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  }, []);
+  return active;
+}
+
 function HelpBody({ projectId }: { projectId?: string }) {
   // the demo visitor has no settings page (contracts/p12.md §7.1)
   const isDemo = useIsDemo();
@@ -278,11 +305,24 @@ function HelpBody({ projectId }: { projectId?: string }) {
     ),
     errors: <ErrorsSection />,
   };
+  const active = useActiveSection();
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = picked ?? active;
+  // the reader scrolling on after a pick hands the highlight back to the observer
+  useEffect(() => {
+    if (!picked) return;
+    const release = () => setPicked(null);
+    const events = ["wheel", "touchmove", "keydown"] as const;
+    for (const ev of events) window.addEventListener(ev, release, { once: true, passive: true });
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, release);
+    };
+  }, [picked]);
   return (
     <div className="help">
       <nav className="help-toc" aria-label="帮助目录">
         {SECTIONS.map((s) => (
-          <a key={s.id} href={`#help-${s.id}`}>
+          <a key={s.id} href={`#help-${s.id}`} className={current === s.id ? "on" : undefined} aria-current={current === s.id ? "location" : undefined} onClick={() => setPicked(s.id)}>
             {s.title}
           </a>
         ))}

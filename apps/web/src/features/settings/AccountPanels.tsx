@@ -13,7 +13,7 @@ export function PasswordCard() {
       <div className="card-head">
         <h2>修改密码</h2>
       </div>
-      <div className="set-body pw-card">
+      <div className="set-body">
         <PasswordForm idPrefix="set-pw" onDone={() => message.success("密码已修改，其他设备需重新登录")} />
       </div>
     </section>
@@ -82,8 +82,11 @@ export function LlmUsageCard() {
       ) : (
         d && (
           <div className="set-body col" style={{ gap: 10 }}>
-            <div className="tnum" data-testid="llm-usage">
-              <b>{fmt(d.total_tokens)}</b> token / 上限 {d.limit ? `${fmt(d.limit)} token` : "不限"}
+            <div className="usage-kpi" data-testid="llm-usage">
+              <span className="count">
+                {fmt(d.total_tokens)} <span className="unit">token</span>
+              </span>{" "}
+              <span className="muted">/ 上限 {d.limit ? `${fmt(d.limit)} token` : "不限"}</span>
             </div>
             {pct != null && <Progress done={d.total_tokens} total={d.limit} state={pct >= 100 ? "failed" : undefined} thin />}
           </div>

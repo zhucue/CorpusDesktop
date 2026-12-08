@@ -2,9 +2,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Segmented, Switch, Table } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, codeBeside, errorText, type Job, type Page, type User } from "../../api";
+import { api, codeBeside, errorText, type Job, type JobPage, type User } from "../../api";
 import { Empty, ErrorAlert, JobStateTag, Progress, RelTime, Sparkline, Tip } from "../../components/common";
-import { hasDownload, jobDuration, jobKindLabels, progressText } from "../../components/global/TaskTray";
+import { hasDownload, jobDuration, jobErrorText, jobKindLabels, progressText } from "../../components/global/TaskTray";
 import { queueText } from "../../lib/jobWait";
 import { Icon, type IconName } from "../../components/Icon";
 import { jobKindIcon, jobStateIcon } from "../../components/iconSets";
@@ -13,12 +13,17 @@ import { canEdit, isActiveJob, useJob, useMe, useProject, useProjectId } from ".
 import { JobDownloadLink } from "../../lib/download";
 import { DemoGuard } from "../demo/demo";
 import { fmt, fmtDuration, fmtTime } from "../../lib/format";
+import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
 import "./jobs.css";
 
 const PAGE_SIZE = 50;
 export type JobFilter = "all" | "running" | "failed" | "mine";
 type Act = "cancel" | "retry";
 
+/** The API filter of a view: applied before paging, so the total (and the pager) counts the matches only. */
+const FILTER_PARAMS: Record<JobFilter, Record<string, string | number>> = { all: {}, running: { state: "running" }, failed: { state: "failed" }, mine: { mine: 1 } };
+
+/** The same filter on a page in hand: a page still showing while the filtered one loads lists only what matches. */
 export function filterJobs(items: Job[], filter: JobFilter, meId: string | undefined): Job[] {
   // 运行中 lists running jobs only, as its summary count does; queued ones have their own count
   if (filter === "running") return items.filter((j) => j.state === "running");
@@ -82,6 +87,7 @@ function ErrCode({ job }: { job: Job }) {
 
 function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: string; projectId: string; manage: (j: Job) => boolean; onAct: (job: Job, a: Act) => void; onClose: () => void; pending: boolean }) {
   const job = useJob(id, 2000);
+  const { message } = App.useApp();
   const hist = useRef<number[]>([]);
   useEffect(() => {
     hist.current = [];
@@ -90,10 +96,15 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
   if (j && isActiveJob(j) && hist.current[hist.current.length - 1] !== j.progress.done) hist.current = [...hist.current, j.progress.done].slice(-12);
   const speed = hist.current.map((v, i, a) => (i ? v - a[i - 1] : 0)).slice(1);
   return (
-    <aside className="inspector" aria-label="任务详情">
+    <aside className="inspector job-insp" aria-label="任务详情">
       <div className="card-head">
         <h2 className="sec-title grow">任务详情</h2>
-        <span className="mono small muted">#{id.slice(0, 8)}</span>
+        <Tip title="复制任务编号">
+          <button className="btn ghost xs mono" type="button" aria-label="复制任务编号" onClick={() => void copyText(id).then((ok) => (ok ? message.success(COPIED) : message.error(COPY_FAILED)))}>
+            #{id.slice(0, 8)}
+            <Icon name="copy" size={12} />
+          </button>
+        </Tip>
         <button className="btn ghost icon xs" type="button" aria-label="关闭任务详情" onClick={onClose}>
           <Icon name="x" size={14} />
         </button>
@@ -101,6 +112,7 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
       <ErrorAlert error={job.error} style={{ margin: 16 }} />
       {j && (
         <>
+          <div className="insp-scroll">
           <div className="insp-body">
             <div className="row">
               <span className="jtype">
@@ -115,15 +127,18 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
             </div>
             {/* a bar only while running: a queued job has no progress yet */}
             {j.state === "running" && <Progress done={j.progress.done} total={j.progress.total} state={j.state} />}
-            <div className="row small muted">
-              <span className="tnum grow">{progressText(j)}</span>
-              {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
-            </div>
+            {/* a finished or cancelled job: the state tag already says so */}
+            {j.state !== "succeeded" && j.state !== "cancelled" && (
+              <div className="row small muted">
+                <span className="tnum grow">{progressText(j)}</span>
+                {isActiveJob(j) && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
+              </div>
+            )}
             {j.error && (
               <div className="alert err">
                 <Icon name="alert" size={14} />
                 <span>
-                  {j.error.message}
+                  {jobErrorText(j.error)}
                   <ErrCode job={j} />
                 </span>
               </div>
@@ -131,8 +146,6 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
           </div>
           <div className="insp-body">
             <dl className="kv">
-              <dt>编号</dt>
-              <dd className="mono">{j.id}</dd>
               {j.summary && (
                 <>
                   <dt>对象与参数</dt>
@@ -158,7 +171,7 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
                   <dt>结束</dt>
                   <dd className="mono">{fmtTime(j.finished_at)}</dd>
                   <dt>用时</dt>
-                  <dd className="mono">{fmtDuration(Date.parse(j.finished_at) - Date.parse(j.created_at))}</dd>
+                  <dd className="tnum">{fmtDuration(Date.parse(j.finished_at) - Date.parse(j.created_at))}</dd>
                 </>
               )}
               {(j.kind === "export" || j.kind === "kb_extract" || typeof j.result?.filename === "string") && j.result && (
@@ -182,6 +195,7 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
                 <Sparkline values={speed} w={120} h={24} label="处理速度" />
               </div>
             )}
+          </div>
           </div>
           {hasActions(j, manage(j)) && (
             <div className="insp-foot">
@@ -209,16 +223,22 @@ export default function Jobs() {
   const editable = canEdit(project.data);
   const manage = (j: Job) => canManageJob(j, me.data, editable);
   const selected = params.get("job");
-  const jobs = useQuery({
-    queryKey: builtin ? ["jobs", "builtin", "page", page] : ["jobs", projectId, "page", page],
+  const listQuery = (view: JobFilter, n: number) => ({
+    queryKey: builtin ? ["jobs", "builtin", view, "page", n] : ["jobs", projectId, view, "page", n],
     queryFn: () =>
       builtin
-        ? api.get<Page<Job>>("/jobs", { builtin: 1, page, page_size: PAGE_SIZE })
-        : api.get<Page<Job>>(`/projects/${projectId}/jobs`, { page, page_size: PAGE_SIZE }),
+        ? api.get<JobPage>("/jobs", { builtin: 1, page: n, page_size: PAGE_SIZE, ...FILTER_PARAMS[view] })
+        : api.get<JobPage>(`/projects/${projectId}/jobs`, { page: n, page_size: PAGE_SIZE, ...FILTER_PARAMS[view] }),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => (q.state.data?.items.some(isActiveJob) ? 2000 : false),
+    refetchInterval: (q: { state: { data?: JobPage } }) => {
+      const d = q.state.data;
+      return d && (d.counts.running + d.counts.queued > 0 || d.items.some(isActiveJob)) ? 2000 : false;
+    },
     meta: { background: true },
   });
+  const jobs = useQuery(listQuery(filter, page));
+  // 概况: the API counts every job of the list, so 失败 here is the 失败 view's total (the same request as 全部, page 1)
+  const latest = useQuery(listQuery("all", 1));
   const act = useMutation({
     mutationFn: ({ id, action }: { id: string; action: Act }) => api.post<Job>(`/jobs/${id}/${action}`),
     onSuccess: (j, v) => {
@@ -230,22 +250,21 @@ export default function Jobs() {
     onError: (e) => message.error(errorText(e)),
   });
 
-  const all = jobs.data?.items ?? [];
-  const today = new Date().toDateString();
+  const counts = latest.data?.counts;
   const sums: [string, number, IconName, string][] = [
-    ["运行中", all.filter((j) => j.state === "running").length, jobStateIcon.running, "t-run"],
-    ["排队", all.filter((j) => j.state === "queued").length, jobStateIcon.queued, "t-gray"],
-    ["失败", all.filter((j) => j.state === "failed").length, jobStateIcon.failed, "t-err"],
-    ["今日完成", all.filter((j) => j.state === "succeeded" && j.finished_at && new Date(j.finished_at).toDateString() === today).length, jobStateIcon.succeeded, "t-ok"],
+    ["运行中", counts?.running ?? 0, jobStateIcon.running, "t-run"],
+    ["排队", counts?.queued ?? 0, jobStateIcon.queued, "t-gray"],
+    ["失败", counts?.failed ?? 0, jobStateIcon.failed, "t-err"],
+    ["今日完成", counts?.succeeded_today ?? 0, jobStateIcon.succeeded, "t-ok"],
   ];
-  const shown = filterJobs(all, filter, me.data?.id);
+  const shown = filterJobs(jobs.data?.items ?? [], filter, me.data?.id);
 
   return (
     <>
       <PageHeader
         title="任务"
         crumbs={1}
-        busy={all.some(isActiveJob)}
+        busy={!!counts && counts.running + counts.queued > 0}
         actions={
           <>
             {isAdmin && (
@@ -264,7 +283,10 @@ export default function Jobs() {
             <Segmented<JobFilter>
               size="small"
               value={filter}
-              onChange={setFilter}
+              onChange={(v) => {
+                setFilter(v);
+                setPage(1);
+              }}
               options={[
                 { value: "all", label: "全部" },
                 { value: "running", label: "运行中" },
@@ -309,7 +331,7 @@ export default function Jobs() {
                 expandedRowRender: (j) => (
                   <div className="err-line">
                     <Icon name="alert" size={14} />
-                    {j.error?.message}
+                    {jobErrorText(j.error)}
                     <ErrCode job={j} />
                   </div>
                 ),
@@ -344,7 +366,8 @@ export default function Jobs() {
                 { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
                 {
                   title: "进度",
-                  width: 200,
+                  // grows with the window (≈ 218 px at 1280): a long progress line is not cut while 对象与参数 sits half empty
+                  width: "22%",
                   render: (_, j) => {
                     // a bar only while running (a queued job has no progress yet); a finished job shows its result and time (状态 already says 已完成)
                     if (j.state === "succeeded") {

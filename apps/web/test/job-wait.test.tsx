@@ -61,7 +61,7 @@ describe("corpus status while its job waits", () => {
     const items = [job({ id: "j1", corpus_id: "c1", state: "running" }), job({ id: "j2", corpus_id: "c2", queue_ahead: 1 })];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), "http://x").pathname;
-      const body = path.endsWith("/jobs") ? { items, total: items.length } : { id: "u1", email: "me@x.edu", display_name: "me", is_admin: false };
+      const body = path.endsWith("/jobs") ? { items, total: items.length, counts: { running: 1, queued: 1, failed: 0, succeeded_today: 0 } } : { id: "u1", email: "me@x.edu", display_name: "me", is_admin: false };
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

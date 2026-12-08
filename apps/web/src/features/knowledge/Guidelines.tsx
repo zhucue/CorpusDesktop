@@ -3,7 +3,7 @@ import { App, Input, Modal, Popconfirm, Select } from "antd";
 import { useState } from "react";
 import { api, errorText, type KbDocument } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
-import { Markdown } from "../../components/common/Markdown";
+import { Markdown, withoutTitleHeading } from "../../components/common/Markdown";
 import { Icon } from "../../components/Icon";
 import { fmtShortTime } from "../../lib/format";
 import { useLabelSets } from "../annotate/data";
@@ -93,7 +93,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
             <div className="md-preview">{body.trim() ? <Markdown text={body} /> : <span className="muted sm">预览</span>}</div>
           </div>
         ) : body.trim() ? (
-          <Markdown text={body} />
+          <Markdown text={withoutTitleHeading(body, doc.title)} />
         ) : (
           <span className="muted sm">空规范</span>
         )}
@@ -178,7 +178,7 @@ export default function GuidelinesTab({
       <div className="card" style={{ padding: 10 }}>
         {(editable || isDemo) && (
           <DemoGuard action="knowledge">
-            <button className="btn s p" type="button" style={{ width: "100%", marginBottom: 6 }} onClick={openNaming}>
+            <button className="btn s soft" type="button" style={{ width: "100%", marginBottom: 6 }} onClick={openNaming}>
               <Icon name="plus" size={14} />
               新建规范
             </button>

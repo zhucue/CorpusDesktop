@@ -5,8 +5,7 @@
 .kb-hit .src { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 .kb-hit .snippet { font-size: 13.5px; line-height: 1.75; color: var(--text-2); margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-hit .score { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
-.kb-hit .sbar { display: grid; grid-template-columns: 32px 1fr 44px; gap: 6px; align-items: center; color: var(--text-3); }
-.kb-hit .sbar .num { text-align: right; color: var(--text-2); }
+.kb-hit .sbar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--text-3); white-space: nowrap; }
 .kb-terms-row { gap: 6px; }
 
 .tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
@@ -15,7 +14,13 @@
 .tabs button[aria-selected="true"] { color: var(--accent); font-weight: 600; }
 .tabs .tab-ink { position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--accent); transition: transform 300ms var(--ease-out), width 300ms var(--ease-out); }
 
-.kb-grid { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 20px; align-items: start; }
+/* 文献: the import strip (only while imports run or failed) over the full-width table */
+.kb-lit { display: flex; flex-direction: column; gap: 16px; }
+.kb-strip { padding: 0 16px; }
+.pipe.compact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px) minmax(0, 1fr); align-items: center; gap: 16px; padding: 10px 0; }
+.pipe.compact .stages .stage { height: 26px; }
+.pipe-err { color: var(--err); min-width: 0; }
+.kb-drop { position: fixed; inset: 12px; z-index: 900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 2px dashed var(--accent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--accent-tint) 80%, transparent); color: var(--accent-text); font-size: 15px; font-weight: 600; pointer-events: none; }
 .kb-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
 .dropzone { border: 1.5px dashed var(--line-strong); border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text-2); background: var(--surface-2); transition: border-color var(--t-base), background var(--t-base), transform var(--t-base); cursor: pointer; }
 .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); transform: scale(1.005); }
@@ -50,6 +55,7 @@
 .ref-row > .ic { color: var(--text-3); }
 
 @media (max-width: 1100px) {
-  .kb-grid, .kb-split { grid-template-columns: minmax(0, 1fr); }
+  .kb-split { grid-template-columns: minmax(0, 1fr); }
+  .pipe.compact { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .md-split { grid-template-columns: minmax(0, 1fr); }
 }

@@ -23,7 +23,8 @@ export function uiBlocks(lang: string): Block[] {
   }
 }
 
-const cell = (v: unknown) => (v == null ? "" : String(typeof v === "number" ? fmtValue(v) : v)).replace(/\|/g, "\\|").replace(/\n/g, " ");
+// stored note text: plain hyphen-minus (the true minus is for the page only)
+const cell = (v: unknown) => (v == null ? "" : String(typeof v === "number" ? fmtValue(v).replace("−", "-") : v)).replace(/\|/g, "\\|").replace(/\n/g, " ");
 const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? v.filter((r): r is Row => !!r && typeof r === "object") : []);
 const s = (v: unknown) => (v == null ? "" : String(v));
 

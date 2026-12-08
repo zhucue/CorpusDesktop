@@ -161,9 +161,37 @@ const HEX = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b/gi;
 const TOOL_TITLES = new Map(Object.entries(TOOL_VIEW).flatMap(([n, v]) => [[n, v.title], [n.replace(".", "_"), v.title]] as [string, string][]));
 const TOOL_NAME = new RegExp(`(?<![A-Za-z0-9_.])(${[...TOOL_TITLES.keys()].map((n) => n.replace(".", "[.]")).join("|")})(?![A-Za-z0-9_])`, "g");
 
-/** Reasoning that still names a tool (corpora_list, stats.collocations) shows its Chinese capability name instead. */
+/** Result components and skills named in the reasoning, by the names the reader sees. */
+const COMPONENT_TITLES: Record<string, string> = {
+  KwicTable: "KWIC 表",
+  FreqChart: "频次图",
+  CollocationTable: "搭配表",
+  KeywordTable: "关键词表",
+  DistributionChart: "分布图",
+  EvidenceCard: "证据卡",
+  JobStatus: "任务卡",
+  DependencyTree: "依存树",
+  AnnotationDiff: "标注差异",
+  TermCard: "术语卡",
+  KbCitation: "知识库引用",
+  SpanView: "片段视图",
+  AlignmentGraph: "对齐图",
+  BreakdownTable: "命中分解表",
+  TranslationTable: "译法表",
+  WordSketch: "词汇素描",
+  SketchDiff: "近义词对比",
+  CompareChart: "对比图",
+  "keyword-analysis": "关键词分析",
+  "learner-error-analysis": "学习者偏误分析",
+  "methods-section": "方法说明",
+  "synonym-comparison": "近义词辨析",
+  "translation-study": "翻译研究",
+};
+const COMPONENT_NAME = new RegExp(`(?<![A-Za-z0-9_-])(${Object.keys(COMPONENT_TITLES).join("|")})(?![A-Za-z0-9_-])`, "g");
+
+/** Reasoning that still names a tool (corpora_list, stats.collocations), a result component or a skill shows its Chinese name instead. */
 export function toolNamesToTitles(text: string): string {
-  return text.replace(TOOL_NAME, (n) => `“${TOOL_TITLES.get(n) ?? n}”`);
+  return text.replace(TOOL_NAME, (n) => `“${TOOL_TITLES.get(n) ?? n}”`).replace(COMPONENT_NAME, (n) => `“${COMPONENT_TITLES[n]}”`);
 }
 
 export function scrubIds(text: string): string {

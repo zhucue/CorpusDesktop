@@ -39,37 +39,84 @@ export function conditionTerms(conditions: { op: "+" | "-"; text: string }[] | u
     .filter((t) => t && !/[*?$]/.test(t));
 }
 
-function PosText({ tokens, part }: { tokens: HitToken[]; part: HitToken["part"] }) {
-  const list = tokens.filter((t) => t.part === part);
-  return (
-    <>
-      {list.map((t, i) => {
-        const pos = t.pos;
-        if (!pos || isPunctPos(pos))
-          return (
-            <span key={i}>
-              {t.form}
-              {spaceAfter(t, list[i + 1])}
-            </span>
-          );
-        return (
-          <span key={i}>
-            <span className="pw" data-c={posCat(pos)} title={`${t.form} · ${pos}`}>
-              {t.form}
-            </span>
-            {spaceAfter(t, list[i + 1])}
-          </span>
-        );
-      })}
-    </>
-  );
+/** A token placed in the row text (left + match + right, UTF-16 offsets). */
+interface PosRun {
+  start: number;
+  end: number;
+  form: string;
+  pos: string;
+}
+
+/**
+ * The row's tokens placed in its text, anchored at the hit: tokens only cover the hit's sentence, so the text of a
+ * neighbouring sentence in a 40 字 context, or words the tagger skipped, stay plain instead of disappearing. Tokens
+ * follow each other with at most whitespace between; the walk stops where they no longer match the text. A token
+ * across the hit edge (翻译家 for 翻译) is coloured on both sides.
+ */
+export function posRuns(row: Pick<KwicRow, "left" | "match" | "right" | "tokens">): PosRun[] {
+  const tokens = (row.tokens ?? []).filter((t) => t.form);
+  const text = row.left + row.match + row.right;
+  const mStart = row.left.length;
+  const first = tokens.findIndex((t) => t.part === "match");
+  if (first < 0) return [];
+  const anchorForm = tokens[first].form;
+  // the anchor token starts at or before the hit and reaches into it
+  let anchor = -1;
+  for (let i = Math.min(mStart, text.length - anchorForm.length); i >= Math.max(0, mStart - anchorForm.length + 1); i--)
+    if (text.startsWith(anchorForm, i)) {
+      anchor = i;
+      break;
+    }
+  if (anchor < 0) anchor = text.indexOf(anchorForm, Math.max(0, mStart - anchorForm.length));
+  if (anchor < 0) return [];
+  const out: PosRun[] = [{ start: anchor, end: anchor + anchorForm.length, form: anchorForm, pos: tokens[first].pos ?? "" }];
+  // forward: the rest of the hit and the right context
+  let at = anchor + anchorForm.length;
+  for (const t of tokens.slice(first + 1)) {
+    let i = at;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (!text.startsWith(t.form, i)) break;
+    out.push({ start: i, end: i + t.form.length, form: t.form, pos: t.pos ?? "" });
+    at = i + t.form.length;
+  }
+  // backward: the left context
+  at = anchor;
+  for (const t of tokens.slice(0, first).reverse()) {
+    let i = at;
+    while (i > 0 && /\s/.test(text[i - 1])) i--;
+    if (i < t.form.length || text.slice(i - t.form.length, i) !== t.form) break;
+    out.unshift({ start: i - t.form.length, end: i, form: t.form, pos: t.pos ?? "" });
+    at = i - t.form.length;
+  }
+  return out;
+}
+
+/** One part of a row (from, to: offsets in the row text) with the POS underlines of the tokens inside it. */
+function PosText({ text, runs, from, to }: { text: string; runs: PosRun[]; from: number; to: number }) {
+  const out: ReactNode[] = [];
+  let at = from;
+  for (const r of runs) {
+    const s = Math.max(r.start, from);
+    const e = Math.min(r.end, to);
+    if (e <= s) continue;
+    if (s > at) out.push(text.slice(at, s));
+    const piece = text.slice(s, e);
+    out.push(
+      !r.pos || isPunctPos(r.pos) ? (
+        piece
+      ) : (
+        <span key={s} className="pw" data-c={posCat(r.pos)} title={`${r.form} · ${r.pos}`}>
+          {piece}
+        </span>
+      ),
+    );
+    at = e;
+  }
+  if (at < to) out.push(text.slice(at, to));
+  return <>{out}</>;
 }
 
 const cjk = /[　-鿿＀-￯]/;
-function spaceAfter(a: HitToken, b: HitToken | undefined): string {
-  if (!b) return "";
-  return cjk.test(a.form.slice(-1)) || cjk.test(b.form[0] ?? "") || /^([.,;:!?)]|n't$|'\w*$)/i.test(b.form) ? "" : " "; // English clitics: could n't → couldn't
-}
 
 /** A span to highlight in a KWIC row; code points within left + match + right. */
 export interface KwicMark {
@@ -94,9 +141,9 @@ export function markSpans(text: string, offset: number, marks: KwicMark[], terms
     if (start > at) out.push(<Fragment key={`p${i}`}>{markTerms(cpSlice(text, at, start), terms)}</Fragment>);
     if (m.end > start)
       out.push(
-        <mark key={`m${i}`} className="kspan" data-c={m.color} title={m.label}>
+        <mark key={`m${i}`} className="kspan" data-c={m.color} title={m.label || undefined}>
           {cpSlice(text, start, m.end)}
-          <span className="kspan-lab">{m.label}</span>
+          {m.label && <span className="kspan-lab">{m.label}</span>}
         </mark>,
       );
     at = Math.max(at, m.end);
@@ -217,17 +264,34 @@ export function KwicTable({
       )}
       <tbody className="stagger" ref={body}>
         {rows.map((r, i) => {
-          const pos = posColor && r.tokens?.length;
+          const runs = posColor && r.tokens?.length ? posRuns(r) : null;
+          const pos = !!runs?.length;
+          const full = pos ? r.left + r.match + r.right : "";
+          const ml = r.left.length;
+          const me = ml + r.match.length;
           const open = !!renderExpanded && expanded === r.id;
           const mk = !pos ? marks?.(r) : undefined;
           const lLen = mk?.length ? cpLength(r.left) : 0;
           const mLen = mk?.length ? cpLength(r.match) : 0;
+          const translations = (
+            <>
+              {r.aligned?.map((a, k) => (
+                <div className="al" key={k} title={a.text}>
+                  {a.language && <b>{a.language.toUpperCase()} · </b>}
+                  {a.text}
+                </div>
+              ))}
+              {r.noAligned && !r.aligned?.length && <div className="al none">无对齐译文</div>}
+            </>
+          );
+          // full table: the translation is a compact second line across the three context columns
+          const subRow = !compact && (!!r.aligned?.length || !!r.noAligned);
           return (
             <Fragment key={r.id}>
             <tr
               key={r.id}
               data-row={r.id}
-              className={selected === r.id ? "sel" : undefined}
+              className={[selected === r.id ? "sel" : "", subRow ? "has-al" : ""].filter(Boolean).join(" ") || undefined}
               style={{ ["--i" as string]: i }}
               onClick={onSelect ? () => onSelect(r.id) : undefined}
               aria-selected={onSelect ? selected === r.id : undefined}
@@ -238,28 +302,31 @@ export function KwicTable({
                   <LeftWords text={r.left} terms={terms} />
                 ) : (
                   <div className="lcw">
-                    <span>{pos ? <PosText tokens={r.tokens!} part="left" /> : mk?.length ? markSpans(r.left, 0, mk, terms) : markTerms(r.left, terms)}</span>
+                    <span>{pos ? <PosText text={full} runs={runs!} from={0} to={ml} /> : mk?.length ? markSpans(r.left, 0, mk, terms) : markTerms(r.left, terms)}</span>
                   </div>
                 )}
               </td>
               <td className="kw">
                 <span className="hit" data-testid="kwic-match">
-                  {pos ? <PosText tokens={r.tokens!} part="match" /> : mk?.length ? markSpans(r.match, lLen, mk, []) : r.match}
+                  {pos ? <PosText text={full} runs={runs!} from={ml} to={me} /> : mk?.length ? markSpans(r.match, lLen, mk, []) : r.match}
                 </span>
               </td>
               <td className="rc">
-                <div className="rt">{pos ? <PosText tokens={r.tokens!} part="right" /> : mk?.length ? markSpans(r.right, lLen + mLen, mk, terms) : markTerms(r.right, terms)}</div>
-                {r.aligned?.map((a, k) => (
-                  <div className="al" key={k} title={a.text}>
-                    {a.language && <b>{a.language.toUpperCase()} · </b>}
-                    {a.text}
-                  </div>
-                ))}
-                {r.noAligned && !r.aligned?.length && <div className="al none">无对齐译文</div>}
+                <div className="rt">{pos ? <PosText text={full} runs={runs!} from={me} to={full.length} /> : mk?.length ? markSpans(r.right, lLen + mLen, mk, terms) : markTerms(r.right, terms)}</div>
+                {!subRow && translations}
               </td>
               <td className="src" title={r.locator ? `${r.source} · ${r.locator}` : r.source}>
-                {r.source}
-                {r.locator && <span className="loc">{r.locator}</span>}
+                {compact ? (
+                  <>
+                    {r.source}
+                    {r.locator && <span className="loc">{r.locator}</span>}
+                  </>
+                ) : (
+                  <span className="src-line">
+                    <span className="src-n">{r.source}</span>
+                    {r.locator && <span className="loc">{r.locator}</span>}
+                  </span>
+                )}
               </td>
               <td className="row-acts">
                 {renderExpanded && (
@@ -282,6 +349,17 @@ export function KwicTable({
                 {r.evidence && <PinButton input={r.evidence} label={!compact} />}
               </td>
             </tr>
+            {subRow && (
+              <tr
+                className={`kwic-al ${selected === r.id ? "sel" : ""}`}
+                style={{ ["--i" as string]: i }}
+                onClick={onSelect ? () => onSelect(r.id) : undefined}
+              >
+                {offset != null && <td />}
+                <td colSpan={3}>{translations}</td>
+                <td colSpan={2} />
+              </tr>
+            )}
             {open && (
               <tr className="kwic-exp">
                 <td colSpan={cols}>{renderExpanded!(r)}</td>

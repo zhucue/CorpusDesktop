@@ -17,9 +17,9 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { measureKey } from "./columns";
-import { type Body, fieldLabel, ParamsCard, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { type Body, fieldLabel, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
 import { isP10, P10MethodForm } from "./P10Forms";
-import { P10Result } from "./P10Results";
+import { notesOf, P10Result } from "./P10Results";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
 import { methodLabels } from "./methodLabels";
@@ -29,6 +29,7 @@ import { useStatJob, useStatResult } from "./useStatJob";
 import { useLayers } from "../annotate/data";
 import { AlignmentStatsCard } from "../annotate/AlignStats";
 import { DemoGuard, useIsDemo } from "../demo/demo";
+import { plainQuery } from "../search/script";
 
 const METHODS: StatMethod[] = [
   "frequency",
@@ -51,6 +52,11 @@ const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "ke
 const PUNCT_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "translations"];
 /** Methods with the 区分大小写 option (word / lemma values; merged case variants by default, contracts/p11.md §一). */
 const CASE_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations"];
+/** Methods whose tables are wide: chart above the full-width table on a narrower page, else table and chart side by
+ *  side with the chart staying in view (stats.css). 译法 has seven columns: side by side at 1280 its row buttons were cut. */
+const WIDE_METHODS: StatMethod[] = ["frequency", "collocations", "keywords", "text_metrics", "translations"];
+/** Methods whose form has 最低频次 and 显示. */
+const CUTOFF_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations", "word_sketch", "sketch_diff"];
 /** Methods whose form offers the corpus's metadata fields. */
 const FIELD_METHODS: StatMethod[] = ["frequency", "distribution", "breakdown", "translations"];
 
@@ -149,6 +155,8 @@ function MethodForm({
   initial,
   running,
   onRun,
+  fold,
+  submitRef,
 }: {
   method: StatMethod;
   projectId: string;
@@ -160,6 +168,8 @@ function MethodForm({
   initial?: StatResult;
   running: boolean;
   onRun: (body: Body) => void;
+  fold?: ParamsFold;
+  submitRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [form] = Form.useForm();
   const corpora = useCorpora(projectId);
@@ -280,8 +290,9 @@ function MethodForm({
       <Select options={TOP_OPTIONS} style={{ width: 96 }} />
     </Form.Item>
   );
+  // 译法 queries are one word or two: one column, so its six fields fit one row
   const queryField = (placeholder: string) => (
-    <Form.Item name="query" label="查询式" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
+    <Form.Item name="query" label="查询式" className={method === "translations" ? undefined : "wide"} rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
       <Input className="mono" style={{ width: 200 }} placeholder={placeholder} />
     </Form.Item>
   );
@@ -294,7 +305,10 @@ function MethodForm({
         onSubmit={submit}
         running={running}
         blocked={notParallel}
+        fold={fold}
+        submitRef={submitRef}
         checks={
+          punctOption || caseOption ? (
           <>
             {punctOption && (
               <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
@@ -307,6 +321,7 @@ function MethodForm({
               </Form.Item>
             )}
           </>
+          ) : undefined
         }
       >
         {method === "keywords" ? (
@@ -401,7 +416,7 @@ function MethodForm({
             <Form.Item name="window" label="窗口 ±" initialValue={5}>
               <InputNumber min={1} max={10} className="mono" style={{ width: 80 }} />
             </Form.Item>
-            <Form.Item name="measures" label="指标" initialValue={DEFAULT_MEASURES} rules={[{ required: true, message: "至少选一个指标" }]}>
+            <Form.Item name="measures" label="指标" className="span3" initialValue={DEFAULT_MEASURES} rules={[{ required: true, message: "至少选一个指标" }]}>
               <Select mode="multiple" options={MEASURES} style={{ minWidth: 200, maxWidth: 360 }} maxTagCount="responsive" />
             </Form.Item>
             <Form.Item name="measure" label="排序指标" initialValue="logdice">
@@ -479,7 +494,7 @@ function shortAge(s: string, clock = false): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
-function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId: string; chartRef: React.Ref<EChartHandle> }) {
+function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; projectId: string; chartRef: React.Ref<EChartHandle>; onRerun?: () => void }) {
   const [view, setView] = useState<"network" | "bar">("network");
   const [picked, setPicked] = useState<number | null>(null);
   const [appendix, setAppendix] = useState(false);
@@ -526,21 +541,28 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
   if (stat.method === "ngrams" && typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
   if (p.case_sensitive === true) parts.push("区分大小写");
   if (p.exclude_punct === true) parts.push(<>已排除标点和数字{t.excluded_tokens != null && <> {n(t.excluded_tokens)} 词</>}</>);
-  // Data version in words (the index hash means nothing to users): computed on an older index, or when the index was built.
-  if (corpus && corpus.index_version != null && String(corpus.index_version) !== String(stat.index_version)) parts.push("基于旧版索引");
-  else if (corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
+  // Data version in words (the index hash means nothing to users): computed on an older index (a warning in the head),
+  // or when the index was built.
+  const oldIndex = !!corpus && corpus.index_version != null && String(corpus.index_version) !== String(stat.index_version);
+  if (!oldIndex && corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
   parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
   // one compact line under the head: range, totals, options that change the numbers, data version, time
+  // A wrapped line never starts with a dot: each separator sits left of its fact and is clipped at the line start.
   const meta = (
-    <div className="res-meta res-meta-row">
-      {parts.map((x, i) => (
-        <span key={i}>
-          {i > 0 && "· "}
-          {x}
-        </span>
-      ))}
+    <div className="res-meta-row">
+      <div className="meta-clip">
+        <div className="res-meta meta-line">
+          {parts.map((x, i) => (
+            <span key={i}>
+              {i > 0 && <i className="sep">· </i>}
+              {x}
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
+  const notes = stat.method === "text_metrics" ? notesOf(stat) : [];
 
   // head: one row (method, rows shown / total, 方法说明, 导出 ▾), then the meta line
   const head = (
@@ -554,6 +576,18 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
           </span>{" "}
           项
         </span>
+        {oldIndex && (
+          <span className="tag t-warn" title="结果按旧版索引计算">
+            基于旧版索引
+          </span>
+        )}
+        {oldIndex && onRerun && (
+          <DemoGuard action="statsCompute">
+            <button className="btn xs ghost" type="button" onClick={onRerun}>
+              重算
+            </button>
+          </DemoGuard>
+        )}
         <div className="grow" />
         <span className="head-btns">
           <DemoGuard action="methods">
@@ -582,10 +616,16 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
         {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
       </div>
       {meta}
+      {notes.length > 0 && (
+        <div className="res-note" role="note">
+          <Icon name="info" size={14} />
+          <span>{notes.join("；")}</span>
+        </div>
+      )}
     </>
   );
   const table = (
-    <div className="card" key="table">
+    <div className={`card ${stat.method === "ngrams" ? "res-ngram" : ""}`} key="table">
       {head}
       {stat.rows.length === 0 ? (
         <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />
@@ -603,18 +643,24 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
     stat.method === "frequency"
       ? `前 10 · ${stat.columns.some((c) => c.key === "per_million") ? "每百万词" : "频次"}`
       : stat.method === "collocations"
-        ? "搭配强度"
+        ? // the bar labels read 强度 · 共现次数
+          `搭配强度 · ${MEASURE_LABELS[measure ?? "logdice"] ?? measure}${view === "bar" ? " · 共现" : ""}`
         : stat.method === "keywords"
           ? "Log Ratio × LL"
           : stat.method === "breakdown"
-            ? "前 10 · 命中数"
+            ? "前 10 · 命中数 · 占比"
             : stat.method === "translations"
-              ? `前 10 · ${MEASURE_LABELS[measure ?? "dice"] ?? measure}`
+              ? `前 10 · ${MEASURE_LABELS[measure ?? "dice"] ?? measure} · 共现句数`
               : distTitle(stat);
   const chart = (
     <div className="card card-pad col gap-16 chart-card" key="chart">
-      <div className="row between">
-        <h2>{chartTitle}</h2>
+      <div className="row between" style={{ gap: 12 }}>
+        <div className="row" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
+          <h2>{chartTitle}</h2>
+          {stat.method === "collocations" && view === "network" && measure && (
+            <span className="small muted">距离 · 线宽 · 圆点大小 = {MEASURE_LABELS[measure] ?? measure}</span>
+          )}
+        </div>
         {stat.method === "collocations" && (
           <div className="seg-mini" role="tablist" aria-label="图表">
             <button type="button" role="tab" aria-selected={view === "network"} onClick={() => setView("network")}>
@@ -627,14 +673,9 @@ function ResultView({ stat, projectId, chartRef }: { stat: StatResult; projectId
         )}
       </div>
       <StatChart ref={chartRef} stat={stat} measure={measure} view={view} onPick={setPicked} />
-      {stat.method === "collocations" && view === "network" && measure && (
-        <div className="small muted" style={{ textAlign: "center" }}>
-          距离 / 线宽 = {MEASURE_LABELS[measure] ?? measure}
-        </div>
-      )}
     </div>
   );
-  return <div className={`res ${stat.method === "distribution" ? "res-dist" : ""}`}>{stat.method === "distribution" ? [chart, table] : [table, chart]}</div>;
+  return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
 }
 
 const TEST_LABELS: Record<string, string> = { mann_whitney: "Mann-Whitney U", spearman: "Spearman" };
@@ -719,14 +760,17 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
       <div className="col" style={{ gap: 4 }}>
         {list.data?.items.map((s) => (
           <div key={s.id} className="list-item" role="button" tabIndex={0} onClick={() => onOpen(s)} onKeyDown={(e) => e.key === "Enter" && onOpen(s)}>
-            <span className="tag t-info">
+            <span className="tag t-info saved-tag">
               <Icon name={methodIcon(s.method)} size={12} />
               {methodLabels[s.method]}
             </span>
-            <div className="grow col" style={{ gap: 2 }}>
-              <span className="li-title ellipsis">{summary(s)}</span>
-              <span className="small muted tnum">
-                {s.scope.name} · {fmt(s.row_count)} 项 · {fmtShortTime(s.created_at)}
+            <div className="grow col" style={{ gap: 2, minWidth: 0 }}>
+              <span className="li-title ellipsis">{summary(s) || paramLine(s)}</span>
+              <span className="saved-meta small muted tnum">
+                <span className="ellipsis">
+                  {s.scope.name} · {fmt(s.row_count)} 项
+                </span>
+                <span className="saved-time">{fmtShortTime(s.created_at)}</span>
               </span>
             </div>
             {!isDemo && (
@@ -743,23 +787,49 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
   );
 }
 
-/** One line of a saved result's parameters (统计结果 drawer), in the form's own names. */
+/** Join non-empty fragments with ` · `, dropping empty or whitespace-only items so `· ·` never appears. */
+export function joinParts(...parts: (string | false | null | undefined)[]): string {
+  return parts
+    .map((x) => (typeof x === "string" ? x.trim() : ""))
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** One line of a saved result's parameters (统计结果 drawer), in the form's own names; queries as the user wrote them. */
 function summary(s: StatResult): string {
   const p = s.params as Record<string, unknown>;
+  const q = (v: unknown) => plainQuery(String(v ?? ""));
   const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
-  const pos = p.pos ? ` · ${posText(p.pos)}` : "";
-  if (s.method === "collocations") return `${p.node ?? ""} · ±${p.window ?? ""}`;
-  if (s.method === "distribution") return `${p.query ?? "全部"} · 按${distByText(p.field)}`;
-  if (s.method === "ngrams") return `${p.n ?? ""}-gram · ${unit}${p.contains ? ` · 含 ${p.contains}` : ""}`;
-  if (s.method === "keywords") return `${optText(KEYWORD_MEASURES, p.measure)} · ${unit}${Array.isArray(p.items) && p.items.length ? ` · 指定 ${p.items.length} 词` : ""}`;
-  if (s.method === "breakdown") return `${p.query ?? ""} · 按${breakdownByLabel(String(p.by ?? ""))}`;
-  if (s.method === "translations") return `${p.query ?? ""} · ${unit} · ${optText(TRANSLATION_MEASURES, p.measure)}`;
-  if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : `STTR 窗口 ${p.sttr_window ?? ""} 词`;
-  if (s.method === "vocab_profile") return `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}`;
-  if (s.method === "compare") return (Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "")).join(" / ") : "") + (p.by ? ` · 按 ${fieldText(p.by)}` : "");
-  if (s.method === "word_sketch") return `${p.lemma ?? ""}${pos}`;
-  if (s.method === "sketch_diff") return `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}${pos}`;
-  return `${unit}${pos}`;
+  const pos = p.pos ? posText(p.pos) : "";
+  if (s.method === "collocations") return joinParts(q(p.node), p.window != null && p.window !== "" && `±${p.window}`);
+  if (s.method === "distribution") return joinParts(p.query ? q(p.query) : "全部", p.field != null && p.field !== "" && `按${distByText(p.field)}`);
+  if (s.method === "ngrams") return joinParts(p.n != null && p.n !== "" && `${p.n}-gram`, unit, Boolean(p.contains) && `含 ${p.contains}`);
+  if (s.method === "keywords") return joinParts(optText(KEYWORD_MEASURES, p.measure), unit, Array.isArray(p.items) && p.items.length > 0 && `指定 ${p.items.length} 词`);
+  if (s.method === "breakdown") return joinParts(q(p.query), Boolean(p.by) && `按${breakdownByLabel(String(p.by))}`);
+  if (s.method === "translations") return joinParts(q(p.query), unit, optText(TRANSLATION_MEASURES, p.measure));
+  if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : p.sttr_window != null && p.sttr_window !== "" ? `STTR 窗口 ${p.sttr_window} 词` : "";
+  if (s.method === "vocab_profile") return p.by ? `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}` : "";
+  if (s.method === "compare")
+    return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`);
+  if (s.method === "word_sketch") return joinParts(String(p.lemma ?? ""), pos);
+  if (s.method === "sketch_diff") return joinParts(p.lemma_a || p.lemma_b ? `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}` : "", pos);
+  return joinParts(unit, pos);
+}
+
+/** The folded parameter card's line: range, the method's own parameters, cut-offs and options. */
+export function paramLine(s: StatResult): string {
+  const p = s.params as Body;
+  const refName = s.method === "keywords" ? (p.reference as { name?: string } | undefined)?.name : undefined;
+  return joinParts(
+    refName ? `${s.scope.name} 对 ${refName}` : s.scope.name,
+    summary(s),
+    s.method === "frequency" && typeof p.parts === "string" && p.parts && `部分 ${partsLabel(p.parts)}`,
+    // only the cut-offs the method's form offers (the server stores defaults for the others)
+    CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
+    CUTOFF_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "word_sketch" || s.method === "sketch_diff" ? `每栏 ${p.top}` : `显示前 ${p.top}`),
+    p.exclude_punct === true && "排除标点和数字",
+    p.case_sensitive === true && "区分大小写",
+  );
 }
 
 /** Why the chart export buttons are off; null when a chart is shown. */
@@ -780,6 +850,9 @@ export default function Stats() {
   const [tab, setTab] = useState<StatMethod>("frequency");
   const [runs, setRuns] = useState<Partial<Record<StatMethod, { body: Body; n: number }>>>({});
   const [opened, setOpened] = useState<Partial<Record<StatMethod, string>>>({});
+  /** 调整参数 opened the folded parameter card of a method; a new run or result folds it again. */
+  const [unfolded, setUnfolded] = useState<Partial<Record<StatMethod, boolean>>>({});
+  const submitRef = useRef<(() => void) | null>(null);
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
   // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
@@ -806,6 +879,7 @@ export default function Stats() {
     setLink((l) => ({ ...l, pending: false }));
     setTab(s.method);
     setOpened((o) => ({ ...o, [s.method]: s.id }));
+    setUnfolded((u) => ({ ...u, [s.method]: false }));
     const sc = resultScope(s);
     if (sc) shell.setScope(sc);
     if (s.method === "keywords") setReference(toScope((s.params as Body).reference) ?? null);
@@ -840,8 +914,18 @@ export default function Stats() {
   const run = (body: Body) => {
     setLink((l) => ({ ...l, pending: false }));
     setOpened((o) => ({ ...o, [tab]: undefined }));
+    setUnfolded((u) => ({ ...u, [tab]: false }));
     setRuns((r) => ({ ...r, [tab]: { body, n: (r[tab]?.n ?? 0) + 1 } }));
   };
+  const fold =
+    stat && !running
+      ? {
+          collapsed: !unfolded[tab],
+          summary: paramLine(stat),
+          onExpand: () => setUnfolded((u) => ({ ...u, [tab]: true })),
+          onCollapse: () => setUnfolded((u) => ({ ...u, [tab]: false })),
+        }
+      : undefined;
 
   const disabledRef = useRef(disabledTab);
   disabledRef.current = disabledTab;
@@ -893,6 +977,7 @@ export default function Stats() {
           <button className="btn s" type="button" disabled={!!off} aria-haspopup="menu">
             <Icon name="download" size={14} />
             <span className="lbl">导出图表</span>
+            <Icon name="down" size={12} />
           </button>
         </BarLabel>
       </Dropdown>
@@ -914,7 +999,8 @@ export default function Stats() {
         onClick: ({ key }) => setTab(key as StatMethod),
       }}
     >
-      <button className={`btn s more-methods ${moreMethods.includes(tab) ? "on" : ""}`} type="button" aria-haspopup="menu">
+      {/* the method picked here shows as a tab of its own; the button stays neutral */}
+      <button className="btn s more-methods" type="button" aria-haspopup="menu">
         更多方法
         <Icon name="down" size={14} />
       </button>
@@ -958,7 +1044,7 @@ export default function Stats() {
           tabBarExtraContent={{ right: moreMenu }}
           className="stat-tabs"
         />
-        <div className="col gap-20 panel-in" key={tab}>
+        <div className="col gap-20 panel-in stat-body" key={tab}>
           {isP10(tab) ? (
             <P10MethodForm
               method={tab}
@@ -968,6 +1054,8 @@ export default function Stats() {
               initial={savedId ? saved.data : undefined}
               running={running}
               onRun={run}
+              fold={fold}
+              submitRef={submitRef}
             />
           ) : (
             <MethodForm
@@ -980,6 +1068,8 @@ export default function Stats() {
               initial={savedId ? saved.data : undefined}
               running={running}
               onRun={run}
+              fold={fold}
+              submitRef={submitRef}
             />
           )}
           {linkGone ? (
@@ -1024,7 +1114,7 @@ export default function Stats() {
               <Skeleton rows={6} />
             </div>
           )}
-          {!running && stat && <ResultView key={stat.id} stat={stat} projectId={projectId} chartRef={chartRef} />}
+          {!running && stat && <ResultView key={stat.id} stat={stat} projectId={projectId} chartRef={chartRef} onRerun={() => submitRef.current?.()} />}
           {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="设置参数后点“计算”" />)}
           {tab === "frequency" && alignLayers.length > 0 && <AlignmentStatsCard projectId={projectId} layers={alignLayers} />}
         </div>

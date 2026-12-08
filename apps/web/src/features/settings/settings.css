@@ -1,4 +1,5 @@
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.settings-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .add-member { padding: 16px 18px; border-bottom: 1px solid var(--line-soft); }
 .row-new > td { animation: row-new 1.4s ease both; }
 @keyframes row-new { from { background: var(--accent-tint); } }
@@ -15,9 +16,11 @@
 .set-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-3); font: inherit; font-weight: 500; cursor: pointer; transition: color var(--t-fast); }
 .set-tabs button:hover { color: var(--text); }
 .set-tabs button[aria-selected="true"] { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
-.settings-narrow { max-width: 640px; display: flex; flex-direction: column; gap: 20px; }
+.settings-narrow { max-width: 960px; display: flex; flex-direction: column; gap: 20px; }
+/* 账号: 修改密码 and 本月模型用量 side by side */
+.settings-pair { max-width: 960px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.usage-kpi { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .set-body { padding: 16px 18px; }
-.pw-card { max-width: 380px; }
 .temp-pw { gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--fill); }
 .temp-pw code { font-size: 15px; letter-spacing: .04em; user-select: all; }
 .privacy { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px 16px; padding: 16px 18px; margin: 0; }
@@ -37,7 +40,8 @@
 .demo-config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .demo-config h3, .demo-config .h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .demo-convs, .demo-hint-edit { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.demo-conv-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.demo-conv-list { border: 1px solid var(--line); border-radius: var(--radius); max-height: 180px; overflow-y: auto; overscroll-behavior: contain; }
+.demo-foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .demo-conv { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
 .demo-conv + .demo-conv { border-top: 1px solid var(--line-soft); }
 .demo-conv:hover { background: var(--surface-2); }

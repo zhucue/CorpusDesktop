@@ -93,6 +93,16 @@ export const COLUMN_TIPS: Record<string, string> = {
   logdice_a: "logDice = 14 + log₂(2O / (f节点 + f搭配))，节点为 A",
   logdice_b: "logDice = 14 + log₂(2O / (f节点 + f搭配))，节点为 B",
   diff: "logDice A − logDice B",
+  norm_range: "NormRange = 文档数 / 范围文档数",
+  target_norm_range: "NormRange = 目标文档数 / 目标文档总数",
+  ref_norm_range: "NormRange = 参照文档数 / 参照文档总数",
+};
+
+/** Column names on the page where the server's name is a tool term (AntConc NormRange); the hover keeps the term. */
+export const COLUMN_LABELS: Record<string, string> = {
+  norm_range: "文档占比",
+  target_norm_range: "目标文档占比",
+  ref_norm_range: "参照文档占比",
 };
 
 /** Text metric keys in display order with their labels (contracts/p10.md §一). */
@@ -108,7 +118,27 @@ export const TEXT_METRICS: { key: string; label: string }[] = [
 ];
 
 /** Count columns (whole numbers): shown without decimals. hits_1… are the per-item counts of 对比 by a field. */
-const COUNT_COLUMNS = new Set(["freq", "coll_freq", "doc_freq", "range", "hits", "tokens", "types", "words", "sentences", "documents", "target_freq", "ref_freq", "cooc", "freq_a", "freq_b"]);
+const COUNT_COLUMNS = new Set([
+  "rank",
+  "freq",
+  "coll_freq",
+  "doc_freq",
+  "range",
+  "target_range",
+  "ref_range",
+  "doc_count",
+  "hits",
+  "tokens",
+  "types",
+  "words",
+  "sentences",
+  "documents",
+  "target_freq",
+  "ref_freq",
+  "cooc",
+  "freq_a",
+  "freq_b",
+]);
 
 /** Decimals of a numeric column on the page: counts 0; ΔP 4 (its values are mostly below 0.01); other measures 2. */
 export function columnDigits(key: string): number {

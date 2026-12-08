@@ -113,6 +113,7 @@ export function MetadataInput({ value, onChange }: { value?: MetaDraft; onChange
           添加字段
         </button>
         <button className="btn xs ghost" type="button" onClick={toJson}>
+          <Icon name="brackets" size={14} />
           JSON
         </button>
       </div>

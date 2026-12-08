@@ -1,12 +1,16 @@
 /* /invite/:token (contracts/p12.md §2.3): login card style, no minimum width, no sideways scroll at 360 px. */
 .invite-page { align-content: center; gap: 12px; padding: 24px 16px; box-sizing: border-box; }
-.invite.login { max-width: 100%; box-sizing: border-box; }
+/* the form fits a 720 px window with room above and below */
+.invite.login { max-width: 100%; box-sizing: border-box; padding: 26px 30px 22px; }
+.invite.login form { margin-top: 16px; }
+.invite.login .input { height: 38px; }
+.invite.login .pw-wrap > .btn { top: 4px; }
 .invite h1 { margin: 16px 0 0; }
 .invite > .col > h1 { margin: 2px 0 0; }
 .invite-from { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; padding: 9px 12px; border-radius: var(--radius); background: var(--info-soft); color: var(--info); font-size: 13px; line-height: 1.5; }
-.invite-from .ic { margin-top: 2px; flex-shrink: 0; }
+.invite-from .ic { margin-top: 3px; flex-shrink: 0; align-self: flex-start; }
 .invite form { margin-top: 20px; }
-.invite-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.invite-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .pw-hint { font-size: 12px; color: var(--text-3); transition: color var(--t-fast); }
 .pw-hint[data-state="short"] { color: var(--error); }
 .pw-hint[data-state="ok"] { color: var(--success); }
@@ -19,8 +23,12 @@ a.invite-foot { border-top: 0; padding-top: 2px; }
 .invite-text { margin: 0; color: var(--text-2); line-height: 1.7; word-break: break-word; }
 .invite-url { display: flex; gap: 8px; }
 .invite-url .input { flex: 1; min-width: 0; }
-.invite-who { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: min(400px, 100%); padding: 8px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); font-size: 13px; position: relative; z-index: 1; box-sizing: border-box; }
-.invite-who .mono { word-break: break-all; }
+.invite-signed { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.invite-signed .btn { width: 100%; height: 42px; justify-content: center; }
+.invite-who { padding: 10px 12px; border-radius: var(--radius); background: var(--fill); border: 1px solid var(--line-soft); font-size: 13px; color: var(--text-2); }
+.invite-who .mono { color: var(--text); word-break: break-all; }
+.invite-closed-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--warning-soft); color: var(--warning); }
+.invite-closed-ic[data-kind="err"] { background: var(--err-bg); color: var(--err); }
 @media (max-width: 480px) {
   .invite.login { padding: 28px 20px 24px; }
 }

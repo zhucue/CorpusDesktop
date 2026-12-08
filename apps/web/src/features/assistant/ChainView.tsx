@@ -1,4 +1,4 @@
-import { App } from "antd";
+import { App, Dropdown } from "antd";
 import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { codeBeside, errorText, type ToolCall } from "../../api";
@@ -39,7 +39,8 @@ export function useTypewriter(text: string, active: boolean): number {
 }
 
 function argText(v: unknown): string {
-  const s = typeof v === "string" ? `"${v}"` : JSON.stringify(v);
+  // a value that is already quoted (a query such as "翻译") keeps its own quotes
+  const s = typeof v === "string" ? (/^(["“']).*(["”'])$/s.test(v.trim()) ? v.trim() : `"${v}"`) : JSON.stringify(v);
   return s && s.length > 60 ? `${s.slice(0, 60)}…` : (s ?? "");
 }
 
@@ -235,9 +236,9 @@ export function ThinkingChain({ m }: { m: ChainMessage }) {
   if (!m.tools.length && !thinking && m.status !== "running") {
     // A reply that failed before any reasoning or tool call keeps its trace line "出错 · 0 次工具调用", with nothing to expand.
     return m.status === "error" ? (
-      <div className="think" data-open="false">
+      <div className="think error" data-open="false">
         <div className="think-head static">
-          <Icon name="spark" className="spark-ic" />
+          <Icon name="alert" className="spark-ic" />
           <span className="think-label">{label.text}</span>
         </div>
       </div>
@@ -245,9 +246,9 @@ export function ThinkingChain({ m }: { m: ChainMessage }) {
   }
   const latest = m.tools.find((t) => t.state === "running") ?? m.tools.at(-1);
   return (
-    <div className={`think ${live ? "running" : ""}`} data-open={open ? "true" : "false"}>
+    <div className={`think ${live ? "running" : ""} ${m.status === "error" ? "error" : ""}`} data-open={open ? "true" : "false"}>
       <button className="think-head" type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setExpanded(!open)}>
-        <Icon name="spark" className="spark-ic" />
+        <Icon name={m.status === "error" ? "alert" : "spark"} className="spark-ic" />
         <span key={label.live ? "live" : label.text} className="think-label swap">
           {label.text}
           {label.live && (
@@ -461,7 +462,10 @@ export function ConfirmCard({
   );
 }
 
-/** 保存为笔记 / 插入到笔记: the answer as Markdown (ui parts become tables or links). */
+/**
+ * 笔记 ▾ → 保存为新笔记 / 插入到已有笔记: the answer as Markdown (ui parts become tables or links). One button, so the
+ * actions stay on one line in the 360 px drawer.
+ */
 function NoteActions({ m, noteTitle }: { m: ChainMessage; noteTitle: string }) {
   const { projectId } = useContext(ResultContext);
   const { message } = App.useApp();
@@ -479,33 +483,37 @@ function NoteActions({ m, noteTitle }: { m: ChainMessage; noteTitle: string }) {
     );
   }
 
+  async function saveNew() {
+    setSaving(true);
+    try {
+      await write({ newTitle: noteTitle });
+    } catch (e) {
+      message.error(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <DemoGuard action="knowledge">
-        <button
-          className="btn xs"
-          type="button"
+        <Dropdown
+          trigger={["click"]}
           disabled={saving}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await write({ newTitle: noteTitle });
-            } catch (e) {
-              message.error(errorText(e));
-            } finally {
-              setSaving(false);
-            }
+          menu={{
+            items: [
+              { key: "new", icon: <Icon name="note" size={14} />, label: "保存为新笔记" },
+              { key: "insert", icon: <Icon name="plus" size={14} />, label: "插入到已有笔记…" },
+            ],
+            onClick: ({ key }) => (key === "new" ? void saveNew() : setPicking(true)),
           }}
         >
-          <Icon name="note" size={14} />
-          保存为笔记
-        </button>
-      </DemoGuard>
-      <DemoGuard action="knowledge">
-        <button className="btn xs" type="button" onClick={() => setPicking(true)}>
-          <Icon name="plus" size={14} />
-          插入到笔记
-        </button>
+          <button className="btn xs" type="button" disabled={saving}>
+            {saving ? <span className="spin" style={{ width: 10, height: 10 }} /> : <Icon name="note" size={14} />}
+            笔记
+            <Icon name="down" size={12} />
+          </button>
+        </Dropdown>
       </DemoGuard>
       <NotePicker open={picking} projectId={projectId} title="插入到笔记" defaultTitle={noteTitle} onClose={() => setPicking(false)} onPick={write} />
     </>

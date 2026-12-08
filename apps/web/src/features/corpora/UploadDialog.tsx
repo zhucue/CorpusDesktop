@@ -296,11 +296,13 @@ export default function UploadDialog({
       onCancel={() => (uploading ? abort.current?.abort() : onClose())}
       okText="上传"
       cancelText={uploading ? "取消上传" : "取消"}
-      width={table.tables.length ? 720 : 560}
+      width={table.tables.length ? 760 : 560}
       okButtonProps={{ disabled: files.length === 0 || !table.ready, loading: uploading }}
       onOk={() => form.submit()}
       maskClosable={!uploading}
       destroyOnHidden
+      centered
+      rootClassName="modal-scroll"
     >
       <Form
         form={form}
@@ -317,7 +319,7 @@ export default function UploadDialog({
         </Form.Item>
         {target === NEW ? (
           <Form.Item name="name" label="新语料库名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-            <Input maxLength={100} autoFocus />
+            <Input maxLength={100} autoFocus placeholder="如：新闻汉英平行语料" />
           </Form.Item>
         ) : (
           current && (

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, Modal, Popover, Select, Tooltip } from "antd";
+import { App, Form, Input, Modal, Popover, Select, Space } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
@@ -19,7 +19,7 @@ import {
   type SearchScope,
   type Span,
 } from "../../api";
-import { ErrorAlert, Empty, IndexPendingNote, QueryChip, Sparkline, Tip } from "../../components/common";
+import { ErrorAlert, Empty, IndexPendingNote, QueryChip, Tip } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, type KwicMark, type KwicRow } from "../../components/results/Kwic";
@@ -131,7 +131,8 @@ export function ParseLine({ query, parse, error }: { query: string; parse: Parse
   }
   return (
     <>
-      <span className="tag t-run">主查询</span>
+      {/* 主查询 names the anchor only beside same-sentence conditions */}
+      {parse.conditions.length > 0 && <span className="tag t-run">主查询</span>}
       <QueryChip q={parse.anchor} />
       {attrPairs(parse.anchor).map(([k, v], i) => (
         <span key={`attr${i}`} className="tag t-line attr-tag">
@@ -154,74 +155,78 @@ export function ParseLine({ query, parse, error }: { query: string; parse: Parse
   );
 }
 
-/** Final value straight away: rolling from the previous search's count read as a wrong number (QA Q24). */
-function Count({ value, unit, pending }: { value: number | null; unit: string; pending?: string }) {
-  if (pending) return <div className="count pending">{pending}</div>;
-  return (
-    <div className="count">
-      <span className="n">{fmt(value ?? 0)}</span>
-      <span className="unit">{unit}</span>
-    </div>
-  );
-}
-
-export function CountsCards({
+/**
+ * Counts of the search, one line at the top of the result card: 命中 n 次 · n 句 · n 篇 (parallel corpora: n 对).
+ * Final values straight away: rolling from the previous search's count read as a wrong number (QA Q24).
+ */
+export function SummaryCounts({
   counts,
-  spark,
   searching,
   note,
   parallel,
 }: {
   counts: SearchCounts | null;
-  spark?: { values: number[]; label: string } | null;
   /** A new search is running: the previous counts are not shown. */
   searching?: boolean;
-  /** Shown on the hit card, e.g. 含译文条件. */
+  /** The translation condition, e.g. 译文含 translate. */
   note?: string;
-  /** Parallel corpus: the third card counts sentence pairs, not documents (one document per language side). */
+  /** Parallel corpus: sentence pairs, not documents (one document per language side). */
   parallel?: boolean;
 }) {
-  const pending = searching ? "检索中" : counts && !counts.complete ? (counts.failed ? "未完成" : "计算中") : undefined;
-  const v = (n: number | undefined) => (counts ? (n ?? 0) : null);
+  const pending = searching ? "检索中" : !counts ? "检索中" : !counts.complete ? (counts.failed ? "未完成" : "计算中") : null;
+  const third = parallel ? counts?.pairs ?? counts?.sentences : counts?.documents;
   return (
-    <section className="grid-3" aria-label="计数">
-      <div className="card card-pad count-card">
-        <div>
-          <div className="stat-label">
-            命中
-            {note && <span className="tag t-info" style={{ marginLeft: 6 }}>{note}</span>}
-          </div>
-          <Count value={v(counts?.hits)} unit="次" pending={pending} />
-        </div>
-        {spark && !pending && <Sparkline values={spark.values} w={88} h={28} label={spark.label} />}
-      </div>
-      <div className="card card-pad count-card">
-        <div>
-          <div className="stat-label">句</div>
-          <Count value={v(counts?.sentences)} unit="句" pending={pending} />
-        </div>
-      </div>
-      <div className="card card-pad count-card">
-        {parallel ? (
-          <div>
-            <div className="stat-label">句对</div>
-            <Count value={v(counts?.pairs ?? counts?.sentences)} unit="对" pending={pending} />
-          </div>
-        ) : (
-          <div>
-            <div className="stat-label">文档</div>
-            <Count value={v(counts?.documents)} unit="篇" pending={pending} />
-          </div>
-        )}
-      </div>
-    </section>
+    <div className="sum-counts" role="status" aria-label="计数">
+      <span className="sum-k">命中</span>
+      {pending ? (
+        <span className="sum-pending">{pending}</span>
+      ) : (
+        <>
+          <b className="num">{fmt(counts!.hits)}</b>
+          <span>次</span>
+          <span className="sum-sep">·</span>
+          <b className="num">{fmt(counts!.sentences)}</b>
+          <span>句</span>
+          <span className="sum-sep">·</span>
+          <b className="num">{fmt(third ?? 0)}</b>
+          <span>{parallel ? "对" : "篇"}</span>
+        </>
+      )}
+      {note && <span className="tag t-info sum-note">{note}</span>}
+    </div>
   );
+}
+
+/** Common tags first (the ones most queries use), then the rest of the corpus's tagset. */
+const COMMON_POS = ["n", "v", "a", "d", "p", "r", "m", "q", "NOUN", "VERB", "ADJ", "ADV", "ADP", "PRON", "NUM", "PROPN"];
+
+/** Tagset names as researchers know them (jieba writes the PKU tags). */
+function tagsetText(name: string): string {
+  if (/jieba|pku/i.test(name)) return "北大词性";
+  if (/^u?pos$|^ud|universal/i.test(name)) return "UD 通用词性";
+  return name;
 }
 
 /** 插入 → 词性: the POS tags of the searched corpus's index, inserted as /TAG at the caret (QA Q21). */
 function PosPicker({ info, onInsert }: { info: ParseCorpus | undefined; onInsert: (snippet: string) => void }) {
   const [open, setOpen] = useState(false);
   const tags = info ? posGroups(info.pos_tags) : [];
+  const common = COMMON_POS.map((c) => tags.find((t) => t.tag === c)).filter((t) => !!t);
+  const rest = tags.filter((t) => !common.includes(t));
+  const chip = (t: { tag: string; name: string }) => (
+    <button
+      key={t.tag}
+      className="chip"
+      type="button"
+      onClick={() => {
+        setOpen(false);
+        onInsert(`/${t.tag}`);
+      }}
+    >
+      <span className="mono">{t.tag}</span>
+      {t.name && <span className="muted"> {t.name}</span>}
+    </button>
+  );
   return (
     <Popover
       open={open}
@@ -229,26 +234,26 @@ function PosPicker({ info, onInsert }: { info: ParseCorpus | undefined; onInsert
       trigger="click"
       placement="bottomLeft"
       content={
-        <div style={{ width: 340 }}>
-          <div className="small muted" style={{ marginBottom: 8 }}>
-            {info ? `词性体系 ${info.tagset_name} · 写作 词/标签，如 语言/${tags.find((t) => t.tag === "NOUN" || t.tag === "n")?.tag ?? tags[0]?.tag ?? "n"}` : "选择语料库后列出词性"}
+        <div className="pos-pick">
+          <div className="small muted">
+            {info ? `${tagsetText(info.tagset_name)} · 写作 词/标签，如 语言/${tags.find((t) => t.tag === "NOUN" || t.tag === "n")?.tag ?? tags[0]?.tag ?? "n"}` : "选择语料库后列出词性"}
           </div>
-          <div className="row wrap" style={{ gap: 4, maxHeight: 260, overflow: "auto" }}>
-            {tags.map((t) => (
-              <button
-                key={t.tag}
-                className="chip"
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onInsert(`/${t.tag}`);
-                }}
-              >
-                <span className="mono">{t.tag}</span>
-                {t.name && <span className="muted"> {t.name}</span>}
-              </button>
-            ))}
-          </div>
+          {common.length > 0 && (
+            <>
+              <div className="pos-pick-h">常用</div>
+              <div className="row wrap" style={{ gap: 4 }}>
+                {common.map(chip)}
+              </div>
+            </>
+          )}
+          {rest.length > 0 && (
+            <>
+              {common.length > 0 && <div className="pos-pick-h">全部</div>}
+              <div className="row wrap pos-pick-all" style={{ gap: 4 }}>
+                {rest.map(chip)}
+              </div>
+            </>
+          )}
         </div>
       }
     >
@@ -271,21 +276,21 @@ function MoreSyntax({ onInsert }: { onInsert: (snippet: string) => void }) {
       placement="bottomLeft"
       content={
         <div className="syntax-list" role="group" aria-label="更多语法">
-          {/* labels only; each explanation shows on hover or keyboard focus */}
+          {/* one row per syntax: the chip to insert, what it does */}
           {CHIPS.slice(CHIPS_SHOWN).map(([label, snippet, tip]) => (
-            <Tooltip key={label} title={tip} trigger={["hover", "focus"]} mouseEnterDelay={0.3}>
-              <button
-                className="chip"
-                type="button"
-                aria-label={`${label}：${tip}`}
-                onClick={() => {
-                  setOpen(false);
-                  onInsert(snippet);
-                }}
-              >
-                {label}
-              </button>
-            </Tooltip>
+            <button
+              key={label}
+              className="syntax-item"
+              type="button"
+              aria-label={`${label}：${tip}`}
+              onClick={() => {
+                setOpen(false);
+                onInsert(snippet);
+              }}
+            >
+              <span className="chip">{label}</span>
+              <span className="syntax-tip">{tip}</span>
+            </button>
           ))}
         </div>
       }
@@ -325,19 +330,17 @@ function filterText(filter: Record<string, unknown>, position?: ScopePosition): 
   return parts.join("，");
 }
 
-/** Distribution of the current hits; computed only when the user asks (stats.distribution job). */
-function DistributionCard({
+/** 分布 [字段 ▾] [计算] at the right of the summary bar; the distribution is computed only when asked
+ * (stats.distribution job) and opens under the bar. */
+function DistributionPick({
   fields,
   selected,
   onSelect,
   onRun,
   field,
-  rows,
   running,
   job,
   error,
-  picked,
-  onPick,
   off,
 }: {
   off?: string;
@@ -348,6 +351,48 @@ function DistributionCard({
   onSelect: (field: string) => void;
   onRun: () => void;
   field: string | null;
+  running: boolean;
+  error: unknown;
+}) {
+  return (
+    <div className="sum-dist" role="group" aria-label="分布">
+      <span className="sum-k">分布</span>
+      <Select
+        size="small"
+        value={selected}
+        onChange={onSelect}
+        options={fields.map((f) => ({ value: f, label: fieldLabel(f) }))}
+        style={{ width: 120 }}
+        aria-label="分布字段"
+        disabled={!!off}
+      />
+      {running ? (
+        <span className="small muted tnum">
+          <JobWait job={job}>计算中</JobWait>
+        </span>
+      ) : (
+        (selected !== field || !!error) && (
+          <DemoGuard action="statsCompute">
+            <button className="btn xs" type="button" disabled={!!off} title={off} onClick={onRun}>
+              计算
+            </button>
+          </DemoGuard>
+        )
+      )}
+    </div>
+  );
+}
+
+/** The computed distribution under the summary bar: legend with counts, then the bar; a part filters the hits. */
+function DistributionRow({
+  field,
+  rows,
+  running,
+  error,
+  picked,
+  onPick,
+}: {
+  field: string;
   rows: DistRow[] | undefined;
   running: boolean;
   error: unknown;
@@ -355,79 +400,65 @@ function DistributionCard({
   onPick: (i: number | null) => void;
 }) {
   const total = rows?.reduce((s, r) => s + (r.hits ?? 0), 0) ?? 0;
+  if (error)
+    return (
+      <div className="dist-row">
+        <ErrorAlert error={error} />
+      </div>
+    );
+  if (!rows)
+    return running ? (
+      <div className="dist-row">
+        <span className="prog indet thin">
+          <i />
+        </span>
+      </div>
+    ) : null;
+  // no hit has a value of the field: no empty bar, one short line
+  if (!rows.length || total === 0)
+    return (
+      <div className="dist-row">
+        <span className="small muted">无{fieldLabel(field)}数据</span>
+      </div>
+    );
   return (
-    <section className="card dist" aria-label="分布">
-      <div className="row wrap">
-        <h2 className="sec-title">分布</h2>
-        <Select
-          size="small"
-          value={selected}
-          onChange={onSelect}
-          options={fields.map((f) => ({ value: f, label: fieldLabel(f) }))}
-          style={{ width: 120 }}
-          aria-label="分布字段"
-          disabled={!!off}
-        />
-        {(selected !== field || !!error) && (
-          <DemoGuard action="statsCompute">
-            <button className="btn xs" type="button" disabled={running || !!off} title={off} onClick={onRun}>
-              计算分布
-            </button>
-          </DemoGuard>
-        )}
-        {picked != null && rows?.[picked] && (
+    <div className="dist-row" aria-label={`按${fieldLabel(field)}分布`}>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <div className="dist-legend">
+          {rows.map((r, i) => (
+            <span key={i} data-c={(i % 8) + 1}>
+              <i />
+              {r.label} <b className="num" style={{ fontWeight: 500 }}>{fmt(r.hits ?? 0)}</b>
+            </span>
+          ))}
+        </div>
+        {picked != null && rows[picked] && (
           <span className="filter-chip">
-            {fieldLabel(field ?? "")} = {rows[picked].label}
+            {fieldLabel(field)} = {rows[picked].label}
             <button type="button" aria-label="清除筛选" onClick={() => onPick(null)}>
               <Icon name="x" size={14} />
             </button>
           </span>
         )}
-        <div className="grow" />
-        {rows && (
-          <div className="dist-legend">
-            {rows.map((r, i) => (
-              <span key={i} data-c={(i % 8) + 1}>
-                <i />
-                {r.label} <b className="num" style={{ fontWeight: 500 }}>{fmt(r.hits ?? 0)}</b>
-              </span>
-            ))}
-          </div>
-        )}
-        {running && !rows && (
-          <span className="small muted">
-            <JobWait job={job}>计算中</JobWait>
-          </span>
+      </div>
+      <div className={`distbar ${picked != null ? "filtered" : ""}`} role="group" aria-label="按分布筛选">
+        {rows.map((r, i) =>
+          (r.hits ?? 0) > 0 ? (
+            <Tip key={i} title={`${r.label} · ${fmt(r.hits ?? 0)} 次 · ${((((r.hits ?? 0) / total) * 100)).toFixed(1)}%`}>
+              <button
+                type="button"
+                data-c={(i % 8) + 1}
+                className={picked === i ? "on" : ""}
+                style={{ ["--w" as string]: r.hits ?? 0, ["--i" as string]: i }}
+                aria-pressed={picked === i}
+                aria-label={`${r.label} ${r.hits} 次`}
+                onClick={() => onPick(picked === i ? null : i)}
+              />
+            </Tip>
+          ) : null,
         )}
       </div>
-      {!field ? null : error ? (
-        <ErrorAlert error={error} />
-      ) : rows ? (
-        rows.length ? (
-          <div className={`distbar ${picked != null ? "filtered" : ""}`} role="group" aria-label="按分布筛选">
-            {rows.map((r, i) => (
-              <Tip key={i} title={`${r.label} · ${fmt(r.hits ?? 0)} 次 · ${total ? (((r.hits ?? 0) / total) * 100).toFixed(1) : 0}%`}>
-                <button
-                  type="button"
-                  data-c={(i % 8) + 1}
-                  className={picked === i ? "on" : ""}
-                  style={{ ["--w" as string]: Math.max(r.hits ?? 0, 0.0001), ["--i" as string]: i }}
-                  aria-pressed={picked === i}
-                  aria-label={`${r.label} ${r.hits} 次`}
-                  onClick={() => onPick(picked === i ? null : i)}
-                />
-              </Tip>
-            ))}
-          </div>
-        ) : (
-          <span className="small muted">无分布数据</span>
-        )
-      ) : (
-        <span className="prog indet thin">
-          <i />
-        </span>
-      )}
-    </section>
+    </div>
   );
 }
 
@@ -466,12 +497,15 @@ function HistoryPanel({
   current,
   onPick,
   onClose,
+  scopeName,
 }: {
   open: boolean;
   items: HistoryEntry[];
   current: string;
   onPick: (h: HistoryEntry) => void;
   onClose: () => void;
+  /** The range's current name (corpora loaded), else the name saved with the entry. */
+  scopeName: (h: HistoryEntry) => string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -482,6 +516,8 @@ function HistoryPanel({
     return () => document.removeEventListener("mousedown", close);
   }, [open, onClose]);
   return (
+    <>
+    <div className={`hist-mask ${open ? "open" : ""}`} aria-hidden onClick={onClose} />
     <aside className={`hist ${open ? "open" : ""}`} aria-label="查询历史" aria-hidden={!open}>
       <div className="card-head">
         <h2 className="sec-title grow">查询历史</h2>
@@ -502,8 +538,8 @@ function HistoryPanel({
             tabIndex={open ? 0 : -1}
           >
             <QueryChip q={h.query} />
-            <span className="num">{h.hits != null ? fmt(h.hits) : ""}</span>
-            <span className="meta">{h.scopeName}</span>
+            <span className="num">{h.hits != null ? `${fmt(h.hits)} 次` : ""}</span>
+            <span className="meta">{scopeName(h)}</span>
             <span className="meta" style={{ textAlign: "right" }}>
               {fmtShortTime(h.at)}
             </span>
@@ -511,6 +547,7 @@ function HistoryPanel({
         ))}
       </div>
     </aside>
+    </>
   );
 }
 
@@ -547,7 +584,6 @@ export default function Search() {
   const [withinBase, setWithinBase] = useState<string | null>(null);
   const [variantsPick, setVariantsPick] = useState<{ corpus: string | undefined; on: boolean } | null>(null);
   const [posOn, setPosOn] = useState(false);
-  const [legend, setLegend] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
   // history per account and project (contracts/p12.md §7.1)
   const me = useMe().data;
@@ -983,8 +1019,9 @@ export default function Search() {
     const ss = hit ? spanBy.get(rowKey(hit)) : undefined;
     if (!hit || !ss) return undefined;
     const rowStart = hit.start_cp - cpLength(hit.left);
+    // spans without a label (a sample's hits not coded yet) carry nothing to show
     return ss
-      .filter((x) => x.status !== "rejected")
+      .filter((x) => x.status !== "rejected" && !!x.label)
       .map((x) => ({ start: x.start_cp - rowStart, end: x.end_cp - rowStart, label: x.label, color: labelColor(x.label, markOrder) }));
   }
   // 依存树 expander: the dependency layer the search used, else the corpus default; hidden without one.
@@ -1001,7 +1038,7 @@ export default function Search() {
   const total = counts?.complete ? counts.hits : null;
   const pages = result ? (total != null ? Math.max(1, Math.ceil(total / result.page_size)) : result.page + (result.items.length === result.page_size ? 1 : 0)) : 1;
   const from = result ? (result.page - 1) * result.page_size + 1 : 0;
-  const spark = dRows && dRows.length > 1 && picked == null && distField === "year" ? { values: dRows.map((r) => r.hits ?? 0), label: `命中按年份 ${dRows[0].label}–${dRows[dRows.length - 1].label}` } : null;
+  const posShown = posOn && posAvailable;
 
   return (
     <>
@@ -1025,6 +1062,7 @@ export default function Search() {
         open={histOpen}
         items={history}
         current={req?.query ?? ""}
+        scopeName={(h) => (allCorpora.length ? describeScope(h.scope, allCorpora, allSubs).name : h.scopeName)}
         onClose={() => setHistOpen(false)}
         onPick={(h) => {
           setHistOpen(false);
@@ -1098,9 +1136,10 @@ export default function Search() {
             {((layerKinds.length > 0 && !showLayers) || (parallel && !showAligned)) && <span className="q-sep" aria-hidden />}
             {layerKinds.length > 0 && !showLayers && <FoldTag label="标注层" title={layerNames || undefined} onOpen={() => setLayersOpen(true)} />}
             {parallel && !showAligned && <FoldTag label="译文条件" onOpen={() => setAlignedOpen(true)} />}
-            {script && script !== "simplified" && <span className="tag t-gray">{scriptLabel[script]}</span>}
+            {/* 繁体 stays a tag; 简繁混合 is said on the 简繁通查 switch when there is one */}
+            {(script === "traditional" || (script === "mixed" && !zh)) && <span className="tag t-gray">{scriptLabel[script]}</span>}
             {zh && (
-              <Tip title="汉字串同时检索简体与繁体写法">
+              <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
                 <span className="pos-toggle">
                   <button className="switch" type="button" role="switch" aria-checked={variants} aria-label="简繁通查" onClick={() => toggleVariants(!variants)} />
                   <span>简繁通查</span>
@@ -1187,40 +1226,39 @@ export default function Search() {
           </ErrorAlert>
         )}
 
-        {(result || search.isFetching) && (
-          <CountsCards
-            counts={counts}
-            spark={spark}
-            searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
-            note={req?.aligned ? `含译文条件（${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}）` : undefined}
-            parallel={!!info.corpus?.parallel}
-          />
-        )}
-
-        {result && distBase && (
-          <DistributionCard
-            fields={distFields}
-            selected={distSelected}
-            onSelect={setDistPick}
-            onRun={() => {
-              setPicked(null);
-              setDistRuns((r) => ({ ...r, [distKey]: distSelected }));
-            }}
-            field={distField}
-            rows={dRows}
-            running={dist.running}
-            job={dist.job}
-            error={dist.error}
-            picked={picked}
-            onPick={pickDist}
-            off={hasPosition(distBase.scope) ? POSITION_OFF : undefined}
-          />
-        )}
-
-        {(result || search.error) && (
+        {(result || search.error || search.isFetching) && (
           // a query with a syntax error greys out the previous results (QA Q23)
           <section className="results-row insp-host" style={parseBad ? { opacity: 0.45 } : undefined}>
             <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
+              {(result || search.isFetching) && (
+                <div className="res-sum">
+                  <SummaryCounts
+                    counts={counts}
+                    searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
+                    note={req?.aligned ? `译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : undefined}
+                    parallel={parallel}
+                  />
+                  {result && distBase && (
+                    <DistributionPick
+                      fields={distFields}
+                      selected={distSelected}
+                      onSelect={setDistPick}
+                      onRun={() => {
+                        setPicked(null);
+                        setDistRuns((r) => ({ ...r, [distKey]: distSelected }));
+                      }}
+                      field={distField}
+                      running={dist.running}
+                      job={dist.job}
+                      error={dist.error}
+                      off={hasPosition(distBase.scope) ? POSITION_OFF : undefined}
+                    />
+                  )}
+                </div>
+              )}
+              {result && distField && (
+                <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} />
+              )}
               <div className="card-head kwic-head">
                 <SegmentedCtx value={ctxMode} onChange={setCtxMode} />
                 <Select
@@ -1236,7 +1274,7 @@ export default function Search() {
                     { value: "random", label: "随机" },
                   ]}
                 />
-                <span className="row" style={{ gap: 4 }} role="group" aria-label="结果内筛选">
+                <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
                   <Select
                     size="small"
                     value={withinOp}
@@ -1262,38 +1300,20 @@ export default function Search() {
                       allowClear
                     />
                   </Tip>
-                </span>
+                </Space.Compact>
                 <span className="pos-toggle">
                   <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
                     <button
                       className="switch"
                       type="button"
                       role="switch"
-                      aria-checked={posOn && posAvailable}
+                      aria-checked={posShown}
                       aria-label="词性着色"
                       disabled={!posAvailable}
                       onClick={() => setPosOn((o) => !o)}
                     />
                   </Tip>
                   <span>词性</span>
-                  <button className="btn ghost icon s" type="button" aria-label="词性图例" aria-expanded={legend} onClick={() => setLegend((l) => !l)}>
-                    <Icon name="palette" size={14} />
-                  </button>
-                  {legend && (
-                    <div className="popover" style={{ top: 36, right: 0, width: 240 }} onMouseLeave={() => setLegend(false)}>
-                      <div className="small muted" style={{ marginBottom: 8 }}>
-                        词性颜色
-                      </div>
-                      <div className="legend-list">
-                        {posLegend.map(([c, label]) => (
-                          <span key={c} data-c={c}>
-                            <i />
-                            {label}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </span>
                 <div className="grow" />
                 {sortNote(result, counts) && (
@@ -1324,6 +1344,16 @@ export default function Search() {
                   />
                 </DemoGuard>
               </div>
+              {posShown && result && result.items.length > 0 && (
+                <div className="pos-legend-row legend-list" aria-label="词性颜色">
+                  {posLegend.map(([c, label]) => (
+                    <span key={c} data-c={c}>
+                      <i />
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              )}
               <ErrorAlert error={parseBad || alignedError ? null : search.error} style={{ margin: 16 }} />
               {pollError ? <ErrorAlert error={pollError} style={{ margin: 16 }} /> : null}
               {counts?.failed && (
@@ -1368,7 +1398,7 @@ export default function Search() {
                       rows={rows}
                       wrap={ctxMode !== "char"}
                       terms={terms}
-                      posColor={posOn && posAvailable}
+                      posColor={posShown}
                       selected={selected}
                       onSelect={setSelected}
                       expanded={expanded}
@@ -1419,7 +1449,7 @@ export default function Search() {
         )}
       </div>
 
-      <SampleDialog open={sampling} onClose={() => setSampling(false)} projectId={projectId} req={toolReq} hits={counts?.complete ? counts.hits : null} />
+      <SampleDialog open={sampling} onClose={() => setSampling(false)} projectId={projectId} req={toolReq} query={req?.query} hits={counts?.complete ? counts.hits : null} />
 
       <Modal title="保存查询" open={saving} footer={null} onCancel={() => setSaving(false)} destroyOnHidden>
         <div className="col" style={{ marginBottom: 12 }}>

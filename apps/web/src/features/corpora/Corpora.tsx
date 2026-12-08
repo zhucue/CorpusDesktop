@@ -202,14 +202,16 @@ export default function Corpora() {
                 render: (_, c) => (
                   <div className="cname">
                     <span>{c.name}</span>
-                    {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">项目</span>}
-                    {c.parallel && <span className="tag t-info">平行</span>}
+                    <span className="row" style={{ gap: 6 }}>
+                      {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">项目</span>}
+                      {c.parallel && <span className="tag t-info">平行</span>}
+                    </span>
                   </div>
                 ),
               },
               {
                 title: "许可",
-                width: 116,
+                width: 108,
                 ellipsis: true,
                 render: (_, c) => {
                   const rows = metaEntries(c.meta);
@@ -229,7 +231,7 @@ export default function Corpora() {
               },
               {
                 title: "语言 · 词性",
-                width: 112,
+                width: 136,
                 render: (_, c) => (
                   <span className="col" style={{ gap: 2 }}>
                     <span className="mono">{corpusLanguages(c)}</span>
@@ -241,7 +243,7 @@ export default function Corpora() {
               },
               {
                 title: "文档",
-                width: 104,
+                width: 100,
                 align: "right",
                 className: "num-col",
                 render: (_, c) =>
@@ -256,11 +258,11 @@ export default function Corpora() {
                   ),
               },
               { title: "句", width: 84, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.sentences) },
-              { title: "词", width: 96, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.tokens) },
-              { title: "状态", width: 120, render: (_, c) => <StatusCell c={c} /> },
+              { title: "词", width: 92, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.tokens) },
+              { title: "状态", width: 112, render: (_, c) => <StatusCell c={c} /> },
               {
                 title: "索引更新",
-                width: 96,
+                width: 92,
                 render: (_, c) =>
                   c.index_version == null ? (
                     <span className="muted">—</span>

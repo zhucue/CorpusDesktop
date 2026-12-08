@@ -88,15 +88,22 @@ export function baseOption(t: ChartTokens): EChartsOption {
   };
 }
 
+export interface ChartSize {
+  width: number;
+  height: number;
+}
+
+export type ChartBuilder = (t: ChartTokens, size?: ChartSize) => EChartsOption;
+
 /**
  * Standalone SVG document of a chart for papers: always the light theme on a white background, whatever the page
  * theme, no animation. Rendered server-side style (ssr) so the string is the whole, well-formed document.
  */
-export function chartSvg(build: (t: ChartTokens) => EChartsOption, width: number, height: number): string {
+export function chartSvg(build: ChartBuilder, width: number, height: number): string {
   const t = { ...chartTokens(lightVars()), surface: "#FFFFFF" };
   const c = echarts.init(null, undefined, { renderer: "svg", ssr: true, width, height });
   try {
-    c.setOption({ ...build(t), animation: false, backgroundColor: "#FFFFFF" });
+    c.setOption({ ...build(t, { width, height }), animation: false, backgroundColor: "#FFFFFF" });
     const svg = c.renderToSVGString();
     return `<?xml version="1.0" encoding="UTF-8"?>\n${svg.includes("xmlns=") ? svg : svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"')}`;
   } finally {
@@ -124,20 +131,40 @@ export interface EChartHandle {
   png: () => Promise<string | null>;
 }
 
+function boxSize(c: echarts.ECharts): ChartSize | undefined {
+  const width = c.getWidth();
+  const height = c.getHeight();
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
 /** Minimal ECharts host: SVG renderer, resizes with its box, rebuilds on theme change. */
 export const EChart = forwardRef<
   EChartHandle,
-  { build: (t: ChartTokens) => EChartsOption; height: number; onClick?: (p: { dataIndex: number; seriesType?: string }) => void; label?: string }
+  { build: ChartBuilder; height: number; onClick?: (p: { dataIndex: number; seriesType?: string }) => void; label?: string }
 >(function EChart({ build, height, onClick, label }, ref) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  const lastBox = useRef("");
   const { mode } = useTheme();
 
   useEffect(() => {
     if (!el.current) return;
     const c = echarts.init(el.current, undefined, { renderer: "svg" });
     chart.current = c;
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => c.resize()) : null;
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            c.resize();
+            const sz = boxSize(c);
+            const key = sz ? `${Math.round(sz.width)}x${Math.round(sz.height)}` : "";
+            if (key && key !== lastBox.current) {
+              lastBox.current = key;
+              c.setOption({ ...buildRef.current(chartTokens(), sz), animation: false }, true);
+            }
+          })
+        : null;
     ro?.observe(el.current);
     return () => {
       ro?.disconnect();
@@ -147,7 +174,11 @@ export const EChart = forwardRef<
   }, []);
 
   useEffect(() => {
-    chart.current?.setOption(build(chartTokens()), true);
+    const c = chart.current;
+    if (!c) return;
+    const sz = boxSize(c);
+    lastBox.current = sz ? `${Math.round(sz.width)}x${Math.round(sz.height)}` : "";
+    c.setOption(build(chartTokens(), sz), true);
   }, [build, mode]);
 
   useEffect(() => {

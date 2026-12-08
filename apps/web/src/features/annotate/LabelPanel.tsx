@@ -5,10 +5,10 @@ import { posCat } from "../../lib/pos";
 import { keyHint } from "./model";
 
 /**
- * Swatch colours: "pos" the POS palette by tag; "set" the label's own colour, else the 8-colour palette by position
- * in the set (as span highlights, labelColor); "none" grey (POS colouring switched off).
+ * Swatch colours: "pos" the POS palette by tag (also while 词性着色 is off: the switch only colours the tokens);
+ * "set" the label's own colour, else the 8-colour palette by position in the set (as span highlights, labelColor).
  */
-export type LabelColors = "pos" | "set" | "none";
+export type LabelColors = "pos" | "set";
 
 /** Labels of the layer's label set; 1–9 then letters pick a label, the search box filters (Enter picks the first match). */
 export const LabelPanel = forwardRef<

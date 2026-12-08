@@ -5,11 +5,12 @@
 .depwrap.left > .depsvg { margin-inline: 0; }
 .depsvg { display: block; overflow: visible; flex-shrink: 0; touch-action: none; }
 .depsvg .arc { fill: none; stroke: var(--accent); stroke-width: 1.5; }
-.depsvg .draw { stroke-dasharray: 1; animation: draw 800ms var(--ease-in-out) both; animation-delay: calc(var(--i, 0) * 90ms); }
-.depsvg .sugg .arc { stroke: #53B1FD; stroke-dasharray: 4 3; animation: fade 600ms ease both; animation-delay: calc(var(--i, 0) * 90ms); }
-.depsvg .arrow { fill: var(--accent); animation: fade 300ms ease both; animation-delay: calc(500ms + var(--i, 0) * 90ms); }
+.depsvg .draw { stroke-dasharray: 1; animation: draw 800ms var(--ease-in-out) both; animation-delay: calc(var(--i, 0) * var(--step, 90ms)); }
+.depsvg .sugg .arc { stroke: #53B1FD; stroke-dasharray: 4 3; animation: fade 600ms ease both; animation-delay: calc(var(--i, 0) * var(--step, 90ms)); }
+.depsvg .arrow { fill: var(--accent); animation: fade 300ms ease both; animation-delay: calc(500ms + var(--i, 0) * var(--step, 90ms)); }
 .depsvg .sugg .arrow { fill: #53B1FD; }
-.depsvg .rel { animation: fade 300ms ease both; animation-delay: calc(500ms + var(--i, 0) * 90ms); }
+.depsvg .still .arc, .depsvg .still .arrow, .depsvg .still .rel { animation: none; }
+.depsvg .rel { animation: fade 300ms ease both; animation-delay: calc(500ms + var(--i, 0) * var(--step, 90ms)); }
 .depsvg .rel text { font-family: var(--mono); font-size: 11px; fill: var(--text-2); }
 .depsvg .rel-bg { fill: var(--surface); }
 .depsvg .rel.click { cursor: pointer; }
@@ -33,19 +34,26 @@
 .depsvg .dtk-pos { font-family: var(--mono); font-size: 11px; fill: var(--text-3); }
 .depsvg.poscolor .dtk-pos[data-c] { fill: var(--pfg); font-weight: 600; }
 
-/* Diff rows (AnnotationDiff, diff tab) */
+/* Diff (AnnotationDiff card, diff tab): one inline flow; a changed token shows the pre-annotation struck above the
+   human value; unchanged runs fold into a pill */
 .diff-rows { display: flex; flex-direction: column; gap: 8px; }
-.diff-line { display: grid; grid-template-columns: 44px 120px minmax(0, 1fr); gap: 10px; align-items: center; }
-.diff-line .dl-lab { font-size: 12px; font-weight: 600; color: var(--text-3); }
-.diff-line .dl-src { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toks { display: flex; flex-wrap: wrap; gap: 4px; }
+.diff-key { display: flex; gap: 16px; align-items: center; font-size: 12px; color: var(--text-3); }
+.diff-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.diff-key .dk-model { font-family: var(--mono); font-size: 11px; color: var(--text-3); text-decoration-color: var(--error); }
+.diff-key .dk-human { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-family: var(--mono); font-size: 11px; font-weight: 600; background: var(--warning-soft); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning-line); }
+.diff-flow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 4px; }
 .dtok { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; }
 .dtok b { font-weight: 500; font-size: 14px; }
+.dtok .dt-model { font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--text-3); text-decoration-color: var(--error); white-space: nowrap; }
 .dtok.chg { background: var(--warning-soft); border-color: var(--warning-line); }
 .dtok.chg b { color: var(--warning); }
+.dtok.chg .pos-tagchip[data-c="8"] { background: var(--surface); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning-line); }
 .dtok.rej { background: var(--error-soft); border-color: var(--error-line); }
 .dtok.rej b { color: var(--error); text-decoration: line-through; }
+.dtok.rej .pos-tagchip { background: none; color: var(--error); font-weight: 500; }
 .dtok.pend .pos-tagchip { background: none; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; }
+.dgap { align-self: center; height: 24px; padding: 0 10px; border-radius: 12px; border: 0; background: var(--fill); color: var(--text-3); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.dgap:hover { background: var(--fill-hover); color: var(--text-2); }
 .pos-tagchip { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; font-family: var(--mono); font-size: 11px; font-weight: 600; background: var(--pbg); color: var(--pfg); white-space: nowrap; }
 
 /* Span text flow (SpanView, span editor): stacked underlines, label tag after each span, relation arcs above */
@@ -70,6 +78,7 @@
 .stag.rejected { background: var(--err-bg); color: var(--err); box-shadow: none; text-decoration: line-through; }
 .stag.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent); }
 .spanbox.editable .stag { cursor: pointer; }
+.sglue { white-space: nowrap; }
 .stag-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-left: 4px; opacity: .8; }
 .rel-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .rel-svg path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
@@ -84,6 +93,7 @@
 .rel-svg .rlab.click { pointer-events: auto; cursor: pointer; }
 .rel-svg .rlab.click:hover rect, .rel-svg .on rect { fill: var(--accent-tint); stroke: var(--accent-line); }
 .rel-svg .on text { fill: var(--accent-text); font-weight: 600; }
+.rel-svg rect.rbg, .rel-svg .on rect.rbg { fill: var(--surface); stroke: none; }
 .shandle { position: absolute; width: 6px; border-radius: 3px; background: var(--accent); cursor: ew-resize; touch-action: none; z-index: 2; }
 .shandle::after { content: ""; position: absolute; inset: -4px -6px; }
 
@@ -109,8 +119,9 @@
 .asst-drawer .ou[data-component="AlignmentGraph"] > .ou-body { padding-left: 12px; padding-right: 12px; }
 
 /* κ gauge */
-.gauge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.gauge { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12px; color: var(--text-2); }
 .gauge svg { width: 38px; height: 22px; display: block; overflow: visible; }
+.gauge > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .gauge .bg { fill: none; stroke: var(--fill); stroke-width: 4; stroke-linecap: round; }
 .gauge .fg { fill: none; stroke: var(--success-solid); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--v)); animation: gauge-in 900ms var(--ease-out) both; }
 .gauge.mid .fg { stroke: var(--warning-solid); }

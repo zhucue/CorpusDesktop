@@ -208,7 +208,7 @@ describe("统计结果 drawer", () => {
     mockFetch((c) => (c.path === "/api/projects/p1/stats" ? json({ items: list, total: list.length }) : statsDefaults(c)));
     renderIt(statsPage, { path: "/p/p1/stats", seed: (c) => c.setQueryData(["me"], MEMBER) });
     fireEvent.click(await screen.findByRole("button", { name: /统计结果/ }, WAIT));
-    for (const line of ["翻译 · 词形 · Dice", "Log Ratio · 词元", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份 year", "语言 · 名词 NOUN", "2-gram · 词元"])
+    for (const line of ["翻译 · 词形 · Dice", "Log Ratio · 词元", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份", "语言 · 名词 NOUN", "2-gram · 词元"])
       expect(await screen.findByText(line, undefined, WAIT)).toBeTruthy();
     const titles = Array.from(document.querySelectorAll(".li-title"), (e) => e.textContent ?? "").join(" | ");
     expect(titles).not.toMatch(/word|lemma|dice|log_ratio|position|meta:/);

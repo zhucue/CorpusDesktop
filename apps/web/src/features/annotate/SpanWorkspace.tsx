@@ -3,13 +3,13 @@ import { Input, Popconfirm, Popover, Select, Tabs } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { LabelDef, Layer, Relation, SentenceSpans, Span } from "../../api";
-import { DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
+import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
 import { SpanText, type FlowPiece } from "../../components/annot/SpanText";
 import { cpLength, cpSlice } from "../../components/annot/spans";
 import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
-import { fmt } from "../../lib/format";
+import { fmt, fmtFixed } from "../../lib/format";
 import { AgreementTab } from "./Agreement";
 import { useLabelSets, useLayerDocs } from "./data";
 import { LabelPanel } from "./LabelPanel";
@@ -44,7 +44,7 @@ import {
   type SpanCommand,
 } from "./spanModel";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
-import { controlKey, Stream, typingTarget, useEditorFocus } from "./Stream";
+import { controlKey, EditorBar, scrollWithin, Stream, typingTarget, useEditorFocus } from "./Stream";
 import { StatsTab } from "./Tabs";
 import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
 import { DEMO_KEYS, statusView } from "./Workspace";
@@ -405,19 +405,6 @@ function SpanEditor({
         <span className="remain-head">
           剩余 <b className="num">{fmt(remaining)}</b> 句
         </span>
-        {annot.options.length > 0 && (
-          <Select size="small" style={{ width: 150 }} aria-label="标注者" value={annot.value ?? ""} options={annot.options} onChange={(v: string) => annot.setValue(v || null)} />
-        )}
-        {relLayers.length > 0 && (
-          <Select
-            size="small"
-            style={{ width: 160 }}
-            aria-label="关系层"
-            value={pickedRel?.id ?? ""}
-            options={[{ value: "", label: "关系：不显示" }, ...relLayers.map((l) => ({ value: l.id, label: `关系：${l.name}` }))]}
-            onChange={(v: string) => setRelPick(v || null)}
-          />
-        )}
         <div className="seg-mini" role="tablist" aria-label="文本范围">
           <button type="button" role="tab" aria-selected={view === "sent"} onClick={() => setView("sent")}>
             句
@@ -436,16 +423,21 @@ function SpanEditor({
           list.isPending || one.isFetching ? <Skeleton rows={3} /> : <Empty icon="pilcrow" text="选择句子" />
         ) : (
           <>
-            <div className="legend" style={{ justifyContent: "flex-end", marginBottom: 4 }}>
-              <span>
-                <span className="lg-s" />
-                建议
-              </span>
-              <span>
-                <span className="lg-c" />
-                已确认
-              </span>
-            </div>
+            <EditorBar>
+              {annot.options.length > 0 && (
+                <Select size="small" style={{ width: 150 }} aria-label="标注者" value={annot.value ?? ""} options={annot.options} onChange={(v: string) => annot.setValue(v || null)} />
+              )}
+              {relLayers.length > 0 && (
+                <Select
+                  size="small"
+                  style={{ width: 160 }}
+                  aria-label="关系层"
+                  value={pickedRel?.id ?? ""}
+                  options={[{ value: "", label: "关系：不显示" }, ...relLayers.map((l) => ({ value: l.id, label: `关系：${l.name}` }))]}
+                  onChange={(v: string) => setRelPick(v || null)}
+                />
+              )}
+            </EditorBar>
             <SpanText
               key={sentKey}
               pieces={pieces}
@@ -531,17 +523,18 @@ function SpanEditor({
           <span className="small muted">{canAnnotate ? "拖选文字新建片段，或点击片段" : "点击片段"}</span>
         )}
         <div className="remain">
-          <span className="small muted">本句</span>
-          <span className="num">{pendingHere}</span>
-          <span className="small muted">处待确认</span>
-          <div className="grow" />
-          <DemoGuard action="annotate">
-            <Tip title="整句确认（Shift+Enter）">
-              <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || (pendingHere === 0 && done)} onClick={() => run({ type: "confirmSentence" })}>
-                整句确认
-              </button>
-            </Tip>
-          </DemoGuard>
+          <span className="remain-n">
+            本句 <b className="num">{pendingHere}</b> 处待确认
+          </span>
+          <span className="remain-act">
+            <DemoGuard action="annotate">
+              <Tip title="整句确认（Shift+Enter）">
+                <button className="btn xs" type="button" data-demo-key="annot-sentence" disabled={(!canAnnotate && !isDemo) || (pendingHere === 0 && done)} onClick={() => run({ type: "confirmSentence" })}>
+                  整句确认
+                </button>
+              </Tip>
+            </DemoGuard>
+          </span>
         </div>
         {!canAnnotate && !isDemo && <div className="small muted">{readOnlyNote}</div>}
       </section>
@@ -876,8 +869,7 @@ function SpanDiffTab({ layer, docId, keep, onOpen }: { layer: Layer; docId: stri
   return (
     <section className="card" aria-label="预标差异">
       <div className="card-head">
-        <h2>预标 / 人工</h2>
-        <span className="mono small muted">{layer.source_model}</span>
+        <DiffKey modelSource={layer.source_model} />
       </div>
       <div className="card-pad" style={{ paddingBottom: 6 }}>
         <div className="diff-sum" role="group" aria-label="差异计数">
@@ -913,7 +905,7 @@ function SpanDiffTab({ layer, docId, keep, onOpen }: { layer: Layer; docId: stri
                   编辑
                 </button>
               </div>
-              <DiffRows tokens={toks} modelSource={layer.source_model} />
+              <DiffRows tokens={toks} showKey={false} unit="处" />
             </div>
           ))}
         </div>
@@ -933,7 +925,7 @@ function SpanDiffTab({ layer, docId, keep, onOpen }: { layer: Layer; docId: stri
 
 /* ---------- sample mode (contracts/p8.md §五) ---------- */
 
-const pctText = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+const pctText = (v: number | null | undefined) => (v == null ? "—" : `${fmtFixed(v * 100, 1)}%`);
 
 function sampleStateView(item: SampleItem, labels: LabelDef[] | undefined): { text: string; cls: string } {
   const st = sampleState(item.span);
@@ -1037,6 +1029,11 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
     return () => document.removeEventListener("keydown", onKey);
   }, [labels]);
 
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollWithin(listRef.current, listRef.current?.querySelector(".sent.on"));
+  }, [cur?.n, shown.length]);
+
   const sent = cur?.sentence;
   const a = sent && cur ? cur.span.start_cp - sent.start_cp : 0;
   const b = sent && cur ? cur.span.end_cp - sent.start_cp : 0;
@@ -1055,7 +1052,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
           </button>
         </div>
       </div>
-      <div className="col gap-4 stream">
+      <div className="col gap-4 stream" ref={listRef}>
         {itemsQ.isPending ? (
           <Skeleton rows={5} />
         ) : shown.length === 0 ? (
@@ -1073,7 +1070,9 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 onClick={() => go(x.n)}
               >
                 <span className="n">{x.n}</span>
-                <span className="grow ellipsis">{x.span.text}</span>
+                <span className="grow hit-text">
+                  <HitSnippet item={x} />
+                </span>
                 <span className={`tag ${v.cls}`}>{v.text}</span>
               </button>
             );
@@ -1182,6 +1181,22 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
   );
 }
 
+/** The hit in its sentence for the hit list: left context cut to a few characters so the hit stays on the first line. */
+function HitSnippet({ item }: { item: SampleItem }) {
+  const sent = item.sentence;
+  if (!sent) return <b className="hit">{item.span.text}</b>;
+  const a = item.span.start_cp - sent.start_cp;
+  const b = item.span.end_cp - sent.start_cp;
+  const left = a > 14 ? `…${cpSlice(sent.text, a - 10, a)}` : cpSlice(sent.text, 0, a);
+  return (
+    <>
+      {left}
+      <b className="hit">{cpSlice(sent.text, a, b)}</b>
+      {cpSlice(sent.text, b, cpLength(sent.text))}
+    </>
+  );
+}
+
 function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSummary | undefined; error: unknown; pending: boolean; onMethod: () => void }) {
   return (
     <section className="card" aria-label="抽样汇总">
@@ -1221,7 +1236,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
                 <td>{r.name}</td>
                 <td className="r num">{fmt(r.count)}</td>
                 <td className="r num">{pctText(r.pct)}</td>
-                <td className="r num">{r.ci_low == null ? "—" : `${pctText(r.ci_low)} – ${pctText(r.ci_high)}`}</td>
+                <td className="r num">{r.ci_low == null ? "—" : `${pctText(r.ci_low)}–${pctText(r.ci_high)}`}</td>
                 <td className="r num">{r.estimate == null ? "—" : `≈ ${fmt(r.estimate)}`}</td>
               </tr>
             ))}

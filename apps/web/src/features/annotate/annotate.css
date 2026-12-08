@@ -14,13 +14,20 @@
 .ws-center:not(.wide) > .panel-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card > .card-pad { flex: 1 1 0; min-height: 0; overflow: auto; }
-/* sampling: the code card keeps its height, the summary below fills the rest */
-.ws-center:not(.wide) > .ed-card ~ .card { flex: 1 1 0; min-height: 0; overflow: auto; }
-/* the dependency tree sits in the middle of the editor and follows its size (DepGraph fit: scaled, or wrapped into rows
-   that scroll down); no sideways scroll, so no scroll-shadow bar */
-.ed-card > .card-pad:has(> .depwrap) { display: flex; flex-direction: column; }
-.ed-card .depwrap { flex: 1 1 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; background: none; }
-.ed-card .depwrap > .depsvg { margin-block: auto; }
+/* sampling: the code card keeps its height, the summary below takes its own height (scrolls when longer) */
+.ws-center:not(.wide) > .ed-card ~ .card { flex: 0 1 auto; min-height: 0; overflow: auto; }
+/* the dependency canvas fills the editor body (DepCanvas: short sentences scaled and centred, long ones in one row
+   scrolling sideways with the overview strip under it; no scroll bar, no scroll shadows) */
+.ed-card > .card-pad:has(> .depcanvas) { display: flex; flex-direction: column; }
+.depcanvas { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.depbox { flex: 1 1 0; min-height: 0; display: flex; overflow: auto; padding: 4px 0; scrollbar-width: none; overscroll-behavior-x: contain; }
+.depbox::-webkit-scrollbar { display: none; }
+.depbox > .depsvg { margin: auto; }
+.dep-ov { position: relative; flex: none; height: 16px; margin-top: 8px; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-soft); cursor: pointer; touch-action: none; }
+.dep-ov i { position: absolute; top: 6px; height: 4px; border-radius: 2px; background: var(--line-strong); transform: scaleX(.82); pointer-events: none; }
+.dep-ov i.pend { background: #53B1FD; }
+.dep-ov i.sel { top: 3px; height: 10px; background: var(--accent); transform: none; }
+.dep-ov-win { position: absolute; top: 0; bottom: 0; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--accent-line); background: color-mix(in srgb, var(--accent) 7%, transparent); pointer-events: none; transition: left 80ms linear; }
 
 .layer-card { padding: 12px 10px; }
 .layer-item { position: relative; }
@@ -31,11 +38,13 @@
 .layer .li-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.4; }
 .layer-item.manage .li-title { padding-right: 20px; }
 .layer .li-meta { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.layer .li-meta > .ic { flex-shrink: 0; }
+.layer .li-meta > .ic, .layer .li-meta > .li-kind { flex-shrink: 0; white-space: nowrap; }
 .layer-row { display: flex; align-items: center; gap: 10px; width: 100%; }
 .layer-del { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity var(--t-fast); background: var(--surface); }
 .layer-item:hover .layer-del, .layer-del:focus-visible { opacity: 1; }
-.layer-err { display: flex; align-items: center; gap: 8px; padding: 0 10px 8px 60px; font-size: 12px; color: var(--error); }
+.layer-err { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 10px 8px 60px; font-size: 12px; color: var(--error); }
+/* the message keeps a readable width; the retry button moves under it in a narrow column */
+.layer-err > .grow { flex: 1 1 auto; white-space: nowrap; }
 .err-text { color: var(--error); }
 
 .pring { width: 40px; height: 40px; flex-shrink: 0; position: relative; }
@@ -57,8 +66,22 @@
 .sent .st { flex-shrink: 0; margin-top: 3px; color: var(--ok); }
 .sent .dot { color: var(--accent); margin-top: 7px; flex-shrink: 0; }
 .sent.done { color: var(--text-3); }
+/* sampling hits: the hit in its sentence (two lines at most), state tag on the right */
+.sent .hit-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.sent .hit { padding: 0; background: none; font-weight: 600; color: var(--accent-text); }
+.sent.done .hit { color: inherit; }
+.sent > .tag { flex-shrink: 0; margin-top: 1px; }
+/* scrolling lists fade at the edges instead of cutting a row in half */
+.stream, .ws-left .layer-list { padding-block: 6px; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
 
-.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-3); align-items: center; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-3); align-items: center; white-space: nowrap; }
+/* editor card head: one line; only the document · 句 n part gives way (ellipsis) */
+.ed-card > .card-head { flex-wrap: nowrap; }
+.ed-card > .card-head > * { flex-shrink: 0; white-space: nowrap; }
+.ed-card > .card-head > .ellipsis { flex: 0 1 auto; min-width: 0; }
+/* first line of the editor body: view controls on the left, the 建议 / 已确认 key on the right */
+.ed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; flex: none; min-height: 24px; margin-bottom: 6px; }
+.ed-bar > .legend { margin-left: auto; }
 .lg-s { display: inline-block; width: 26px; height: 14px; border-radius: 4px; border: 1.2px dashed #53B1FD; vertical-align: -3px; margin-right: 4px; }
 .lg-c { display: inline-block; width: 26px; height: 14px; border-radius: 4px; background: var(--accent-solid); vertical-align: -3px; margin-right: 4px; }
 .remain-head { font-size: 12px; color: var(--text-3); white-space: nowrap; }
@@ -90,8 +113,11 @@
 .act.sample > .btn:not(.s) { flex: 1 1 0; min-width: 0; }
 .act.sample > .btn.s { flex-direction: row; height: 30px; gap: 6px; }
 .btn.ok { color: var(--success); }
-.remain { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
-.remain .num { font-size: 18px; font-weight: 600; }
+/* 本句 N 处待确认 stays on one line; the buttons follow it, or move to a second line (right) when the column is narrow */
+.remain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.remain-n { white-space: nowrap; font-size: 12px; color: var(--text-3); }
+.remain-n .num { margin: 0 2px; font-size: 18px; font-weight: 600; color: var(--text); vertical-align: -1px; }
+.remain-act { display: flex; gap: 6px; margin-left: auto; }
 .lab-card { padding: 12px 10px; }
 .lab-search { width: 100%; height: 30px; margin-bottom: 8px; }
 .lab-list { max-height: 360px; overflow-y: auto; }
@@ -114,7 +140,8 @@
 .diff-blk + .diff-blk { border-top: 1px solid var(--line-soft); }
 
 /* stats tab */
-.annot-stats { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.annot-stats { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 20px; align-items: start; }
+.annot-stats .stat-tbl th:first-child, .annot-stats .stat-tbl td:first-child { width: 40%; }
 
 /* Three columns on laptops too (当前 / 标签 / 快捷键 stay beside the editor), with narrower side columns when the page
    is under 1100 wide. Only when the editor would get under ~480 (e.g. the assistant drawer open at 1440) does the right
@@ -127,7 +154,8 @@
   .ws > aside, .ws-center.wide { grid-column: 2; }
   .ws-center:not(.wide) { position: static; }
 }
-@media (max-width: 1280px) {
+/* table and top-20 chart side by side down to laptop widths; stacked only when the page is narrower */
+@container (max-width: 879px) {
   .annot-stats { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -143,8 +171,11 @@
 .sp-link { height: 0; border-top: 2px solid var(--accent); margin: 0 6px; }
 .sp-link.suggested { border-top: 1.5px dashed #53B1FD; }
 .sp-link.rejected, .sp-link.none { border-top: 1.5px dotted var(--line-strong); }
-.layer-gauge { padding-left: 50px; }
+.layer-gauge { display: flex; min-width: 0; padding-left: 50px; }
 .kappa-tbl th[scope="row"] { font-weight: 500; max-width: 160px; }
+/* 重叠宽松: κ and α on two short lines, as tall as the single numbers of the cards beside it */
+.count.kpi-pair { display: flex; flex-direction: column; font-size: 16px; line-height: 17px; letter-spacing: 0; white-space: nowrap; }
+.kpi-pair i { display: inline-block; width: 16px; font-style: normal; font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-3); }
 .kappa-tbl thead th { max-width: 120px; }
 .kappa-tbl .k-low { color: var(--error); }
 .kappa-tbl .k-mid { color: var(--warning); }
@@ -155,6 +186,8 @@
 .dis-val.final { color: var(--success); }
 .align-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px; }
 .tpl-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+/* dialog buttons inside a form (footer={null}): the same rule and spacing as a modal footer */
+.form-foot { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line-soft); padding-top: 14px; margin-top: 16px; }
 
 /* QA 2026-10-28: focusable editor card, bounded layer list, disagreement context, export scope */
 .ed-card:focus { outline: none; }

@@ -106,7 +106,7 @@ export function TermDrawer({
         term &&
         editable && (
           <Popconfirm title="删除这条术语？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
-            <button className="btn s danger" type="button">
+            <button className="btn s danger quiet" type="button">
               <Icon name="trash" size={14} />
               删除
             </button>
@@ -146,7 +146,7 @@ export function TermDrawer({
               )}
               <div className="grow" />
               <button
-                className="btn s"
+                className={`btn s ${dirty ? "p" : ""}`}
                 type="button"
                 disabled={!dirty || patch.isPending}
                 onClick={() => patch.mutate({ id: term.id, body: { translations: cleanTr, definition: definition.trim(), domain: domain.trim() } })}
@@ -211,7 +211,7 @@ export function TermDrawer({
             {(term.examples ?? []).map((x, i) => (
               <div className="ex" key={i}>
                 {x.text}
-                <span className="mono small muted"> {x.source}</span>
+                <span className="small muted"> {x.source}</span>
                 {editable && (
                   <button
                     className="pin-btn"
@@ -592,23 +592,28 @@ export default function TermsTab({
           {
             title: "译名",
             key: "tr",
-            render: (_, t) => (
-              <span className="row wrap" style={{ gap: 4 }}>
-                {(t.translations ?? []).slice(0, 3).map((x, i) => (
-                  <span key={i} className={`tag ${i ? "t-line" : "t-accent-line"}`}>
-                    {x.text}
-                  </span>
-                ))}
-              </span>
-            ),
+            width: "30%",
+            render: (_, t) =>
+              t.translations?.length ? (
+                <span className="row wrap" style={{ gap: 4 }}>
+                  {t.translations.slice(0, 3).map((x, i) => (
+                    <span key={i} className={`tag ${i ? "t-line" : "t-accent-line"}`}>
+                      {x.text}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="muted">—</span>
+              ),
           },
-          { title: "领域", dataIndex: "domain", key: "domain" },
-          { title: "来源", key: "source", render: (_, t) => termSourceLabels[t.source] ?? t.source },
-          { title: "例句", key: "ex", align: "right", className: "num-col", render: (_, t) => fmt(t.examples?.length ?? 0) },
-          { title: "更新", key: "updated", className: "num-col", render: (_, t) => <span className="small muted">{fmtShortTime(t.updated_at)}</span> },
+          { title: "领域", key: "domain", width: 160, render: (_, t) => t.domain || <span className="muted">—</span> },
+          { title: "来源", key: "source", width: 72, render: (_, t) => termSourceLabels[t.source] ?? t.source },
+          { title: "例句", key: "ex", width: 64, align: "right", className: "num-col", render: (_, t) => fmt(t.examples?.length ?? 0) },
+          { title: "更新", key: "updated", width: 112, className: "num-col", render: (_, t) => <span className="small muted nowrap">{fmtShortTime(t.updated_at)}</span> },
           {
             title: "状态",
             key: "status",
+            width: 140,
             render: (_, t) => (
               <span className="row" style={{ gap: 6 }}>
                 <TermStatusTag status={t.status} />

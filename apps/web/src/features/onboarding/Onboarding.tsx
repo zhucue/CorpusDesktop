@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, type Corpus, type Job, type ParseResult, type Project, type SavedQuery, type SearchResult } from "../../api";
 import { Empty, Count, CorpusStatusTag, ErrorAlert, Monogram, Progress, QueryChip } from "../../components/common";
+import { BrandMark } from "../../components/common/BrandMark";
 import { Icon, type IconName } from "../../components/Icon";
 import { KwicTable } from "../../components/results/Kwic";
 import { isActiveJob, useCorpora, useCorpus, useJob, useProjectJobs, useProjects } from "../../lib/data";
@@ -12,6 +13,7 @@ import { queueLabel } from "../../lib/jobWait";
 import AssistantPanel from "../assistant/AssistantPanel";
 import { useAgentHealth } from "../assistant/useAgentChat";
 import { TOOL_COUNT } from "../../components/global/tools";
+import { corpusLanguages } from "../corpora/CorpusMeta";
 import { ACCEPT, languageOptions, uploadFiles } from "../corpora/UploadDialog";
 import { MAX_PROJECT_NAME } from "../settings/project";
 import { pickQuery, queryCandidates } from "./pickQuery";
@@ -215,9 +217,7 @@ export default function Onboarding() {
     <div className="ob-page dotgrid">
       <header className="ob-top">
         <span className="brand" style={{ padding: 0 }}>
-          <span className="brand-mark">
-            <Icon name="hash" />
-          </span>
+          <BrandMark />
           语料研究平台
         </span>
         <div className="grow" />
@@ -286,20 +286,16 @@ export default function Onboarding() {
                   <button key={c.id} className="opt" type="button" role="radio" aria-checked={source === c.id} onClick={() => setSource(c.id)}>
                     <b>{c.name}</b>
                     <span className="small muted tnum">
-                      {fmt(c.stats.sentences)} 句 · {c.language}
+                      {fmt(c.stats.sentences)} 句 · {corpusLanguages(c)}
                       {c.parallel ? " · 对齐" : ""}
                     </span>
-                    <span className="tag t-gray" style={{ alignSelf: "flex-start" }}>
-                      内置
-                    </span>
+                    <span className="tag t-gray opt-tag">内置</span>
                   </button>
                 ))}
                 <button className="opt" type="button" role="radio" aria-checked={source === UPLOAD} onClick={() => setSource(UPLOAD)}>
                   <b>上传文件</b>
                   <span className="small muted">TXT · DOCX · CSV · CoNLL-U · TMX</span>
-                  <span className="tag t-gray" style={{ alignSelf: "flex-start" }}>
-                    本地
-                  </span>
+                  <span className="tag t-gray opt-tag">本地</span>
                 </button>
               </div>
               {source === UPLOAD && !importJobId && (
@@ -437,7 +433,7 @@ export default function Onboarding() {
                     </span>
                     <div>
                       <b style={{ fontWeight: 600 }}>{s.title}</b>
-                      <div className="small muted num">{s.sub}</div>
+                      <div className="small muted tnum">{s.sub}</div>
                     </div>
                     <span className={`tag ${s.cls}`}>{s.tag}</span>
                   </div>
@@ -458,10 +454,7 @@ export default function Onboarding() {
                       <span className="gi">
                         <Icon name={ic} />
                       </span>
-                      <b className="grow" style={{ fontWeight: 600 }}>
-                        {l}
-                      </b>
-                      <Icon name="right" size={14} className="muted" />
+                      <b style={{ fontWeight: 600 }}>{l}</b>
                     </Link>
                   ))}
                 </div>

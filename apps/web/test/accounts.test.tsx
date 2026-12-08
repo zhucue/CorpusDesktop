@@ -66,6 +66,9 @@ describe("login with a temporary password", () => {
       throw new Error(path);
     });
     renderAt("/login?next=%2Fp%2Fp1%2Fsearch", <Route path="/login" element={<Login />} />);
+    expect(screen.getByPlaceholderText("输入邮箱")).toBeTruthy();
+    expect(screen.getByPlaceholderText("输入密码")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "切换深色模式" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: "root@x.edu" } });
     fireEvent.change(screen.getByLabelText("密码"), { target: { value: "temporary-pass" } });
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
@@ -191,5 +194,15 @@ describe("login errors", () => {
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
     await screen.findByText("登录尝试过多，请 1 分钟后再试");
     expect(screen.queryByText("LOGIN_RATE_LIMITED")).toBeNull();
+  });
+
+  it("says the service is unavailable, not that a change was lost", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
+    renderAt("/login", <Route path="/login" element={<Login />} />);
+    fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: "root@x.edu" } });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "some-pass" } });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+    await screen.findByText("服务暂时不可用，请稍后重试");
+    expect(screen.queryByText(/未保存/)).toBeNull();
   });
 });

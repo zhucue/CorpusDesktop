@@ -8,15 +8,35 @@
 .fold-tag:hover { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .fold-head { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
 .fold-head:hover { background: var(--fill-hover); color: var(--text-2); }
-.syntax-list { display: flex; flex-wrap: wrap; gap: 6px; max-width: 248px; }
+.syntax-list { display: flex; flex-direction: column; gap: 2px; width: 280px; }
+.syntax-item { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.syntax-item:hover, .syntax-item:focus-visible { background: var(--fill-hover); }
+.syntax-item .chip { justify-self: start; pointer-events: none; }
+.syntax-tip { font-size: 12.5px; color: var(--text-2); }
+/* 词性 ▾: 常用 first, then all tags */
+.pos-pick { width: 340px; display: flex; flex-direction: column; gap: 6px; }
+.pos-pick-h { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.pos-pick-all { max-height: 200px; overflow: auto; }
 .parse { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; min-height: 26px; }
 .parse .ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .parse .bad { color: var(--error); display: inline-flex; align-items: center; gap: 4px; }
 .parse > span { animation: fade 200ms ease both; }
 .parse .caret-mark { background: var(--error-soft); color: var(--error); text-decoration: underline wavy; }
-.count-card { display: flex; align-items: flex-end; gap: 12px; }
-.count-card > div:first-child { flex: 1; }
-.dist { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
+/* summary bar on top of the result card: 命中 n 次 · n 句 · n 篇 on the left, 分布 [字段 ▾] [计算] on the right */
+.res-sum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 44px; padding: 6px 16px 6px 18px; border-bottom: 1px solid var(--line-soft); }
+.res-sum + .kwic-head, .dist-row + .kwic-head { border-radius: 0; }
+.sum-counts { display: inline-flex; align-items: baseline; gap: 5px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.sum-counts b { font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.sum-k { font-size: 12px; font-weight: 600; color: var(--text-3); margin-right: 3px; }
+.sum-sep { color: var(--text-4); margin: 0 3px; }
+.sum-pending { font-weight: 600; color: var(--text-3); }
+.sum-note { align-self: center; margin-left: 8px; }
+.sum-dist { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.dist-row { display: flex; flex-direction: column; gap: 8px; padding: 8px 18px 12px; border-bottom: 1px solid var(--line-soft); animation: fade 200ms ease both; }
+/* 词性着色 on: the colours under the result bar */
+.pos-legend-row { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); color: var(--text-2); }
+/* 含 ▾ and the filter input read as one control */
+.kwic-head .within { width: auto; }
 /* result bar: one row on laptops (语境长度, 排序, 结果内筛选, 词性, then 分析 ▾ and 导出 ▾). When the card is narrower
    than its controls (1024 with the nav open, the assistant drawer) it wraps, and the menus keep to the right. */
 .kwic-head { flex-wrap: wrap; gap: 8px; }
@@ -32,6 +52,9 @@
 .pager button[aria-current="page"] { background: var(--accent-tint); color: var(--accent-text); font-weight: 600; border-color: var(--accent-line); }
 .ctx .cur { font-size: 15px; line-height: 1.8; animation: rise 300ms var(--ease-out) both; }
 .ctx .side-s { color: var(--text-3); font-size: 13px; line-height: 1.7; }
+.hist-mask { position: fixed; inset: 56px 0 0 0; z-index: 24; background: rgba(16, 24, 40, .16); opacity: 0; visibility: hidden; transition: opacity 340ms var(--ease-out), visibility 0s linear 340ms; }
+.hist-mask.open { opacity: 1; visibility: visible; transition: opacity 340ms var(--ease-out); }
+:root[data-theme="dark"] .hist-mask { background: rgba(0, 0, 0, .42); }
 .hist { position: fixed; top: 56px; left: 232px; bottom: 0; z-index: 25; width: 340px; background: var(--surface); border-right: 1px solid var(--line); box-shadow: var(--shadow-dialog); display: flex; flex-direction: column; transform: translateX(-104%); visibility: hidden; transition: transform 340ms var(--ease-out), visibility 0s linear 340ms; }
 .hist.open { transform: none; visibility: visible; transition: transform 340ms var(--ease-out); }
 .hist .card-head { border-radius: 0; }
@@ -60,3 +83,44 @@
 .kwic-scroll { overflow-x: auto; }
 .kwic-scroll .kwic { min-width: 680px; }
 
+
+/* context inspector: head and 钉住 bar stay, the body scrolls; its height follows the window (ContextInspector) */
+.insp-host > .inspector.ctx { overflow: hidden; }
+.inspector.ctx > .card-head { flex-shrink: 0; }
+.inspector.ctx .insp-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.inspector.ctx .insp-foot { flex-shrink: 0; background: var(--surface); }
+.insp-foot .pin-btn.insp-pin { width: auto; height: 30px; padding: 0 12px; gap: 6px; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-2); font: inherit; font-size: 13px; }
+.insp-foot .pin-btn.insp-pin:hover { border-color: var(--accent-line); }
+.insp-foot .pin-btn.insp-pin.on { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-tint); }
+
+/* parse line: the query chips keep an edge on the dark surface */
+:root[data-theme="dark"] .parse .q { box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* 语义: the sentence in the interface font, the count inside the field */
+.sem-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.sem-field .sem-input { font-family: var(--font); font-size: 15px; padding-right: 72px; }
+.sem-count { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 11.5px; color: var(--text-4); pointer-events: none; }
+
+/* 语义 results: one row per similar sentence (similarity, sentence, source, actions) */
+.sem-list { list-style: none; margin: 0; padding: 0; }
+.sem-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(120px, 200px) auto; align-items: start; gap: 4px 16px; padding: 12px 16px 12px 18px; border-bottom: 1px solid var(--line-soft); cursor: pointer; transition: background var(--t-fast); }
+.sem-row:last-child { border-bottom: 0; }
+.sem-row:hover { background: var(--surface-2); }
+.sem-row.sel { background: var(--accent-fill); }
+.sem-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.sim { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
+.sim .num { font-size: 13px; font-weight: 600; color: var(--text); }
+.sim-bar { display: block; height: 4px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.sim-bar i { display: block; height: 100%; width: var(--v); border-radius: inherit; background: var(--accent); }
+.sem-body { min-width: 0; }
+.sem-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.sem-al { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.sem-al b { color: var(--text-2); font-weight: 600; }
+.sem-src { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding-top: 2px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.sem-src .src-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sem-src .loc { flex-shrink: 0; color: var(--text-4); font-variant-numeric: tabular-nums; }
+.sem-acts { display: inline-flex; gap: 2px; white-space: nowrap; }
+.sem-acts .pin-btn { width: auto; min-width: 26px; padding: 0 6px; gap: 3px; display: inline-flex; align-items: center; font: inherit; font-size: 12px; }
+.sem-row:hover .pin-btn { color: var(--text-2); }
+.sem-acts .exp-btn.exp-on { color: var(--accent-text); background: var(--accent-tint); }
+@media (max-width: 1100px) { .sem-row { grid-template-columns: 56px minmax(0, 1fr) auto; } .sem-src { grid-column: 2; grid-row: 2; } }

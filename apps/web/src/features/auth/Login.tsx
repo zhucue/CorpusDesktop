@@ -1,11 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { EyeOff } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { ApiError, api, errorCodeHint, errorText, type User } from "../../api";
+import { ApiError, api, errorCode, errorCodeHint, errorText, type User } from "../../api";
+import { BrandMark } from "../../components/common/BrandMark";
+import { ThemeCorner } from "../../components/global/ThemeCorner";
 import { Icon } from "../../components/Icon";
 import { useDemoInfo } from "../demo/demo";
+import { LoginShowcase } from "./LoginShowcase";
 import { safeNext } from "./next";
 import "./login.css";
+
+/** Login error line: 401 is always 邮箱或密码错误; a network or gateway failure gets the login wording, not the "未保存" one. */
+function loginError(err: unknown): { text: string; code: string | null } {
+  if (err instanceof ApiError && err.status === 401) return { text: "邮箱或密码错误", code: null };
+  if (errorCode(err) === "UNAVAILABLE") return { text: "服务暂时不可用，请稍后重试", code: null };
+  return { text: errorText(err), code: errorCodeHint(err) };
+}
 
 export default function Login() {
   const qc = useQueryClient();
@@ -44,85 +55,95 @@ export default function Login() {
     login.mutate();
   }
 
-  const err = login.error;
-  const badCredentials = err instanceof ApiError && err.status === 401;
+  const failure = login.error ? loginError(login.error) : null;
+  const empty = missing && (!email.trim() || !password);
   return (
-    <div className="login-page dotgrid">
-      <span className="glow a" aria-hidden />
-      <span className="glow b" aria-hidden />
-      <main className={`card login ${shake ? "shake" : ""}`} onAnimationEnd={(e) => e.animationName === "shake" && setShake(0)}>
-        <span className="brand-mark" style={{ ["--i" as string]: 0 }}>
-          <Icon name="hash" size={20} />
-        </span>
-        <h1 style={{ ["--i" as string]: 1 }}>登录语料研究平台</h1>
-        <form className="col gap-16" style={{ ["--i" as string]: 2, marginTop: 24 }} onSubmit={submit} noValidate>
-          <div className="field">
-            <label htmlFor="email">邮箱</label>
-            <input
-              ref={emailRef}
-              className="input"
-              id="email"
-              type="email"
-              autoComplete="username"
-              autoFocus
-              value={email}
-              aria-invalid={missing && !email.trim()}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+    <div className="signin fluid-page">
+      <LoginShowcase />
+      <ThemeCorner />
+      <main className="signin-side">
+        <div className={`signin-box ${shake ? "shake" : ""}`} onAnimationEnd={(e) => e.animationName === "shake" && setShake(0)}>
+          <div className="signin-brand">
+            <BrandMark />
+            语料研究平台
           </div>
-          <div className="field">
-            <label htmlFor="pw">密码</label>
-            <div className="pw-wrap">
+          <h1>登录</h1>
+          <form onSubmit={submit} noValidate>
+            <div className="field">
+              <label htmlFor="email">邮箱</label>
               <input
-                ref={pwRef}
+                ref={emailRef}
                 className="input"
-                id="pw"
-                type={show ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                aria-invalid={missing && !password}
-                onChange={(e) => setPassword(e.target.value)}
+                id="email"
+                type="email"
+                placeholder="输入邮箱"
+                autoComplete="username"
+                spellCheck={false}
+                autoFocus
+                value={email}
+                aria-invalid={missing && !email.trim()}
+                onChange={(e) => setEmail(e.target.value)}
               />
-              <button className="btn ghost icon" type="button" aria-label={show ? "隐藏密码" : "显示密码"} onClick={() => setShow((s) => !s)}>
-                <Icon name="eye" size={14} />
-              </button>
             </div>
-          </div>
-          {missing && (!email.trim() || !password) && (
-            <div className="alert err" role="alert">
-              <Icon name="alert" size={14} />
-              <span>请输入邮箱和密码</span>
+            <div className="field">
+              <label htmlFor="pw">密码</label>
+              <div className="signin-pw">
+                <input
+                  ref={pwRef}
+                  className="input"
+                  id="pw"
+                  type={show ? "text" : "password"}
+                  placeholder="输入密码"
+                  autoComplete="current-password"
+                  value={password}
+                  aria-invalid={missing && !password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button className="signin-eye" type="button" aria-label={show ? "隐藏密码" : "显示密码"} aria-pressed={show} onClick={() => setShow((s) => !s)}>
+                  {show ? <EyeOff className="ic ic-18" size={18} strokeWidth={2} aria-hidden /> : <Icon name="eye" size={18} />}
+                </button>
+              </div>
+            </div>
+            <div className={`signin-alert ${empty || failure ? "show" : ""}`}>
+              <div>
+                {empty && (
+                  <div className="alert err" role="alert">
+                    <Icon name="alert" size={14} />
+                    <span>请输入邮箱和密码</span>
+                  </div>
+                )}
+                {!empty && failure && (
+                  <div className="alert err" role="alert">
+                    <Icon name="alert" size={14} />
+                    <span>
+                      {failure.text}
+                      {failure.code && <span className="err-code">{failure.code}</span>}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <button className="btn p signin-submit" type="submit" disabled={login.isPending}>
+              {login.isPending ? (
+                <>
+                  <span className="spin" />
+                  登录中
+                </>
+              ) : (
+                "登录"
+              )}
+            </button>
+          </form>
+          {demo.data?.open && (
+            <div className="signin-demo">
+              <div className="signin-or">或</div>
+              <Link className="btn signin-second" to="/demo">
+                浏览示例项目
+                <Icon name="right" size={14} />
+              </Link>
             </div>
           )}
-          {err && (
-            <div className="alert err" role="alert">
-              <Icon name="alert" size={14} />
-              <span>
-                {badCredentials ? "邮箱或密码错误" : errorText(err)}
-                {!badCredentials && errorCodeHint(err) && <span className="err-code">{errorCodeHint(err)}</span>}
-              </span>
-            </div>
-          )}
-          <button className="btn p" type="submit" disabled={login.isPending}>
-            {login.isPending ? (
-              <>
-                <span className="spin" />
-                登录中
-              </>
-            ) : (
-              "登录"
-            )}
-          </button>
-        </form>
-        {demo.data?.open && (
-          <div className="login-demo" style={{ ["--i" as string]: 3 }}>
-            <div className="or-sep">或</div>
-            <Link className="btn demo-entry" to="/demo">
-              浏览示例项目
-              <Icon name="right" size={14} />
-            </Link>
-          </div>
-        )}
+        </div>
       </main>
     </div>
   );

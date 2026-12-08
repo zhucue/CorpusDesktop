@@ -9,7 +9,7 @@ import { fmt } from "../../lib/format";
 import { useKbDocument, useKbDocuments, useTerms, type KbTab } from "./data";
 import GuidelinesTab from "./Guidelines";
 import KbSearch from "./KbSearch";
-import { DocDrawer, DocTable, ImportCard } from "./Literature";
+import { DocDrawer, LiteratureTab } from "./Literature";
 import NotesTab from "./Notes";
 import TermsTab, { useTermExport } from "./Terms";
 import { DemoGuard, useIsDemo } from "../demo/demo";
@@ -69,13 +69,10 @@ export default function Knowledge() {
     setInk(b ? { x: b.offsetLeft, w: b.offsetWidth } : null);
   }, [tab, counts.lit, counts.terms, counts.guides, counts.notes]);
 
+  const [importing, setImporting] = useState(false);
   function goImport() {
-    set({ tab: "lit", doc: null, chunk: null });
-    setTimeout(() => {
-      const el = document.getElementById("kb-import");
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-      el?.animate?.([{ boxShadow: "0 0 0 0 rgba(21, 112, 239,.4)" }, { boxShadow: "0 0 0 8px rgba(21, 112, 239,0)" }], { duration: 700 });
-    }, 50);
+    if (tab !== "lit" || docParam) set({ tab: "lit", doc: null, chunk: null });
+    setImporting(true);
   }
 
   return (
@@ -96,7 +93,7 @@ export default function Knowledge() {
             {(canAdd || isDemo) && (
               <DemoGuard action="knowledge">
                 <BarLabel label="导入">
-                  <button className="btn s p" type="button" onClick={goImport}>
+                  <button className="btn s p" type="button" data-demo-key="kb-import" onClick={goImport}>
                     <Icon name="upload" size={14} />
                     <span className="lbl">导入</span>
                   </button>
@@ -125,10 +122,16 @@ export default function Knowledge() {
         </div>
 
         {tab === "lit" && (
-          <section role="tabpanel" id="kb-p-lit" className="kb-grid">
-            <ImportCard projectId={projectId} docs={all} editable={canAdd} />
-            <DocTable docs={all} loading={docs.isPending} error={docs.error} onOpen={(id) => set({ doc: id, chunk: null })} />
-          </section>
+          <LiteratureTab
+            projectId={projectId}
+            docs={all}
+            loading={docs.isPending}
+            error={docs.error}
+            canAdd={canAdd}
+            importOpen={importing}
+            onImportOpen={setImporting}
+            onOpen={(id) => set({ doc: id, chunk: null })}
+          />
         )}
         {tab === "terms" && (
           <div role="tabpanel" id="kb-p-terms">

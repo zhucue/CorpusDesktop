@@ -135,7 +135,7 @@ describe("sample mode", () => {
     );
     await waitFor(() => expect(document.querySelector("mark")?.textContent).toBe("language"));
     expect(screen.getByText(/第 1 条/)).toBeTruthy();
-    expect(await screen.findByText("20.7% – 100.0%")).toBeTruthy();
+    expect(await screen.findByText("20.7%–100.0%")).toBeTruthy();
     expect(screen.getByText("≈ 30")).toBeTruthy();
 
     // Enter on an uncoded hit asks for a label; 2 codes it as 比喻 and moves on

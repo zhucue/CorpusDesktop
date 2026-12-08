@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Drawer, Popconfirm } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { agentApi, errorText, type AgentSession, type Scope, type ToolCall } from "../../api";
+import { agentApi, errorText, type AgentSession, type AgentSessionDetail, type Scope, type ToolCall } from "../../api";
 import { Empty, ErrorAlert } from "../../components/common";
 import { TOOL_COUNT, TOOL_VIEW } from "../../components/global/tools";
 import { Icon } from "../../components/Icon";
@@ -15,7 +15,7 @@ import { useDemoInfo, useIsDemo } from "../demo/demo";
 import "./assistant.css";
 import AssistantPanel, { HealthNotice } from "./AssistantPanel";
 import { ToolList } from "./ToolList";
-import { useSessions, type ChatItem } from "./useAgentChat";
+import { detailKey, useSessions, type ChatItem } from "./useAgentChat";
 
 export function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {
   if (!ref) return null;
@@ -135,20 +135,29 @@ function DemoAssistantPage() {
   const info = useDemoInfo();
   const convs = info.data?.conversations ?? [];
   const current = convs.find((c) => c.id === sessionId)?.id ?? convs[0]?.id ?? null;
+  // the conversation's own range (the same cached request the panel reads), not the one picked on other pages
+  const detail = useQuery({
+    queryKey: detailKey(true, current),
+    queryFn: () => agentApi.get<AgentSessionDetail>(`/demo/sessions/${current}`),
+    enabled: !!current,
+    meta: { background: true },
+  });
+  const scope = detail.data?.scope ?? shell.scope;
+  const corpora = useCorpora(projectId);
+  const subs = useSubcorpora(projectId);
+  const label = describeScope(scope, corpora.data?.items ?? [], subs.data?.items ?? []).name;
   const [items, setItems] = useState<ChatItem[]>([]);
   const onItems = useCallback((x: ChatItem[]) => setItems(x), []);
   const rail = useRailLayout();
   return (
     <div className="asst-page">
-      <PageHeader title="助手" actions={rail.button} />
+      <PageHeader title="助手" crumbs={1} actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <DemoSessionList projectId={projectId} current={current} />
         <section className="chat-col" aria-label="对话">
-          {info.isPending ? null : (
-            <AssistantPanel demo projectId={projectId} sessionId={current} scope={shell.scope} scopeLabel={shell.scopeInfo.name} onItems={onItems} />
-          )}
+          {info.isPending ? null : <AssistantPanel demo projectId={projectId} sessionId={current} scope={scope} scopeLabel={label} onItems={onItems} />}
         </section>
-        {rail.wrap(<Rail projectId={projectId} scope={shell.scope} items={items} />)}
+        {rail.wrap(<Rail projectId={projectId} scope={scope} items={items} />)}
       </div>
     </div>
   );
@@ -288,7 +297,8 @@ function MemberAssistantPage() {
 
   return (
     <div className="asst-page">
-      <PageHeader title="助手" actions={rail.button} />
+      {/* the range belongs to the conversation (composer pill and 当前范围), so the bar names only the project */}
+      <PageHeader title="助手" crumbs={1} actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <SessionList projectId={projectId} current={sessionId ?? null} />
         <section className="chat-col" aria-label="对话">

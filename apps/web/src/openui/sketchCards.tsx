@@ -8,7 +8,7 @@ import { num } from "../features/stats/columns";
 import { sideOf } from "../features/stats/P10Results";
 import { statLayers } from "../features/stats/StatTable";
 import { useStatResult } from "../features/stats/useStatJob";
-import { fmt, fmtValue } from "../lib/format";
+import { fmt, fmtFixed } from "../lib/format";
 import { rowSearchUrl, StatFoot } from "./statCards";
 import "./sketch.css";
 
@@ -80,7 +80,7 @@ export function WordSketchCard(p: WordSketchProps) {
                       <tr key={i} {...rowProps(r, open)}>
                         <td className="w">{r.collocate}</td>
                         <td className="r">{fmt(r.freq)}</td>
-                        <td className="r">{fmtValue(r.logdice)}</td>
+                        <td className="r">{fmtFixed(r.logdice, 2)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -186,7 +186,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
                           </td>
                           <td className="r">{fmt(r.freq_a)}</td>
                           <td className="r">{fmt(r.freq_b)}</td>
-                          <td className="r">{fmtValue(r.diff)}</td>
+                          <td className="r">{fmtFixed(r.diff, 2)}</td>
                         </tr>
                       ))}
                     </tbody>

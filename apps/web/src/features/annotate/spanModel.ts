@@ -2,6 +2,7 @@ import type { Alignment, AlignmentPatch, AnnotStatus, LabelDef, PairToken, Relat
 import type { DiffToken } from "../../components/annot/DiffRows";
 import type { FlowRelation, FlowSpan } from "../../components/annot/SpanText";
 import { labelColor } from "../../components/annot/spans";
+import { fmtFixed } from "../../lib/format";
 import { labelForKey, labelValue, type KeyLike } from "./model";
 
 export const isSuggested = (x: { status: AnnotStatus }) => x.status === "suggested";
@@ -182,12 +183,13 @@ export function pairDone(alignments: Alignment[]): boolean {
 }
 
 export function fmtScore(v: number | null | undefined): string {
-  return v == null ? "—" : v.toFixed(2);
+  return v == null || Number.isNaN(v) ? "—" : fmtFixed(v, 2);
 }
 
 /** κ / α display. */
 export function fmtKappa(v: number | null | undefined): string {
-  return v == null || Number.isNaN(v) ? "—" : v.toFixed(2);
+  // rounded as the value is stored (0.355 is 0.35499… → 0.35), then the shared sign and digits (true minus)
+  return v == null || Number.isNaN(v) ? "—" : fmtFixed(Number(v.toFixed(2)), 2);
 }
 
 /** Landis & Koch bands. */

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "antd";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
@@ -98,7 +98,7 @@ describe("semantic index panel", () => {
     wrap(<SemanticIndexPanel corpusId="c1" projectId="p1" />);
     expect(await screen.findByText("未建")).toBeTruthy();
     fireEvent.mouseDown(document.querySelector(".ant-select-selector")!);
-    fireEvent.click(await screen.findByText("zh · 45,703 句", { selector: ".ant-select-item-option-content" }));
+    fireEvent.click(await screen.findByText("中文 · 45,703 句", { selector: ".ant-select-item-option-content" }));
     expect(screen.getByText(/预计 约 3 分钟/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /建语义索引/ }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ language: "zh" }));
@@ -121,8 +121,11 @@ describe("semantic search mode", () => {
     fireEvent.change(input, { target: { value: " 我喜欢读书 " } });
     fireEvent.click(screen.getByRole("button", { name: /检索/ }));
     expect(await screen.findByText("我喜欢读书。")).toBeTruthy();
-    expect(screen.getByText(/相似度 0\.91/)).toBeTruthy();
-    expect(screen.getByText(/相似度 0\.64/)).toBeTruthy();
+    // one row per sentence: its similarity (number and bar) beside the whole sentence
+    const rows = screen.getAllByRole("listitem");
+    expect(rows.map((r) => r.querySelector(".sem-text")?.textContent)).toEqual(["我喜欢读书。", "我爱看书和读报。"]);
+    expect(within(rows[0]).getByLabelText("相似度 0.91").textContent).toBe("0.91");
+    expect(within(rows[1]).getByLabelText("相似度 0.64").textContent).toBe("0.64");
     const post = calls.find((c) => c.path === "/api/search/semantic");
     expect(post?.body).toEqual({ scope: { corpus_id: "c1", filter: { year: [2010] } }, text: "我喜欢读书", top: 50 });
   });

@@ -6,7 +6,7 @@ import { api, buildInit, errorFromResponse } from "../../api";
 import { knowledgeHref } from "../../features/knowledge/data";
 import { NotePicker, writeToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
 import { ErrorAlert } from "../common";
-import { Markdown } from "../common/Markdown";
+import { Markdown, withoutTitleHeading } from "../common/Markdown";
 import { Icon } from "../Icon";
 import { DemoGuard } from "../../features/demo/demo";
 
@@ -110,11 +110,19 @@ export function MethodAppendix({ projectId, statIds, searches, layerIds, evidenc
       <Modal
         title="方法附录"
         open
+        centered
+        rootClassName="modal-scroll"
         onCancel={onClose}
         width={760}
         destroyOnHidden
         footer={
-          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="muted">引用格式</span>
+            <Radio.Group value={style} onChange={(e) => setStyle(e.target.value)} aria-label="引用格式" size="small">
+              <Radio.Button value="gbt7714">GB/T 7714</Radio.Button>
+              <Radio.Button value="apa">APA</Radio.Button>
+            </Radio.Group>
+            <div className="grow" />
             <button className="btn" type="button" disabled={!ready} onClick={() => void copy()}>
               <Icon name="copy" size={14} />
               复制
@@ -137,28 +145,23 @@ export function MethodAppendix({ projectId, statIds, searches, layerIds, evidenc
           </div>
         }
       >
-        <div className="col" style={{ gap: 12 }}>
-          <Radio.Group value={style} onChange={(e) => setStyle(e.target.value)} aria-label="引用格式" size="small">
-            <Radio.Button value="gbt7714">GB/T 7714</Radio.Button>
-            <Radio.Button value="apa">APA</Radio.Button>
-          </Radio.Group>
-          {result.isPending ? (
-            <div className="row" style={{ justifyContent: "center", padding: 32 }}>
-              <Spin />
-              <span className="muted">生成中</span>
-            </div>
-          ) : result.isError ? (
-            <ErrorAlert error={result.error}>
-              <button className="btn xs" type="button" onClick={() => void result.refetch()}>
-                重试
-              </button>
-            </ErrorAlert>
-          ) : (
-            <div style={{ maxHeight: "60vh", overflow: "auto" }} data-testid="method-appendix-preview">
-              <Markdown text={markdown} />
-            </div>
-          )}
-        </div>
+        {/* the dialog head already says 方法附录; copy, DOCX and notes keep the heading */}
+        {result.isPending ? (
+          <div className="row" style={{ justifyContent: "center", padding: 32 }}>
+            <Spin />
+            <span className="muted">生成中</span>
+          </div>
+        ) : result.isError ? (
+          <ErrorAlert error={result.error}>
+            <button className="btn xs" type="button" onClick={() => void result.refetch()}>
+              重试
+            </button>
+          </ErrorAlert>
+        ) : (
+          <div data-testid="method-appendix-preview">
+            <Markdown text={withoutTitleHeading(markdown, "方法附录")} />
+          </div>
+        )}
       </Modal>
       <NotePicker open={picking} projectId={projectId} title="保存为笔记" defaultTitle="方法附录" onClose={() => setPicking(false)} onPick={toNote} />
     </>

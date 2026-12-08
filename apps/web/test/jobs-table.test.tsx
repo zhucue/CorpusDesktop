@@ -47,7 +47,7 @@ function renderJobs(items: Job[]) {
         : p === "/api/projects/p1"
           ? { id: "p1", name: "P", role: "owner", created_at: "" }
           : p === "/api/projects/p1/jobs"
-            ? { items, total: items.length }
+            ? { items, total: items.length, counts: { running: 0, queued: 0, failed: 0, succeeded_today: 0 } }
             : { items: [], total: 0 };
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });

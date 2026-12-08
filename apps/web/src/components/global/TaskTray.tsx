@@ -1,7 +1,7 @@
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { App, Tooltip } from "antd";
 import { useEffect, useMemo, useRef } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Job } from "../../api";
 import { isActiveJob, quietJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
@@ -22,6 +22,7 @@ export const jobKindLabels: Record<string, string> = {
   kb_summarize: "文献摘要",
   kb_extract: "术语抽取",
   embed_corpus: "语义索引",
+  antconc_index: "AntConc 口径索引",
 };
 
 /** Jobs with a file to download (exports; knowledge-base exports may use their own kind). */
@@ -30,7 +31,8 @@ export const hasDownload = (j: Job) => j.state === "succeeded" && (j.kind === "e
 /** What the job works on: "频次 · 语料名" for statistics, "导入 · 语料：文件" etc.; the step when there is no summary. */
 export function jobTitle(j: Job): string {
   const label = jobKindLabels[j.kind] ?? j.kind;
-  if (j.summary && j.summary !== j.kind) return j.kind === "stats" ? j.summary : `${label} · ${j.summary}`;
+  // stats summaries name their method; an AntConc index summary already starts with its label
+  if (j.summary && j.summary !== j.kind) return j.kind === "stats" || j.summary.startsWith(label) ? j.summary : `${label} · ${j.summary}`;
   return `${label}${j.progress.message ? ` · ${j.progress.message}` : ""}`;
 }
 
@@ -48,6 +50,20 @@ export function progressText(j: Job): string {
   const u = unit ? ` ${unit}` : "";
   return total ? `${fmt(done)} / ${fmt(total)}${u}` : `已处理 ${fmt(done)}${u}`;
 }
+
+/**
+ * A failed job's message. Jobs that failed before the worker named system errors in Chinese still carry the raw
+ * OS text ("[Errno 2] No such file or directory: '/data/uploads/…'"): it is replaced, the server path never shown.
+ */
+export function jobErrorText(error: { message?: string | null } | null | undefined): string {
+  const m = error?.message ?? "";
+  const os = /\[Errno (\d+)\][\s\S]*$/.exec(m);
+  if (!os) return m;
+  return m.slice(0, os.index) + (os[1] === "2" ? "原文件已不存在，请重新上传" : "服务器读写文件失败，请重试");
+}
+
+/** A count on the 60 px rail's corner badge: 99+ beyond two digits, so the badge stays inside the rail. */
+export const railCount = (n: number): string => (n > 99 ? "99+" : String(n));
 
 /** Creation to finish ("2.1 秒"); empty until the job has finished. */
 export function jobDuration(j: Job): string {
@@ -80,6 +96,9 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
   const queued = active.length - running.length;
   const prev = useRef<Map<string, Job["state"]> | null>(null);
   const speed = useRef(new Map<string, number[]>());
+  // on the jobs page the list itself shows the finish: no 查看任务 notice over it
+  const onJobsPage = useRef(false);
+  onJobsPage.current = useLocation().pathname.endsWith("/jobs");
 
   // Toast when a job we saw running reaches a final state; keep a short history of `done` for the speed sparkline.
   useEffect(() => {
@@ -91,6 +110,7 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
         const was = before.get(j.id);
         if (!was || !(was === "queued" || was === "running") || isActiveJob(j) || quietJobs.has(j.id)) continue;
         const title = jobKindLabels[j.kind] ?? j.kind;
+        if (j.state === "succeeded" && !hasDownload(j) && onJobsPage.current) continue;
         if (j.state === "succeeded")
           notification.success({
             message: `${title}完成`,
@@ -111,7 +131,7 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
             duration: 4,
           });
         else if (j.state === "failed")
-          notification.error({ message: `${title}失败`, description: j.error?.message, placement: "bottomRight", duration: 6 });
+          notification.error({ message: `${title}失败`, description: jobErrorText(j.error), placement: "bottomRight", duration: 6 });
       }
     }
     prev.current = now;
@@ -176,7 +196,7 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
                 {j.state === "running" && <Progress done={j.progress.done} total={j.progress.total} state={j.state} thin />}
                 <div className="row small muted">
                   <span className="tnum grow ellipsis">
-                    {j.state === "failed" ? (j.error?.message ?? "失败") : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j)}
+                    {j.state === "failed" ? jobErrorText(j.error) || "失败" : j.state === "running" && j.progress.message ? `${j.progress.message} · ${progressText(j)}` : progressText(j)}
                   </span>
                   {j.state === "running" && deltas.length > 1 && <Sparkline values={deltas} w={48} h={14} label="处理速度" />}
                   {j.state === "running" && j.progress.total ? <span className="num">{Math.round((j.progress.done / j.progress.total) * 100)}%</span> : null}
@@ -200,7 +220,7 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
             <Icon name={queued ? "hourglass" : "clock"} size={18} />
           )}
           <span className="nav-txt">{label}</span>
-          {count > 0 && <span className="cnt">{count}</span>}
+          {count > 0 && <span className="cnt">{rail ? railCount(count) : count}</span>}
         </button>
       </Tooltip>
     </div>

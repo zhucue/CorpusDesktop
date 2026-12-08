@@ -125,8 +125,11 @@ export default function ContextInspector({
     placeholderData: keepPreviousData,
   });
 
+  const fit = useFitViewport(!!hit);
+  const shown = [before > 0 && `前 ${before} 句`, after > 0 && `后 ${after} 句`].filter(Boolean).join(" · ");
+
   return (
-    <aside className={`inspector ctx ${hit ? "" : "no-hit"}`} aria-label="上下文">
+    <aside ref={fit} className={`inspector ctx ${hit ? "" : "no-hit"}`} aria-label="上下文">
       <div className="card-head">
         <h2 className="sec-title grow">上下文</h2>
         {hit && (
@@ -142,18 +145,19 @@ export default function ContextInspector({
         <Empty icon="textquote" text="选择一行查看上下文" />
       ) : (
         <>
+          <div className="insp-scroll">
           <div className="insp-body">
             <div className="row">
               <button className="btn s" type="button" onClick={() => setBefore((n) => Math.min(20, n + 1))}>
-                前 1 句
+                <Icon name="plus" size={14} />
+                前一句
               </button>
               <button className="btn s" type="button" onClick={() => setAfter((n) => Math.min(20, n + 1))}>
-                后 1 句
+                <Icon name="plus" size={14} />
+                后一句
               </button>
               <div className="grow" />
-              <span className="small muted num">
-                −{before} / +{after}
-              </span>
+              {shown && <span className="small muted tnum">{shown}</span>}
             </div>
             <ErrorAlert error={ctx.error} />
             {ctx.isPending && <Skeleton rows={3} />}
@@ -191,16 +195,43 @@ export default function ContextInspector({
                 ))}
             </dl>
           </div>
+          </div>
           {evidence && (
             <div className="insp-foot">
-              <span className="row sm">
-                <PinButton input={evidence} />
-                钉住到证据篮
-              </span>
+              <PinButton input={evidence} label className="insp-pin" />
             </div>
           )}
         </>
       )}
     </aside>
   );
+}
+
+/**
+ * Keeps the inspector inside the window: its height is what is left below its top (it sticks under the topbar once
+ * the page scrolls), so the head and the 钉住 bar stay visible and the body scrolls.
+ */
+function useFitViewport(on: boolean) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!el || !on) return;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const top = Math.max(el.getBoundingClientRect().top, 0);
+        el.style.maxHeight = `${Math.max(240, window.innerHeight - top - 16)}px`;
+      });
+    };
+    fit();
+    window.addEventListener("scroll", fit, true);
+    window.addEventListener("resize", fit);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", fit, true);
+      window.removeEventListener("resize", fit);
+      el.style.maxHeight = "";
+    };
+  }, [el, on]);
+  return setEl;
 }

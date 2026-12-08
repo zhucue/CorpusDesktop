@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, type AlignmentStats, type Layer } from "../../api";
 import { ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
-import { fmt } from "../../lib/format";
+import { fmt, fmtFixed } from "../../lib/format";
 import { DemoGuard } from "../demo/demo";
 
 const NAMES: [string, string][] = [
@@ -58,7 +58,7 @@ export function AlignmentStatsCard({ layers, initial }: { projectId?: string; la
             <div key={label}>
               <div className="stat-label">{label}</div>
               <div className="count">
-                <span className="n">{Number.isInteger(v) ? fmt(v) : v.toFixed(2)}</span>
+                <span className="n">{Number.isInteger(v) ? fmt(v) : fmtFixed(v, 2)}</span>
               </div>
             </div>
           ))}
