@@ -8,10 +8,49 @@
 | --- | --- |
 | 操作系统 | Linux x86_64（Windows / macOS 的 Docker Desktop 可用于开发） |
 | Docker | Engine 24+ 与 Compose v2 |
-| 资源 | 4 CPU、16 GiB 内存起（api、worker、worker-light 各加载向量模型，常驻约 800 MB；Stanza 英文标注时每个正在导入的 worker 峰值约 2 GiB；每多保留一种语言管线约多 330 MB，见第四节"语言模型"）；磁盘：镜像约 8 GiB，模型缓存约 1.5 GiB（每多一种 Stanza 语言约 315–340 MB），语料与索引按数据量（完整 Tatoeba 中英约 2 GiB），语义索引每句约 3.5 KB |
-| 小内存（≤ 4 GiB） | 只跑一个 worker：`docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --scale worker-light=0`；或设 `EMBED_PROVIDER=openai`，不在三个容器各加载一份本地向量模型；并设 `STANZA_MAX_PIPELINES=1`。都不做时导入会被内核 OOM 终止 |
+| 资源 | 默认配置 4 CPU、16 GiB 内存起（api、worker、worker-light 各加载向量模型，常驻约 800 MB；Stanza 英文标注时每个正在导入的 worker 峰值约 2–3 GiB，随单次上传的文本量增长；每多保留一种语言管线约多 330 MB，见第四节"语言模型"）；4 核 8 GB 服务器按下方"8 GB 服务器"设置；磁盘：镜像约 8 GiB，模型缓存约 1.5 GiB（每多一种 Stanza 语言约 315–340 MB），语料与索引按数据量（完整 Tatoeba 中英约 2 GiB），语义索引每句约 3.5 KB |
 | 网络 | 首次启动需访问 Hugging Face（向量模型）、Stanza 模型源、对话模型服务；向量模型已在 `models` 卷缓存时离线加载，缓存缺失才联网下载；离线部署先在联网机器拉取 `models`、`stanza` 卷内容（第四节）。知识库网页导入由 worker 直接连接目标站点，不使用 `HTTP_PROXY` / `HTTPS_PROXY` 等代理变量：只能经代理出网的服务器无法用网页导入，改为上传文件 |
 | 域名与证书 | 对外访问需域名和 HTTPS，由宿主机 Caddy 或 nginx 终止（第五节） |
+
+### 8 GB 服务器
+
+4 核 8 GB 的服务器在 `deploy/.env` 中设下列取值（`.env.example` 末尾有同一段），其余与默认部署相同，启动和升级命令不变：
+
+| 变量 | 取值 | 作用 |
+| --- | --- | --- |
+| `STANZA_MAX_PIPELINES` | 1 | worker 只保留一种 Stanza 语言管线 |
+| `LIGHT_IMPORT_BYTES`、`LIGHT_INDEX_TOKENS` | 0 | 导入和建索引全部由 worker 执行；worker-light 只做统计、导出、预标注和知识库任务，不加载 Stanza |
+| `EMBED_PROVIDER` | `local` | 向量模型在本机，api、worker、worker-light 各加载一份 |
+
+worker-light 照常执行每日维护，`scripts/healthcheck.sh` 照常检查它。
+
+内存（实测 2026-12-08：4 核，导入 4 MB 英文的同时做统计、导出和知识库 PDF 导入）：
+
+| 服务 | 空闲 | 峰值 |
+| --- | --- | --- |
+| api | 0.83 GiB | 0.87 GiB |
+| worker | 0.65 GiB | 2.8 GiB（英文导入，随单次上传的文本量增长） |
+| worker-light | 0.66 GiB | 1.1 GiB（知识库 PDF 导入） |
+| postgres | 0.05 GiB | 0.44 GiB |
+| agent、web | 0.07 GiB | 0.07 GiB |
+| 整栈同一时刻 | 2.2 GiB | 4.4 GiB |
+
+各服务的峰值不在同一时刻，相加为 5.3 GiB，再加系统约 1 GiB 为 6.3 GiB；8 GB 服务器可用约 7.5 GiB，余 1 GiB 以上，不必给容器另设内存上限。
+
+代价：
+
+- 导入、建索引和语义索引都在 worker 上逐个执行。后提交的导入要等前面的完成，小文件也一样，任务页显示"前面还有 n 个任务"。不要用 `--scale worker=2` 加导入容量：每个正在导入英文的 worker 峰值约 2.8 GiB。
+- 英文导入（Stanza 标注）在 4 核上每 MB 约 25–30 分钟，4 MB 约 2 小时；中文导入每 MB 约 15 秒；语义索引约 60 句 / 秒。大批英文语料宜在夜间导入。
+- 导入期间，统计和导出由 worker-light 照常处理，提交后几秒完成。短任务之间按提交顺序执行：知识库导入一篇 40–50 页的 PDF 约 15–25 秒，其间提交的统计等它完成。
+
+swap：建议开 4 GiB swap，超大上传或多语言导入时不至于被内核终止；`vm.swappiness=10`，平时不换出：
+
+```bash
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swappiness.conf && sudo sysctl --system
+```
 
 ## 二 服务
 
@@ -32,7 +71,7 @@
 | 短任务 | 统计、导出、预标注、知识库任务；上传总大小小于 `LIGHT_IMPORT_BYTES`（默认 5 MB）的导入；语料词数小于 `LIGHT_INDEX_TOKENS`（默认 100 万）的建索引 | worker-light（`WORKER_SMALL_IMPORTS=1`），worker 空闲时也处理 |
 | 长任务 | 其余导入与建索引；没有记录大小的旧任务和管理员脚本任务 | worker |
 
-每个 worker 先取短任务，再按创建时间取长任务；同一语料同时只运行一个建索引任务。排队中的任务在任务页和托盘显示"前面还有 n 个任务"（同一道中正在运行的和更早排队的）。导入大小记在任务参数 `bytes`，建索引的语料词数记在 `tokens`。worker-light 处理英文小文件导入时会加载 Stanza 英文模型，标注时内存峰值约 2 GiB。
+每个 worker 先取短任务，再按创建时间取长任务；同一语料同时只运行一个建索引任务。排队中的任务在任务页和托盘显示"前面还有 n 个任务"（同一道中正在运行的和更早排队的）。导入大小记在任务参数 `bytes`，建索引的语料词数记在 `tokens`。worker-light 处理英文小文件导入时会加载 Stanza 英文模型，标注时内存峰值约 2 GiB。8 GB 服务器把两个门槛设为 0，worker-light 不接导入和建索引（第一节）。
 
 ## 三 `.env` 变量
 
@@ -51,10 +90,10 @@
 | SEARCH_CACHE_MAX_BYTES | 检索结果集（`DATA_DIR/search-cache/`）总字节上限，默认 2 GB；超出按最近最少使用淘汰；api 启动时清空该目录 |
 | APP_VERSION | 版本号，设置页"数据与隐私"显示；留空为 `dev` |
 | ALERT_WEBHOOK_URL | `scripts/healthcheck.sh` 失败时 POST `{"text": "..."}` 的地址；留空只打印并以非零退出（第六节） |
-| STANZA_MAX_PIPELINES | 每个 worker 进程同时保留的 Stanza 语言管线数，默认 2（中文依存算一个）；超过时按最近使用淘汰并释放内存。小内存机器设 1 |
+| STANZA_MAX_PIPELINES | 每个 worker 进程同时保留的 Stanza 语言管线数，默认 2（中文依存算一个）；超过时按最近使用淘汰并释放内存。8 GB 服务器设 1（第一节） |
 | SEMANTIC_MAX_SENTENCES | 一个语料（或所选语言）可建语义索引的句数上限，默认 300000；超过时建索引返回 422 `TOO_LARGE` |
 | MAX_UNPACKED_BYTES、MAX_UNPACKED_FILES、MAX_PDF_PAGES | 上传文件解压上限，默认 524288000 字节（500 MB）、10000 个文件、5000 页；语料导入与知识库的 DOCX / XLSX / PDF / Tatoeba `.bz2` 共用，超过时导入失败"文件解压后过大"。在 `.env` 中设置即可（compose 已透传给 api 与 worker） |
-| LIGHT_IMPORT_BYTES、LIGHT_INDEX_TOKENS | 短任务门槛，默认 5242880 字节、1000000 词（见第二节队列规则）；api 与 worker 读同一值 |
+| LIGHT_IMPORT_BYTES、LIGHT_INDEX_TOKENS | 短任务门槛，默认 5242880 字节、1000000 词（见第二节队列规则）；api 与 worker 读同一值。都设 0 时导入和建索引只由 worker 执行（8 GB 服务器，第一节） |
 | TZ | 服务器时区，默认 `Asia/Shanghai`；api、worker、agent 共用，模型用量按此时区的自然月统计 |
 | LLM_MONTHLY_TOKENS_PER_USER | 每位用户每月对话模型 token 上限，默认 0（不限）；达到后助手新消息、重新生成、确认执行，LLM 预标、文献摘要、术语抽取及其重试返回 429 `LLM_QUOTA_EXCEEDED`；api 与 agent 读同一值 |
 | AGENT_MAX_RUNS_PER_USER | 每位用户同时运行的助手对话数，默认 2；超出返回 429 `TOO_MANY_RUNS` |
@@ -455,11 +494,11 @@ HTTP_PORT=18088 POSTGRES_PORT=25432 docker compose -f deploy/compose.yaml -p cor
 | 网页导入提示"只能导入公网地址" | 域名解析到私网、回环或链路本地地址（含重定向后的地址）；只能导入公网网页 |
 | 导入失败"文件解压后过大" | DOCX / XLSX / `.bz2` 解压后超过 500 MB 或文件数超过 10000，PDF 超过 5000 页；拆分文件，或在 `.env` 中调高 `MAX_UNPACKED_*` / `MAX_PDF_PAGES` |
 | 预标或摘要任务比平时慢 | 模型服务返回 429 / 5xx，worker 正按 2 秒、6 秒或 `Retry-After` 重试；三次都失败时任务失败并写 HTTP 状态 |
-| 导入很慢 | Stanza 英文解析与中文依存为 CPU 密集；大语料用管理员脚本后台导入；小于 5 MB 的导入与短任务由 worker-light 处理，不排在大导入后面；需要更多导入并发时 `--scale worker=2` |
+| 导入很慢 | Stanza 英文解析与中文依存为 CPU 密集；大语料用管理员脚本后台导入；小于 5 MB 的导入与短任务由 worker-light 处理，不排在大导入后面；需要更多导入并发时 `--scale worker=2`。8 GB 服务器上导入逐个执行，不加 worker（第一节） |
 | 内置语料追加导入期间 | 语料保持可检索并显示"更新中"，旧索引继续服务，新索引建好后替换 |
 | 升级后 worker 报错 | 新镜像需要最新迁移，先 `up -d api` 再启动 worker |
 | 导入失败 `MODEL_UNAVAILABLE`"下载 fr 模型失败" | Stanza 模型源不可达或下载中断；重试导入，或按第四节预加载、拷贝 `stanza` 卷 |
-| 多语言导入时 worker 被 OOM 终止 | 降低 `STANZA_MAX_PIPELINES`（小内存设 1），或减少同时导入的语言 |
+| 多语言导入时 worker 被 OOM 终止 | 降低 `STANZA_MAX_PIPELINES`（8 GB 服务器设 1），或减少同时导入的语言 |
 | 建语义索引 422 `TOO_LARGE` | 句数超过 `SEMANTIC_MAX_SENTENCES`；只建一种语言、拆分语料，或调高上限（磁盘每句约 3.5 KB） |
 | 语义检索 503 `EMBED_UNAVAILABLE` | 向量模型未就绪；看 worker 与 api 日志中的 `embedding model` |
 | api 刚启动时 503 | 迁移执行中或数据库未就绪，等待健康检查 |
