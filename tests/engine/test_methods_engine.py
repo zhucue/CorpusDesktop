@@ -314,3 +314,126 @@ def test_metric_detection_and_bad_style():
     assert "deadbeef" not in ac and "cafebabe" not in ac and "11111111" not in ac and "0000-uuid" not in ac
     with pytest.raises(ValueError):
         methods.build({}, "mla")
+
+
+def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
+    out = methods.build(
+        {
+            "tools": {"platform": None},
+            "stats": [
+                {
+                    "method": "ngrams",
+                    "scope": "环保署英文",
+                    "params": {
+                        "profile": "antconc",
+                        "n": 3,
+                        "min_freq": 1,
+                        "min_range": 1,
+                        "contains": "waste",
+                        "stoplist": {"name": "虚词", "count": 57},
+                    },
+                    "totals": {
+                        "docs": 50,
+                        "tokens": 35401,
+                        "ngram_tokens": 35301,
+                        "types": 21846,
+                        "hidden": 4,
+                        "truncated": True,
+                        "truncated_at": {"freq": 1, "key": "a b c"},
+                    },
+                    "columns": ["rank", "ngram", "freq", "range", "per_million", "norm_range"],
+                },
+                {
+                    "method": "collocations",
+                    "scope": "鲁迅译作",
+                    "params": {
+                        "profile": "antconc",
+                        "node": "对于",
+                        "window_left": 5,
+                        "window_right": 5,
+                        "min_freq": 1,
+                        "min_range": 1,
+                        "likelihood": "ll4",
+                        "threshold": "p05_bonf",
+                        "effect": "mi",
+                        "stoplist": {"name": "代词", "words": ["他", "我"]},
+                    },
+                    "totals": {
+                        "tokens": 168714,
+                        "node_hits": 243,
+                        "window_left": 5,
+                        "window_right": 5,
+                        "scale": 10,
+                        "m": 1047,
+                        "critical": 19.635,
+                        "hidden": 2,
+                        "excluded": 0,
+                    },
+                    "columns": [
+                        "rank",
+                        "collocate",
+                        "freq",
+                        "freq_left",
+                        "freq_right",
+                        "range",
+                        "freq_scaled",
+                        "likelihood",
+                        "effect",
+                    ],
+                },
+                {
+                    "method": "breakdown",
+                    "scope": "立法会英文",
+                    "params": {
+                        "profile": "antconc",
+                        "query": "electric",
+                        "by": "right1",
+                        "min_freq": 1,
+                        "min_range": 1,
+                    },
+                    "totals": {
+                        "docs": 50,
+                        "tokens": 51743,
+                        "hits": 55,
+                        "counted": 55,
+                    },
+                    "columns": ["rank", "item", "freq", "range", "per_million", "pct"],
+                },
+                {
+                    "method": "keywords",
+                    "scope": "环保署英文",
+                    "reference": "BE06",
+                    "params": {
+                        "profile": "antconc",
+                        "reference": {"wordlist": "be06", "name": "BE06"},
+                        "likelihood": "ll4",
+                        "threshold": "p05_bonf",
+                        "effect": "dice",
+                        "min_freq": 1,
+                        "min_range": 1,
+                    },
+                    "totals": {"target_tokens": 35401, "ref_tokens": 1181501, "m": 2324, "critical": 18.081},
+                    "columns": ["rank", "word", "likelihood", "effect"],
+                },
+            ],
+        },
+        "apa",
+    )
+    md, cites = out["markdown"], out["citations"]
+    assert "与 AntConc 4.4（Anthony 2024）一致的计数口径" in md
+    assert "对应 AntConc N-Gram 工具" in md
+    assert "对应 AntConc Collocate 工具" in md
+    assert "对应 AntConc Cluster 工具" in md
+    assert "S = 10 放大" in md and "Evert 2004" in md
+    assert "四项式对数似然比" in md and "Dunning 1993" in md
+    assert "Bonferroni 校正" in md and "检验词型数 1,047" in md and "显著性临界值 19.635" in md
+    assert "上尾概率为 α/m 的临界值（即 1 − α/m 分位数）" in md
+    assert "α / m 分位" not in md
+    assert "MI = log₂(O₁₁ / E₁₁)" in md and "Church & Hanks 1990" in md
+    assert "停用词表「虚词」，共 57 词，隐藏 4 项" in md
+    assert "停用词表「代词」，共 2 词，隐藏 2 项" in md
+    assert "沿用 AntConc 内置 BE06 的计数" in md and "Baker 2009" in md
+    assert "truncated_at" not in md and "a b c" not in md
+    assert any(c.startswith("Anthony, L. (2024). AntConc") for c in cites)
+    assert any(c.startswith("Baker, P. (2009).") and "10.1075/ijcl.14.3.02bak" in c for c in cites)
+    assert any(c.startswith("Evert, S. (2004).") for c in cites)

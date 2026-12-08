@@ -1,6 +1,7 @@
 import os
 import shutil
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from services.api.models import (
     KbTerm,
     Project,
     ProjectMember,
+    StatResult,
     User,
 )
 from services.api.storage import corpus_dir, data_dir, kb_dir, upload_dir
@@ -263,9 +265,11 @@ def expired_project_ids(db) -> list[UUID]:
 
 
 def purge_project(db, project_id) -> bool:
-    """Hard delete of a soft-deleted project: database rows (cascade) and its corpus, knowledge base, upload
-    and export files; writes audit project_purge (no actor). Commits: pass a plain session
+    """Hard delete of a soft-deleted project: database rows (cascade) and its corpus, knowledge base, statistics,
+    upload and export files; writes audit project_purge (no actor). Commits: pass a plain session
     (services.api.db.session()). False (nothing done) when the project is gone or was restored meanwhile."""
+    from services.api.stats import unlink_antconc_rows
+
     project = db.get(Project, project_id, with_for_update=True)
     if project is None or project.deleted_at is None:
         db.rollback()
@@ -275,6 +279,9 @@ def purge_project(db, project_id) -> bool:
         select(KbDocument.id).where(KbDocument.project_id == project_id)
     ).all()
     jobs = db.scalars(select(Job.id).where(Job.project_id == project_id)).all()
+    stat_paths = db.scalars(
+        select(StatResult.rows_path).where(StatResult.project_id == project_id)
+    ).all()
     audit.record(
         db,
         None,
@@ -297,6 +304,9 @@ def purge_project(db, project_id) -> bool:
         shutil.rmtree(upload_dir(jid), ignore_errors=True)
         for f in (data_dir() / "exports").glob(f"{jid}.*"):
             f.unlink(missing_ok=True)
+    for sp in stat_paths:
+        if sp:
+            unlink_antconc_rows(Path(sp))
     return True
 
 

@@ -404,3 +404,516 @@ def test_index_keeps_what_nfc_would_merge(tmp_path):
     pure = wl(texts)
     assert full.types == pure.types and full.forms == pure.forms
     assert full.types["\uf98e"] == [1, 1] and full.types["\u5e74"] == [1, 1]
+
+
+# ---------------------------------------------------------------- AntConc query parser (§4.7)
+
+
+def seq_of(docs: dict) -> antconc.WordSequence:
+    return antconc.WordSequence.from_words({k: antconc.words(v) for k, v in docs.items()})
+
+
+def test_antconc_query_supported_and_unsupported():
+    from engine import query
+    from engine.query import antconc as aq
+
+    q = aq.parse("Language")
+    assert q.text == "language" and q.single_plain_word == "language"
+    assert not q.can_substring
+    assert q.match_words(["the", "language", "of", "language"]) == [(1, 1), (3, 3)]
+
+    zh = aq.parse("能源")
+    assert zh.single_plain_word == "能源" and zh.can_substring
+
+    quoted = aq.parse('"MUST"')
+    assert quoted.text == "must" and quoted.single_plain_word == "must"
+    assert quoted.match_words(["must", "should"]) == [(0, 0)]
+
+    wild = aq.parse("st*e | *waste")
+    assert wild.single_plain_word is None and not wild.can_substring
+    assert wild.match_words(["state", "foodwaste", "store", "cat"]) == [
+        (0, 0),
+        (1, 1),
+        (2, 2),
+    ]
+
+    multi = aq.parse("* ? * waste")
+    assert multi.width == 4
+    assert multi.match_words(["of", "a", "solid", "waste", "waste"]) == [(0, 3)]
+
+    # Non-NFC code points are preserved without NFC folding (§2.3)
+    compat = aq.parse("\uf98e")
+    assert compat.match_words(["\uf98e", "\u5e74"]) == [(0, 0)]
+
+    unsupported = [
+        "language/n",
+        "/VERB",
+        '"must"/v',
+        "{pos=NOUN}",
+        "word{dep=nsubj}",
+        "{be}",
+        "[时态]",
+        "[abc,def]",
+        "a $3 b",
+        "a +b",
+        "a -b",
+        "+culture",
+        "-culture",
+        "st+e",
+        "a+",
+        r"\w",
+        r"\*",
+        "(a|b)",
+        "#",
+        "@",
+    ]
+    for bad in unsupported:
+        with pytest.raises(aq.AntConcQueryUnsupported) as exc:
+            aq.parse(bad)
+        assert exc.value.message == aq.UNSUPPORTED_MESSAGE, bad
+
+    for syntax_err in ("", "   ", '"unclosed', '""', "|a", "a|", "a||b"):
+        with pytest.raises(query.QueryError) as exc:
+            aq.parse(syntax_err)
+        assert not isinstance(exc.value, aq.AntConcQueryUnsupported), syntax_err
+
+
+# ---------------------------------------------------------------- N-Gram (§4.4)
+
+
+def test_ngrams_boundaries_denominator_stop_words_and_truncation(monkeypatch):
+    # Crosses punctuation, digits and line breaks within a document; never crosses documents
+    s = seq_of(
+        {
+            "d1": "The cat. 42!\nthe dog, The Cat",
+            "d2": "cat dog. A cat",
+            "d3": "only",
+        }
+    )
+    # d1 words (6): The cat the dog The Cat -> five 2-grams
+    # d2 words (4): cat dog A cat -> three 2-grams
+    # d3 words (1): zero 2-grams
+    t = antconc.ngrams(s, n=2)
+    assert t.totals == {
+        "tokens": 11,
+        "ngram_tokens": 8,
+        "types": 7,
+        "docs": 3,
+        "rows_total": 7,
+        "hidden": 0,
+        "rows_visible": 7,
+        "truncated": False,
+    }
+    first = t.rows[0]
+    assert first["key"] == "the cat" and first["values"]["ngram"] == "the cat"
+    assert first["values"]["freq"] == 2 and first["values"]["range"] == 1
+    assert first["values"]["per_million"] == pytest.approx(2 / 8 * 1e6)
+    assert first["values"]["norm_range"] == pytest.approx(1 / 3)
+    assert [r["values"]["rank"] for r in t.rows] == [1, 2, 2, 2, 2, 2, 2]
+
+    # contains + stopwords: stopword in ANY slot hides the row without altering totals or ranks
+    filtered = antconc.ngrams(s, n=2, contains="CAT", stopwords={"a"})
+    assert [(r["key"], r["values"]["rank"], r["hidden"]) for r in filtered.rows] == [
+        ("the cat", 1, False),
+        ("a cat", 2, True),
+        ("cat dog", 2, False),
+        ("cat the", 2, False),
+    ]
+    assert filtered.totals["types"] == 7 and filtered.totals["ngram_tokens"] == 8
+    assert (
+        filtered.totals["rows_total"] == 4
+        and filtered.totals["hidden"] == 1
+        and filtered.totals["rows_visible"] == 3
+    )
+
+    # Empty / too-short scope: no error, no NaN
+    short = antconc.ngrams(seq_of({"d1": "one", "d2": "2024 ..."}), n=3)
+    assert short.rows == [] and short.totals["ngram_tokens"] == 0 and short.totals["tokens"] == 1
+    json.dumps(short.totals, allow_nan=False)
+
+    # Truncation at ROW_LIMIT
+    monkeypatch.setattr(antconc, "ROW_LIMIT", 2)
+    cut = antconc.ngrams(s, n=2)
+    assert len(cut.rows) == 2 and cut.totals["truncated"] is True
+    assert cut.totals["rows_total"] == 7
+    assert cut.totals["truncated_at"] == {"freq": 1, "key": "a cat"}
+
+
+def test_ngrams_200k_row_limit_direct():
+    """§9.3 截断: over 200,000 distinct 2-grams without monkeypatching ROW_LIMIT."""
+    ws = [f"w{i}" for i in range(200_005)]
+    t = antconc.ngrams(antconc.WordSequence.from_words({"d1": ws}), n=2)
+    assert len(t.rows) == antconc.ROW_LIMIT == 200_000
+    assert t.row_count == 200_004
+    assert t.totals["truncated"] is True and t.totals["rows_total"] == 200_004
+    assert t.totals["truncated_at"]["freq"] == 1
+
+
+# ---------------------------------------------------------------- Collocate (§4.5)
+
+
+def test_collocations_measures_stop_words_and_negative_cells():
+    # Overlapping windows counted separately; node itself can be a collocate; positive & negative kept
+    s = seq_of(
+        {
+            "d1": "x node y node z",
+            "d2": "other words far from target " * 10 + "node y",
+        }
+    )
+    t = antconc.collocations(
+        s, "node", window_left=2, window_right=2, threshold="all", effect="mi"
+    )
+    by_k = {r["key"]: r["values"] for r in t.rows}
+    # d1: hit at 1 (L: x; R: y, node), hit at 3 (L: node, y; R: z)
+    # d2: hit at 50 (L: from, target; R: y)
+    assert by_k["y"]["freq_left"] == 1 and by_k["y"]["freq_right"] == 2 and by_k["y"]["freq"] == 3
+    assert by_k["y"]["range"] == 2
+    assert by_k["node"]["freq_left"] == 1 and by_k["node"]["freq_right"] == 1 and by_k["node"]["freq"] == 2
+    assert by_k["y"]["freq_scaled"] == 2 * 4  # corpus f(y)=2 (co-occurs 3 times), S=4
+    assert t.totals["scale"] == 4 and t.totals["node_hits"] == 3 and t.totals["excluded"] == 0
+
+    # All 12 effect formulas + ll2 run cleanly without NaN
+    for eff in antconc.ALL_COLLOCATION_EFFECTS:
+        res = antconc.collocations(
+            s, "node", window_left=2, window_right=2, likelihood="ll2", threshold="all", effect=eff
+        )
+        json.dumps([r["values"] for r in res.rows], allow_nan=False)
+
+    # Stop words hide rows without changing m, critical, ranks or values
+    stopped = antconc.collocations(
+        s,
+        "node",
+        window_left=2,
+        window_right=2,
+        threshold="all",
+        effect="mi",
+        stopwords={"y"},
+    )
+    assert stopped.totals["m"] == t.totals["m"]
+    assert stopped.totals["hidden"] == 1
+    assert [r["values"] for r in stopped.rows] == [r["values"] for r in t.rows]
+    assert next(r for r in stopped.rows if r["key"] == "y")["hidden"] is True
+
+    # §9.3 负数格: "a a a", node "a", L=1, R=1 -> O11=4, O12=2, O21=2, O22=-2, R2=0 -> 0 rows, excluded=1, m=0
+    neg = antconc.collocations(seq_of({"d1": "a a a"}), "a", window_left=1, window_right=1)
+    assert neg.rows == []
+    assert neg.totals["excluded"] == 1 and neg.totals["m"] == 0 and neg.totals["rows_total"] == 0
+
+    # Zero denominator R2=0 without negative cell ("a b", node "a|b", L=1, R=0) -> excluded
+    zero_r2 = antconc.collocations(seq_of({"d1": "a b"}), "a|b", window_left=1, window_right=0)
+    assert zero_r2.rows == [] and zero_r2.totals["excluded"] == 1 and zero_r2.totals["m"] == 0
+
+    with pytest.raises(ValueError, match="不能都为 0"):
+        antconc.collocations(s, "node", window_left=0, window_right=0)
+
+
+# ---------------------------------------------------------------- Breakdown (§4.6)
+
+
+def test_breakdown_modes_boundaries_and_lowercasing():
+    s = seq_of(
+        {
+            "d1": "Electric Hong. electric buses! Electric",
+            "d2": "Store stage electric vehicles",
+        }
+    )
+    # right1: the trailing "Electric" at the end of d1 has no right neighbour and does not form a row
+    r1 = antconc.breakdown(s, "electric", by="right1")
+    assert r1.totals["hits"] == 4 and r1.totals["counted"] == 3 and r1.totals["rows_total"] == 3
+    # Word-based breakdown rows always display lower-cased ("Hong" -> "hong")
+    assert [(r["key"], r["values"]["item"], r["values"]["freq"], r["values"]["rank"]) for r in r1.rows] == [
+        ("buses", "buses", 1, 1),
+        ("hong", "hong", 1, 1),
+        ("vehicles", "vehicles", 1, 1),
+    ]
+    assert r1.rows[0]["search_query"] == "electric buses"
+
+    # left1: the leading "Electric" at the start of d1 has no left neighbour
+    l1 = antconc.breakdown(s, "electric", by="left1")
+    assert l1.totals["hits"] == 4 and l1.totals["counted"] == 3
+    assert {r["key"] for r in l1.rows} == {"hong", "buses", "stage"}
+    assert next(r for r in l1.rows if r["key"] == "hong")["search_query"] == "hong electric"
+
+    # word with wildcard
+    w = antconc.breakdown(s, "st*e", by="word")
+    assert [(r["key"], r["values"]["item"], r["values"]["freq"]) for r in w.rows] == [
+        ("stage", "stage", 1),
+        ("store", "store", 1),
+    ]
+    assert w.totals["hits"] == 2 and w.totals["counted"] == 2
+
+    # meta:<field> including missing metadata
+    meta = antconc.breakdown(
+        s, "electric", by="meta:year", doc_meta={"d1": {"year": 2024}}, numeric=True
+    )
+    assert [(r["key"], r["values"]["freq"], r["search_query"], r.get("bin_value")) for r in meta.rows] == [
+        ("2024", 3, "electric", 2024),
+        ("（无）", 1, None, None),
+    ]
+
+    for bad_by in ("lemma", "pos", "meta:"):
+        with pytest.raises(ValueError):
+            antconc.breakdown(s, "electric", by=bad_by)
+
+
+@pytest.mark.cwb
+def test_cwb_word_sequence_matches_memory_across_all_three_tools(tmp_path):
+    texts = {
+        "d1": "The cat sat! 2024\nThe CAT ran, store stage \uf98e",
+        "d2": "A cat and a dog. Store \u5e74",
+        "d3": "123 ...",
+    }
+    docs = [
+        (k, antconc.document_words(Document(k, "en", t, {}, []), "text"))
+        for k, t in texts.items()
+    ]
+    antconc.build(tmp_path, "Cs2a", docs)
+    mem = seq_of(texts)
+    cwb_full = antconc.word_sequence(tmp_path, "Cs2a")
+    for call in (
+        lambda sq: antconc.ngrams(sq, n=2, stopwords={"the"}),
+        lambda sq: antconc.ngrams(sq, n=3, contains="cat"),
+        lambda sq: antconc.collocations(sq, "cat|dog", 2, 3, threshold="all", effect="logdice", stopwords={"a"}),
+        lambda sq: antconc.breakdown(sq, "st*e|\uf98e", by="word"),
+        lambda sq: antconc.breakdown(sq, "cat", by="left1"),
+        lambda sq: antconc.breakdown(sq, "cat", by="right1"),
+        lambda sq: antconc.breakdown(sq, "cat", by="meta:part", doc_meta={"d1": "x", "d2": "y"}),
+    ):
+        a, b = call(mem), call(cwb_full)
+        assert a.totals == b.totals and a.rows == b.rows
+
+    # Subcorpus filtering via doc_ids (CQP undump Sub + cwb-scan-corpus ranges)
+    mem_sub = seq_of({"d2": texts["d2"], "d3": texts["d3"]})
+    cwb_sub = antconc.word_sequence(tmp_path, "Cs2a", ["d2", "d3"])
+    assert antconc.ngrams(mem_sub, n=2).rows == antconc.ngrams(cwb_sub, n=2).rows
+    assert (
+        antconc.collocations(mem_sub, "cat", 2, 2, threshold="all").rows
+        == antconc.collocations(cwb_sub, "cat", 2, 2, threshold="all").rows
+    )
+    assert antconc.breakdown(mem_sub, "st*e", by="right1").rows == antconc.breakdown(
+        cwb_sub, "st*e", by="right1"
+    ).rows
+
+
+def test_unicode_spaces_in_antconc_queries_python_and_cwb(tmp_path):
+    """§4.7 / Review #5: U+00A0 (NBSP) and U+3000 (ideographic space) separate adjacent words and `a|b` tokens."""
+    import shutil
+
+    from engine.query import antconc as aq
+
+    texts = {"d1": "alpha beta gamma"}
+    mem = seq_of(texts)
+    for sp in ("\u00a0", "\u3000"):
+        q_adj = aq.parse(f"{sp}alpha{sp}beta{sp}")
+        assert q_adj.width == 2 and q_adj.text == "alpha beta"
+        assert [r["key"] for r in antconc.breakdown(mem, f"alpha{sp}beta", by="word").rows] == [
+            "alpha beta"
+        ]
+        q_or = aq.parse(f"alpha{sp}|{sp}gamma")
+        assert q_or.width == 1 and q_or.text == "alpha|gamma"
+        assert {r["key"] for r in antconc.breakdown(mem, f"alpha{sp}|{sp}gamma", by="word").rows} == {
+            "alpha",
+            "gamma",
+        }
+    if shutil.which("cqp"):
+        docs = [("d1", antconc.document_words(Document("d1", "en", texts["d1"], {}, []), "text"))]
+        antconc.build(tmp_path, "Cuws", docs)
+        cwb_seq = antconc.word_sequence(tmp_path, "Cuws")
+        for sp in ("\u00a0", "\u3000"):
+            assert [r["key"] for r in antconc.breakdown(cwb_seq, f"alpha{sp}beta", by="word").rows] == [
+                "alpha beta"
+            ]
+            assert {r["key"] for r in antconc.breakdown(cwb_seq, f"alpha{sp}|{sp}gamma", by="word").rows} == {
+                "alpha",
+                "gamma",
+            }
+
+
+def test_ngrams_disk_spill_matches_in_memory(monkeypatch):
+    """Review #2: disk-spilled bucket + SQLite aggregation preserves totals, ranks, ties, spellings and truncation."""
+    s = seq_of(
+        {
+            "d1": "The Cat sat. The cat ran! \uf98e x",
+            "d2": "the CAT sat, a dog ran, \u5e74 x",
+            "d3": "beta alpha gamma delta",
+        }
+    )
+    monkeypatch.setattr(antconc, "ROW_LIMIT", 4)
+    in_mem = antconc.ngrams(s, n=2, stopwords={"a"})
+    monkeypatch.setattr(antconc, "NGRAM_SPILL_TYPES", 2)
+    monkeypatch.setattr(antconc, "NGRAM_BUCKETS", 4)
+    spilled = antconc.ngrams(s, n=2, stopwords={"a"})
+    assert spilled.totals == in_mem.totals
+    assert spilled.rows == in_mem.rows
+
+    # With contains returning 0 rows, Pass 2 spelling scan is skipped cleanly
+    empty = antconc.ngrams(s, n=3, contains="nonexistent")
+    assert empty.rows == [] and empty.totals["rows_total"] == 0 and empty.totals["types"] > 0
+
+
+@pytest.mark.cwb
+def test_engine_raises_index_changed_without_internal_retry(tmp_path, monkeypatch):
+    """Review2 #1–#2: engine.antconc does zero internal retries; any version switch before or during a read raises
+    antconc.IndexChanged directly to the single task-layer retry entrypoint."""
+    v1_docs = [("A", _items("outside")), ("B", _items("my words"))]
+    v2_docs = [("A", _items("outside alpha beta")), ("B", _items("my words"))]
+
+    info1 = antconc.build(tmp_path, "Crace", v1_docs)
+    seq_b = antconc.word_sequence(tmp_path, "Crace", ["B"])
+    assert seq_b.version == info1.version
+
+    # Publish V2 AFTER seq_b captured V1's positions for subcorpus B: raises IndexChanged immediately without reload
+    info2 = antconc.build(tmp_path, "Crace", v2_docs)
+    assert info2.version != info1.version
+    with pytest.raises(antconc.IndexChanged):
+        antconc.ngrams(seq_b, n=2)
+
+    # Mid-scan publish during word_list raises IndexChanged immediately without internal retry
+    antconc.build(tmp_path, "Crace", v1_docs)
+    real_iter_scan = antconc._iter_scan
+    real_open = antconc._open_version
+    opens = 0
+    calls = 0
+
+    def tracked_open(*args, **kwargs):
+        nonlocal opens
+        opens += 1
+        return real_open(*args, **kwargs)
+
+    def publish_mid_scan(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        gen = real_iter_scan(*args, **kwargs)
+        first = next(gen, None)
+        if calls == 1:
+            antconc.build(tmp_path, "Crace", v2_docs)
+        if first is not None:
+            yield first
+        yield from gen
+
+    monkeypatch.setattr(antconc, "_open_version", tracked_open)
+    monkeypatch.setattr(antconc, "_iter_scan", publish_mid_scan)
+    with pytest.raises(antconc.IndexChanged):
+        antconc.word_list(tmp_path, "Crace", ["B"])
+    assert opens == 1 and calls == 1
+
+
+@pytest.mark.cwb
+def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypatch):
+    """Review2 #3: publishing a new index right before stats._Attr.__enter__() opens lower.corpus raises IndexChanged
+    on both collocations and breakdown, while genuine missing files on an unchanged version keep FileNotFoundError."""
+    from engine import stats
+
+    v1_docs = [("d1", _items("the cat sat on the mat"))]
+    v2_docs = [("d1", _items("the dog ran in the park"))]
+    orig_enter = stats._Attr.__enter__
+
+    for fn in (
+        lambda seq: antconc.collocations(seq, "cat", 2, 2, threshold="all"),
+        lambda seq: antconc.breakdown(seq, "cat", by="right1"),
+        lambda seq: antconc.breakdown(seq, "cat", by="word"),
+    ):
+        antconc.build(tmp_path, "Clow", v1_docs)
+        seq = antconc.word_sequence(tmp_path, "Clow")
+        published = False
+
+        def switch_before_open(self):
+            nonlocal published
+            if not published:
+                published = True
+                antconc.build(tmp_path, "Clow", v2_docs)
+            return orig_enter(self)
+
+        monkeypatch.setattr(stats._Attr, "__enter__", switch_before_open)
+        with pytest.raises(antconc.IndexChanged):
+            fn(seq)
+        monkeypatch.setattr(stats._Attr, "__enter__", orig_enter)
+
+    # Unchanged version with lower.corpus missing must propagate FileNotFoundError, not IndexChanged
+    antconc.build(tmp_path, "Clow", v1_docs)
+    seq = antconc.word_sequence(tmp_path, "Clow")
+    (seq.home / "data" / "lower.corpus").unlink()
+    with pytest.raises(FileNotFoundError):
+        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+
+
+@pytest.mark.cwb
+def test_cqp_streaming_propagates_cqp_error_instead_of_empty_hits(tmp_path):
+    """Review2 #4: missing version-specific registry or missing STRUCTURE doc declaration raises cwb.CQPError
+    rather than silently returning hits=0 on breakdown (including meta:) or collocations."""
+    from engine import cwb
+
+    antconc.build(tmp_path, "Ccerr", [("d1", _items(" ".join(["cat"] * 200)))])
+    seq = antconc.word_sequence(tmp_path, "Ccerr")
+    reg_file = seq.reg_dir / seq.key
+    orig_reg = reg_file.read_text(encoding="utf-8")
+
+    # Counterexample 1: version-specific registry missing
+    reg_file.unlink()
+    with pytest.raises(cwb.CQPError):
+        antconc.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
+    with pytest.raises(cwb.CQPError):
+        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+
+    # Counterexample 2: STRUCTURE doc declaration removed from registry
+    no_doc_reg = "\n".join(
+        ln for ln in orig_reg.splitlines() if not ln.strip().startswith("STRUCTURE doc")
+    ) + "\n"
+    reg_file.write_text(no_doc_reg, encoding="utf-8")
+    with pytest.raises(cwb.CQPError):
+        antconc.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
+    with pytest.raises(cwb.CQPError):
+        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+
+
+def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypatch):
+    """Review2 #5: cancelling 0.1s into a 6s first-line-delayed scan kills the child via watchdog well within 3s
+    and yields zero rows; cancel set right as the child exits 0 also raises cwb.Cancelled."""
+    import sys
+    import threading
+    import time
+
+    from engine import cwb, stats
+
+    monkeypatch.setattr(
+        antconc,
+        "SCAN_CMD",
+        (
+            sys.executable,
+            "-c",
+            "import time; time.sleep(6); print('1\\talpha\\td1', flush=True)",
+        ),
+    )
+    cancel = threading.Event()
+    timer = threading.Timer(0.1, cancel.set)
+    yielded = []
+    t0 = time.monotonic()
+    timer.start()
+    try:
+        with stats.cancellable(cancel):
+            with pytest.raises(cwb.Cancelled):
+                for row in antconc._iter_scan(
+                    tmp_path, "cdelay_ac", [(0, 1)], ["lower", "doc_id"]
+                ):
+                    yielded.append(row)
+    finally:
+        timer.cancel()
+    elapsed = time.monotonic() - t0
+    assert yielded == []
+    assert elapsed < 1.5, f"expected prompt cancellation (<1.5s), took {elapsed:.3f}s"
+
+    # Boundary check: child exits 0 without outputting more lines after cancel is set -> raises cwb.Cancelled
+    monkeypatch.setattr(
+        antconc,
+        "SCAN_CMD",
+        (sys.executable, "-c", "import time; time.sleep(0.2)"),
+    )
+    cancel2 = threading.Event()
+    timer2 = threading.Timer(0.05, cancel2.set)
+    timer2.start()
+    try:
+        with stats.cancellable(cancel2):
+            with pytest.raises(cwb.Cancelled):
+                list(antconc._iter_scan(tmp_path, "cdelay_ac", [(0, 1)], ["lower", "doc_id"]))
+    finally:
+        timer2.cancel()

@@ -383,6 +383,43 @@ REFERENCES = {
             "list]. https://www.newgeneralservicelist.com/new-general-service-list"
         ),
     ),
+    # P13 AntConc profile (contracts/p13.md §八)
+    "antconc": (
+        "Anthony 2024",
+        "Anthony 2024",
+        (
+            "ANTHONY L. AntConc: version 4.4[CP/OL]. Tokyo: Waseda University, 2024. "
+            "https://www.laurenceanthony.net/software/antconc."
+        ),
+        (
+            "Anthony, L. (2024). AntConc (Version 4.4) [Computer software]. Waseda University. "
+            "https://www.laurenceanthony.net/software/antconc"
+        ),
+    ),
+    "baker2009": (
+        "Baker 2009",
+        "Baker 2009",
+        (
+            "BAKER P. The BE06 Corpus of British English and recent language change[J]. "
+            "International Journal of Corpus Linguistics, 2009, 14(3): 312-337."
+        ),
+        (
+            "Baker, P. (2009). The BE06 Corpus of British English and recent language change. "
+            "International Journal of Corpus Linguistics, 14(3), 312–337."
+        ),
+    ),
+    "evert2004": (
+        "Evert 2004",
+        "Evert 2004",
+        (
+            "EVERT S. The statistics of word cooccurrences: word pairs and collocations[D]. Stuttgart: "
+            "Universität Stuttgart, 2004."
+        ),
+        (
+            "Evert, S. (2004). The statistics of word cooccurrences: Word pairs and collocations [Doctoral "
+            "dissertation, Universität Stuttgart]."
+        ),
+    ),
 }
 
 # DOIs, appended as "DOI: …" (GB/T 7714) or "https://doi.org/…" (APA)
@@ -401,6 +438,7 @@ DOIS = {
     "mann1947": "10.1214/aoms/1177730491",
     "spearman1904": "10.2307/1412159",
     "kilgarriff2014": "10.1007/s40607-014-0009-9",
+    "baker2009": "10.1075/ijcl.14.3.02bak",
 }
 
 
@@ -547,6 +585,83 @@ METRICS = {
     ),
 }
 
+# AntConc profile metrics (contracts/p13.md §4.2–§4.6, §八)
+ANTCONC_METRICS = {
+    "ac_per_million": (
+        "每百万（NormFreq）",
+        "f / N × 10⁶，N 为范围的 AntConc 词数（只计连续字母串，不含数字与标点）",
+        (),
+    ),
+    "ac_ngram_per_million": (
+        "每百万（NormFreq）",
+        "f / Nₙ × 10⁶，Nₙ = Σ max(0, 文档词数 − n + 1) 为范围的 n-gram 总数",
+        (),
+    ),
+    "ac_norm_range": (
+        "NormRange",
+        "NormRange = 文档数 / 范围文档总数",
+        (),
+    ),
+    "ac_pct": (
+        "占比",
+        "该项命中频次 / 全部命中数 × 100%",
+        (),
+    ),
+    "ac_ll4": (
+        "四项式对数似然比",
+        "LL = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)，2×2 列联表四格求和，Eᵢⱼ = Rᵢ · Cⱼ / N，Oᵢⱼ = 0 的项按 0 计",
+        ("dunning1993", "evert2004"),
+    ),
+    "ac_ll2": (
+        "二项式对数似然比",
+        "LL = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]，Oᵢⱼ = 0 的项按 0 计",
+        ("dunning1993", "rayson2000"),
+    ),
+    "ac_bonferroni": (
+        "Bonferroni 校正",
+        "自由度 1 的 χ² 分布上尾概率为 α/m 的临界值（即 1 − α/m 分位数），LL ≥ 临界值的行保留",
+        ("bonferroni1936",),
+    ),
+    "ac_chisq": (
+        "显著性门槛",
+        "自由度 1 的 χ² 临界值（p < 0.05 / 0.01 / 0.001 / 0.0001），LL ≥ 临界值的行保留",
+        (),
+    ),
+    "ac_dice": (
+        "Dice",
+        "Dice = 2 · O₁₁ / (R₁ + C₁)",
+        ("dice1945",),
+    ),
+    "ac_log_ratio": (
+        "Log Ratio",
+        "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，O₂₁ = 0 时以 0.5 平滑代入",
+        ("hardie2014",),
+    ),
+    "ac_mi": (
+        "MI",
+        "MI = log₂(O₁₁ / E₁₁)（在按窗口宽度 S = L + R 放大的列联表上计算）",
+        ("church1990", "evert2004"),
+    ),
+    "ac_t": (
+        "T",
+        "T = (O₁₁ − E₁₁) / √O₁₁（在按窗口宽度 S = L + R 放大的列联表上计算）",
+        ("church1991", "evert2004"),
+    ),
+    "ac_logdice": (
+        "LogDice",
+        "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))（在按窗口宽度 S = L + R 放大的列联表上计算）",
+        ("rychly2008",),
+    ),
+}
+
+ANTCONC_TOOLS = {
+    "frequency": "Word",
+    "keywords": "Keyword",
+    "ngrams": "N-Gram",
+    "collocations": "Collocate",
+    "breakdown": "Cluster / Word / N-Gram",
+}
+
 # column / parameter value → metric key
 COLUMN_METRIC = {
     "range_pct": "range",
@@ -631,8 +746,23 @@ TOTALS = {
     "excluded": "无法计算项数",
     "m": "检验词型数",
     "critical": "显著性临界值",
+    "ngram_tokens": "n-gram 总数",
+    "scale": "列联表放大倍数 S",
+    "counted": "计入命中数",
 }
-SKIP_TOTALS = {"cutoff", "truncated", "likelihood", "threshold", "effect", "negative", "rows_total", "rows_visible"}
+SKIP_TOTALS = {
+    "cutoff",
+    "truncated",
+    "truncated_at",
+    "likelihood",
+    "threshold",
+    "effect",
+    "negative",
+    "rows_total",
+    "rows_visible",
+    "window_left",
+    "window_right",
+}
 SKIP_PARAMS = {"method", "project_id", "scope", "target", "reference", "layers"}
 SKIP_PARAMS |= {
     "list_id",
@@ -788,13 +918,15 @@ def _param(key, v, method=None):
 
 def stat_metrics(stat) -> list[str]:
     """Metric keys a statistics result uses: its columns, then measure parameters."""
+    p = stat.get("params") or {}
+    method = stat.get("method")
+    if p.get("profile") == "antconc":
+        return _antconc_stat_metrics(stat, method, p)
     found = []
     keys = list(stat.get("columns") or [])
-    p = stat.get("params") or {}
     keys += list(p.get("measures") or [])
     if p.get("measure"):
         keys.append(p["measure"])
-    method = stat.get("method")
     keys = ["per_million" if k.startswith("per_million_") else k for k in keys]
     if method == "vocab_profile":
         keys.append("coverage")
@@ -812,6 +944,45 @@ def stat_metrics(stat) -> list[str]:
         if m in METRICS and m not in found:
             found.append(m)
     return [m for m in METRICS if m in found]
+
+
+def _antconc_stat_metrics(stat, method, p) -> list[str]:
+    cols = set(stat.get("columns") or [])
+    found = []
+    if method == "ngrams":
+        if "per_million" in cols or not cols:
+            found.append("ac_ngram_per_million")
+        if "norm_range" in cols or not cols:
+            found.append("ac_norm_range")
+    elif method == "frequency":
+        if "per_million" in cols or not cols:
+            found.append("ac_per_million")
+        if "norm_range" in cols or not cols:
+            found.append("ac_norm_range")
+    elif method == "breakdown":
+        if "per_million" in cols or not cols:
+            found.append("ac_per_million")
+        if "pct" in cols or not cols:
+            found.append("ac_pct")
+    elif method in ("keywords", "collocations"):
+        if method == "keywords":
+            found += ["ac_per_million", "ac_norm_range"]
+        ll = p.get("likelihood") or (stat.get("totals") or {}).get("likelihood") or "ll4"
+        found.append("ac_ll2" if ll == "ll2" else "ac_ll4")
+        th = p.get("threshold") or (stat.get("totals") or {}).get("threshold")
+        if th and th != "all":
+            found.append("ac_bonferroni" if str(th).endswith("_bonf") else "ac_chisq")
+        eff = p.get("effect") or (stat.get("totals") or {}).get("effect")
+        eff_map = {
+            "dice": "ac_dice",
+            "log_ratio": "ac_log_ratio",
+            "mi": "ac_mi",
+            "t": "ac_t",
+            "logdice": "ac_logdice",
+        }
+        if eff in eff_map:
+            found.append(eff_map[eff])
+    return [m for m in ANTCONC_METRICS if m in found]
 
 
 class _Refs:
@@ -901,7 +1072,7 @@ def _search_line(i, s):
     return "；".join(parts)
 
 
-def _totals(totals):
+def _totals(totals, antconc: bool = False):
     """Scalars and one level of dicts; lists (P10 groups, relations, notes …) are left out except notes."""
     out = []
     for k, v in (totals or {}).items():
@@ -918,30 +1089,93 @@ def _totals(totals):
         elif isinstance(v, list):
             if k == "notes" and v:
                 out.append(f"{TOTALS[k]}：{'，'.join(map(str, v))}")
+        elif antconc and k == "tokens":
+            out.append(f"词次（不含数字与标点） {_n(v)}")
         else:
             out.append(f"{TOTALS.get(k, k)} {_n(v)}")
     return "；".join(out)
 
 
+def _antconc_lines(method, s, p, totals, refs) -> list[str]:
+    """AntConc profile explanation lines (contracts/p13.md §八): counting definition, tool correspondence,
+    BE06 reference note, window & table scaling, stop list behaviour."""
+    by = p.get("by")
+    tool = (
+        "Cluster"
+        if method == "breakdown" and by in ("left1", "right1")
+        else ANTCONC_TOOLS.get(method, method)
+    )
+    boundary = (
+        "；文档内连续跨句、跨标点计算，不跨文档"
+        if method in ("ngrams", "collocations", "breakdown")
+        else ""
+    )
+    lines = [
+        f"- 口径：与 AntConc 4.4（{refs.cite('antconc')}）一致的计数口径（对应 AntConc {tool} 工具）；"
+        f"词为连续字母（含汉字）串，数字与标点不计入总词数，撇号与连字符处断开，按小写合并、不区分大小写{boundary}"
+    ]
+    ref_param = p.get("reference")
+    is_be06 = (
+        isinstance(ref_param, dict) and ref_param.get("wordlist") == "be06"
+    ) or s.get("reference") == "BE06"
+    if method == "keywords" and is_be06:
+        lines.append(
+            f"- 参照词表：沿用 AntConc 内置 BE06 的计数（500 篇文档，1,181,501 词，含标点；{refs.cite('baker2009')}）"
+        )
+    if method == "collocations":
+        wl = p.get("window_left", totals.get("window_left", 5))
+        wr = p.get("window_right", totals.get("window_right", 5))
+        scale = totals.get("scale", wl + wr)
+        lines.append(
+            f"- 窗口与列联表放大：节点每次命中各开左 {wl}、右 {wr} 词窗口（不越过文档首尾，不含命中本身，"
+            f"重叠窗口分别计数，节点自身可作搭配词）；2×2 列联表按窗口宽度 S = {scale} 放大"
+            f"（R₁ = f(节点)·S，C₁ = f(搭配词)·S，N = 总词数·S；{refs.cite('evert2004')}），"
+            "出现负数格或分母为 0 的不可计算行予以排除"
+        )
+    stoplist = p.get("stoplist")
+    if isinstance(stoplist, dict) and stoplist.get("name"):
+        count = stoplist.get("count")
+        if count is None and isinstance(stoplist.get("words"), list):
+            count = len(stoplist["words"])
+        hidden = totals.get("hidden")
+        parts = [f"停用词表「{stoplist['name']}」"]
+        if count is not None:
+            parts.append(f"共 {_n(count)} 词")
+        if hidden is not None:
+            parts.append(f"隐藏 {_n(hidden)} 项")
+        rule = (
+            "任一位置命中停用词即隐藏该行，不改变总词数、n-gram 总数与名次"
+            if method == "ngrams"
+            else "只隐藏命中停用词的行，不改变总词数、检验词型数 m、似然值、效应量与名次"
+        )
+        lines.append(f"- 停用词：{'，'.join(parts)}；{rule}")
+    return lines
+
+
 def _stat_lines(sec, i, s, refs):
     method = s.get("method", "")
     p = s.get("params") or {}
+    totals = s.get("totals") or {}
+    antconc_profile = p.get("profile") == "antconc"
     head = f"### {sec}.{i} {METHODS.get(method, method)}"
     lines = [head, ""]
     scope = f"- 范围：{s.get('scope') or '—'}"
     if s.get("reference"):
         scope += f"；参照：{s['reference']}"
     lines.append(scope)
+    if antconc_profile:
+        lines += _antconc_lines(method, s, p, totals, refs)
     params = [x for k, v in p.items() if (x := _param(k, v, method))]
     if params:
         lines.append("- 参数：" + "；".join(params))
-    if s.get("totals"):
-        lines.append("- 规模：" + _totals(s["totals"]))
+    if totals:
+        lines.append("- 规模：" + _totals(totals, antconc=antconc_profile))
     metrics = stat_metrics(s)
+    table = ANTCONC_METRICS if antconc_profile else METRICS
     if metrics:
         lines.append("- 指标：")
         for m in metrics:
-            name, formula, keys = METRICS[m]
+            name, formula, keys = table[m]
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")

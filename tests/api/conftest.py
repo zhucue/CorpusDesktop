@@ -377,12 +377,31 @@ class FakeAntConc:
         ids = docs if doc_ids is None else [str(d) for d in doc_ids if str(d) in docs]
         return antconc.WordList.from_words({d: docs[d] for d in ids}, version)
 
+    def word_sequence(self, index_dir, corpus_key, doc_ids=None):
+        if corpus_key not in self.indexes:
+            raise antconc.NotBuilt(corpus_key)
+        version, docs = self.indexes[corpus_key]
+        ids = docs if doc_ids is None else [str(d) for d in doc_ids if str(d) in docs]
+        return antconc.WordSequence.from_words({d: docs[d] for d in ids}, version)
+
+    def current(self, index_dir, corpus_key):
+        if corpus_key not in self.indexes:
+            return None
+        version, docs = self.indexes[corpus_key]
+        return {
+            "version": version,
+            "tokens": sum(len(f) for f in docs.values()),
+            "documents": len(docs),
+        }
+
 
 @pytest.fixture(autouse=True)
 def fake_antconc(monkeypatch):
     fake = FakeAntConc()
     monkeypatch.setattr(antconc, "Builder", fake.builder)
     monkeypatch.setattr(antconc, "word_list", fake.word_list)
+    monkeypatch.setattr(antconc, "word_sequence", fake.word_sequence)
+    monkeypatch.setattr(antconc, "current", fake.current)
     return fake
 
 

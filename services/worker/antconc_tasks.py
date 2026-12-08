@@ -38,7 +38,21 @@ CONLLU = {"format": "conllu"}
 PENDING = "该语料的 AntConc 口径索引尚未生成"
 SIDES = {"target": "目标", "reference": "参照"}
 LIKELIHOOD_NAMES = {"ll4": "四项式对数似然", "ll2": "二项式对数似然"}
-EFFECT_NAMES = {"dice": "Dice", "log_ratio": "Log Ratio"}
+EFFECT_NAMES = {
+    "dice": "Dice",
+    "log_ratio": "Log Ratio",
+    "mi": "MI",
+    "t": "T",
+    "logdice": "LogDice",
+}
+METHOD_LABELS = {
+    "frequency": "频次",
+    "keywords": "关键词",
+    "ngrams": "n-gram",
+    "collocations": "搭配",
+    "breakdown": "命中分解",
+}
+BY_NAMES = {"word": "词形", "left1": "左一词", "right1": "右一词"}
 THRESHOLD_NAMES = {
     "all": "全部显示",
     "p05": "p < 0.05",
@@ -178,16 +192,22 @@ def antconc_failed(db, job, message):
 
 def _side(db, user, scope: Scope) -> dict:
     """A scope's documents (from the database), its result info and its snapshot."""
-    from services.worker.tasks import _scope_docs, _scope_info
+    from services.api.metadata import field_types
+    from services.worker.tasks import _scope_docs, _scope_info, scope_filter
 
     corpus, _ = resolve_scope(db, scope, user)
     info = _scope_info(db, scope, corpus)
     snapshot = {**info, "index_version": corpus.index_version}
     if scope.subcorpus_id:
         snapshot["subcorpus_filter"] = db.get(Subcorpus, scope.subcorpus_id).filter
+    docs_map = _scope_docs(db, corpus, scope)
     return {
         "corpus_id": corpus.id,
-        "docs": list(_scope_docs(db, corpus, scope)),
+        "scope_obj": scope,
+        "docs": list(docs_map),
+        "doc_meta": {str(d): v[2] for d, v in docs_map.items()},
+        "field_types": field_types(db, corpus.id),
+        "base_filter": scope_filter(db, scope),
         "info": info,
         "snapshot": snapshot,
         "language": nlp.lang_code(corpus.language),
@@ -229,6 +249,17 @@ def _word_list(side) -> antconc.WordList:
     return wl
 
 
+def _word_sequence(side) -> antconc.WordSequence:
+    try:
+        seq = antconc.word_sequence(
+            index_dir(side["corpus_id"]), corpus_key(side["corpus_id"]), side["docs"]
+        )
+    except antconc.NotBuilt:
+        raise JobFailed("ANTCONC_INDEX_PENDING", PENDING) from None
+    side["snapshot"]["antconc_version"] = seq.version
+    return seq
+
+
 def _changed(recorded, actual) -> bool:
     """Recompute: a side counts as changed when nothing was recorded or a recorded version differs."""
     if not recorded:
@@ -253,38 +284,127 @@ def recompute_note(recompute, target, reference) -> str | None:
     return None
 
 
+def _check_side_version(db, side: dict | None) -> None:
+    from services.worker.tasks import _scope_docs
+
+    if side is None or "corpus_id" not in side:
+        return
+    cur = antconc.current(index_dir(side["corpus_id"]), corpus_key(side["corpus_id"]))
+    if cur is None or cur.get("version") != side["snapshot"].get("antconc_version"):
+        raise antconc.IndexChanged(str(side["corpus_id"]))
+    corpus = db.get(Corpus, side["corpus_id"])
+    if corpus is None:
+        raise JobFailed("CORPUS_DELETED", "语料库已删除")
+    if corpus.index_version != side["snapshot"].get("index_version"):
+        raise antconc.IndexChanged(str(side["corpus_id"]))
+    if list(_scope_docs(db, corpus, side["scope_obj"])) != side["docs"]:
+        raise antconc.IndexChanged(str(side["corpus_id"]))
+
+
 def run_antconc_stats(run):
+    from engine import stats as engine_stats
+    from services.api.stats import unlink_antconc_rows, write_antconc_rows
+
+    with engine_stats.cancellable(run.cancel):
+        _run_antconc_stats(run, unlink_antconc_rows, write_antconc_rows)
+
+
+def _run_antconc_stats(run, unlink_antconc_rows, write_antconc_rows):
     p = run.params
     method = p["method"]
-    with session() as db:
-        user = db.get(User, run.owner_id)
-        key = "scope" if method == "frequency" else "target"
-        target = _side(db, user, Scope.model_validate(p[key]))
-        reference = None
-        if method == "keywords":
-            ref = p["reference"]
-            if ref.get("wordlist"):
-                reference = _wordlist_side(db, ref["wordlist"])
-            else:
-                reference = _side(db, user, Scope.model_validate(ref))
-    run.progress(0, None, "计算")
+    key = "target" if method == "keywords" else "scope"
+    target_scope = Scope.model_validate(p[key])
+    ref_input = p.get("reference") if method == "keywords" else None
+    ref_scope = (
+        Scope.model_validate(ref_input)
+        if ref_input and not ref_input.get("wordlist")
+        else None
+    )
     stop = (p.get("stoplist") or {}).get("words")
-    target_wl = _word_list(target)
+    target = reference = table = None
     try:
-        if method == "frequency":
-            table = antconc.frequency(target_wl, p["min_freq"], p["min_range"], stop)
-        else:
-            table = antconc.keywords(
-                target_wl,
-                _word_list(reference),
-                likelihood=p["likelihood"],
-                threshold=p["threshold"],
-                effect=p["effect"],
-                show_negative=p["show_negative"],
-                min_freq=p["min_freq"],
-                min_range=p["min_range"],
-                stopwords=stop,
-            )
+        for attempt in range(2):
+            try:
+                with session() as db:
+                    user = db.get(User, run.owner_id)
+                    target = _side(db, user, target_scope)
+                    reference = None
+                    if method == "keywords":
+                        assert ref_input is not None
+                        if ref_input.get("wordlist"):
+                            reference = _wordlist_side(db, ref_input["wordlist"])
+                        else:
+                            assert ref_scope is not None
+                            reference = _side(db, user, ref_scope)
+                if attempt == 0:
+                    run.progress(0, None, "计算")
+                if method == "frequency":
+                    table = antconc.frequency(
+                        _word_list(target), p["min_freq"], p["min_range"], stop
+                    )
+                elif method == "keywords":
+                    table = antconc.keywords(
+                        _word_list(target),
+                        _word_list(reference),
+                        likelihood=p["likelihood"],
+                        threshold=p["threshold"],
+                        effect=p["effect"],
+                        show_negative=p["show_negative"],
+                        min_freq=p["min_freq"],
+                        min_range=p["min_range"],
+                        stopwords=stop,
+                    )
+                elif method == "ngrams":
+                    seq = _word_sequence(target)
+                    table = antconc.ngrams(
+                        seq,
+                        n=p["n"],
+                        min_freq=p["min_freq"],
+                        min_range=p["min_range"],
+                        contains=p.get("contains"),
+                        stopwords=stop,
+                    )
+                elif method == "collocations":
+                    seq = _word_sequence(target)
+                    table = antconc.collocations(
+                        seq,
+                        node=p["node"],
+                        window_left=p["window_left"],
+                        window_right=p["window_right"],
+                        min_freq=p["min_freq"],
+                        min_range=p["min_range"],
+                        likelihood=p["likelihood"],
+                        threshold=p["threshold"],
+                        effect=p["effect"],
+                        stopwords=stop,
+                    )
+                elif method == "breakdown":
+                    by = p["by"]
+                    numeric = (
+                        by.startswith("meta:")
+                        and target["field_types"].get(by[5:]) == "number"
+                    )
+                    seq = _word_sequence(target)
+                    table = antconc.breakdown(
+                        seq,
+                        query_text=p["query"],
+                        by=by,
+                        min_freq=p["min_freq"],
+                        min_range=p.get("min_range", 1),
+                        doc_meta=target["doc_meta"],
+                        numeric=numeric,
+                    )
+                else:
+                    raise ValueError(f"未知统计方法：{method}")
+                with session() as db:
+                    _check_side_version(db, target)
+                    _check_side_version(db, reference)
+                break
+            except antconc.IndexChanged:
+                if attempt == 1:
+                    raise JobFailed(
+                        "ANTCONC_INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE
+                    ) from None
     except antconc.EmptyWords as e:
         side = target if e.side == "target" else reference
         raise JobFailed(
@@ -293,6 +413,7 @@ def run_antconc_stats(run):
         ) from None
     except ValueError as e:
         raise JobFailed("STATS_INVALID", str(e)) from e
+    assert table is not None
     notes = []
     note = recompute_note(p.get("recompute"), target, reference)
     if note:
@@ -303,7 +424,15 @@ def run_antconc_stats(run):
     if notes:
         table.totals["notes"] = notes
     for row in table.rows:
-        row["search_scope"] = target["search_scope"]
+        if "bin_value" in row:
+            field = p["by"][5:]
+            filt = {**target["base_filter"], field: row.pop("bin_value")}
+            row["search_scope"] = {
+                "corpus_id": str(target["corpus_id"]),
+                "filter": filt,
+            }
+        else:
+            row["search_scope"] = target["search_scope"]
     params = {k: v for k, v in p.items() if k not in ("method", "recompute")}
     params["profile"] = "antconc"
     if reference is not None:
@@ -315,10 +444,7 @@ def run_antconc_stats(run):
         params["recomputed_from"] = p["recompute"]["from"]
     stat_id = uuid.uuid4()
     path = stats_path(stat_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"rows": table.rows}, ensure_ascii=False), encoding="utf-8"
-    )
+    write_antconc_rows(path, table.rows)
     try:
         with transaction() as db:
             run.lock(db)
@@ -339,7 +465,7 @@ def run_antconc_stats(run):
             )
             run.succeed(db, {"stat_id": str(stat_id)})
     except BaseException:
-        path.unlink(missing_ok=True)
+        unlink_antconc_rows(path)
         raise
 
 
@@ -347,8 +473,24 @@ def run_antconc_stats(run):
 
 
 def number_text(v) -> str:
-    """CSV / Word text of a decimal: 3 places, zero-padded, ASCII minus."""
-    return f"{v:.3f}"
+    """CSV / Word text of a decimal: 3 places, zero-padded, ASCII minus; values rounding to zero take no sign."""
+    s = f"{v:.3f}"
+    return "0.000" if s == "-0.000" else s
+
+
+def _likelihood_parts(p: dict, totals: dict) -> list[str]:
+    parts = [LIKELIHOOD_NAMES.get(p.get("likelihood"), p.get("likelihood"))]
+    threshold = p.get("threshold") or ""
+    name = THRESHOLD_NAMES.get(threshold.removesuffix("_bonf"), threshold)
+    if threshold.endswith("_bonf"):
+        name += "（Bonferroni）"
+    critical = totals.get("critical")
+    extra = f"，m = {totals.get('m', 0):,}"
+    if critical is not None:
+        extra += f"，临界值 {critical:.3f}"
+    parts.append(f"门槛 {name}{extra}")
+    parts.append(f"效应量 {EFFECT_NAMES.get(p.get('effect'), p.get('effect'))}")
+    return parts
 
 
 def _head(stat, totals) -> list[str]:
@@ -356,22 +498,27 @@ def _head(stat, totals) -> list[str]:
     method = stat.method
     parts = ["AntConc 口径"]
     if method == "keywords":
-        parts.append(LIKELIHOOD_NAMES.get(p.get("likelihood"), p.get("likelihood")))
-        threshold = p.get("threshold") or ""
-        name = THRESHOLD_NAMES.get(threshold.removesuffix("_bonf"), threshold)
-        if threshold.endswith("_bonf"):
-            name += "（Bonferroni）"
-        critical = totals.get("critical")
-        extra = f"，m = {totals.get('m', 0):,}"
-        if critical is not None:
-            extra += f"，临界值 {critical:.3f}"
-        parts.append(f"门槛 {name}{extra}")
-        parts.append(f"效应量 {EFFECT_NAMES.get(p.get('effect'), p.get('effect'))}")
+        parts += _likelihood_parts(p, totals)
         if p.get("show_negative"):
             parts.append("负关键词")
+    elif method == "ngrams":
+        parts.append(f"n = {p.get('n', 2)}")
+        if p.get("contains"):
+            parts.append(f"包含词 {p['contains']}")
+    elif method == "collocations":
+        parts.append(f"节点 {p.get('node', '')}")
+        parts.append(
+            f"窗口 左 {p.get('window_left', 5)} / 右 {p.get('window_right', 5)}"
+        )
+        parts += _likelihood_parts(p, totals)
+    elif method == "breakdown":
+        by = p.get("by", "word")
+        parts.append(f"查询式 {p.get('query', '')}")
+        parts.append(f"按 {BY_NAMES.get(by) or by.removeprefix('meta:')}")
     parts.append(f"最低频次 {p.get('min_freq', 1)}")
-    parts.append(f"最低文档数 {p.get('min_range', 1)}")
-    label = "频次" if method == "frequency" else "关键词"
+    if method != "breakdown" or p.get("min_range", 1) > 1:
+        parts.append(f"最低文档数 {p.get('min_range', 1)}")
+    label = METHOD_LABELS.get(method, method)
     head = [f"统计：{label}（{'；'.join(parts)}）"]
     name = (stat.scope or {}).get("name", "")
     if method == "frequency":
@@ -381,7 +528,7 @@ def _head(stat, totals) -> list[str]:
             f"范围：{name}，{totals.get('docs', 0):,} 篇，{totals.get('tokens', 0):,} 词次，"
             f"{totals.get('types', 0):,} 词种，TTR {ttr_text}（AntConc 口径：只计字母组成的词）"
         )
-    else:
+    elif method == "keywords":
         reference = p.get("reference") or {}
         head.append(
             f"目标：{name}，{totals.get('target_docs', 0):,} 篇，{totals.get('target_tokens', 0):,} 词次"
@@ -393,6 +540,25 @@ def _head(stat, totals) -> list[str]:
         if reference.get("wordlist"):
             ref_line += "（沿用 AntConc 内置 BE06 的计数，含标点）"
         head.append(ref_line)
+    elif method == "ngrams":
+        head.append(
+            f"范围：{name}，{totals.get('docs', 0):,} 篇，{totals.get('tokens', 0):,} 词次，"
+            f"{p.get('n', 2)}-gram {totals.get('ngram_tokens', 0):,} 个，{totals.get('types', 0):,} 种"
+        )
+    elif method == "collocations":
+        head.append(
+            f"范围：{name}，{totals.get('tokens', 0):,} 词次，"
+            f"节点命中 {totals.get('node_hits', 0):,} 次（列联表放大倍数 S = {totals.get('scale', 0)}）"
+        )
+    elif method == "breakdown":
+        head.append(
+            f"范围：{name}，{totals.get('docs', 0):,} 篇，{totals.get('tokens', 0):,} 词次，"
+            f"命中 {totals.get('hits', 0):,} 次，计入 {totals.get('counted', 0):,} 次"
+        )
+    if totals.get("excluded"):
+        head.append(
+            f"{totals['excluded']:,} 行因列联表负数格或分母为 0 无法计算，未列出"
+        )
     stoplist = p.get("stoplist")
     if stoplist:
         head.append(
@@ -417,14 +583,16 @@ def _head(stat, totals) -> list[str]:
     return head
 
 
-def _write_csv(path, header, rows, notice):
+def _write_csv(path, header, rows, notice) -> int:
     from services.worker.tasks import excel_safe
 
+    count = 0
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerows([[excel_safe(line)] for line in notice] + [[]])
         writer.writerow([excel_safe(h) for h in header])
         for row in rows:
+            count += 1
             writer.writerow(
                 [
                     number_text(v)
@@ -433,9 +601,10 @@ def _write_csv(path, header, rows, notice):
                     for v in row
                 ]
             )
+    return count
 
 
-def _write_xlsx(path, header, rows, sheet, notice):
+def _write_xlsx(path, header, rows, sheet, notice) -> int:
     """Unrounded numbers with the cell format 0.000; titles in 宋体, no fills."""
     from services.worker.tasks import excel_safe
 
@@ -451,7 +620,9 @@ def _write_xlsx(path, header, rows, sheet, notice):
         cell.font = title_font
         cells.append(cell)
     ws.append(cells)
+    count = 0
     for row in rows:
+        count += 1
         out = []
         for v in row:
             if isinstance(v, float):
@@ -462,11 +633,13 @@ def _write_xlsx(path, header, rows, sheet, notice):
                 out.append(excel_safe(v) if isinstance(v, str) else v)
         ws.append(out)
     wb.save(path)
+    return count
 
 
 def export_stats(run):
     """Visible rows of an AntConc result with the rank column; notice lines name the profile, stop list and
     hidden rows, and a cut at the row limit."""
+    from services.api.stats import iter_antconc_visible_rows
     from services.worker.tasks import _write_docx, source_notice
 
     with session() as db:
@@ -481,29 +654,29 @@ def export_stats(run):
         )
         columns, path, method = stat.columns, Path(stat.rows_path), stat.method
     run.check()
-    data = json.loads(path.read_text(encoding="utf-8"))["rows"]
     header = [c["label"] for c in columns]
-    rows = [
-        [r["values"].get(c["key"]) for c in columns]
-        for r in data
-        if not r.get("hidden")
-    ]
-    label = "频次" if method == "frequency" else "关键词"
+    keys = [c["key"] for c in columns]
+    row_iter = (
+        [r["values"].get(k) for k in keys] for r in iter_antconc_visible_rows(path)
+    )
+    label = METHOD_LABELS.get(method, method)
     name = f"统计-{label}"
     fmt = run.params["format"]
     out = export_path(run.id, fmt)
     out.parent.mkdir(parents=True, exist_ok=True)
     lines = [*head, *notice]
     if fmt == "csv":
-        _write_csv(out, header, rows, lines)
+        exported = _write_csv(out, header, row_iter, lines)
     elif fmt == "xlsx":
-        _write_xlsx(out, header, rows, name, lines)
+        exported = _write_xlsx(out, header, row_iter, name, lines)
     else:
         text_rows = [
-            [number_text(v) if isinstance(v, float) else v for v in row] for row in rows
+            [number_text(v) if isinstance(v, float) else v for v in row]
+            for row in row_iter
         ]
+        exported = len(text_rows)
         _write_docx(out, name, header, text_rows, lines)
     filename = f"{name}-{datetime.now():%Y%m%d-%H%M}.{fmt}"
     with transaction() as db:
         run.lock(db)
-        run.succeed(db, {"rows": len(rows), "filename": filename})
+        run.succeed(db, {"rows": exported, "filename": filename})

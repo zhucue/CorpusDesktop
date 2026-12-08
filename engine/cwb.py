@@ -283,18 +283,22 @@ def build(
         raise
 
 
-def _write_registry(index_dir: Path, key: str, home: Path) -> None:
-    reg = index_dir / "registry"
-    reg.mkdir(exist_ok=True)
-    src = home / "reg" / key
+def _reg_text(src: Path, home: Path) -> str:
     if src.exists():
         text = src.read_text(encoding="utf-8")
         text = re.sub(r"(?m)^HOME .*$", lambda _: f'HOME "{home / "data"}"', text)
         text = re.sub(
             r"(?m)^INFO .*$", lambda _: f'INFO "{home / "data" / ".info"}"', text
         )
-    else:  # empty corpus: no CWB data, search returns nothing
-        text = f'# empty\nHOME "{home / "data"}"\n'
+        return text
+    # empty corpus: no CWB data, search returns nothing
+    return f'# empty\nHOME "{home / "data"}"\n'
+
+
+def _write_registry(index_dir: Path, key: str, home: Path) -> None:
+    reg = index_dir / "registry"
+    reg.mkdir(exist_ok=True)
+    text = _reg_text(home / "reg" / key, home)
     tmp = reg / f".{key}.tmp"
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, reg / key)
@@ -398,6 +402,8 @@ def _cqp_lines(
     commands: list[str],
     timeout: float,
     cancel: threading.Event | None = None,
+    *,
+    reg_dir: Path | None = None,
 ):
     """Run CQP and yield its output as it arrives: a list of tab-separated fields per line, None at each
     `.EOL.` marker. subprocess.TimeoutExpired after `timeout` seconds and Cancelled once `cancel` is set (a
@@ -410,7 +416,7 @@ def _cqp_lines(
         )
         + "\n"
     )
-    args = ["cqp", "-c", "-r", str(Path(index_dir) / "registry")]
+    args = ["cqp", "-c", "-r", str(reg_dir or (Path(index_dir) / "registry"))]
     with tempfile.TemporaryFile() as err_f:
         p = subprocess.Popen(
             args,

@@ -5,11 +5,14 @@ the result is read back page by page and compared with the AntConc carriers by t
 tests/engine/test_antconc_acceptance.py. Runs only with ANTCONC_ACCEPTANCE=1; then missing CWB or local data
 fails."""
 
+import csv
+import io
 import os
 import shutil
 from types import SimpleNamespace
 
 import pytest
+from openpyxl import load_workbook
 
 from engine import parsers
 from tests.api.conftest import drain
@@ -49,9 +52,10 @@ def _item(item_id):
     return it
 
 
-def _corpus(client, project, key):
+def _corpus(client, project, key, language="en"):
     c = client.post(
-        f"/api/projects/{project['id']}/corpora", json={"name": key, "language": "en"}
+        f"/api/projects/{project['id']}/corpora",
+        json={"name": key, "language": language},
     ).json()
     assert parsers.parse is REAL_PARSE
     files = loader.corpus_files(key)
@@ -112,7 +116,18 @@ def _result(client, method, body):
             break
         page += 1
     assert len(rows) == view["totals"]["rows_total"]
-    return SimpleNamespace(rows=rows, totals=view["totals"])
+    return SimpleNamespace(id=stat_id, rows=rows, totals=view["totals"])
+
+
+def _download_export(client, stat_id, fmt: str) -> bytes:
+    r = client.post(f"/api/stats/{stat_id}/export", json={"format": fmt})
+    assert r.status_code == 200, r.text
+    drain()
+    job = client.get(f"/api/jobs/{r.json()['id']}").json()
+    assert job["state"] == "succeeded", job
+    dl = client.get(f"/api/jobs/{job['id']}/download")
+    assert dl.status_code == 200
+    return dl.content
 
 
 def test_word_list_through_the_api(owner, project):
@@ -150,3 +165,228 @@ def test_keywords_against_be06_through_the_api(owner, project, make_user):
     assert table.totals["hidden"] > 0  # the stop list hides rows
     for entry in it["expected"]:
         acc.check_keyword(it, table, entry)
+
+
+def test_ngrams_through_the_api(owner, project):
+    """eeb.t3.ngram3_en (n=3), eeb.ngram2_en (n=2), and lcq.03_en_trigram (n=3: screen prefix + filtered DB table)."""
+    target = _corpus(owner, project, "eeb_en")
+    for item_id, n in (("eeb.t3.ngram3_en", 3), ("eeb.ngram2_en", 2)):
+        it = _item(item_id)
+        table = _result(owner, "ngrams", {"scope": target, "profile": "antconc", "n": n})
+        for entry in it["expected"]:
+            acc.check_ngram(it, table, entry)
+
+    lcq = _corpus(owner, project, "lcq_en")
+    it_lcq = _item("lcq.03_en_trigram")
+    tbl_lcq = _result(owner, "ngrams", {"scope": lcq, "profile": "antconc", "n": 3})
+    for entry in it_lcq["expected"]:
+        acc.check_ngram(it_lcq, tbl_lcq, entry)
+
+
+def test_breakdown_through_the_api(owner, project):
+    """English Breakdown items through /api/stats/breakdown: eeb.t4.waste4, eeb.t5.right_neighbours, eeb.t8.st_e,
+    lcq.04_en_waste, lcq.05a/b/c, lcq.08_en_st_e."""
+    eeb = _corpus(owner, project, "eeb_en")
+
+    # eeb.t4.waste4: * * * waste, by=word
+    it4 = _item("eeb.t4.waste4")
+    t4 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "* * * waste", "by": "word"})
+    acc.check_breakdown(it4, t4, it4["expected"][0], "python", None)
+
+    # eeb.t5.right_neighbours: DB table for electronic + answer sheet for electric / electrical / electronic
+    it5 = _item("eeb.t5.right_neighbours")
+    t5 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "electronic", "by": "right1"})
+    acc.check_breakdown(it5, t5, it5["expected"][1], "python", None)
+    sheet5 = loader.read_expected(it5["expected"][0])
+    for target_w, right_noun, cnt in sheet5.rows:
+        sub = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": target_w, "by": "right1"})
+        assert acc.by_key(sub.rows)[right_noun.lower()]["values"]["freq"] == int(acc.number(cnt))
+
+    # eeb.t8.st_e: st*e, by=word (8 forms matching eeb_en word list counts)
+    it8 = _item("eeb.t8.st_e")
+    t8 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "st*e", "by": "word"})
+    acc.check_breakdown(it8, t8, it8["expected"][0], "python", None)
+
+    # lcq_en items: 04, 05a, 05b, 05c, 08
+    lcq = _corpus(owner, project, "lcq_en")
+    for item_id in (
+        "lcq.04_en_waste",
+        "lcq.05a_en_electric",
+        "lcq.05b_en_electrical",
+        "lcq.05c_en_electronic",
+        "lcq.08_en_st_e",
+    ):
+        it = _item(item_id)
+        q, by, _ = acc._breakdown_spec(it)
+        tbl = _result(owner, "breakdown", {"scope": lcq, "profile": "antconc", "query": q, "by": by})
+        for entry in it["expected"]:
+            acc.check_breakdown(it, tbl, entry, "python", None)
+
+
+def test_collocations_effects_dispatch_through_the_api(owner, project):
+    """§9.2 luxun442.coll_ta_all_measures API dispatch: same node ("他"), 5L/5R window and "all" threshold run
+    separately through /api/stats/collocations with effect = T, Dice, LogDice (plus MI + UI first page).
+    Note: `real` uses whitespace tokenisation on Chinese text as a stand-in for §三 segmentation='whitespace'
+    until the whitespace-preserving upload slice lands."""
+    it = _item("luxun442.coll_ta_all_measures")
+    target = _corpus(owner, project, it["corpus"]["target"], language="zh")
+    entry = it["expected"][0]
+    expected = loader.read_expected(entry)
+    h = expected.headers
+    k_idx = h.index("type")
+    expected_keys = {r[k_idx].lower() for r in expected.rows}
+    assert len(expected_keys) == 6213
+
+    base = {
+        "scope": target,
+        "profile": "antconc",
+        "node": "他",
+        "window_left": 5,
+        "window_right": 5,
+        "min_freq": 1,
+        "min_range": 1,
+        "likelihood": "ll4",
+        "threshold": "all",
+    }
+
+    mi_table = _result(owner, "collocations", {**base, "effect": "mi"})
+    assert len(mi_table.rows) == 6213 and set(acc.by_key(mi_table.rows)) == expected_keys
+    mi_mine = acc.by_key(mi_table.rows)
+    for r in expected.rows:
+        acc.check_row(mi_mine[r[k_idx].lower()]["values"], r, h, acc.COLLOCATE_FIELDS, r[k_idx])
+    acc.check_collocate_page(mi_table, entry["ui_first_page"])
+
+    for effect_param, col_name in (("t", "T-Score"), ("dice", "Dice"), ("logdice", "LogDice")):
+        tbl = _result(owner, "collocations", {**base, "effect": effect_param})
+        assert len(tbl.rows) == 6213
+        mine = acc.by_key(tbl.rows)
+        assert set(mine) == expected_keys
+        cidx = h.index(col_name)
+        for r in expected.rows:
+            acc.check_decimal(
+                mine[r[k_idx].lower()]["values"]["effect"],
+                r[cidx],
+                (r[k_idx], effect_param),
+            )
+
+
+def _parse_csv_table(raw: bytes, header_first: str = "名次") -> tuple[list[str], dict[str, list[str]]]:
+    text = raw.decode("utf-8-sig")
+    lines = list(csv.reader(io.StringIO(text)))
+    hidx = next(i for i, row in enumerate(lines) if row and row[0] == header_first)
+    header = lines[hidx]
+    by_k = {row[1].lower(): row for row in lines[hidx + 1 :] if len(row) == len(header)}
+    return header, by_k
+
+
+def _parse_xlsx_table(raw: bytes, header_first: str = "名次") -> tuple[list[str], dict[str, list[tuple[object, str]]]]:
+    wb = load_workbook(io.BytesIO(raw), read_only=True)
+    try:
+        ws = wb.active
+        header: list[str] | None = None
+        by_k: dict[str, list[tuple[object, str]]] = {}
+        for row in ws.iter_rows():
+            if not row:
+                continue
+            for c in row:
+                assert c.fill.fill_type is None
+            if header is None:
+                if row[0].value == header_first:
+                    assert all(c.font.name == "宋体" and c.font.bold for c in row)
+                    header = [c.value for c in row]
+            elif row[1].value is not None:
+                by_k[str(row[1].value).lower()] = [(c.value, c.number_format) for c in row]
+        assert header is not None
+        return header, by_k
+    finally:
+        wb.close()
+
+
+def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
+    """Review #10 / #38: download real CSV and XLSX files from /api/stats/{id}/export and compare decimal columns
+    row-by-row by row key directly against AntConc's exported strings/floats (no test-side formatting helper),
+    covering both an N-Gram benchmark item (luxun.ngram3_trans, 2,000 rows) and Collocate benchmark items
+    (luxun.coll_duiyu_trans all 10 rows + luxun442.coll_ta_all_measures UI 100 rows & 6,213 rows)."""
+    trans = _corpus(owner, project, "luxun_trans", language="zh")
+
+    # 1. N-Gram export check: luxun.ngram3_trans (2,000-row AntConc .txt export with NormFreq & NormRange strings)
+    it_ng = _item("luxun.ngram3_trans")
+    exp_ng = loader.read_expected(it_ng["expected"][0])
+    h_ng = exp_ng.headers
+    ng_k, ng_rk, ng_f, ng_r, ng_nf, ng_nr = (
+        h_ng.index("Type"),
+        h_ng.index("Rank"),
+        h_ng.index("Freq"),
+        h_ng.index("Range"),
+        h_ng.index("NormFreq"),
+        h_ng.index("NormRange"),
+    )
+    stat_ng = _result(owner, "ngrams", {"scope": trans, "profile": "antconc", "n": 3})
+    csv_h, csv_ng = _parse_csv_table(_download_export(owner, stat_ng.id, "csv"))
+    xlsx_h, xlsx_ng = _parse_xlsx_table(_download_export(owner, stat_ng.id, "xlsx"))
+    assert csv_h == ["名次", "n-gram", "频次", "文档数", "每百万", "NormRange"]
+    assert xlsx_h == csv_h
+    assert len(csv_ng) == len(xlsx_ng) == stat_ng.totals["rows_visible"] == 156070
+    for r in exp_ng.rows:
+        key = r[ng_k].lower()
+        crow = csv_ng[key]
+        # Direct string equality against AntConc's own exported 3-decimal text (no test formatting helper)
+        assert crow[0] == r[ng_rk]
+        assert crow[2] == r[ng_f] and crow[3] == r[ng_r]
+        assert crow[4] == r[ng_nf], (key, crow[4], r[ng_nf])
+        assert crow[5] == r[ng_nr], (key, crow[5], r[ng_nr])
+        xrow = xlsx_ng[key]
+        for col_i, ant_text in ((4, r[ng_nf]), (5, r[ng_nr])):
+            val, num_fmt = xrow[col_i]
+            assert isinstance(val, float)
+            assert num_fmt == "0.000"
+            assert abs(val - float(ant_text)) <= acc.TOL, (
+                key,
+                val,
+                ant_text,
+            )
+
+    # 2. Collocate export check: luxun.coll_duiyu_trans (10-row AntConc .txt export) + coll_ta_all_measures
+    it_co = _item("luxun.coll_duiyu_trans")
+    exp_co = loader.read_expected(it_co["expected"][0])
+    h_co = exp_co.headers
+    co_k, co_rk, co_fs, co_lr, co_l, co_r, co_rg, co_ll, co_ef = (
+        h_co.index("Collocate"),
+        h_co.index("Rank"),
+        h_co.index("Freq(Scaled)"),
+        h_co.index("FreqLR"),
+        h_co.index("FreqL"),
+        h_co.index("FreqR"),
+        h_co.index("Range"),
+        h_co.index("Likelihood"),
+        h_co.index("Effect"),
+    )
+    stat_co = _result(owner, "collocations", {"scope": trans, "profile": "antconc", "node": "对于"})
+    csv_ch, csv_co = _parse_csv_table(_download_export(owner, stat_co.id, "csv"))
+    xlsx_ch, xlsx_co = _parse_xlsx_table(_download_export(owner, stat_co.id, "xlsx"))
+    assert len(csv_co) == len(xlsx_co) == len(exp_co.rows) == 10
+    assert csv_ch == xlsx_ch
+    for r in exp_co.rows:
+        key = r[co_k].lower()
+        crow = csv_co[key]
+        assert (crow[0], crow[2], crow[3], crow[4], crow[5], crow[6]) == (
+            r[co_rk],
+            r[co_lr],
+            r[co_l],
+            r[co_r],
+            r[co_rg],
+            r[co_fs],
+        )
+        # Direct string equality against AntConc's own exported Likelihood and Effect strings
+        assert crow[7] == r[co_ll], (key, crow[7], r[co_ll])
+        assert crow[8] == r[co_ef], (key, crow[8], r[co_ef])
+        xrow = xlsx_co[key]
+        for col_i, ant_text in ((7, r[co_ll]), (8, r[co_ef])):
+            val, num_fmt = xrow[col_i]
+            assert isinstance(val, float)
+            assert num_fmt == "0.000"
+            assert abs(val - float(ant_text)) <= acc.TOL, (
+                key,
+                val,
+                ant_text,
+            )

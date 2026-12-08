@@ -1,7 +1,11 @@
 """Statistics (contracts/p2.md §三): requests are checked here and computed by the worker as `stats` jobs."""
 
 import json
+import os
 import re
+import struct
+import sys
+from array import array
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID
@@ -13,6 +17,7 @@ from sqlalchemy import select
 from engine import query
 from engine import stats as engine_stats
 from engine.metrics import lang_code
+from engine.query import antconc as antconc_query
 from services.api import effective, reference_wordlists, stoplists
 from services.api.access import (
     WRITE,
@@ -92,11 +97,28 @@ ANTCONC_REFUSED = {
     "parts": ("document", "离散度只在平台口径提供"),
     "items": (None, "AntConc 口径不提供指定词对比"),
     "measure": (None, "AntConc 口径用似然值与效应量，不用平台的关键词指标"),
+    "measures": (None, "AntConc 口径用似然值与效应量，不用平台的搭配指标"),
     "direction": (None, "AntConc 口径用“显示负关键词”切换正负关键词"),
 }
 
 
-class ProfileInput(BaseModel):
+class PlatformOnlyInput(BaseModel):
+    """Methods that have no AntConc profile: refuse profile='antconc' explicitly instead of ignoring it."""
+
+    profile: Profile | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_profile(cls, data):
+        if isinstance(data, dict) and data.get("profile") == "antconc":
+            raise _unsupported("该方法没有 AntConc 口径")
+        return data
+
+
+CollocationEffect = Literal["mi", "t", "dice", "logdice"]
+
+
+class ProfileOnlyInput(BaseModel):
     """contracts/p13.md §2.4: a request without profile runs as platform. The profile is resolved on the raw
     request, before any field is validated (resolve_profile); then that profile's fields, defaults and checks
     apply."""
@@ -104,7 +126,6 @@ class ProfileInput(BaseModel):
     ANTCONC_FIELDS: ClassVar[frozenset] = frozenset()
 
     profile: Profile | None = None
-    stoplist_id: UUID | None = None  # both profiles (contracts/p13.md §五)
 
     @classmethod
     def resolve_profile(cls, data):
@@ -119,6 +140,12 @@ class ProfileInput(BaseModel):
             if key in cls.ANTCONC_FIELDS:
                 out[key] = value
                 continue
+            if (
+                key == "pos_pattern"
+                and isinstance(value, list)
+                and all(x in (None, "") for x in value)
+            ):
+                continue
             neutral, message = ANTCONC_REFUSED.get(
                 key, (None, f"AntConc 口径不支持参数 {key}")
             )
@@ -127,20 +154,8 @@ class ProfileInput(BaseModel):
         return out
 
 
-class LaterProfileInput(BaseModel):
-    """Methods whose AntConc profile comes in a later slice: only the platform profile is accepted."""
-
-    profile: Profile | None = None
-
-    @model_validator(mode="after")
-    def platform_only(self):
-        if self.profile == "antconc":
-            raise ApiError(
-                422,
-                "PROFILE_UNSUPPORTED",
-                "该统计的 AntConc 口径尚未开放，请用平台口径",
-            )
-        return self
+class ProfileInput(ProfileOnlyInput):
+    stoplist_id: UUID | None = None  # both profiles (contracts/p13.md §五)
 
 
 class WordlistRef(BaseModel):
@@ -176,7 +191,19 @@ class FrequencyInput(StatsInput, PunctInput, CaseInput, ProfileInput):
     dispersion: bool = True
 
 
-class NgramsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
+class NgramsInput(StatsInput, PunctInput, CaseInput, ProfileInput):
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset(
+        (
+            *("profile", "stoplist_id", "project_id", "scope"),
+            *("n", "contains", "min_freq", "min_range"),
+        )
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def profile_first(cls, data):
+        return cls.resolve_profile(data)
+
     scope: Scope
     n: int = Field(default=2, ge=2, le=4)
     unit: Unit = "word"
@@ -184,7 +211,8 @@ class NgramsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
     contains: str | None = Field(
         default=None, max_length=200
     )  # word / lemma in some slot
-    min_freq: int = Field(default=2, ge=1)
+    min_freq: int | None = Field(default=None, ge=1)  # platform 2, AntConc 1
+    min_range: int | None = Field(default=None, ge=1)  # AntConc profile only
 
     @model_validator(mode="after")
     def pattern_length(self):
@@ -193,16 +221,46 @@ class NgramsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
         return self
 
 
-class CollocationsInput(StatsInput, PunctInput, CaseInput, LaterProfileInput):
+class CollocationsInput(StatsInput, PunctInput, CaseInput, ProfileInput):
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset(
+        (
+            *("profile", "stoplist_id", "project_id", "scope", "node"),
+            *("window_left", "window_right", "min_freq", "min_range"),
+            *("likelihood", "threshold", "effect"),
+        )
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def profile_first(cls, data):
+        return cls.resolve_profile(data)
+
     scope: Scope
     node: str = Field(min_length=1, max_length=1000)
+    # platform profile: symmetric window, measures
     window: int = Field(default=5, ge=1, le=20)
     unit: Unit = "word"
     pos: str | None = Field(default=None, max_length=20)
     measures: list[Measure] = Field(
         default=["mi", "logdice", "t", "ll"], min_length=1, max_length=7
     )
-    min_freq: int = Field(default=3, ge=1)
+    min_freq: int | None = Field(default=None, ge=1)  # platform 3, AntConc 1
+    # AntConc profile (contracts/p13.md §4.5)
+    window_left: int | None = Field(default=None, ge=0, le=10)
+    window_right: int | None = Field(default=None, ge=0, le=10)
+    min_range: int | None = Field(default=None, ge=1)
+    likelihood: Literal["ll4", "ll2"] | None = None
+    threshold: Threshold | None = None
+    effect: CollocationEffect | None = None
+
+    @model_validator(mode="after")
+    def check_windows(self):
+        if self.profile == "antconc":
+            wl = 5 if self.window_left is None else self.window_left
+            wr = 5 if self.window_right is None else self.window_right
+            if wl == 0 and wr == 0:
+                raise ValueError("左右窗口不能都为 0")
+        return self
 
 
 class KeywordsInput(StatsInput, PunctInput, CaseInput, ProfileInput):
@@ -247,7 +305,7 @@ class KeywordsInput(StatsInput, PunctInput, CaseInput, ProfileInput):
         return data
 
 
-class DistributionInput(StatsInput):
+class DistributionInput(StatsInput, PlatformOnlyInput):
     scope: Scope
     query: str | None = Field(default=None, max_length=1000)
     field: str = Field(min_length=1, max_length=200)
@@ -256,15 +314,25 @@ class DistributionInput(StatsInput):
     aligned: AlignedInput | None = None  # translation condition (contracts/p8.md §四)
 
 
-class BreakdownInput(StatsInput, CaseInput, LaterProfileInput):
+class BreakdownInput(StatsInput, CaseInput, ProfileOnlyInput):
+    ANTCONC_FIELDS: ClassVar[frozenset] = frozenset(
+        ("profile", "project_id", "scope", "query", "by", "min_freq", "min_range")
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def profile_first(cls, data):
+        return cls.resolve_profile(data)
+
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     by: str = Field(default="word", max_length=210, pattern=_BY.pattern)
     min_freq: int = Field(default=1, ge=1)
+    min_range: int | None = Field(default=None, ge=1)  # AntConc profile only
     layers: LayersInput | None = None
 
 
-class TranslationsInput(StatsInput, PunctInput, CaseInput):
+class TranslationsInput(StatsInput, PunctInput, CaseInput, PlatformOnlyInput):
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     unit: Unit = "word"
@@ -387,7 +455,22 @@ ANTCONC_ONLY = {
     "min_range": "平台口径没有最低文档数",
     "effect": "平台口径没有效应量选项，请选择关键词指标",
     "show_negative": "平台口径没有“显示负关键词”，请选择方向",
+    "window_left": "平台口径使用对称窗口 window",
+    "window_right": "平台口径使用对称窗口 window",
+    "likelihood": "搭配的似然公式选项只用于 AntConc 口径",
+    "threshold": "搭配的显著性门槛只用于 AntConc 口径",
 }
+
+
+def _antconc_query(text: str) -> antconc_query.AntConcQuery:
+    try:
+        return antconc_query.parse(text)
+    except antconc_query.AntConcQueryUnsupported as e:
+        raise ApiError(422, "ANTCONC_QUERY_UNSUPPORTED", e.message) from None
+    except query.QueryError as e:
+        raise ApiError(
+            422, "QUERY_INVALID", f"第 {e.position + 1} 个字符：{e.message}"
+        ) from None
 
 
 def _unsupported(message):
@@ -486,6 +569,49 @@ def keywords_params(body: KeywordsInput) -> dict:
     }
 
 
+def ngrams_params(body: NgramsInput) -> dict:
+    """Job parameters of AntConc n-grams (contracts/p13.md §4.4)."""
+    return {
+        "method": "ngrams",
+        "profile": "antconc",
+        "scope": body.scope.model_dump(mode="json"),
+        "n": body.n,
+        "contains": (body.contains or "").strip() or None,
+        "min_freq": body.min_freq or 1,
+        "min_range": body.min_range or 1,
+    }
+
+
+def collocations_params(body: CollocationsInput) -> dict:
+    """Job parameters of AntConc collocations (contracts/p13.md §4.5)."""
+    return {
+        "method": "collocations",
+        "profile": "antconc",
+        "scope": body.scope.model_dump(mode="json"),
+        "node": body.node,
+        "window_left": 5 if body.window_left is None else body.window_left,
+        "window_right": 5 if body.window_right is None else body.window_right,
+        "min_freq": body.min_freq or 1,
+        "min_range": body.min_range or 1,
+        "likelihood": body.likelihood or "ll4",
+        "threshold": body.threshold or "p05_bonf",
+        "effect": body.effect or "mi",
+    }
+
+
+def breakdown_params(body: BreakdownInput) -> dict:
+    """Job parameters of AntConc hit breakdown (contracts/p13.md §4.6)."""
+    return {
+        "method": "breakdown",
+        "profile": "antconc",
+        "scope": body.scope.model_dump(mode="json"),
+        "query": body.query,
+        "by": body.by,
+        "min_freq": body.min_freq,
+        "min_range": body.min_range or 1,
+    }
+
+
 def _queue_antconc(db, user, params, scope, project_id, stoplist_id, others=()):
     project_id = _project_for(db, user, scope, project_id, others, SAME_PROJECT)
     params["stoplist"] = (
@@ -531,16 +657,55 @@ def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/ngrams")
 def ngrams(body: NgramsInput, user: CurrentUser, db: Db):
+    if body.profile == "antconc":
+        _antconc_scope(db, user, body.scope)
+        return _queue_antconc(
+            db,
+            user,
+            ngrams_params(body),
+            body.scope,
+            body.project_id,
+            body.stoplist_id,
+        )
+    _check_platform(body, ("min_range",))
     _check_pos(_tagset(db, body.scope, user), *(body.pos_pattern or []))
-    return _submit(db, user, "ngrams", body, body.scope)
+    options = {"extra": {"min_freq": body.min_freq or 2}, "exclude": {"min_range"}}
+    return _submit(db, user, "ngrams", body, body.scope, **options)
 
 
 @router.post("/stats/collocations")
 def collocations(body: CollocationsInput, user: CurrentUser, db: Db):
+    if body.profile == "antconc":
+        corpus, _ = resolve_scope(db, body.scope, user)
+        _antconc_query(body.node)
+        check_antconc_index(db, corpus)
+        return _queue_antconc(
+            db,
+            user,
+            collocations_params(body),
+            body.scope,
+            body.project_id,
+            body.stoplist_id,
+        )
+    _check_platform(
+        body,
+        ("window_left", "window_right", "min_range", "likelihood", "threshold", "effect"),
+    )
     tagset = _tagset(db, body.scope, user)
     _plain_query(body.node, tagset)
     _check_pos(tagset, body.pos)
-    return _submit(db, user, "collocations", body, body.scope)
+    options = {
+        "extra": {"min_freq": body.min_freq or 3},
+        "exclude": {
+            "window_left",
+            "window_right",
+            "min_range",
+            "likelihood",
+            "threshold",
+            "effect",
+        },
+    }
+    return _submit(db, user, "collocations", body, body.scope, **options)
 
 
 def _scope_project(db, user, scope):
@@ -592,10 +757,27 @@ def keywords(body: KeywordsInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/breakdown")
 def breakdown(body: BreakdownInput, user: CurrentUser, db: Db):
+    if body.profile == "antconc":
+        corpus, _ = resolve_scope(db, body.scope, user)
+        if body.by in ("lemma", "pos"):
+            raise _unsupported("AntConc 口径只按词形、左一词、右一词或元数据分解")
+        if body.by.startswith("meta:"):
+            _check_field(db, corpus, body.by[5:])
+        _antconc_query(body.query)
+        check_antconc_index(db, corpus)
+        return _queue_antconc(
+            db,
+            user,
+            breakdown_params(body),
+            body.scope,
+            body.project_id,
+            None,
+        )
+    _check_platform(body, ("min_range",))
     corpus, body = _hit_query(db, user, body)
     if body.by.startswith("meta:"):
         _check_field(db, corpus, body.by[5:])
-    return _submit(db, user, "breakdown", body, body.scope)
+    return _submit(db, user, "breakdown", body, body.scope, exclude={"min_range"})
 
 
 @router.post("/stats/translations")
@@ -663,7 +845,7 @@ FieldName = Annotated[str, Field(min_length=1, max_length=200)]
 HitQuery = Annotated[str, Field(min_length=1, max_length=1000)]
 
 
-class TextMetricsInput(StatsInput):
+class TextMetricsInput(StatsInput, PlatformOnlyInput):
     scope: Scope
     metrics: list[TextMetric] | None = Field(default=None, min_length=1)
     group_by: FieldName | None = None
@@ -671,7 +853,7 @@ class TextMetricsInput(StatsInput):
     top: int = Field(default=2000, ge=1, le=100_000)  # documents shown
 
 
-class VocabProfileInput(StatsInput):
+class VocabProfileInput(StatsInput, PlatformOnlyInput):
     scope: Scope
     list_id: UUID
     by: FieldName = "corpus"  # corpus | document | <metadata field>
@@ -692,7 +874,7 @@ class CompareItem(BaseModel):
     query: HitQuery
 
 
-class CompareInput(StatsInput):
+class CompareInput(StatsInput, PlatformOnlyInput):
     items: list[CompareItem] = Field(min_length=2, max_length=10)
     by: FieldName | None = None
     test: Literal["none", "mann_whitney", "spearman"] = "none"
@@ -706,7 +888,7 @@ class CompareInput(StatsInput):
         return self
 
 
-class SketchInput(StatsInput):
+class SketchInput(StatsInput, PlatformOnlyInput):
     scope: Scope
     pos: str | None = Field(default=None, max_length=20)
     layers: LayersInput | None = None  # layers.dep: the dependency layer
@@ -882,6 +1064,153 @@ def _load(db, stat_id, user, write=False) -> StatResult:
     return stat
 
 
+_AC_IDX_MAGIC = b"ACIX"
+
+
+def _antconc_idx_path(path: Path) -> Path:
+    return path.with_suffix(".idx")
+
+
+def write_antconc_rows(path: Path, rows: list[dict]) -> None:
+    """Store AntConc rows as UTF-8 JSON Lines alongside a compact binary offset index (.idx) of all rows and
+    visible rows so paginated reads decode only the requested page."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_rows = path.with_name(f".{path.name}.tmp")
+    idx_path = _antconc_idx_path(path)
+    tmp_idx = path.with_name(f".{idx_path.name}.tmp")
+    all_off = array("Q")
+    vis_idx = array("I")
+    pos = 0
+    try:
+        with open(tmp_rows, "wb") as f:
+            for i, r in enumerate(rows):
+                all_off.append(pos)
+                if not r.get("hidden"):
+                    vis_idx.append(i)
+                raw = (json.dumps(r, ensure_ascii=False) + "\n").encode("utf-8")
+                f.write(raw)
+                pos += len(raw)
+            all_off.append(pos)
+        n_all, n_vis = len(rows), len(vis_idx)
+        if sys.byteorder != "little":
+            all_off.byteswap()
+            vis_idx.byteswap()
+        with open(tmp_idx, "wb") as f:
+            f.write(struct.pack("<4sII", _AC_IDX_MAGIC, n_all, n_vis))
+            all_off.tofile(f)
+            vis_idx.tofile(f)
+        os.replace(tmp_rows, path)
+        os.replace(tmp_idx, idx_path)
+    except BaseException:
+        tmp_rows.unlink(missing_ok=True)
+        tmp_idx.unlink(missing_ok=True)
+        raise
+
+
+def unlink_antconc_rows(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    _antconc_idx_path(path).unlink(missing_ok=True)
+
+
+def iter_antconc_visible_rows(path: Path):
+    """Stream visible row dicts from an AntConc result file (supports both JSONL+.idx and legacy Slice 1 JSON)."""
+    if _antconc_idx_path(path).is_file():
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                r = json.loads(line)
+                if not r.get("hidden"):
+                    yield r
+        return
+    for r in json.loads(path.read_text(encoding="utf-8"))["rows"]:
+        if not r.get("hidden"):
+            yield r
+
+
+def read_antconc_page(
+    path: Path, page: int, page_size: int, show_hidden: bool
+) -> tuple[list[dict], int]:
+    """Read one page of an AntConc result, decoding only that page's lines when `.idx` is present, and falling back
+    transparently to the legacy Slice 1 `{"rows": [...]}` JSON file when `.idx` does not exist."""
+    idx_path = _antconc_idx_path(path)
+    if not idx_path.is_file():
+        rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+        shown = rows if show_hidden else [r for r in rows if not r.get("hidden")]
+        start = (page - 1) * page_size
+        return shown[start : start + page_size], len(shown)
+
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    with open(idx_path, "rb") as fi:
+        head = fi.read(12)
+        if len(head) != 12:
+            raise ValueError("统计结果索引损坏")
+        magic, n_all, n_vis = struct.unpack("<4sII", head)
+        if magic != _AC_IDX_MAGIC:
+            raise ValueError("统计结果索引格式不匹配")
+        total = n_all if show_hidden else n_vis
+        start = (page - 1) * page_size
+        end = min(total, start + page_size)
+        if start >= end:
+            return [], total
+        count = end - start
+        if show_hidden:
+            fi.seek(12 + start * 8)
+            offs = array("Q")
+            offs.frombytes(fi.read((count + 1) * 8))
+            if sys.byteorder != "little":
+                offs.byteswap()
+            with open(path, "rb") as fr:
+                fr.seek(offs[0])
+                chunk = fr.read(offs[count] - offs[0])
+            base = offs[0]
+            return [
+                json.loads(chunk[offs[i] - base : offs[i + 1] - base])
+                for i in range(count)
+            ], total
+
+        fi.seek(12 + (n_all + 1) * 8 + start * 4)
+        vids = array("I")
+        vids.frombytes(fi.read(count * 4))
+        if sys.byteorder != "little":
+            vids.byteswap()
+        first_vid, last_vid = vids[0], vids[-1]
+        span = last_vid - first_vid + 1
+        if span <= 8192:
+            fi.seek(12 + first_vid * 8)
+            offs = array("Q")
+            offs.frombytes(fi.read((span + 1) * 8))
+            if sys.byteorder != "little":
+                offs.byteswap()
+            spans = [
+                (offs[v - first_vid], offs[v - first_vid + 1]) for v in vids
+            ]
+        else:
+            spans = []
+            for v in vids:
+                fi.seek(12 + v * 8)
+                pair = array("Q")
+                pair.frombytes(fi.read(16))
+                if sys.byteorder != "little":
+                    pair.byteswap()
+                spans.append((pair[0], pair[1]))
+
+    out: list[dict] = []
+    with open(path, "rb") as fr:
+        b_start, b_end = spans[0][0], spans[-1][1]
+        if b_end - b_start <= 4 * 1024 * 1024:
+            fr.seek(b_start)
+            chunk = fr.read(b_end - b_start)
+            out = [json.loads(chunk[a - b_start : b - b_start]) for a, b in spans]
+        else:
+            for a, b in spans:
+                fr.seek(a)
+                out.append(json.loads(fr.read(b - a)))
+    return out, total
+
+
 @router.get("/stats/{stat_id}")
 def get_stat(
     stat_id: UUID,
@@ -895,21 +1224,24 @@ def get_stat(
     show_hidden; totals and parameters are those of the whole result. Platform results: every stored row up to
     `top` (word sketch / sketch diff: `top` is per relation column, every stored row), page parameters unused."""
     stat = _load(db, stat_id, user)
-    try:
-        rows = json.loads(Path(stat.rows_path).read_text(encoding="utf-8"))["rows"]
-    except FileNotFoundError:
-        raise not_found("统计结果文件") from None
+    rpath = Path(stat.rows_path)
     if (stat.params or {}).get("profile") == "antconc":
-        shown = rows if show_hidden else [r for r in rows if not r.get("hidden")]
-        start = (page - 1) * page_size
-        view = stat_view(stat, shown[start : start + page_size])
+        try:
+            page_rows, total = read_antconc_page(rpath, page, page_size, show_hidden)
+        except FileNotFoundError:
+            raise not_found("统计结果文件") from None
+        view = stat_view(stat, page_rows)
         view["paging"] = {
             "page": page,
             "page_size": page_size,
-            "total": len(shown),
+            "total": total,
             "show_hidden": show_hidden,
         }
         return view
+    try:
+        rows = json.loads(rpath.read_text(encoding="utf-8"))["rows"]
+    except FileNotFoundError:
+        raise not_found("统计结果文件") from None
     limit = None if stat.method in PER_RELATION else stat.params.get("top")
     return stat_view(stat, rows[:limit])
 
@@ -941,17 +1273,12 @@ def delete_stat(stat_id: UUID, user: CurrentUser, db: Db):
     path = Path(stat.rows_path)
     db.delete(stat)
     db.commit()
-    path.unlink(missing_ok=True)
+    unlink_antconc_rows(path)
 
 
 # ---------------------------------------------------------------- recompute (contracts/p13.md §七)
 
-ANTCONC_METHODS = ("frequency", "keywords")
-LATER_METHODS = (
-    "ngrams",
-    "collocations",
-    "breakdown",
-)  # AntConc profile in a later slice
+ANTCONC_METHODS = ("frequency", "keywords", "ngrams", "collocations", "breakdown")
 UNIT_NAMES = {
     "lemma": "词元",
     "pos": "词性",
@@ -975,6 +1302,19 @@ def _convert(method, p) -> dict:
         keep = ["min_freq", "min_range"]
         if method == "keywords":
             keep += ["likelihood", "threshold", "effect", "show_negative"]
+        elif method == "ngrams":
+            keep += ["n", "contains"]
+        elif method == "collocations":
+            keep += [
+                "node",
+                "window_left",
+                "window_right",
+                "likelihood",
+                "threshold",
+                "effect",
+            ]
+        elif method == "breakdown":
+            keep += ["query", "by"]
         return {k: p[k] for k in keep if k in p}
     unit = p.get("unit") or "word"
     if unit != "word":
@@ -982,9 +1322,11 @@ def _convert(method, p) -> dict:
         raise _recompute_unsupported(f"该结果按{name}统计，AntConc 口径只按词形统计")
     if p.get("case_sensitive"):
         raise _recompute_unsupported("该结果区分大小写，AntConc 口径按小写合并")
-    if p.get("pos") or p.get("pos_pattern"):
+    if p.get("pos") or any(p.get("pos_pattern") or ()):
         raise _recompute_unsupported("该结果用了词性条件")
-    out = {"min_freq": 1, "min_range": 1}
+    if any((p.get("layers") or {}).values()):
+        raise _recompute_unsupported("AntConc 口径不用标注层")
+    out: dict = {"min_freq": 1, "min_range": 1}
     if method == "keywords":
         if p.get("items"):
             raise _recompute_unsupported(
@@ -999,6 +1341,47 @@ def _convert(method, p) -> dict:
             effect="dice",
             show_negative=direction == "negative",
         )
+    elif method == "ngrams":
+        out.update(
+            n=p.get("n") or 2,
+            contains=(p.get("contains") or "").strip() or None,
+        )
+    elif method == "collocations":
+        node = p.get("node") or ""
+        try:
+            antconc_query.parse(node)
+        except query.QueryError:
+            raise _recompute_unsupported(
+                "节点含 AntConc 口径不支持的词性或同句等条件"
+            ) from None
+        window = p.get("window", 5)
+        if window > 10:
+            raise _recompute_unsupported("窗口超过 10 词")
+        out.update(
+            node=node,
+            window_left=window,
+            window_right=window,
+            likelihood="ll4",
+            threshold="p05_bonf",
+            effect="mi",
+        )
+    elif method == "breakdown":
+        by = p.get("by") or "word"
+        if by in ("lemma", "pos") or not (
+            by in ("word", "left1", "right1") or by.startswith("meta:")
+        ):
+            name = UNIT_NAMES.get(by, by)
+            raise _recompute_unsupported(
+                f"该结果按{name}分解，AntConc 口径只按词形、左一词、右一词或元数据分解"
+            )
+        q = p.get("query") or ""
+        try:
+            antconc_query.parse(q)
+        except query.QueryError:
+            raise _recompute_unsupported(
+                "查询式含 AntConc 口径不支持的词性或条件"
+            ) from None
+        out.update(query=q, by=by)
     return out
 
 
@@ -1053,12 +1436,16 @@ def recompute(stat_id: UUID, body: RecomputeInput, user: CurrentUser, db: Db):
     stat = _load(db, stat_id, user)
     p = stat.params or {}
     if stat.method not in ANTCONC_METHODS:
-        if stat.method in LATER_METHODS:
-            raise _recompute_unsupported("该方法的 AntConc 口径尚未开放")
         raise _recompute_unsupported("该方法没有 AntConc 口径")
     params = {"method": stat.method, "profile": "antconc", **_convert(stat.method, p)}
-    side = "scope" if stat.method == "frequency" else "target"
-    target = _restore_scope(db, user, p.get(side), "目标")
+    side = "target" if stat.method == "keywords" else "scope"
+    raw_scope = p.get(side) or (stat.scope if side == "scope" else None)
+    target = _restore_scope(db, user, raw_scope, "目标")
+    if stat.method == "breakdown" and params["by"].startswith("meta:"):
+        corpus, _ = resolve_scope(db, target, user)
+        field = params["by"][5:]
+        if field not in field_types(db, corpus.id):
+            raise _recompute_unsupported(f"元数据字段 {field} 已不存在")
     params[side] = target.model_dump(mode="json")
     scopes = [target]
     if stat.method == "keywords":

@@ -1,12 +1,13 @@
-"""AntConc profile acceptance (contracts/p13.md §9.1, §9.2): every Word item without a search query and every Keyword
-item of tests/engine/antconc/manifest.json, computed with engine.antconc from the benchmark corpora and compared by
-the 9.1 rules (full / prefix / subset carriers, status counts, integers exact, decimals within 0.0005 + 1e-9 and
-equal in their 3-place display).
+"""AntConc profile acceptance (contracts/p13.md §9.1, §9.2): every Word, Keyword, N-Gram, Collocate and Breakdown
+(Cluster / Word-with-query / N-Gram-with-query) item of tests/engine/antconc/manifest.json (except items flagged
+exact_antconc_output=False as reference-only, KWIC items belonging to Slice 2b, and Plot items out of Phase 1),
+computed with engine.antconc from the benchmark corpora and compared by the 9.1 rules (full / prefix / filtered /
+subset carriers, status counts, integers exact, decimals within 0.0005 + 1e-9 and equal in their 3-place display).
 
 The benchmark data stays on the local machine (loader.py). ANTCONC_ACCEPTANCE=1 is the acceptance run: an empty
 manifest or missing local data (Lu Xun corpora, BE06) fails. Without it such items are skipped (daily development).
-Each item runs on two word list backends: "python" (engine.antconc.words over the files) and "cwb" (the AntConc
-index built with engine.antconc.build and read with cwb-scan-corpus, as the platform does; needs CWB).
+Each item runs on two backends: "python" (in-memory words over the files) and "cwb" (the AntConc index built with
+engine.antconc.build and queried via cwb-scan-corpus / CQP / mmap lexicon, as the platform does; needs CWB).
 
 Corpus files are read as AntConc reads them (utf-8-sig) and their words taken from the document text: English uses
 the default import, the Chinese benchmark corpora are segmented with spaces (the "保留原分词" import of §三, whose
@@ -52,18 +53,75 @@ KEYWORD_FIELDS = {
     "effect": ("effect", "dec"),
     "Keyness (Effect)": ("effect", "dec"),
 }
+COLLOCATE_FIELDS = {
+    "freq_s": ("freq_scaled", "int"),
+    "freq_scaled": ("freq_scaled", "int"),
+    "Freq(Scaled)": ("freq_scaled", "int"),
+    "freq_lr": ("freq", "int"),
+    "FreqLR": ("freq", "int"),
+    "freq_l": ("freq_left", "int"),
+    "FreqL": ("freq_left", "int"),
+    "freq_r": ("freq_right", "int"),
+    "FreqR": ("freq_right", "int"),
+    "range": ("range", "int"),
+    "Range": ("range", "int"),
+    "likelihood": ("likelihood", "dec"),
+    "Likelihood": ("likelihood", "dec"),
+    "effect": ("effect", "dec"),
+    "Effect": ("effect", "dec"),
+    "MI": ("effect", "dec"),
+}
+ALL_COLLOCATE_EFFECT_COLS = {
+    "MI": "mi",
+    "T-Score": "t",
+    "Z-Score": "z",
+    "Dice": "dice",
+    "LogDice": "logdice",
+    "LogRatio": "log_ratio",
+    "MI2": "mi2",
+    "MI3": "mi3",
+    "MS": "ms",
+    "Mu": "mu",
+    "RRF": "rrf",
+    "DRF": "drf",
+}
+BREAKDOWN_FIELDS = {
+    "freq": ("freq", "int"),
+    "Freq": ("freq", "int"),
+    "range": ("range", "int"),
+    "Range": ("range", "int"),
+}
+
+
+def _kind(it) -> str | None:
+    if it.get("exact_antconc_output") is False:
+        return None
+    tool = it["tool"]
+    s = it["settings"]
+    info = s.get("tool_result_info") or {}
+    q = s.get("search_query")
+    if q is None:
+        q = info.get("search_query")
+    pattern = s.get("pattern_seen_in_rows")
+    if tool == "Keyword":
+        return "keyword"
+    if tool == "Collocate":
+        return "collocate"
+    if tool == "Word" and not q:
+        return "word"
+    if tool == "N-Gram" and not q and not pattern:
+        return "ngram"
+    if (
+        tool.startswith("Cluster")
+        or (tool.startswith("Word") and q)
+        or (tool.startswith("N-Gram") and (q or pattern))
+    ):
+        return "breakdown"
+    return None
 
 
 def _items():
-    out = []
-    for it in loader.manifest()["items"]:
-        s = it["settings"]
-        query = s.get(
-            "search_query", (s.get("tool_result_info") or {}).get("search_query")
-        )
-        if it["tool"] == "Keyword" or (it["tool"] == "Word" and not query):
-            out.append(it["id"])
-    return out
+    return [it["id"] for it in loader.manifest()["items"] if _kind(it) is not None]
 
 
 ITEMS = _items()
@@ -79,7 +137,8 @@ def test_manifest_present():
         if ACCEPTANCE:
             pytest.fail("AntConc manifest is empty or missing: acceptance cannot run")
         pytest.skip("AntConc manifest not on this machine")
-    assert len(ITEMS) == 28  # 13 Word items without a search query, 15 Keyword items
+    # 13 Word (no query) + 15 Keyword + 6 N-Gram (no query) + 5 Collocate + 16 Breakdown = 55 items
+    assert len(ITEMS) == 55
 
 
 def _available(it):
@@ -90,7 +149,7 @@ def _available(it):
         pytest.skip(why)
 
 
-# ---------------------------------------------------------------- word lists
+# ---------------------------------------------------------------- word lists & sequences
 
 
 def _documents(key):
@@ -104,6 +163,13 @@ def _python_list(key) -> antconc.WordList:
     )
 
 
+@cache
+def _python_seq(key) -> antconc.WordSequence:
+    return antconc.WordSequence.from_words(
+        {name: antconc.words(t) for name, t in _documents(key)}
+    )
+
+
 @pytest.fixture(scope="session")
 def index_root(tmp_path_factory):
     return tmp_path_factory.mktemp("antconc_index")
@@ -112,7 +178,7 @@ def index_root(tmp_path_factory):
 _built = {}
 
 
-def _cwb_list(key, root) -> antconc.WordList:
+def _ensure_cwb(key, root) -> tuple[antconc.WordList, antconc.WordSequence]:
     if key not in _built:
         ikey = "acc_" + key.lower()
         docs = [
@@ -120,7 +186,10 @@ def _cwb_list(key, root) -> antconc.WordList:
             for name, text in _documents(key)
         ]
         antconc.build(root, ikey, docs)
-        _built[key] = antconc.word_list(root, ikey)
+        _built[key] = (
+            antconc.word_list(root, ikey),
+            antconc.word_sequence(root, ikey),
+        )
     return _built[key]
 
 
@@ -129,7 +198,11 @@ def word_list(key, backend, root) -> antconc.WordList:
         types = {k: list(v) for k, v in loader.be06_wordlist().items()}
         c = loader.manifest()["corpora"]["be06"]["antconc_corpus"]
         return antconc.WordList(types, c["token_count"], c["file_count"])
-    return _python_list(key) if backend == "python" else _cwb_list(key, root)
+    return _python_list(key) if backend == "python" else _ensure_cwb(key, root)[0]
+
+
+def word_sequence(key, backend, root) -> antconc.WordSequence:
+    return _python_seq(key) if backend == "python" else _ensure_cwb(key, root)[1]
 
 
 def stopwords(it):
@@ -144,18 +217,116 @@ def stopwords(it):
 
 def _setting(it, key, default):
     s = it["settings"]
-    return s.get(key, (s.get("tool_result_info") or {}).get(key, default))
+    v = s.get(key)
+    if v is not None:
+        return v
+    return (s.get("tool_result_info") or {}).get(key, default)
+
+
+def _breakdown_spec(it) -> tuple[str, str, tuple[str, str] | None]:
+    """Map AntConc Cluster / Word-with-query / N-Gram-with-query to (query, by, cluster_strip) per §4.6."""
+    if it["id"] == "eeb.t4.waste4":
+        return "* * * waste", "word", None
+    tool = it["tool"]
+    q = _setting(it, "search_query", "")
+    if tool.startswith("Cluster"):
+        size = int(_setting(it, "size", _setting(it, "cluster_size", 2)))
+        pos = _setting(it, "position", _setting(it, "search_term_position", "left"))
+        if size == 2 and pos == "left":
+            return q, "right1", ("left", q.lower())
+        if size == 2 and pos == "right":
+            return q, "left1", ("right", q.lower())
+        if pos == "right":
+            return " ".join(["*"] * (size - 1) + [q]), "word", None
+        return " ".join([q] + ["*"] * (size - 1)), "word", None
+    if tool.startswith("N-Gram") and not q:
+        pattern = it["settings"]["pattern_seen_in_rows"]
+        q = " ".join("*" if tok == "word" else tok for tok in pattern.split())
+    return q, "word", None
+
+
+def _project_cluster_key(raw: str, strip: tuple[str, str] | None) -> str:
+    low = raw.lower()
+    if strip is None:
+        return low
+    side, term = strip
+    if side == "left":
+        prefix = term + " "
+        assert low.startswith(prefix), (raw, strip)
+        return low[len(prefix) :]
+    suffix = " " + term
+    assert low.endswith(suffix), (raw, strip)
+    return low[: -len(suffix)]
 
 
 def compute(it, backend, root):
+    kind = _kind(it)
     corpus = it["corpus"]
     stop = stopwords(it)
-    if it["tool"] == "Word":
+    if kind == "word":
         return antconc.frequency(
             word_list(corpus["target"], backend, root),
             int(_setting(it, "min_freq", 1)),
             int(_setting(it, "min_range", 1)),
             stop,
+        )
+    if kind == "ngram":
+        return antconc.ngrams(
+            word_sequence(corpus["target"], backend, root),
+            n=int(_setting(it, "ngram_size", 2)),
+            min_freq=int(_setting(it, "min_freq", 1)),
+            min_range=int(_setting(it, "min_range", 1)),
+            stopwords=stop,
+        )
+    if kind == "collocate":
+        info = it["settings"].get("tool_result_info") or {}
+        like_raw = _setting(
+            it,
+            "likelihood",
+            info.get("likelihood_measure", "Log-Likelihood (4-term)"),
+        )
+        likelihood = {
+            "Log-Likelihood (4-term)": "ll4",
+            "Log-Likelihood (2-term)": "ll2",
+        }[like_raw]
+        thr_raw = _setting(
+            it,
+            "likelihood_threshold",
+            info.get(
+                "likelihood_measure_threshold", "p<0.05 (3.84 with Bonferroni)"
+            ),
+        )
+        threshold = {
+            "p<0.05 (3.84 with Bonferroni)": "p05_bonf",
+            "All values": "all",
+        }[thr_raw]
+        eff_raw = info.get("effect_size_measure", "MI")
+        effect = {
+            "MI": "mi",
+            "T-Score": "t",
+            "Dice": "dice",
+            "LogDice": "logdice",
+        }[eff_raw]
+        return antconc.collocations(
+            word_sequence(corpus["target"], backend, root),
+            node=_setting(it, "search_query", ""),
+            window_left=int(_setting(it, "span_left", 5)),
+            window_right=int(_setting(it, "span_right", 5)),
+            min_freq=int(_setting(it, "min_freq", 1)),
+            min_range=int(_setting(it, "min_range", 1)),
+            likelihood=likelihood,
+            threshold=threshold,
+            effect=effect,
+            stopwords=stop,
+        )
+    if kind == "breakdown":
+        query_text, by, _ = _breakdown_spec(it)
+        return antconc.breakdown(
+            word_sequence(corpus["target"], backend, root),
+            query_text=query_text,
+            by=by,
+            min_freq=int(_setting(it, "min_freq", 1)),
+            min_range=int(_setting(it, "min_range", 1)),
         )
     info = it["settings"].get("tool_result_info") or {}
     assert (
@@ -189,15 +360,22 @@ def number(text: str) -> float:
     return float(text.replace(",", "").replace("−", "-").rstrip("%"))
 
 
+def _fmt3(v: float) -> str:
+    s = f"{v:.3f}"
+    return "0.000" if s == "-0.000" else s
+
+
 def check_decimal(v, text, where):
     """|v − a| ≤ 0.0005 + 1e-9, and the 3-place display of v equals that of a (ASCII minus in CSV, U+2212 on the
-    page); within 1e-9 of a rounding boundary both roundings are accepted."""
+    page; a value rounding to zero takes no sign, matching format.ts and antconc_tasks.number_text); within 1e-9
+    of a rounding boundary both roundings are accepted."""
     a = number(text)
     assert abs(v - a) <= TOL, (where, v, text)
-    want = f"{a:.3f}"
+    want = _fmt3(a)
+    csv_got = _fmt3(v)
     for got, expected in (
-        (f"{v:.3f}", want),  # CSV
-        (f"{v:.3f}".replace("-", "−"), want.replace("-", "−")),  # page
+        (csv_got, want),  # CSV
+        (csv_got.replace("-", "−"), want.replace("-", "−")),  # page
     ):
         if got != expected:
             frac = abs(v * 1000) % 1
@@ -419,6 +597,305 @@ def check_keyword_page(table, path):
     assert ratio(counts["Keyword Tokens"]) == (keyword_tokens, t["target_tokens"])
 
 
+# ---------------------------------------------------------------- N-Gram (§4.4)
+
+
+def check_ngram(it, table, entry):
+    fmt = entry["format"]
+    t = table.totals
+    rows = table.rows
+    expected = loader.read_expected(entry)
+    if fmt == "tsv":
+        if entry.get("complete", True):
+            cand = rows
+            assert len(expected.rows) == t["rows_total"] == len(rows)
+        else:
+            # Filtered DB export (Freq >= 2) plus full table counts (9.1 筛选, 9.2 eeb.t3 / eeb.ngram2 / lcq.03)
+            assert t["types"] == t["rows_total"] == entry["full_table_rows"]
+            assert (
+                t["ngram_tokens"]
+                == sum(r["values"]["freq"] for r in rows)
+                == entry["full_table_freq_sum"]
+            )
+            cand = [r for r in rows if r["values"]["freq"] >= 2]
+            assert len(expected.rows) == len(cand)
+        mine = by_key(cand)
+        assert {r[0].lower() for r in expected.rows} == set(mine)
+        for r in expected.rows:
+            check_row(
+                mine[r[0].lower()]["values"], r, expected.headers, WORD_FIELDS, r[0]
+            )
+    elif fmt in ("screen_json", "antconc_export"):
+        h = expected.headers
+        k, f, rk = h.index("Type"), h.index("Freq"), h.index("Rank")
+        check_order(
+            visible(table),
+            expected.rows,
+            ckey=lambda r: r[k].lower(),
+            csort=lambda r: int(r[f]),
+            psort=lambda r: r["values"]["freq"],
+            decimal=False,
+            prefix=len(expected.rows) < t["rows_visible"],
+            crank=lambda r: int(r[rk]),
+        )
+        mine = by_key(rows)
+        for r in expected.rows:
+            check_row(mine[r[k].lower()]["values"], r, h, WORD_FIELDS, r[k])
+        tokens_shown = sum(r["values"]["freq"] for r in visible(table))
+        if fmt == "screen_json":
+            types, tokens = summary_counts(expected.meta["summary"])[:2]
+        else:
+            status = entry["antconc_status"]
+            types, tokens = (
+                ratio(status["N-Gram Types"]),
+                ratio(status["N-Gram Tokens"]),
+            )
+        assert types == (t["rows_visible"], t["types"])
+        assert tokens == (tokens_shown, t["ngram_tokens"])
+    elif fmt == "answer_sheet":
+        col = 1 if it["corpus"]["target"] == "eeb_en" else 3
+        mine = by_key(rows)
+        for r in expected.rows:
+            assert mine[r[col].lower()]["values"]["freq"] == int(number(r[col + 1])), r
+    else:
+        raise AssertionError(f"unexpected N-Gram carrier format {fmt}")
+
+
+# ---------------------------------------------------------------- Collocate (§4.5)
+
+
+FULL_COLLOCATE_ITEMS = {
+    "luxun442.coll_ta_all_measures": "luxun442.coll_ta_all_measures",
+    "luxun442.coll_ta_bonf_MI": "luxun442.coll_ta_all_measures",
+    "luxun442.coll_duiyu_all_MI": "luxun442.coll_duiyu_all_MI",
+    "luxun442.coll_duiyu_bonf_MI": "luxun442.coll_duiyu_all_MI",
+}
+
+
+def _check_collocate_m_and_critical(it, totals):
+    """Review #10: verify m against the full benchmark table of the same node/window/min conditions, and verify
+    critical independently via scipy.stats.chi2 upper tail (None when threshold is 'All values')."""
+    from scipy.stats import chi2
+
+    full_id = FULL_COLLOCATE_ITEMS.get(it["id"])
+    if full_id is None:
+        return
+    full_expected = loader.read_expected(loader.get(full_id)["expected"][0])
+    want_m = len(full_expected.rows)
+    assert totals["m"] == want_m, (it["id"], totals["m"], want_m)
+    info = it["settings"].get("tool_result_info") or {}
+    thr_raw = _setting(
+        it,
+        "likelihood_threshold",
+        info.get("likelihood_measure_threshold", "p<0.05 (3.84 with Bonferroni)"),
+    )
+    if thr_raw == "All values":
+        assert totals["critical"] is None, (it["id"], totals["critical"])
+    else:
+        assert thr_raw == "p<0.05 (3.84 with Bonferroni)"
+        want_crit = float(chi2.isf(0.05 / want_m, df=1))
+        assert totals["critical"] is not None
+        assert abs(totals["critical"] - want_crit) <= 1e-9, (
+            it["id"],
+            totals["critical"],
+            want_crit,
+        )
+
+
+def check_collocate(it, table, entry, backend, root):
+    fmt = entry["format"]
+    t = table.totals
+    _check_collocate_m_and_critical(it, t)
+    expected = loader.read_expected(entry)
+    h = expected.headers
+    if fmt == "tsv":
+        k = h.index("type")
+        mine = by_key(table.rows)
+        assert len(expected.rows) == t["rows_total"] == len(table.rows)
+        assert {r[k].lower() for r in expected.rows} == set(mine)
+        for r in expected.rows:
+            check_row(mine[r[k].lower()]["values"], r, h, COLLOCATE_FIELDS, r[k])
+        if it["id"] == "luxun442.coll_ta_all_measures":
+            seq = word_sequence(it["corpus"]["target"], backend, root)
+            node_query = _setting(it, "search_query", "")
+            for col_name, eff_code in ALL_COLLOCATE_EFFECT_COLS.items():
+                eff_table = (
+                    table
+                    if eff_code == "mi"
+                    else antconc.collocations(
+                        seq,
+                        node=node_query,
+                        window_left=5,
+                        window_right=5,
+                        min_freq=1,
+                        min_range=1,
+                        likelihood="ll4",
+                        threshold="all",
+                        effect=eff_code,
+                    )
+                )
+                assert len(eff_table.rows) == len(expected.rows)
+                eff_mine = by_key(eff_table.rows)
+                cidx = h.index(col_name)
+                for r in expected.rows:
+                    check_decimal(
+                        eff_mine[r[k].lower()]["values"]["effect"],
+                        r[cidx],
+                        (r[k], col_name),
+                    )
+        if entry.get("ui_first_page"):
+            check_collocate_page(table, entry["ui_first_page"])
+    elif fmt == "antconc_export":
+        k, rk, ll = h.index("Collocate"), h.index("Rank"), h.index("Likelihood")
+        check_order(
+            visible(table),
+            expected.rows,
+            ckey=lambda r: r[k].lower(),
+            csort=lambda r: number(r[ll]),
+            psort=lambda r: r["values"]["likelihood"],
+            decimal=True,
+            prefix=len(expected.rows) < t["rows_visible"],
+            crank=lambda r: int(r[rk]),
+        )
+        mine = by_key(table.rows)
+        for r in expected.rows:
+            check_row(mine[r[k].lower()]["values"], r, h, COLLOCATE_FIELDS, r[k])
+        status = entry["antconc_status"]
+        vis_tokens = sum(r["values"]["freq"] for r in visible(table))
+        all_tokens = sum(r["values"]["freq"] for r in table.rows)
+        assert ratio(status["Collocate Types"]) == (t["rows_visible"], t["rows_total"])
+        assert ratio(status["Collocate Tokens"]) == (vis_tokens, all_tokens)
+    else:
+        raise AssertionError(f"unexpected Collocate carrier format {fmt}")
+
+
+def check_collocate_page(table, path):
+    page = loader.read_expected({"file": path, "format": "ui_json"})
+    h = page.headers
+    k, rk, ll = h.index("Collocate"), h.index("Rank"), h.index("Likelihood")
+    t = table.totals
+    check_order(
+        visible(table),
+        page.rows,
+        ckey=lambda r: r[k].lower(),
+        csort=lambda r: number(r[ll]),
+        psort=lambda r: r["values"]["likelihood"],
+        decimal=True,
+        prefix=len(page.rows) < t["rows_visible"],
+        crank=lambda r: int(r[rk]),
+    )
+    mine = by_key(table.rows)
+    for r in page.rows:
+        check_row(mine[r[k].lower()]["values"], r, h, COLLOCATE_FIELDS, r[k])
+    counts = page.meta["counts"]
+    vis_tokens = sum(r["values"]["freq"] for r in visible(table))
+    all_tokens = sum(r["values"]["freq"] for r in table.rows)
+    assert ratio(counts["Collocate Types"]) == (t["rows_visible"], t["rows_total"])
+    assert ratio(counts["Collocate Tokens"]) == (vis_tokens, all_tokens)
+
+
+# ---------------------------------------------------------------- Breakdown (§4.6)
+
+
+def check_breakdown(it, table, entry, backend, root):
+    _, _, strip = _breakdown_spec(it)
+    fmt = entry["format"]
+    t = table.totals
+    expected = loader.read_expected(entry)
+    if fmt == "tsv":
+        h = expected.headers
+        mine = by_key(table.rows)
+        assert len(expected.rows) == t["rows_total"] == len(table.rows)
+        assert {_project_cluster_key(r[0], strip) for r in expected.rows} == set(mine)
+        for r in expected.rows:
+            key = _project_cluster_key(r[0], strip)
+            check_row(mine[key]["values"], r, h, BREAKDOWN_FIELDS, r[0])
+    elif fmt == "screen_json":
+        h = expected.headers
+        k = h.index("Cluster") if "Cluster" in h else h.index("Type")
+        f, rk = h.index("Freq"), h.index("Rank")
+        check_order(
+            visible(table),
+            expected.rows,
+            ckey=lambda r: _project_cluster_key(r[k], strip),
+            csort=lambda r: int(r[f]),
+            psort=lambda r: r["values"]["freq"],
+            decimal=False,
+            prefix=len(expected.rows) < t["rows_total"],
+            crank=lambda r: int(r[rk]),
+        )
+        mine = by_key(table.rows)
+        for r in expected.rows:
+            key = _project_cluster_key(r[k], strip)
+            check_row(mine[key]["values"], r, h, BREAKDOWN_FIELDS, r[k])
+        types_ratio, tokens_ratio = summary_counts(expected.meta["summary"])[:2]
+        if it["tool"].startswith("Cluster"):
+            assert types_ratio == (t["rows_total"], t["rows_total"])
+            assert tokens_ratio == (t["counted"], t["counted"])
+        elif it["tool"].startswith("Word"):
+            wl = word_list(it["corpus"]["target"], backend, root)
+            assert types_ratio == (t["rows_total"], len(wl.types))
+            assert tokens_ratio == (t["counted"], wl.tokens) and t["counted"] == t["hits"]
+        else:
+            # §9.1 带检索词的 N-Gram 状态栏: numerators = breakdown rows_total & counted,
+            # denominators = unqueried n-gram types & ngram_tokens on the same corpus and n.
+            ng = antconc.ngrams(
+                word_sequence(it["corpus"]["target"], backend, root),
+                n=int(_setting(it, "ngram_size", 4)),
+            )
+            assert types_ratio == (t["rows_total"], ng.totals["types"])
+            assert (
+                tokens_ratio == (t["counted"], ng.totals["ngram_tokens"])
+                and t["counted"] == t["hits"]
+            )
+    elif fmt == "answer_sheet":
+        mine = by_key(table.rows)
+        if it["id"] == "eeb.t4.waste4":
+            for r in expected.rows:
+                assert mine[r[1].lower()]["values"]["freq"] == int(number(r[2])), r
+        elif it["id"] == "eeb.t5.right_neighbours":
+            seq = word_sequence(it["corpus"]["target"], backend, root)
+            for target_w, right_noun, cnt in expected.rows:
+                sub = antconc.breakdown(seq, target_w, by="right1")
+                assert by_key(sub.rows)[right_noun.lower()]["values"]["freq"] == int(
+                    number(cnt)
+                ), (target_w, right_noun, cnt)
+        elif it["id"] == "eeb.t6.left_of_nengyuan":
+            assert mine["電動"]["values"]["freq"] == 2
+            freq_tbl = antconc.frequency(word_list(it["corpus"]["target"], backend, root))
+            assert by_key(freq_tbl.rows)["電動"]["values"]["freq"] == 59
+        elif it["id"] == "eeb.t8.st_e":
+            forms = {
+                "stable",
+                "stage",
+                "state",
+                "storage",
+                "store",
+                "stationnote",
+                "storenote",
+                "stwnote",
+            }
+            assert set(mine) == forms
+            wl = word_list(it["corpus"]["target"], backend, root)
+            for w in forms:
+                assert (
+                    mine[w]["values"]["freq"] == wl.types[w][0]
+                    and mine[w]["values"]["range"] == wl.types[w][1]
+                )
+        elif it["id"] == "eeb.t11.adv_adj":
+            stripped = {
+                " ".join(r["key"].split()[0::2]): r["values"]["freq"]
+                for r in table.rows
+            }
+            assert len(stripped) == len(table.rows)
+            for r in expected.rows:
+                assert stripped[r[1].lower()] == int(number(r[2])), r
+        else:
+            raise AssertionError(f"unexpected breakdown answer_sheet item {it['id']}")
+    else:
+        raise AssertionError(f"unexpected Breakdown carrier format {fmt}")
+
+
 # ---------------------------------------------------------------- tests
 
 
@@ -446,14 +923,23 @@ def test_item(item_id, backend, index_root):
     assert it["expected"], f"{item_id}: no expected carrier"
     if item_id == "eeb.t1.size":
         return check_size(it, backend, index_root)
+    kind = _kind(it)
     table = compute(it, backend, index_root)
     json.dumps(table.totals, allow_nan=False)
     json.dumps([r["values"] for r in table.rows], allow_nan=False)
     for entry in it["expected"]:
-        if it["tool"] == "Word":
+        if kind == "word":
             check_word(it, table, entry)
-        else:
+        elif kind == "keyword":
             check_keyword(it, table, entry)
+        elif kind == "ngram":
+            check_ngram(it, table, entry)
+        elif kind == "collocate":
+            check_collocate(it, table, entry, backend, index_root)
+        elif kind == "breakdown":
+            check_breakdown(it, table, entry, backend, index_root)
+        else:
+            raise AssertionError(f"unexpected item kind {kind}")
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -476,3 +962,28 @@ def test_min_range_counterexample(backend, index_root):
     ):
         t = compute(loader.get(item_id), backend, index_root).totals
         assert (t["m"], t["rows_total"]) == (m, rows)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_collocate_duiyu_tie_group_and_truncation_key(backend, index_root, monkeypatch):
+    """Review #9: Lu Xun '对于' (coll_duiyu_all_MI) has a real 3-decimal LL tie at rank 24 ('抗议' 12.0405337716
+    before '旅客' 12.0408077785, both rounding to 12.041). Cutting ROW_LIMIT at 24 records truncated_at with the
+    shared 3-decimal sort key 12.041 while row values keep unrounded LL."""
+    if "luxun442.coll_duiyu_all_MI" not in ITEMS:
+        test_manifest_present()
+        pytest.fail("luxun442.coll_duiyu_all_MI missing from the manifest")
+    it = loader.get("luxun442.coll_duiyu_all_MI")
+    _available(it)
+    full = compute(it, backend, index_root)
+    r24, r25 = full.rows[23], full.rows[24]
+    assert (r24["key"], r24["values"]["rank"]) == ("抗议", 24)
+    assert (r25["key"], r25["values"]["rank"]) == ("旅客", 24)
+    assert round(r24["values"]["likelihood"], 3) == round(r25["values"]["likelihood"], 3) == 12.041
+    assert r24["values"]["likelihood"] != 12.041  # unrounded float kept in row values
+
+    monkeypatch.setattr(antconc, "ROW_LIMIT", 24)
+    cut = compute(it, backend, index_root)
+    assert len(cut.rows) == 24 and cut.totals["rows_total"] == 1047
+    assert cut.totals["truncated"] is True
+    assert cut.totals["truncated_at"] == {"likelihood": 12.041, "key": "抗议"}
+    assert cut.rows[-1]["values"]["likelihood"] == pytest.approx(r24["values"]["likelihood"])

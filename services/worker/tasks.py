@@ -2111,7 +2111,12 @@ def _run_stats(run):
         stop = set(p["stoplist"]["words"])
         hidden = 0
         for row in table.rows:
-            row["hidden"] = str(row["key"]).lower() in stop
+            if method == "ngrams":
+                row["hidden"] = any(
+                    w in stop for w in str(row["key"]).lower().split("\t")
+                )
+            else:
+                row["hidden"] = str(row["key"]).lower() in stop
             hidden += row["hidden"]
         # the three row counts of both profiles, over the stored rows (contracts/p13.md §4.1)
         table.totals = {
