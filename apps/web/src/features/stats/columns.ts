@@ -1,5 +1,9 @@
-import type { SearchScope, StatColumn, StatResult, StatRow } from "../../api";
-import { fmtFixed } from "../../lib/format";
+import type { SearchScope, StatColumn, StatProfile, StatResult, StatRow } from "../../api";
+import { fmtFixed, fmtValue } from "../../lib/format";
+
+export function statProfile(stat: Pick<StatResult, "params">): StatProfile {
+  return (stat.params as { profile?: unknown } | null)?.profile === "antconc" ? "antconc" : "platform";
+}
 
 /** Find a column by key or label pattern; the contract fixes labels but not keys. */
 export function findColumn(columns: StatColumn[], keys: RegExp, labels?: RegExp): StatColumn | undefined {
@@ -57,6 +61,8 @@ export function rowLabel(stat: Pick<StatResult, "columns">, row: StatRow): strin
 /** One-line formula shown when hovering a column header (contracts/p8.md §二、§三、§四). */
 export const COLUMN_TIPS: Record<string, string> = {
   per_million: "频次 / 范围词数 × 1,000,000",
+  target_pm: "目标频次 / 目标总词数 × 1,000,000",
+  ref_pm: "参照频次 / 参照总词数 × 1,000,000",
   pct: "该项命中 / 全部命中 × 100",
   range: "出现该项的部分数",
   range_pct: "range / 部分总数 × 100",
@@ -98,12 +104,25 @@ export const COLUMN_TIPS: Record<string, string> = {
   ref_norm_range: "NormRange = 参照文档数 / 参照文档总数",
 };
 
-/** Column names on the page where the server's name is a tool term (AntConc NormRange); the hover keeps the term. */
-export const COLUMN_LABELS: Record<string, string> = {
-  norm_range: "文档占比",
-  target_norm_range: "目标文档占比",
-  ref_norm_range: "参照文档占比",
-};
+/** Hover formula of a column header, sensitive to the result's profile, likelihood and effect (frontend-design.md 4.16.5). */
+export function columnTip(stat: Pick<StatResult, "method" | "params" | "totals">, col: StatColumn): string | undefined {
+  const profile = statProfile(stat);
+  const p = stat.params as { likelihood?: string; effect?: string } | null;
+  if (col.key === "range" && profile === "antconc") return undefined;
+  if (col.key === "likelihood" || (col.key === "ll" && stat.method === "keywords" && p?.likelihood)) {
+    const kind = stat.totals?.likelihood ?? p?.likelihood ?? (profile === "antconc" ? "ll4" : "ll2");
+    return kind === "ll4"
+      ? "四项式对数似然 G² = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)（2×2 列联表四格求和）"
+      : "二项式对数似然 G² = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]";
+  }
+  if (col.key === "effect") {
+    const eff = stat.totals?.effect ?? p?.effect ?? "dice";
+    return eff === "log_ratio"
+      ? "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，参照频次为 0 时以 0.5 代入"
+      : "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为目标频次，R₁ 为目标总词数，C₁ 为两侧频次之和";
+  }
+  return COLUMN_TIPS[col.key];
+}
 
 /** Text metric keys in display order with their labels (contracts/p10.md §一). */
 export const TEXT_METRICS: { key: string; label: string }[] = [
@@ -140,9 +159,10 @@ const COUNT_COLUMNS = new Set([
   "freq_b",
 ]);
 
-/** Decimals of a numeric column on the page: counts 0; ΔP 4 (its values are mostly below 0.01); other measures 2. */
-export function columnDigits(key: string): number {
+/** Decimals of a numeric column on the page: counts 0; AntConc profile 3 (zero-padded); ΔP 4; other measures 2. */
+export function columnDigits(key: string, profile: StatProfile = "platform"): number {
   if (COUNT_COLUMNS.has(key) || /^hits_\d+$/.test(key)) return 0;
+  if (profile === "antconc") return 3;
   if (key.startsWith("delta_p")) return 4;
   return 2;
 }
@@ -152,11 +172,11 @@ export function columnDigits(key: string): number {
  * for negatives. `value` (对比 by a numeric field such as 年份) is the group's own value: its own precision, true minus.
  * Display only: CSV / XLSX exports and the API keep the raw numbers.
  */
-export function fmtStat(key: string, v: unknown): string {
+export function fmtStat(key: string, v: unknown, profile: StatProfile = "platform"): string {
   const n = num(v);
   if (n == null) return v == null ? "" : String(v);
-  if (key === "value") return n < 0 ? `−${String(-n)}` : String(n);
-  return fmtFixed(n, columnDigits(key));
+  if (key === "value") return fmtValue(n, 10).replace(/,/g, "");
+  return fmtFixed(n, columnDigits(key, profile));
 }
 
 /** Row value key of a collocation measure: ΔP has two columns, sorted by the node → collocate one. */

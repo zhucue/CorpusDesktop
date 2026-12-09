@@ -3,8 +3,9 @@ import * as echarts from "echarts/core";
 import { forwardRef, useCallback, useState } from "react";
 import type { StatResult } from "../../api";
 import { baseOption, EChart, mixColor, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
+import { fmtValue } from "../../lib/format";
 import { posCat } from "../../lib/pos";
-import { distColumns, distRows, fmtStat, measureKey, num, rowLabel } from "./columns";
+import { distColumns, distRows, fmtStat, measureKey, num, rowLabel, statProfile } from "./columns";
 
 // EChart registers bar / scatter / graph; the keyword scatter adds its legend and the dashed line at Log Ratio 0.
 echarts.use([LegendComponent, MarkLineComponent]);
@@ -93,22 +94,88 @@ export function vbarOption(t: ChartTokens, labels: string[], values: (number | n
   };
 }
 
-/** Keyword scatter: Log Ratio across, LL up (log). Words more frequent in the target and in the reference in two
- * colours with a legend, split by a dashed line at Log Ratio 0; the LL axis stays at the left edge. */
-function scatterOption(t: ChartTokens, stat: StatResult): EChartsOption {
+/** Keyword scatter: AntConc profile plots effect (Dice or Log Ratio) × LL; platform profile plots Log Ratio × LL
+ *  with two colours ("目标多" / "参照多") and a dashed line at Log Ratio 0. */
+export function scatterOption(t: ChartTokens, stat: StatResult): EChartsOption {
+  const profile = statProfile(stat);
+  const minus = (v: number) => fmtValue(v, 6);
+  type Datum = { value: [number, number]; name: string; rowKey: string; i: number };
+
+  if (profile === "antconc") {
+    const effectKind = stat.totals?.effect ?? (stat.params as { effect?: string })?.effect ?? "dice";
+    const xName = effectKind === "log_ratio" ? "Log Ratio" : "Dice";
+    const negative = !!(stat.totals?.negative || (stat.params as { show_negative?: boolean })?.show_negative);
+    const pts = stat.rows
+      .map((r) => ({ r, name: rowLabel(stat, r), eff: num(r.values.effect), ll: num(r.values.likelihood) }))
+      .filter((p) => p.eff != null && p.ll != null)
+      .map((p, i) => ({ ...p, i }));
+    const color = negative ? t.palette[3] : t.accent;
+    return {
+      ...baseOption(t),
+      grid: { left: 8, right: 16, top: 28, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "all" },
+      xAxis: {
+        type: "value",
+        name: xName,
+        nameLocation: "center",
+        nameGap: 24,
+        nameTextStyle: { color: t.text3, fontSize: 11 },
+        axisLine: { lineStyle: { color: t.line } },
+        splitLine: { lineStyle: { color: t.lineSoft } },
+        axisLabel: { color: t.text3, fontFamily: t.mono, fontSize: 10, formatter: minus },
+      },
+      yAxis: {
+        type: "log",
+        name: "LL",
+        nameLocation: "end",
+        nameGap: 10,
+        nameTextStyle: { color: t.text3, fontSize: 11, align: "left" },
+        axisLine: { show: false, onZero: false },
+        splitLine: { lineStyle: { color: t.lineSoft } },
+        axisLabel: { color: t.text3, fontFamily: t.mono, fontSize: 10 },
+      },
+      tooltip: {
+        ...(baseOption(t).tooltip as object),
+        trigger: "item",
+        formatter: (p: { data?: Datum }) => {
+          const d = p.data ? pts[p.data.i] : null;
+          return d ? `${d.name} · LL ${fmtStat("likelihood", d.ll, "antconc")} · ${xName} ${fmtStat("effect", d.eff, "antconc")}` : "";
+        },
+      },
+      series: [
+        {
+          type: "scatter" as const,
+          name: negative ? "负关键词" : "关键词",
+          data: pts.map((p): Datum => ({ value: [p.eff!, Math.max(p.ll!, 0.01)], name: p.name, rowKey: p.r.key, i: p.i })),
+          symbolSize: 9,
+          itemStyle: { color, opacity: 0.85 },
+          label: {
+            show: true,
+            position: "right" as const,
+            color: t.text2,
+            fontSize: 11,
+            textBorderColor: t.surface,
+            textBorderWidth: 3,
+            formatter: (p: { data: Datum }) => (p.data.i < 12 ? p.data.name : ""),
+          },
+          labelLayout: { moveOverlap: "shiftY" as const, hideOverlap: true },
+          animationDelay: (i: number) => 200 + i * 45,
+          animationEasing: "backOut" as const,
+        },
+      ],
+    };
+  }
+
   const pts = stat.rows
-    .map((r, row) => ({ row, name: rowLabel(stat, r), lr: num(r.values.log_ratio), ll: num(r.values.ll) }))
+    .map((r) => ({ r, name: rowLabel(stat, r), lr: num(r.values.log_ratio), ll: num(r.values.ll) }))
     .filter((p) => p.lr != null && p.ll != null)
     .map((p, i) => ({ ...p, i }));
   const more = pts.filter((p) => p.lr! >= 0);
   const less = pts.filter((p) => p.lr! < 0);
   const both = more.length > 0 && less.length > 0;
-  const minus = (v: number) => (v < 0 ? `−${-v}` : String(v));
-  type Datum = { value: [number, number]; name: string; row: number; i: number };
   const series = (list: typeof pts, name: string, color: string, divider: boolean) => ({
     type: "scatter" as const,
     name,
-    data: list.map((p): Datum => ({ value: [p.lr!, Math.max(p.ll!, 0.01)], name: p.name, row: p.row, i: p.i })),
+    data: list.map((p): Datum => ({ value: [p.lr!, Math.max(p.ll!, 0.01)], name: p.name, rowKey: p.r.key, i: p.i })),
     symbolSize: 9,
     itemStyle: { color, opacity: 0.85 },
     // A halo in the card colour keeps a word readable where it crosses a neighbouring point.
@@ -403,31 +470,37 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     const vals = rows.map((r) => num(r.values.hits) ?? 0);
     return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat("hits", vals[i])} · ${fmtStat("pct", rows[i].values.pct)}%`, size);
   }
+  const profile = statProfile(stat);
   const rows = stat.rows.slice(0, 10);
   const key = stat.columns.some((c) => c.key === "per_million") ? "per_million" : "freq";
   const vals = rows.map((r) => num(r.values[key]) ?? 0);
-  // the table's decimals: 4,719.97 in both, not 4,720.0 beside it
-  return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => fmtStat(key, vals[i]), size);
+  // the table's decimals: 4,719.97 in platform, 3 decimals in AntConc
+  return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => fmtStat(key, vals[i], profile), size);
 }
 
 /** Chart beside the result table, per method. Solid series colours only. */
 export const StatChart = forwardRef<
   EChartHandle,
-  { stat: StatResult; measure?: string; view?: "network" | "bar"; onPick?: (i: number) => void }
+  { stat: StatResult; measure?: string; view?: "network" | "bar"; onPick?: (rowKey: string) => void }
 >(function StatChart({ stat, measure, view, onPick }, ref) {
   const build = useCallback((t: ChartTokens, size?: ChartSize): EChartsOption => statChartOption(t, stat, measure, view, size), [stat, measure, view]);
   const onClick = useCallback(
-    (p: { dataIndex: number; seriesType?: string }) => {
+    (p: { dataIndex: number; seriesType?: string; data?: unknown }) => {
       if (!onPick) return;
-      if (stat.method === "collocations" && view !== "bar") {
-        if (p.dataIndex > 0 && p.dataIndex <= Math.min(stat.rows.length, 12)) onPick(p.dataIndex - 1);
-      } else {
-        // keyword points carry their table row (two series: 目标多 / 参照多)
-        const row = (p as { data?: { row?: number } }).data?.row;
-        onPick(typeof row === "number" ? row : p.dataIndex);
+      const rk = (p.data as { rowKey?: unknown } | undefined)?.rowKey;
+      if (typeof rk === "string") {
+        onPick(rk);
+        return;
       }
+      if (stat.method === "collocations" && view !== "bar") {
+        const row = p.dataIndex > 0 && p.dataIndex <= Math.min(stat.rows.length, 12) ? stat.rows[p.dataIndex - 1] : undefined;
+        if (row) onPick(row.key);
+        return;
+      }
+      const row = stat.rows[p.dataIndex];
+      if (row) onPick(row.key);
     },
-    [onPick, stat.method, view],
+    [onPick, stat.method, stat.rows, view],
   );
   const height = stat.method === "collocations" && view !== "bar" ? 340 : stat.method === "keywords" ? 320 : stat.method === "distribution" ? 220 : Math.max(120, Math.min(stat.rows.length, 10) * 30);
   return <EChart ref={ref} build={build} height={height} onClick={onClick} label={`${stat.method} 图表`} />;

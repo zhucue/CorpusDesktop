@@ -2,11 +2,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Tooltip } from "antd";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { MAX_PAGE_SIZE, api, errorText, type Evidence, type EvidenceInput, type Job, type Page } from "../../api";
+import { MAX_PAGE_SIZE, api, errorText, type Evidence, type EvidenceInput, type Job, type Page, type Project } from "../../api";
 import { knowledgeHref } from "../../features/knowledge/data";
-import { DemoGuard } from "../../features/demo/demo";
+import { DemoGuard, useIsDemo } from "../../features/demo/demo";
 import { EVIDENCE_MIME, NotePicker, basketNoteText, evidenceMarkdown, writeEvidenceToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
-import { isActiveJob, quietJobs, useJob, useJobCreated } from "../../lib/data";
+import { canPin, isActiveJob, quietJobs, useJob, useJobCreated } from "../../lib/data";
 import { JobDownloadLink, useJobDownload } from "../../lib/download";
 import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { cpSlice } from "../annot/spans";
@@ -29,6 +29,8 @@ interface EvidenceState {
   basketRef: React.RefObject<HTMLButtonElement | null>;
   bump: number;
   error: unknown;
+  /** Whether the current project member may pin evidence (owner / editor / annotator, or demo visitors via DemoGuard). */
+  canPin: boolean;
   /** A mounted pin button's key (pinKey); the provider looks such keys up while the basket is partly loaded. */
   watch: (key: string) => () => void;
 }
@@ -110,6 +112,9 @@ function flyTo(from: HTMLElement, to: HTMLElement, text: string): Promise<void> 
 export function EvidenceProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
+  const isDemo = useIsDemo();
+  const project = useQuery({ queryKey: ["project", projectId], queryFn: () => api.get<Project>(`/projects/${projectId}`), enabled: !!projectId });
+  const allowPin = isDemo || !project.data?.role || canPin(project.data);
   const basketRef = useRef<HTMLButtonElement | null>(null);
   const [bump, setBump] = useState(0);
   const key = ["evidence", projectId];
@@ -203,18 +208,18 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
     [find, add, del, message],
   );
 
-  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), basketRef, bump, error: list.error, watch };
+  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), basketRef, bump, error: list.error, canPin: allowPin, watch };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** Pin to evidence basket. Renders nothing outside an EvidenceProvider. label: show 钉住 / 已钉 next to the icon. */
+/** Pin to evidence basket. Renders nothing outside an EvidenceProvider or for read-only viewers. label: show 钉住 / 已钉 next to the icon. */
 export function PinButton({ input, className, label }: { input: EvidenceInput; className?: string; label?: boolean }) {
   const ev = useEvidence();
   const ref = useRef<HTMLButtonElement>(null);
   const k = pinKey(input);
   const watch = ev?.watch;
-  useEffect(() => (watch && k ? watch(k) : undefined), [watch, k]);
-  if (!ev) return null;
+  useEffect(() => (watch && k && ev?.canPin ? watch(k) : undefined), [watch, k, ev?.canPin]);
+  if (!ev || !ev.canPin) return null;
   const on = !!ev.find(input);
   return (
     <DemoGuard action="evidence">

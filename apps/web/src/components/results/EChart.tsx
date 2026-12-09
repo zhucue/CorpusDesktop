@@ -140,7 +140,7 @@ function boxSize(c: echarts.ECharts): ChartSize | undefined {
 /** Minimal ECharts host: SVG renderer, resizes with its box, rebuilds on theme change. */
 export const EChart = forwardRef<
   EChartHandle,
-  { build: ChartBuilder; height: number; onClick?: (p: { dataIndex: number; seriesType?: string }) => void; label?: string }
+  { build: ChartBuilder; height: number; onClick?: (p: { dataIndex: number; seriesType?: string; data?: unknown }) => void; label?: string }
 >(function EChart({ build, height, onClick, label }, ref) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
@@ -184,7 +184,7 @@ export const EChart = forwardRef<
   useEffect(() => {
     const c = chart.current;
     if (!c || !onClick) return;
-    const h = (p: unknown) => onClick(p as { dataIndex: number; seriesType?: string });
+    const h = (p: unknown) => onClick(p as { dataIndex: number; seriesType?: string; data?: unknown });
     c.on("click", h);
     return () => {
       if (!c.isDisposed()) c.off("click", h);

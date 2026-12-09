@@ -3,7 +3,7 @@ import { App, Tooltip } from "antd";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import type { Job } from "../../api";
-import { isActiveJob, quietJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
+import { isActiveJob, notifiedJobs, quietJobs, submittedJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
 import { fmt, fmtDuration } from "../../lib/format";
 import { queueLabel } from "../../lib/jobWait";
@@ -100,39 +100,43 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
   const onJobsPage = useRef(false);
   onJobsPage.current = useLocation().pathname.endsWith("/jobs");
 
-  // Toast when a job we saw running reaches a final state; keep a short history of `done` for the speed sparkline.
+  // Toast when a job we saw running (or submitted in this session) reaches a final state; each job notifies at most once.
   useEffect(() => {
     if (!jobs.data) return;
     const before = prev.current;
     const now = new Map(items.map((j) => [j.id, j.state]));
-    if (before) {
-      for (const j of items) {
-        const was = before.get(j.id);
-        if (!was || !(was === "queued" || was === "running") || isActiveJob(j) || quietJobs.has(j.id)) continue;
-        const title = jobKindLabels[j.kind] ?? j.kind;
-        if (j.state === "succeeded" && !hasDownload(j) && onJobsPage.current) continue;
-        if (j.state === "succeeded")
-          notification.success({
-            message: `${title}完成`,
-            description:
-              hasDownload(j) ? (
-                // notices render outside the app's query provider; the guard reads the session from it
-                <QueryClientProvider client={qc}>
-                  <DemoGuard action="export">
-                    <JobDownloadLink jobId={j.id} filename={j.result?.filename}>
-                      下载 {j.result?.filename ?? ""}
-                    </JobDownloadLink>
-                  </DemoGuard>
-                </QueryClientProvider>
-              ) : (
-                <Link to={`/p/${projectId}/jobs`}>查看任务</Link>
-              ),
-            placement: "bottomRight",
-            duration: 4,
-          });
-        else if (j.state === "failed")
-          notification.error({ message: `${title}失败`, description: jobErrorText(j.error), placement: "bottomRight", duration: 6 });
-      }
+    for (const j of items) {
+      if (isActiveJob(j)) continue;
+      const was = before?.get(j.id);
+      const transitioned = !!was && (was === "queued" || was === "running");
+      const firstSeenFinishedOwn = !was && submittedJobs.has(j.id);
+      if (!transitioned && !firstSeenFinishedOwn) continue;
+      if (notifiedJobs.has(j.id)) continue;
+      notifiedJobs.add(j.id);
+      if (quietJobs.has(j.id)) continue;
+      const title = jobKindLabels[j.kind] ?? j.kind;
+      if (j.state === "succeeded" && !hasDownload(j) && onJobsPage.current) continue;
+      if (j.state === "succeeded")
+        notification.success({
+          message: `${title}完成`,
+          description:
+            hasDownload(j) ? (
+              // notices render outside the app's query provider; the guard reads the session from it
+              <QueryClientProvider client={qc}>
+                <DemoGuard action="export">
+                  <JobDownloadLink jobId={j.id} filename={j.result?.filename}>
+                    下载 {j.result?.filename ?? ""}
+                  </JobDownloadLink>
+                </DemoGuard>
+              </QueryClientProvider>
+            ) : (
+              <Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+            ),
+          placement: "bottomRight",
+          duration: 4,
+        });
+      else if (j.state === "failed")
+        notification.error({ message: `${title}失败`, description: jobErrorText(j.error), placement: "bottomRight", duration: 6 });
     }
     prev.current = now;
     for (const j of running) {

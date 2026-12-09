@@ -30,10 +30,13 @@ export interface SystemInfo {
   embed: { mode: "local" | "remote"; host: string | null; model: string | null; ready: boolean };
 }
 
+export type StatProfile = "antconc" | "platform";
+
 export interface Project {
   id: string;
   name: string;
   role: Role;
+  stat_profile?: StatProfile;
   created_at: string;
 }
 
@@ -53,6 +56,18 @@ export interface Stats {
   pairs?: number;
 }
 
+export interface AntconcIndexState {
+  state: "ready" | "building" | "failed" | "missing";
+  version?: string | null;
+  tokens?: number | null;
+  documents?: number | null;
+  built_at?: string | null;
+  updating?: boolean;
+  last_error?: string | null;
+  progress?: { done: number; total: number | null; message?: string; unit?: string } | null;
+  error?: string | null;
+}
+
 export interface Corpus {
   id: string;
   project_id: string | null;
@@ -70,6 +85,8 @@ export interface Corpus {
   updating?: boolean;
   /** An index job is queued or running: results may still include deleted or edited documents (contracts/p9.md §八). */
   index_pending?: boolean;
+  /** AntConc word sequence index state (contracts/p13.md §2.3). */
+  antconc_index?: AntconcIndexState;
   created_at: string;
 }
 
@@ -229,7 +246,17 @@ export interface SavedQuery {
 }
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
-export type JobKind = "import" | "index" | "export" | "stats" | "preannotate" | "kb_import" | "kb_summarize" | "kb_extract" | "embed_corpus";
+export type JobKind =
+  | "import"
+  | "index"
+  | "export"
+  | "stats"
+  | "preannotate"
+  | "kb_import"
+  | "kb_summarize"
+  | "kb_extract"
+  | "embed_corpus"
+  | "antconc_index";
 
 export interface Job {
   id: string;
@@ -427,6 +454,59 @@ export type FrequencyParts = "document" | "segments" | `field:${string}`;
 /** POST /stats/keywords `direction`: positive = more in target (default), negative = more in reference. */
 export type KeywordDirection = "positive" | "negative" | "both";
 export type KeywordMeasure = "ll" | "log_ratio" | "pct_diff" | "odds_ratio";
+export type KeywordLikelihood = "ll4" | "ll2";
+export type KeywordEffect = "dice" | "log_ratio";
+export type StatThreshold =
+  | "all"
+  | "p05"
+  | "p01"
+  | "p001"
+  | "p0001"
+  | "p05_bonf"
+  | "p01_bonf"
+  | "p001_bonf"
+  | "p0001_bonf";
+export type WordlistRef = { wordlist: "be06" };
+export type KeywordReference = Scope | WordlistRef;
+
+/** GET /stats/reference-wordlists item (contracts/p13.md §6.3). */
+export interface ReferenceWordlist {
+  id: "be06" | (string & {});
+  name: string;
+  full_name?: string;
+  language: string;
+  files: number | null;
+  tokens: number | null;
+  types: number | null;
+  license?: string;
+  citation?: string;
+  status: "ready" | "not_imported" | "error";
+  error?: string | null;
+  version?: string | null;
+}
+
+/** GET /projects/{id}/stoplists item (contracts/p13.md §5.3). */
+export interface StoplistSummary {
+  id: string;
+  project_id: string;
+  name: string;
+  count: number;
+  updated_at: string;
+  updated_by: { id: string; display_name: string } | null;
+}
+
+/** GET /stoplists/{id} (contracts/p13.md §5.3). */
+export interface StoplistDetail extends StoplistSummary {
+  words: string[];
+}
+
+/** params.stoplist snapshot stored on a StatResult (contracts/p13.md §5.2). */
+export interface StoplistSnapshot {
+  id: string;
+  name: string;
+  words?: string[];
+  count: number;
+}
 /** POST /stats/collocations `measures`; delta_p yields two columns, delta_p_node and delta_p_coll. */
 export type CollocationMeasure = "logdice" | "mi" | "t" | "ll" | "mi3" | "delta_p" | "z";
 
@@ -466,6 +546,10 @@ export interface StatRow {
   /** collocations: collocate on the left of the node */
   search_query_reverse?: string | null;
   search_scope: SearchScope;
+  /** P13: profile of the search link, and stoplist hiding state. */
+  search_profile?: StatProfile;
+  hidden?: boolean;
+  order?: number;
   /** P8 translations rows: the translation condition to open the search with. */
   search_aligned?: AlignedCondition | null;
   /** P10 compare rows with by: one search per item (its query, the item's corpus narrowed to the row's value). */
@@ -476,6 +560,13 @@ export interface StatRow {
   search_query_b?: string | null;
 }
 
+export interface StatPaging {
+  page: number;
+  page_size: number;
+  total: number;
+  show_hidden: boolean;
+}
+
 export interface StatResult {
   id: string;
   project_id: string;
@@ -484,7 +575,10 @@ export interface StatResult {
   scope: { corpus_id: string; subcorpus_id: string | null; name: string };
   index_version: number | string | null;
   /** tokens count every token, punctuation included; excluded_tokens = punctuation / digits left out (frequency). */
-  totals: Stats & {
+  totals: Partial<Stats> & {
+    tokens?: number;
+    sentences?: number;
+    documents?: number;
     node_hits?: number;
     window_tokens?: number;
     hits?: number | null;
@@ -521,11 +615,34 @@ export interface StatResult {
     node_freq?: number;
     node_freq_a?: number;
     node_freq_b?: number;
+    /** P13 AntConc & stoplist totals (contracts/p13.md §4.1–§4.3). */
+    types?: number;
+    ttr?: number | null;
+    docs?: number;
+    rows_total?: number;
+    hidden?: number;
+    rows_visible?: number;
+    excluded?: number;
+    truncated?: boolean;
+    target_tokens?: number;
+    target_types?: number;
+    target_docs?: number;
+    ref_tokens?: number;
+    ref_types?: number;
+    ref_docs?: number;
+    likelihood?: KeywordLikelihood;
+    threshold?: StatThreshold;
+    effect?: KeywordEffect;
+    m?: number;
+    critical?: number | null;
+    negative?: boolean;
   };
+  created_by?: string | null;
   created_at: string;
   columns: StatColumn[];
   rows: StatRow[];
   row_count: number;
+  paging?: StatPaging;
 }
 
 // ---------- P2: evidence ----------

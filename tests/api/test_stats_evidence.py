@@ -678,3 +678,25 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     stranger = make_user("stranger@example.edu")
     assert stranger.post(f"{url}/lookup", json=body).status_code == 404
     assert owner.post(f"{url}/lookup", json={"hit_ids": ["x" * 201]}).status_code == 422
+
+
+def test_stat_view_returns_created_by_in_list_and_detail(owner, project, corpus, member, fake_stats):
+    scope = {"corpus_id": corpus["id"]}
+    viewer = member("viewer")
+    owner_id = owner.get("/api/auth/me").json()["id"]
+    viewer_id = viewer.get("/api/auth/me").json()["id"]
+
+    owner_stat_id = run_stat(owner, "frequency", {"scope": scope, "unit": "word", "top": 2})
+    viewer_stat_id = run_stat(viewer, "frequency", {"profile": "antconc", "scope": scope})
+
+    owner_detail = viewer.get(f"/api/stats/{owner_stat_id}").json()
+    viewer_detail = viewer.get(f"/api/stats/{viewer_stat_id}").json()
+    viewer_paged = viewer.get(f"/api/stats/{viewer_stat_id}?page=1&page_size=100").json()
+    assert owner_detail["created_by"] == owner_id
+    assert viewer_detail["created_by"] == viewer_id
+    assert viewer_paged["created_by"] == viewer_id
+
+    listed = viewer.get(f"/api/projects/{project['id']}/stats").json()
+    by_id = {item["id"]: item for item in listed["items"]}
+    assert by_id[owner_stat_id]["created_by"] == owner_id
+    assert by_id[viewer_stat_id]["created_by"] == viewer_id

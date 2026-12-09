@@ -1,10 +1,10 @@
 import { useNavigate } from "react-router";
-import type { AlignedCondition, EvidenceInput, SearchRequest, SearchScope, StatColumn, StatResult, StatRow } from "../../api";
+import type { AlignedCondition, EvidenceInput, SearchRequest, SearchScope, StatColumn, StatProfile, StatResult, StatRow } from "../../api";
 import { Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
-import { COLUMN_LABELS, COLUMN_TIPS, fmtStat, num, rowLabel } from "./columns";
+import { columnTip, fmtStat, num, rowLabel, statProfile } from "./columns";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
 
@@ -54,18 +54,27 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
  * 分布部分数 when the parts are the documents (it repeats 文档频率).
  */
 export function shownColumns(stat: StatResult): StatColumn[] {
+  const profile = statProfile(stat);
   const parts = (stat.params as { parts?: unknown } | null)?.parts;
   const docParts = (parts === "document" || parts === undefined) && stat.columns.some((c) => c.key === "doc_freq");
   return stat.columns.filter((c) => {
     if (c.key === "range" && docParts && stat.method === "frequency") return false;
+    // AntConc keywords keep target_norm_range and ref_norm_range for export & check only (frontend-design.md 4.16.5).
+    if (profile === "antconc" && stat.method === "keywords" && (c.key === "target_norm_range" || c.key === "ref_norm_range")) return false;
     return stat.rows.length === 0 || stat.rows.some((r) => r.values[c.key] != null && r.values[c.key] !== "");
   });
 }
 
-/** A column's name on the page: tool terms in words (NormRange → 文档占比), the group / value column of 文本指标 and
- * 对比 by its metadata field's Chinese name. */
+/** A column's name on the page: AntConc LL / effect short labels (frontend-design.md 4.16.5), and the group / value
+ *  column of 文本指标 and 对比 by its metadata field's Chinese name. */
 export function columnLabel(stat: StatResult, c: StatColumn): string {
-  if (COLUMN_LABELS[c.key]) return COLUMN_LABELS[c.key];
+  if (statProfile(stat) === "antconc") {
+    if (c.key === "likelihood") return "LL";
+    if (c.key === "effect") {
+      const eff = stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect;
+      return eff === "log_ratio" ? "Log Ratio" : "Dice";
+    }
+  }
   if ((c.key === "group" && stat.method === "text_metrics") || (c.key === "value" && stat.method === "compare")) return fieldLabel(c.label);
   return c.label;
 }
@@ -73,9 +82,9 @@ export function columnLabel(stat: StatResult, c: StatColumn): string {
 /** Keyword columns computed with 0.5 smoothing when a count is 0 (row.values.smoothed). */
 const SMOOTHED_COLUMNS = new Set(["pct_diff", "odds_ratio"]);
 
-function Cell({ col, value }: { col: StatColumn; value: unknown }) {
+function Cell({ col, value, profile }: { col: StatColumn; value: unknown; profile: StatProfile }) {
   if (value == null || value === "") return <span className="muted">—</span>;
-  if (col.type === "number") return <>{fmtStat(col.key, value)}</>;
+  if (col.type === "number") return <>{fmtStat(col.key, value, profile)}</>;
   return <>{String(value)}</>;
 }
 
@@ -85,15 +94,21 @@ export function StatTable({
   projectId,
   highlight,
   selected,
+  selectedKey,
   cellBar,
+  ranks,
 }: {
   stat: StatResult;
   projectId: string;
   highlight?: string;
   selected?: number | null;
+  selectedKey?: string | null;
   cellBar?: string;
+  /** Original 1-based positions for platform results when hidden stopword rows are filtered out. */
+  ranks?: number[];
 }) {
   const navigate = useNavigate();
+  const profile = statProfile(stat);
   const link = linkColumn(stat);
   const barMax = cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1;
   const go = (q: string | null | undefined, row: StatRow) => q && navigate(rowSearchHref(projectId, q, row.search_scope, row.search_layers ?? statLayers(stat), row.search_aligned));
@@ -105,6 +120,7 @@ export function StatTable({
   };
   const coll = stat.method === "collocations";
   const columns = shownColumns(stat);
+  const firstStr = stat.columns.find((x) => x.type === "string");
   // a rank column (名次) numbers the rows already
   const numbered = !stat.columns.some((c) => c.key === "rank");
 
@@ -113,86 +129,107 @@ export function StatTable({
       <thead>
         <tr>
           {numbered && <th style={{ width: 44 }}>#</th>}
-          {columns.map((c) => (
-            <th key={c.key} className={c.type === "number" ? "r" : undefined}>
-              {COLUMN_TIPS[c.key] ? (
-                <Tip title={COLUMN_TIPS[c.key]}>
-                  <span className="col-tip">{columnLabel(stat, c)}</span>
-                </Tip>
-              ) : (
-                columnLabel(stat, c)
-              )}
-              {c.unit ? <span className="muted"> · {c.unit}</span> : null}
-            </th>
-          ))}
+          {columns.map((c) => {
+            const tip = columnTip(stat, c);
+            return (
+              <th key={c.key} className={c.type === "number" ? "r" : undefined}>
+                {tip ? (
+                  <Tip title={tip}>
+                    <span className="col-tip">{columnLabel(stat, c)}</span>
+                  </Tip>
+                ) : (
+                  columnLabel(stat, c)
+                )}
+                {c.unit ? <span className="muted"> · {c.unit}</span> : null}
+              </th>
+            );
+          })}
           <th style={{ width: coll ? 150 : 96 }} />
         </tr>
       </thead>
       <tbody className="stagger">
-        {stat.rows.map((row, i) => (
-          <tr key={row.key + i} style={{ ["--i" as string]: i }} className={selected === i ? "sel" : undefined}>
-            {numbered && <td className="mono muted small">{i + 1}</td>}
-            {columns.map((c) => {
-              const v = row.values[c.key];
-              const isNum = c.type === "number";
-              return (
-                <td
-                  key={c.key}
-                  className={isNum ? "r num" : undefined}
-                  style={c.key === highlight ? { color: "var(--accent)", fontWeight: 600 } : c.type === "string" && c === stat.columns.find((x) => x.type === "string") ? { fontWeight: 500 } : undefined}
-                >
-                  {itemSearch(c.key, row) && v != null ? (
-                    <button
-                      className="numlink"
-                      type="button"
-                      onClick={() => {
-                        const s = itemSearch(c.key, row)!;
-                        navigate(rowSearchHref(projectId, s.search_query!, s.search_scope, row.search_layers ?? statLayers(stat)));
-                      }}
-                    >
-                      <Cell col={c} value={v} />
-                    </button>
-                  ) : c.key === link && row.search_query && v != null ? (
-                    <button className="numlink" type="button" onClick={() => go(row.search_query, row)}>
-                      <Cell col={c} value={v} />
-                    </button>
-                  ) : (
-                    <Cell col={c} value={v} />
-                  )}
-                  {SMOOTHED_COLUMNS.has(c.key) && row.values.smoothed && v != null ? <span className="muted"> 平滑</span> : null}
-                  {c.key === cellBar && (
-                    <span className="cell-bar" style={{ ["--i" as string]: i }}>
-                      <i style={{ ["--v" as string]: `${(((num(v) ?? 0) / barMax) * 100).toFixed(0)}%` }} />
-                    </span>
-                  )}
-                </td>
-              );
-            })}
-            <td className="r">
-              <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                {coll ? (
-                  <>
-                    <button className="back" type="button" disabled={!row.search_query} onClick={() => go(row.search_query, row)} title="节点词在左、搭配词在右">
-                      右侧
+        {stat.rows.map((row, i) => {
+          const isSel = selectedKey != null ? row.key === selectedKey : selected === i;
+          const rowCls = [isSel ? "sel" : "", row.hidden ? "row-hidden" : ""].filter(Boolean).join(" ") || undefined;
+          return (
+            <tr key={`${row.key}-${row.order ?? i}`} style={{ ["--i" as string]: i }} className={rowCls}>
+              {numbered && <td className="mono muted small">{ranks?.[i] ?? i + 1}</td>}
+              {columns.map((c) => {
+                const v = row.values[c.key];
+                const isNum = c.type === "number";
+                const isPrimaryLabel = c === firstStr;
+                return (
+                  <td
+                    key={c.key}
+                    className={isNum ? "r num" : undefined}
+                    style={
+                      c.key === highlight
+                        ? { color: "var(--accent)", fontWeight: 600 }
+                        : isPrimaryLabel
+                          ? { fontWeight: 500 }
+                          : undefined
+                    }
+                  >
+                    {itemSearch(c.key, row) && v != null ? (
+                      <button
+                        className="numlink"
+                        type="button"
+                        onClick={() => {
+                          const s = itemSearch(c.key, row)!;
+                          navigate(rowSearchHref(projectId, s.search_query!, s.search_scope, row.search_layers ?? statLayers(stat)));
+                        }}
+                      >
+                        <Cell col={c} value={v} profile={profile} />
+                      </button>
+                    ) : c.key === link && row.search_query && v != null ? (
+                      <button className="numlink" type="button" onClick={() => go(row.search_query, row)}>
+                        <Cell col={c} value={v} profile={profile} />
+                      </button>
+                    ) : isPrimaryLabel && row.hidden ? (
+                      <span className="row" style={{ gap: 6 }}>
+                        <span>
+                          <Cell col={c} value={v} profile={profile} />
+                        </span>
+                        <span className="tag t-gray stop-tag">停用词</span>
+                      </span>
+                    ) : (
+                      <Cell col={c} value={v} profile={profile} />
+                    )}
+                    {SMOOTHED_COLUMNS.has(c.key) && row.values.smoothed && v != null ? <span className="muted"> 平滑</span> : null}
+                    {c.key === cellBar && (
+                      <span className="cell-bar" style={{ ["--i" as string]: i }}>
+                        <i style={{ ["--v" as string]: `${(((num(v) ?? 0) / barMax) * 100).toFixed(0)}%` }} />
+                      </span>
+                    )}
+                  </td>
+                );
+              })}
+              <td className="r">
+                <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
+                  {coll ? (
+                    <>
+                      <button className="back" type="button" disabled={!row.search_query} onClick={() => go(row.search_query, row)} title="节点词在左、搭配词在右">
+                        右侧
+                        <Icon name="right" size={14} />
+                      </button>
+                      <button className="back" type="button" disabled={!row.search_query_reverse} onClick={() => go(row.search_query_reverse, row)} title="搭配词在左、节点词在右">
+                        左侧
+                        <Icon name="right" size={14} />
+                      </button>
+                    </>
+                  ) : stat.method === "text_metrics" || row.searches || !row.search_query ? null : (
+                    // a row without a query (an item no search can find) has no examples to open
+                    <button className="back" type="button" onClick={() => go(row.search_query, row)}>
+                      回到例句
                       <Icon name="right" size={14} />
                     </button>
-                    <button className="back" type="button" disabled={!row.search_query_reverse} onClick={() => go(row.search_query_reverse, row)} title="搭配词在左、节点词在右">
-                      左侧
-                      <Icon name="right" size={14} />
-                    </button>
-                  </>
-                ) : stat.method === "text_metrics" || row.searches || !row.search_query ? null : (
-                  // a row without a query (an item no search can find) has no examples to open
-                  <button className="back" type="button" onClick={() => go(row.search_query, row)}>
-                    回到例句
-                    <Icon name="right" size={14} />
-                  </button>
-                )}
-                <PinButton input={rowEvidence(stat, row)} />
-              </span>
-            </td>
-          </tr>
-        ))}
+                  )}
+                  <PinButton input={rowEvidence(stat, row)} />
+                </span>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

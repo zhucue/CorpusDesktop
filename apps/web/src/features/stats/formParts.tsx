@@ -1,11 +1,39 @@
 import { Form } from "antd";
 import { useEffect } from "react";
-import type { Scope } from "../../api";
+import type { Scope, StatProfile, StoplistSnapshot } from "../../api";
+import { Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { DemoGuard } from "../demo/demo";
 import { fieldLabel as metaFieldLabel } from "../search/fields";
 
 export type Body = Record<string, unknown>;
+
+export interface MethodDraft {
+  profile: StatProfile;
+  /** True once the user toggled profile or an explicit result was loaded into this method. */
+  profileFixed: boolean;
+  /** Complete snapshot of this method's form values (all fields, nested arrays/objects cloned). */
+  values: Body;
+  /** Shared fields modified by the user (or non-default on an opened result), for profile-switch retention (4.16.1). */
+  touched: Set<string>;
+  /** True once the user edited this method's form or explicitly opened a result on this page visit. */
+  editedOnVisit: boolean;
+  /** Saved list metadata from an explicitly opened result, so deleted lists still display their saved names. */
+  savedStoplist?: StoplistSnapshot | null;
+  savedVocabList?: { id?: string; name?: string; language?: string; builtin?: boolean } | null;
+  /** Incremented whenever an explicit external action overwrites this snapshot (e.g. opening a result, relaxing threshold). */
+  rev: number;
+}
+
+export function cloneFormValues<T>(val: T): T {
+  if (Array.isArray(val)) return val.map((x) => cloneFormValues(x)) as unknown as T;
+  if (val && typeof val === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) out[k] = cloneFormValues(v);
+    return out as T;
+  }
+  return val;
+}
 
 export const POS_OPTIONS = [
   ["NOUN", "名词"],
@@ -25,11 +53,11 @@ export function scopeRule(msg = "请选择范围") {
   return [{ required: true, message: msg }];
 }
 
-/** Stored scopes carry nulls and a display name; the form wants a request scope. */
+/** Stored scopes carry nulls and a display name; the form wants a request scope (empty filters stripped). */
 export function toScope(v: unknown): Scope | undefined {
   const s = (v ?? {}) as { corpus_id?: string | null; subcorpus_id?: string | null; filter?: Record<string, unknown> | null };
   if (s.subcorpus_id) return { subcorpus_id: s.subcorpus_id };
-  if (s.corpus_id && s.filter) return { corpus_id: s.corpus_id, filter: s.filter } as unknown as Scope;
+  if (s.corpus_id && s.filter && Object.keys(s.filter).length > 0) return { corpus_id: s.corpus_id, filter: s.filter } as unknown as Scope;
   if (s.corpus_id) return { corpus_id: s.corpus_id };
   return undefined;
 }
@@ -57,21 +85,25 @@ export function ParamsCard({
   onSubmit,
   running,
   blocked,
+  blockedReason,
   form,
   fold,
   submitRef,
+  onValuesChange,
 }: {
   children: React.ReactNode;
-  /** checkbox options for the bottom row; leave out when the method has none */
+  /** bottom bar controls (profile switch, checkbox options); leave out when the method has none */
   checks?: React.ReactNode;
   onSubmit: () => void;
   running: boolean;
-  /** The range does not suit the method (译法 on a non-parallel corpus). */
+  /** The range or parameters block calculation (译法 on a non-parallel corpus, missing reference, AntConc index building). */
   blocked?: boolean;
+  blockedReason?: string | null;
   form: ReturnType<typeof Form.useForm>[0];
   fold?: ParamsFold;
   /** set to submit the form from outside (重算 of a result on an older index) */
   submitRef?: React.MutableRefObject<(() => void) | null>;
+  onValuesChange?: (changed: Body, all: Body) => void;
 }) {
   useEffect(() => {
     if (!submitRef) return;
@@ -87,7 +119,7 @@ export function ParamsCard({
       收起
     </button>
   );
-  const run = (
+  const runBtn = (
     <DemoGuard action="statsCompute">
       <button className="btn p params-run" type="submit" disabled={running || blocked}>
         {running ? <span className="spin" /> : <Icon name="play" size={14} />}
@@ -95,8 +127,22 @@ export function ParamsCard({
       </button>
     </DemoGuard>
   );
+  const run = blocked && blockedReason ? (
+    <Tip title={blockedReason}>
+      <span className="tip-host">{runBtn}</span>
+    </Tip>
+  ) : (
+    runBtn
+  );
   return (
-    <Form form={form} className={`card params ${collapsed ? "collapsed" : ""}`} layout="vertical" onFinish={onSubmit} requiredMark={false}>
+    <Form<unknown>
+      form={form}
+      className={`card params ${collapsed ? "collapsed" : ""}`}
+      layout="vertical"
+      onFinish={onSubmit}
+      onValuesChange={onValuesChange as (changed: unknown, all: unknown) => void}
+      requiredMark={false}
+    >
       {collapsed && (
         <div className="params-sum">
           <span className="params-sum-t" title={fold!.summary}>

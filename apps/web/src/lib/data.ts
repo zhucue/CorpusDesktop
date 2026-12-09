@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
+  ApiError,
   MAX_PAGE_SIZE,
   api,
   type Corpus,
@@ -43,14 +44,25 @@ export function canEdit(p?: Project): boolean {
   return p?.role === "owner" || p?.role === "editor";
 }
 
-const busy = (c: Corpus) => c.status === "importing" || c.status === "indexing" || !!c.updating || !!c.index_pending;
+/** Evidence basket write access (services/api/evidence.py PIN): owner, editor, annotator. */
+export function canPin(p?: Project): boolean {
+  return p?.role === "owner" || p?.role === "editor" || p?.role === "annotator";
+}
+
+const busy = (c: Corpus) =>
+  c.status === "importing" ||
+  c.status === "indexing" ||
+  !!c.updating ||
+  !!c.index_pending ||
+  c.antconc_index?.state === "building" ||
+  !!c.antconc_index?.updating;
 
 export function useCorpora(projectId: string | undefined) {
   return useQuery({
     queryKey: ["corpora", projectId],
     queryFn: () => api.get<Page<Corpus>>("/corpora", { project_id: projectId, page_size: MAX_PAGE_SIZE }),
     enabled: !!projectId,
-    refetchInterval: (q) => (q.state.data?.items.some(busy) ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.items?.some(busy) ? 3000 : false),
     meta: { background: true },
   });
 }
@@ -89,7 +101,7 @@ export function useProjectJobs(projectId: string | undefined) {
     queryKey: ["jobs", projectId, "tray"],
     queryFn: () => api.get<Page<Job>>(`/projects/${projectId}/jobs`, { page: 1, page_size: 50 }),
     enabled: !!projectId,
-    refetchInterval: (q) => (q.state.data?.items.some(activeJob) ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.items?.some(activeJob) ? 2000 : false),
     meta: { background: true },
   });
 }
@@ -100,7 +112,7 @@ export function useBuiltinJobs(enabled: boolean) {
     queryKey: ["jobs", "builtin", "tray"],
     queryFn: () => api.get<Page<Job>>("/jobs", { builtin: 1, page: 1, page_size: 50 }),
     enabled,
-    refetchInterval: (q) => (q.state.data?.items.some(activeJob) ? 2000 : 30000),
+    refetchInterval: (q) => (q.state.data?.items?.some(activeJob) ? 2000 : 30000),
     meta: { background: true },
   });
 }
@@ -108,10 +120,20 @@ export function useBuiltinJobs(enabled: boolean) {
 /** Jobs started in the background of a page (e.g. the search distribution): the tray lists them without a toast. */
 export const quietJobs = new Set<string>();
 
+/** Jobs submitted in this browser session: TaskTray notifies once even if a fast job is already finished on first poll. */
+export const submittedJobs = new Set<string>();
+export const notifiedJobs = new Set<string>();
+
+export function recordSubmittedJob(jobId: string) {
+  notifiedJobs.delete(jobId);
+  submittedJobs.add(jobId);
+}
+
 /** Call after creating a job so the tray starts polling. */
 export function useJobCreated() {
   const qc = useQueryClient();
-  return (projectId: string) => {
+  return (projectId: string, jobId?: string) => {
+    if (jobId) recordSubmittedJob(jobId);
     qc.invalidateQueries({ queryKey: ["jobs", projectId] });
     qc.invalidateQueries({ queryKey: ["jobs", "builtin"] });
   };
@@ -123,7 +145,13 @@ export function useJob(id: string | null | undefined, interval = 1000) {
     queryKey: ["job", id],
     queryFn: () => api.get<Job>(`/jobs/${id}`),
     enabled: !!id,
-    refetchInterval: (q) => (!q.state.data || activeJob(q.state.data) ? interval : false),
+    refetchOnMount: (q) => (!q.state.data || activeJob(q.state.data) ? "always" : false),
+    refetchInterval: (q) =>
+      q.state.error instanceof ApiError && q.state.error.status === 404
+        ? false
+        : !q.state.data || activeJob(q.state.data)
+          ? interval
+          : false,
     meta: { background: true },
   });
 }
@@ -136,8 +164,36 @@ export function scopeFromKey(key: string): Scope {
   return kind === "corpus" ? { corpus_id: id } : { subcorpus_id: id };
 }
 
+function canonicalValue(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const obj = v as Record<string, unknown>;
+  return Object.fromEntries(Object.keys(obj).sort().map((k) => [k, canonicalValue(obj[k])]));
+}
+
+/** Normalize a scope as the API does (services/api/stats.py _same_scope): an empty filter restricts nothing. */
+export function normalizeScope(s: SearchScope | null | undefined): SearchScope | null {
+  if (!s) return null;
+  if ("subcorpus_id" in s && s.subcorpus_id) return { subcorpus_id: s.subcorpus_id };
+  if ("corpus_id" in s && s.corpus_id) {
+    const raw = "filter" in s && s.filter && typeof s.filter === "object" ? s.filter : null;
+    if (raw && Object.keys(raw).length > 0) {
+      return { corpus_id: s.corpus_id, filter: canonicalValue(raw) } as SearchScope;
+    }
+    return { corpus_id: s.corpus_id };
+  }
+  return null;
+}
+
+export function sameNormalizedScope(a: SearchScope | null | undefined, b: SearchScope | null | undefined): boolean {
+  const na = normalizeScope(a);
+  const nb = normalizeScope(b);
+  if (!na || !nb) return false;
+  return JSON.stringify(na) === JSON.stringify(nb);
+}
+
 export function sameScope(a: SearchScope | null | undefined, b: SearchScope | null | undefined): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (!a && !b) return true;
+  return sameNormalizedScope(a, b);
 }
 
 export interface ScopeInfo {
@@ -154,7 +210,7 @@ export function describeScope(scope: SearchScope | null | undefined, corpora: Co
     return { corpus, subcorpus: sub, name: sub ? `子库「${sub.name}」` : "子库" };
   }
   const corpus = corpora.find((c) => c.id === scope.corpus_id) ?? null;
-  const filtered = "filter" in scope;
+  const filtered = "filter" in scope && !!scope.filter && Object.keys(scope.filter).length > 0;
   return { corpus, subcorpus: null, name: (corpus?.name ?? "语料库") + (filtered ? " · 临时筛选" : "") };
 }
 

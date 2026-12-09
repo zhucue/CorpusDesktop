@@ -188,7 +188,7 @@ describe("stats link and landing (§7.2)", () => {
     const { container } = renderIt(statsPage, { path: "/p/p1/stats", seed: (c) => c.setQueryData(["me"], VISITOR) });
     expect((await screen.findAllByText("translate", undefined, WAIT)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: /频次/ }));
-    expect(await screen.findByText("设置参数后点“计算”", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", undefined, WAIT)).toBeTruthy();
     expect(container.querySelector(".panel-in .skel")).toBeNull();
   }, SLOW);
 });

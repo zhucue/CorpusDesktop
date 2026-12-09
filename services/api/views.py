@@ -287,6 +287,7 @@ def stat_view(s, rows=None):
         "scope": s.scope,
         "index_version": s.index_version,
         "totals": s.totals,
+        "created_by": s.created_by,
         "created_at": s.created_at,
         "columns": s.columns,
         "row_count": s.row_count,

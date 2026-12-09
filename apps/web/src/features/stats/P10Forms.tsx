@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Form, Input, InputNumber, Select } from "antd";
-import { useEffect, useState } from "react";
-import { api, type MetadataField, type Scope, type StatMethod, type StatResult } from "../../api";
+import { useLayoutEffect, useEffect, useState } from "react";
+import { api, type MetadataField, type Scope, type SearchScope, type StatMethod, type StatResult } from "../../api";
 import { IndexPendingNote } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
 import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
-import { type Body, fieldLabel, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
 import { useVocabLists, VocabListsDialog, vocabListLabel } from "./VocabLists";
 
 /** Methods added in P10 (contracts/p10.md §一、§二、§四、§五); their forms and results live in P10Forms / P10Results. */
@@ -33,8 +33,17 @@ function useFields(corpusId: string | undefined) {
   });
 }
 
+export function p10Defaults(method: StatMethod): Body {
+  if (method === "text_metrics") return { scope: undefined, metrics: ALL_METRICS, group_by: undefined, sttr_window: 1000 };
+  if (method === "vocab_profile") return { scope: undefined, list_id: undefined, by: "corpus" };
+  if (method === "compare") return { items: undefined, by: undefined, test: "none" };
+  if (method === "word_sketch") return { scope: undefined, lemma: undefined, pos: undefined, dep: undefined, min_freq: 2, top: 25 };
+  if (method === "sketch_diff") return { scope: undefined, lemma_a: undefined, lemma_b: undefined, pos: undefined, dep: undefined, min_freq: 2, top: 25 };
+  return {};
+}
+
 /** Form values that reproduce a stored P10 result's request. */
-function p10Values(stat: StatResult): Body {
+export function p10Values(stat: StatResult): Body {
   const p = stat.params as Body;
   const scope = toScope(p.scope) ?? toScope(stat.scope);
   const dep = (p.layers as { dep?: string } | undefined)?.dep;
@@ -57,9 +66,9 @@ function p10Values(stat: StatResult): Body {
 export function P10MethodForm({
   method,
   projectId,
+  draft,
   scope,
   onScope,
-  initial,
   running,
   onRun,
   fold,
@@ -67,9 +76,9 @@ export function P10MethodForm({
 }: {
   method: StatMethod;
   projectId: string;
-  scope: Scope | null;
+  draft: MethodDraft;
+  scope: SearchScope | null;
   onScope: (s: Scope) => void;
-  initial?: StatResult;
   running: boolean;
   onRun: (body: Body) => void;
   fold?: ParamsFold;
@@ -81,7 +90,7 @@ export function P10MethodForm({
   const project = useProject();
   const [vocabOpen, setVocabOpen] = useState(false);
   const isCompare = method === "compare";
-  const formScope = Form.useWatch("scope", form) as Scope | undefined;
+  const formScope = Form.useWatch("scope", form) as SearchScope | undefined;
   const items = (Form.useWatch("items", form) as { label?: string; scope?: Scope; query?: string }[] | undefined) ?? [];
   // compare: the first item's corpus offers the fields
   const fieldScope = isCompare ? (items[0]?.scope ?? null) : (formScope ?? null);
@@ -91,7 +100,7 @@ export function P10MethodForm({
   const lists = useVocabLists(projectId);
   // A saved result can name a list the project no longer has. Its id never shows: the field shows the name the result
   // saved (else 已删除的词表), the menu offers only existing lists, and 计算 asks for one of them.
-  const saved = (initial?.params as { vocab_list?: { id?: string; name?: string; language?: string; builtin?: boolean } } | undefined)?.vocab_list;
+  const saved = draft.savedVocabList;
   const savedLabel = (id: unknown) =>
     saved && saved.id === id && saved.name ? vocabListLabel({ name: saved.name, language: saved.language ?? "", project_id: saved.builtin ? null : projectId }) : null;
   const listLabel = ({ label, value }: { label: React.ReactNode; value: unknown }) => label ?? savedLabel(value) ?? (lists.data ? "已删除的词表" : "");
@@ -110,38 +119,77 @@ export function P10MethodForm({
   const test = Form.useWatch("test", form) as string | undefined;
   const byNumeric = !!by && (fields.data ?? []).find((f) => f.field === by)?.type === "number";
 
+  const syncFromForm = () => {
+    draft.values = cloneFormValues(form.getFieldsValue(true) as Body);
+  };
+
+  useLayoutEffect(() => {
+    const vals: Body = { ...p10Defaults(method), ...draft.values };
+    if (scope && !isCompare) vals.scope = scope;
+    draft.values = cloneFormValues(vals);
+    form.setFieldsValue(vals);
+    const clearFields = Object.keys(vals).map((name) => ({ name, errors: [] as string[] }));
+    if (clearFields.length) form.setFields(clearFields);
+  }, [form, draft, draft.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    if (scope && !isCompare) form.setFieldValue("scope", scope);
-  }, [scope, isCompare, form]);
-  useEffect(() => {
-    if (initial && initial.method === method) form.setFieldsValue(p10Values(initial));
-  }, [initial?.id, method]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (scope && !isCompare) {
+      form.setFieldValue("scope", scope);
+      syncFromForm();
+    }
+  }, [scope, isCompare, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // compare: start with two items on the shared range
   useEffect(() => {
-    if (isCompare && !form.getFieldValue("items")) form.setFieldValue("items", [0, 1].map((i) => ({ label: itemName(i), scope: scope ?? undefined, query: "" })));
+    if (isCompare && !form.getFieldValue("items")) {
+      const base = scope && ("subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined);
+      const defItems = [0, 1].map((i) => ({ label: itemName(i), scope: base, query: "" }));
+      form.setFieldValue("items", defItems);
+      syncFromForm();
+    }
   }, [isCompare]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!isCompare || !scope || draft.editedOnVisit) return;
+    const cur = form.getFieldValue("items") as { label?: string; scope?: Scope; query?: string }[] | undefined;
+    if (cur?.length && cur.every((it) => !it?.scope)) {
+      const base = "subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined;
+      form.setFieldValue("items", cur.map((it) => ({ ...it, scope: base })));
+      syncFromForm();
+    }
+  }, [isCompare, scope]); // eslint-disable-line react-hooks/exhaustive-deps
   // vocab profile: default to a list in the corpus's language, else the first
   useEffect(() => {
     if (method !== "vocab_profile" || form.getFieldValue("list_id") || !lists.data?.length) return;
     const lang = corpus?.language?.slice(0, 2);
-    form.setFieldValue("list_id", (lists.data.find((l) => l.language === lang) ?? lists.data[0]).id);
+    const lid = (lists.data.find((l) => l.language === lang) ?? lists.data[0]).id;
+    form.setFieldValue("list_id", lid);
+    syncFromForm();
   }, [method, lists.data, corpus?.language]); // eslint-disable-line react-hooks/exhaustive-deps
   // The test must fit: Mann-Whitney needs exactly two items, Spearman a numeric field.
   useEffect(() => {
     if (!isCompare) return;
-    if ((test === "mann_whitney" && items.length !== 2) || (test === "spearman" && !byNumeric)) form.setFieldValue("test", "none");
-  }, [isCompare, test, items.length, byNumeric]); // eslint-disable-line react-hooks/exhaustive-deps
+    const curItems = (form.getFieldValue("items") as unknown[] | undefined) ?? items;
+    const curTest = (form.getFieldValue("test") as string | undefined) ?? test;
+    const curBy = (form.getFieldValue("by") as string | undefined) ?? by;
+    const badMw = curTest === "mann_whitney" && curItems.length !== 2;
+    const badSp = curTest === "spearman" && (!curBy || (!!fields.data && !byNumeric));
+    if (badMw || badSp) {
+      form.setFieldValue("test", "none");
+      syncFromForm();
+    }
+  }, [isCompare, test, items.length, by, byNumeric, fields.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () => {
     const v = form.getFieldsValue(true) as Body;
+    const effectiveRange = scope ?? v.scope;
     const body: Body = { project_id: projectId };
     const s = (x: unknown) => String(x ?? "").trim();
     if (method === "text_metrics") {
       const chosen = (v.metrics as string[] | undefined)?.length ? (v.metrics as string[]) : ALL_METRICS;
       // words and sentences are in every row (contracts/p10.md §一)
-      Object.assign(body, { scope: v.scope, metrics: ["words", "sentences", ...chosen], group_by: v.group_by || undefined, sttr_window: v.sttr_window ?? 1000 });
+      Object.assign(body, { scope: effectiveRange, metrics: ["words", "sentences", ...chosen], group_by: v.group_by || undefined, sttr_window: v.sttr_window ?? 1000 });
     }
-    if (method === "vocab_profile") Object.assign(body, { scope: v.scope, list_id: v.list_id, by: v.by ?? "corpus" });
+    if (method === "vocab_profile") Object.assign(body, { scope: effectiveRange, list_id: v.list_id, by: v.by ?? "corpus" });
     if (isCompare)
       Object.assign(body, {
         items: ((v.items as Body[]) ?? []).map((it) => ({ label: s(it.label), scope: it.scope, query: s(it.query) })),
@@ -150,16 +198,17 @@ export function P10MethodForm({
       });
     if (sketch) {
       const lemmas = method === "word_sketch" ? { lemma: s(v.lemma) } : { lemma_a: s(v.lemma_a), lemma_b: s(v.lemma_b) };
-      Object.assign(body, { scope: v.scope, ...lemmas, pos: v.pos || undefined, min_freq: v.min_freq ?? 2, top: v.top ?? 25 });
+      Object.assign(body, { scope: effectiveRange, ...lemmas, pos: v.pos || undefined, min_freq: v.min_freq ?? 2, top: v.top ?? 25 });
       if (v.dep) body.layers = { dep: v.dep };
     }
     onRun(body);
   };
 
   const required = (msg: string) => [{ required: true, whitespace: true, message: msg }];
+  const baseValue = scope && ("subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined);
   const scopeField = (
     <Form.Item name="scope" label="范围" rules={scopeRule()}>
-      <ScopeSelect projectId={projectId} value={form.getFieldValue("scope")} onChange={onScope} />
+      <ScopeSelect projectId={projectId} value={baseValue} onChange={onScope} />
     </Form.Item>
   );
   const groupField = (name: string, label: string) => (
@@ -170,7 +219,21 @@ export function P10MethodForm({
 
   return (
     <>
-      <ParamsCard form={form} onSubmit={submit} running={running} fold={fold} submitRef={submitRef}>
+      <ParamsCard
+        form={form}
+        onSubmit={submit}
+        running={running}
+        fold={fold}
+        submitRef={submitRef}
+        onValuesChange={(changed) => {
+          for (const k of Object.keys(changed)) {
+            if (k === "scope") continue;
+            draft.touched.add(k);
+            draft.editedOnVisit = true;
+          }
+          syncFromForm();
+        }}
+      >
         {!isCompare && scopeField}
         {method === "text_metrics" && (
           <>
@@ -227,7 +290,16 @@ export function P10MethodForm({
                       </Form.Item>
                       {/* two items at least: × shows from the third */}
                       {rows.length > 2 && (
-                        <button className="btn ghost icon" type="button" aria-label={`删除第 ${i + 1} 项`} onClick={() => remove(row.name)}>
+                        <button
+                          className="btn ghost icon"
+                          type="button"
+                          aria-label={`删除第 ${i + 1} 项`}
+                          onClick={() => {
+                            remove(row.name);
+                            draft.editedOnVisit = true;
+                            syncFromForm();
+                          }}
+                        >
                           <Icon name="x" size={14} />
                         </button>
                       )}
@@ -240,7 +312,11 @@ export function P10MethodForm({
                     className="btn"
                     type="button"
                     disabled={rows.length >= MAX_ITEMS}
-                    onClick={() => add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? scope ?? undefined, query: "" })}
+                    onClick={() => {
+                      add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue, query: "" });
+                      draft.editedOnVisit = true;
+                      syncFromForm();
+                    }}
                   >
                     <Icon name="plus" size={14} />
                     添加一项

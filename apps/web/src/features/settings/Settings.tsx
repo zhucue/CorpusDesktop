@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, Modal, Popconfirm, Select, Spin, Table } from "antd";
+import { App, Form, Input, Modal, Popconfirm, Segmented, Select, Spin, Table } from "antd";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { MAX_PAGE_SIZE, api, errorText, roleLabels, type AuditEntry, type DeletedProject, type Member, type Page, type Project, type Role, type User } from "../../api";
-import { Avatar, ErrorAlert, RelTime } from "../../components/common";
+import { MAX_PAGE_SIZE, api, errorText, roleLabels, type AuditEntry, type DeletedProject, type Member, type Page, type Project, type Role, type StatProfile, type User } from "../../api";
+import { Avatar, Empty, ErrorAlert, RelTime, Skeleton } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
-import { listOf, useMe, useProject, useProjectId } from "../../lib/data";
+import { canEdit, listOf, useMe, useProject, useProjectId } from "../../lib/data";
 import { fmt, normalizeEmail } from "../../lib/format";
 import { LlmUsageCard, PasswordCard, PrivacyCard } from "./AccountPanels";
 import { AdminAudit, AdminFeedback, AdminJobs, AdminProjects, AdminSystemPanel, AdminUsage } from "./AdminPanels";
 import { AuditTable } from "./audit";
-import { useDemoInfo } from "../demo/demo";
+import { useDemoInfo, useIsDemo } from "../demo/demo";
+import { StoplistEditDialog, StoplistManageDialog, useStoplists } from "../stats/stoplists";
 import { demoStateReady, useFreshOnOpen } from "./AdminDemo";
 import { MAX_PROJECT_NAME } from "./project";
 import Users from "./Users";
@@ -177,6 +178,133 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
   );
 }
 
+const PROFILE_OPTIONS: { value: StatProfile; label: string }[] = [
+  { value: "antconc", label: "AntConc 口径" },
+  { value: "platform", label: "平台口径" },
+];
+
+const PROFILE_DESCRIPTIONS: Record<StatProfile, string> = {
+  antconc: "只计字母组成的词（含汉字），数字与标点不计入总词数；撇号与连字符处断开；不区分大小写；n-gram 与搭配在文档内跨句计算。",
+  platform: "按平台分词结果计数，含数字与符号的词照常计入；n-gram 与搭配限定在句内。",
+};
+
+/** 设置 › 项目：默认统计口径卡（frontend-design.md 4.16.1）。负责人可切换即保存，其他成员只看当前值与说明。 */
+function StatProfileCard({ project, isOwner }: { project: Project; isOwner: boolean }) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const isDemo = useIsDemo();
+  const profile: StatProfile = project.stat_profile ?? "antconc";
+  const canChange = isOwner && !isDemo;
+
+  const save = useMutation({
+    mutationFn: (next: StatProfile) => api.patch<Project>(`/projects/${project.id}`, { stat_profile: next }),
+    onSuccess: (updated) => {
+      qc.setQueryData(["project", project.id], updated);
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+      void qc.invalidateQueries({ queryKey: ["project-audit", project.id] });
+      message.success(`默认统计口径已改为${updated.stat_profile === "platform" ? "平台口径" : " AntConc 口径"}`);
+    },
+  });
+
+  return (
+    <section className="card" aria-label="默认统计口径">
+      <div className="card-head">
+        <h2 className="grow">默认统计口径</h2>
+      </div>
+      <div className="set-body col gap-12">
+        {canChange ? (
+          <div>
+            <Segmented
+              value={save.isPending && save.variables ? save.variables : profile}
+              disabled={save.isPending}
+              options={PROFILE_OPTIONS}
+              onChange={(v) => {
+                const next = v as StatProfile;
+                if (next !== profile) save.mutate(next);
+              }}
+            />
+          </div>
+        ) : (
+          <div>
+            <span className={`tag ${profile === "antconc" ? "t-info" : "t-gray"}`}>
+              {profile === "antconc" ? "AntConc 口径" : "平台口径"}
+            </span>
+          </div>
+        )}
+        <p className="sm sub">{PROFILE_DESCRIPTIONS[profile]}</p>
+        <ErrorAlert error={save.error} />
+      </div>
+    </section>
+  );
+}
+
+/** 设置 › 项目：停用词表卡（frontend-design.md 4.16.4），打开同一个管理对话框。 */
+function StoplistCard({ projectId, editable }: { projectId: string; editable: boolean }) {
+  const list = useStoplists(projectId);
+  const [managing, setManaging] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const items = list.data ?? [];
+
+  return (
+    <section className="card" aria-label="停用词表">
+      <div className="card-head">
+        <h2>停用词表</h2>
+        {list.data && (
+          <span className="small muted num">
+            {fmt(items.length)} <span className="unit">份</span>
+          </span>
+        )}
+        <div className="grow" />
+        <button className="btn s" type="button" onClick={() => setManaging(true)}>
+          管理
+        </button>
+      </div>
+      <ErrorAlert error={list.error} style={{ margin: 16 }}>
+        <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
+          重试
+        </button>
+      </ErrorAlert>
+      {list.isPending && !list.error && <Skeleton rows={2} />}
+      {list.data && items.length === 0 && (
+        <Empty icon="filter" text="暂无停用词表">
+          {editable && (
+            <button className="btn s" type="button" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={14} />
+              新建停用词表
+            </button>
+          )}
+        </Empty>
+      )}
+      {items.length > 0 && (
+        <table className="tbl mid">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th className="r">词数</th>
+              <th className="r">更新时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((s) => (
+              <tr key={s.id}>
+                <td className="ellipsis" style={{ maxWidth: 160 }} title={s.name}>
+                  {s.name}
+                </td>
+                <td className="r num">{fmt(s.count)}</td>
+                <td className="r">
+                  <RelTime at={s.updated_at} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <StoplistManageDialog open={managing} onClose={() => setManaging(false)} projectId={projectId} editable={editable} />
+      <StoplistEditDialog open={creating} target="new" projectId={projectId} onClose={() => setCreating(false)} />
+    </section>
+  );
+}
+
 /** GET /me/deleted-projects: own projects deleted in the last 7 days, with 恢复. Hidden when there are none. */
 function DeletedProjects() {
   const qc = useQueryClient();
@@ -256,7 +384,9 @@ function ProjectSettings() {
   const { message } = App.useApp();
   const [form] = Form.useForm<{ email: string; role: Role }>();
   const [added, setAdded] = useState<string | null>(null);
+  const isDemo = useIsDemo();
   const isOwner = project.data?.role === "owner";
+  const editable = canEdit(project.data) && !isDemo;
 
   const members = useQuery({
     queryKey: ["members", projectId],
@@ -293,6 +423,7 @@ function ProjectSettings() {
     <div className="settings-grid">
       <div className="settings-col">
       {project.data && <ProjectCard key={project.data.id} project={project.data} isOwner={isOwner} />}
+      {project.data && <StatProfileCard project={project.data} isOwner={isOwner} />}
       <section className="card">
         <div className="card-head">
           <h2>成员</h2>
@@ -392,6 +523,7 @@ function ProjectSettings() {
           </tbody>
         </table>
       </section>
+      <StoplistCard projectId={projectId} editable={editable} />
       <DeletedProjects />
       </div>
       {isOwner && <ProjectAudit projectId={projectId} />}

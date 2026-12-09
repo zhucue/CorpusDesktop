@@ -77,7 +77,7 @@ export async function errorFromResponse(res: Response, method?: string): Promise
   } catch {
     /* non-JSON body */
   }
-  if (res.status === 413) code = "TOO_LARGE";
+  if (res.status === 413 && code === "http_error") code = "TOO_LARGE";
   if (res.status === 429 && code === "http_error") {
     code = "RATE_LIMITED";
     message = "";

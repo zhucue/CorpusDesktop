@@ -1,9 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Popconfirm, Select, Tabs } from "antd";
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import { ApiError, MAX_PAGE_SIZE, api, errorCode, errorText, type StatMethod, type Corpus, type MetadataField, type Page, type Scope, type StatResult } from "../../api";
-import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton } from "../../components/common";
+import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Pagination, Popconfirm, Segmented, Select, Tabs } from "antd";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
+import {
+  ApiError,
+  MAX_PAGE_SIZE,
+  api,
+  errorCode,
+  errorText,
+  type Corpus,
+  type KeywordReference,
+  type MetadataField,
+  type Page,
+  type Scope,
+  type SearchScope,
+  type StatMethod,
+  type StatProfile,
+  type StatResult,
+  type StoplistSnapshot,
+  type StoplistSummary,
+  type Subcorpus,
+} from "../../api";
+import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton, Tip } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
@@ -12,20 +30,57 @@ import { download, downloadText, type EChartHandle } from "../../components/resu
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
-import { describeScope, sameScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
+import { canEdit, describeScope, sameNormalizedScope, useCorpora, useMe, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
-import { fmt, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
+import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
-import { measureKey } from "./columns";
-import { type Body, fieldLabel, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
-import { isP10, P10MethodForm } from "./P10Forms";
+import {
+  AntconcIndexNotice,
+  antconcIndexBlockReason,
+  EFFECT_OPTIONS,
+  effectLabel,
+  isWordlistRef,
+  KeywordLanguageWarning,
+  KeywordRefSelect,
+  LIKELIHOOD_OPTIONS,
+  likelihoodLabel,
+  PROFILE_COMPARE_TIP,
+  PROFILE_METHODS,
+  PROFILE_OPTIONS,
+  PROFILE_TAG_METHODS,
+  recomputeOffReason,
+  THRESHOLD_OPTIONS,
+  thresholdShortLabel,
+  toKeywordRef,
+  useReferenceWordlists,
+} from "./antconc";
+import { measureKey, statProfile } from "./columns";
+import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { notesOf, P10Result } from "./P10Results";
+import { StoplistSelect, useStoplists } from "./stoplists";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
 import { methodLabels } from "./methodLabels";
 import { StatTable } from "./StatTable";
 import "./stats.css";
-import { useStatJob, useStatResult } from "./useStatJob";
+import {
+  ANTCONC_PAGE_SIZE,
+  clearDeletedMethodViews,
+  ensureMethodView,
+  hasAnyShownMethodView,
+  refreshProjectWatchedJobs,
+  StatsPageJobWatchers,
+  type StatSubmitContext,
+  type StatSubmitKind,
+  updateMethodView,
+  useMethodView,
+  useProjectStatsState,
+  useStatPage,
+  useStatResult,
+  useStatsPageQuiet,
+  useStatSubmit,
+} from "./useStatJob";
 import { useLayers } from "../annotate/data";
 import { AlignmentStatsCard } from "../annotate/AlignStats";
 import { DemoGuard, useIsDemo } from "../demo/demo";
@@ -48,7 +103,7 @@ const METHODS: StatMethod[] = [
 /** The method tabs: these six always, 译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
  *  there shows at the end of the row while it is open. */
 const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
-/** Methods with the 排除标点和数字 option (word / lemma units). */
+/** Methods with the 排除标点和数字 option (word / lemma units, platform profile). */
 const PUNCT_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "translations"];
 /** Methods with the 区分大小写 option (word / lemma values; merged case variants by default, contracts/p11.md §一). */
 const CASE_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations"];
@@ -93,6 +148,7 @@ const BREAKDOWN_BY = [
   { value: "right1", label: "右一词" },
   { value: "meta", label: "元数据字段" },
 ];
+
 /** Simplified / traditional script of a corpus (`meta.script`), as 简体 / 繁体; null when unknown. */
 function corpusScript(c: Corpus | null | undefined): "简体" | "繁体" | null {
   const s = (c?.meta as { script?: unknown } | undefined)?.script;
@@ -103,28 +159,65 @@ function corpusScript(c: Corpus | null | undefined): "简体" | "繁体" | null 
   return null;
 }
 
-/** The plain corpus / subcorpus scope a stored result was computed on (target for keywords), for the shared scope. */
-function resultScope(stat: StatResult): Scope | undefined {
+/** The full request scope (including any temporary metadata filter) a stored result was computed on. */
+function resultSearchScope(stat: StatResult): SearchScope | undefined {
   const p = stat.params as Body;
   const first = stat.method === "compare" && Array.isArray(p.items) ? (p.items as Body[])[0]?.scope : undefined;
-  const s = toScope(stat.method === "keywords" ? p.target : (first ?? p.scope)) ?? toScope(stat.scope);
-  return s && !("filter" in s) ? s : undefined;
+  return (toScope(stat.method === "keywords" ? p.target : (first ?? p.scope)) ?? toScope(stat.scope)) as SearchScope | undefined;
+}
+
+/** The plain corpus / subcorpus base of a scope (without metadata filter), for the top shared scope store. */
+function baseScope(s: SearchScope | null | undefined): Scope | undefined {
+  if (!s) return undefined;
+  if ("subcorpus_id" in s && s.subcorpus_id) return { subcorpus_id: s.subcorpus_id };
+  if ("corpus_id" in s && s.corpus_id) return { corpus_id: s.corpus_id };
+  return undefined;
+}
+
+function sameBaseScope(a: SearchScope | null | undefined, b: SearchScope | null | undefined): boolean {
+  const ba = baseScope(a);
+  const bb = baseScope(b);
+  if (!ba || !bb) return false;
+  return JSON.stringify(ba) === JSON.stringify(bb);
 }
 
 /** Form values that reproduce a stored result's request (its method tab is chosen by the caller). */
 function formValues(stat: StatResult): Body {
   const p = stat.params as Body;
-  const v: Body = { unit: p.unit, pos: p.pos ?? undefined, min_freq: p.min_freq, top: p.top, exclude_punct: p.exclude_punct ?? false, case_sensitive: p.case_sensitive === true };
+  const profile = statProfile(stat);
+  const stoplist = p.stoplist as StoplistSnapshot | null | undefined;
+  const v: Body = {
+    unit: p.unit ?? "word",
+    pos: p.pos ?? undefined,
+    min_freq: p.min_freq,
+    min_range: typeof p.min_range === "number" ? p.min_range : undefined,
+    top: p.top,
+    exclude_punct: p.exclude_punct ?? true,
+    case_sensitive: p.case_sensitive === true,
+    stoplist_id: stoplist?.id,
+  };
   const lay = p.layers as { span?: string; relation?: string } | undefined;
   if (lay?.span || lay?.relation) v.layer_id = lay.span ?? lay.relation;
-  if (stat.method === "keywords") Object.assign(v, { target: toScope(p.target) ?? toScope(stat.scope), reference: toScope(p.reference), measure: p.measure });
-  else v.scope = toScope(p.scope) ?? toScope(stat.scope);
+  if (stat.method === "keywords") {
+    Object.assign(v, {
+      target: toScope(p.target) ?? toScope(stat.scope),
+      reference: toKeywordRef(p.reference),
+      measure: p.measure ?? "ll",
+      direction: p.direction ?? "positive",
+      items: Array.isArray(p.items) && p.items.length ? p.items : undefined,
+      likelihood: p.likelihood ?? (profile === "antconc" ? "ll4" : "ll2"),
+      threshold: p.threshold ?? (profile === "antconc" ? "p05_bonf" : "all"),
+      effect: p.effect ?? "dice",
+      show_negative: p.show_negative === true,
+    });
+  } else {
+    v.scope = toScope(p.scope) ?? toScope(stat.scope);
+  }
   if (stat.method === "ngrams") Object.assign(v, { n: p.n, pos_pattern: Array.isArray(p.pos_pattern) ? p.pos_pattern.join(" ") : undefined, contains: p.contains ?? undefined });
   if (stat.method === "collocations")
     Object.assign(v, { node: p.node, window: p.window, measure: Array.isArray(p.measures) ? p.measures[0] : undefined, measures: Array.isArray(p.measures) ? p.measures : undefined });
   if (stat.method === "distribution") Object.assign(v, { query: p.query ?? undefined, field: p.field, bins: p.bins });
   if (stat.method === "frequency" && typeof p.parts === "string") v.parts = p.parts;
-  if (stat.method === "keywords") Object.assign(v, { direction: p.direction ?? undefined, items: Array.isArray(p.items) && p.items.length ? p.items : undefined });
   if (stat.method === "breakdown") {
     const by = String(p.by ?? "word");
     Object.assign(v, { query: p.query ?? undefined, by: by.startsWith("meta:") ? "meta" : by, by_field: by.startsWith("meta:") ? by.slice(5) : undefined });
@@ -134,25 +227,116 @@ function formValues(stat: StatResult): Body {
 }
 
 /** Warn when a keyword comparison mixes simplified and traditional corpora (meta.script). */
-function ScriptWarning({ projectId, target, reference }: { projectId: string; target?: Scope | null; reference?: Scope | null }) {
+function ScriptWarning({ projectId, target, reference }: { projectId: string; target?: SearchScope | null; reference?: KeywordReference | null }) {
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
-  if (!target || !reference) return null;
+  if (!target || !reference || isWordlistRef(reference)) return null;
   const a = corpusScript(describeScope(target, corpora, subs).corpus);
   const b = corpusScript(describeScope(reference, corpora, subs).corpus);
   if (!a || !b || a === b) return null;
   return <Alert type="warning" showIcon message={`目标为${a}、参照为${b}：同一个词的简繁字形会被算作不同的词，关键词前列会是简繁差异。请选用同一字形的参照。`} />;
 }
 
-/** Parameter form per method; builds the POST /stats/{method} body from contracts/p2.md §三. */
+/** Read-only display of the shared top-bar target scope on the Keywords parameter card (frontend-design.md 4.16.5). */
+function ReadonlyScopeField({
+  scope,
+  value,
+  corpora,
+  subcorpora,
+}: {
+  scope?: SearchScope | null;
+  value?: SearchScope | null;
+  corpora: Corpus[];
+  subcorpora: Subcorpus[];
+}) {
+  const shown = scope !== undefined ? scope : value;
+  const desc = describeScope(shown ?? null, corpora, subcorpora);
+  const text = shown ? desc.name : "在顶部选择范围";
+  return (
+    <div
+      className={`scope-readonly${shown ? "" : " muted"}`}
+      role="textbox"
+      aria-readonly="true"
+      aria-label="目标"
+      title={shown ? `${text}（由顶部范围控件修改）` : "请在顶部范围控件中选择目标语料"}
+    >
+      <span className="ellipsis">{text}</span>
+    </div>
+  );
+}
+
+/** Default parameter values of a method for a profile (including undefined resets for optional fields). */
+function profileDefaults(method: StatMethod, profile: StatProfile) {
+  const minFreq =
+    method === "frequency" || method === "breakdown"
+      ? 1
+      : method === "ngrams" || method === "translations"
+        ? 2
+        : method === "keywords" && profile === "antconc"
+          ? 1
+          : 3;
+  return {
+    scope: undefined,
+    target: undefined,
+    reference: undefined,
+    min_freq: minFreq,
+    min_range: 1,
+    likelihood: profile === "antconc" ? "ll4" : "ll2",
+    threshold: profile === "antconc" ? "p05_bonf" : "all",
+    effect: "dice",
+    show_negative: false,
+    unit: "word",
+    pos: undefined,
+    layer_id: undefined,
+    parts: "document",
+    top: method === "translations" ? 100 : 200,
+    exclude_punct: true,
+    case_sensitive: false,
+    measure: method === "collocations" ? "logdice" : method === "translations" ? "dice" : "ll",
+    measures: DEFAULT_MEASURES,
+    window: 5,
+    node: undefined,
+    n: 2,
+    contains: undefined,
+    pos_pattern: undefined,
+    query: undefined,
+    field: "position",
+    bins: 10,
+    by: "word",
+    by_field: undefined,
+    target_language: undefined,
+    direction: "positive",
+    items: undefined,
+    stoplist_id: undefined,
+  };
+}
+
+const SINGLE_PROFILE_FIELDS = [
+  "unit",
+  "pos",
+  "layer_id",
+  "parts",
+  "top",
+  "exclude_punct",
+  "case_sensitive",
+  "measure",
+  "direction",
+  "items",
+  "effect",
+  "show_negative",
+] as const;
+
+/** Parameter form per method; builds the POST /stats/{method} body from contracts/p2.md §三 & contracts/p13.md. */
 function MethodForm({
   method,
   projectId,
+  draft,
+  defaultProfile,
+  onProfileChange,
   scope,
   onScope,
   reference,
   onReference,
-  initial,
   running,
   onRun,
   fold,
@@ -160,31 +344,50 @@ function MethodForm({
 }: {
   method: StatMethod;
   projectId: string;
-  /** The project's shared scope (lib/scope); the keyword target uses it too. */
-  scope: Scope | null;
+  draft: MethodDraft;
+  defaultProfile: StatProfile;
+  onProfileChange?: (p: StatProfile) => void;
+  /** Authoritative effective scope (top shared scope plus any active historical temporary filter). */
+  scope: SearchScope | null;
   onScope: (s: Scope) => void;
-  reference: Scope | null;
-  onReference: (s: Scope | null) => void;
-  initial?: StatResult;
+  reference: KeywordReference | null;
+  onReference: (s: KeywordReference | null) => void;
   running: boolean;
   onRun: (body: Body) => void;
   fold?: ParamsFold;
   submitRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [form] = Form.useForm();
+  const qc = useQueryClient();
+  const project = useProject();
+  const me = useMe();
+  const isDemo = useIsDemo();
+  const editable = canEdit(project.data) && !isDemo;
+  const hasProfile = PROFILE_METHODS.includes(method);
+  const [profile, setProfile] = useState<StatProfile>(() => (hasProfile ? draft.profile : "platform"));
+  const effectiveProfile: StatProfile = hasProfile ? profile : "platform";
+  const isAntconc = effectiveProfile === "antconc";
+
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
+  const stoplists = useStoplists(projectId, hasProfile);
+  const wordlists = useReferenceWordlists(method === "keywords");
   const scopeKey = method === "keywords" ? "target" : "scope";
-  const formScope = Form.useWatch(scopeKey, form) as Scope | undefined;
-  const ref = Form.useWatch("reference", form) as Scope | undefined;
-  const scopeCorpus = describeScope(formScope ?? null, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
+  const watchedScope = Form.useWatch(scopeKey, form) as SearchScope | undefined;
+  const effectiveRange: SearchScope | null = method === "keywords" ? scope : (watchedScope ?? scope);
+  const ref = Form.useWatch("reference", form) as KeywordReference | undefined;
+  const allCorpora = corpora.data?.items ?? [];
+  const allSubs = subs.data?.items ?? [];
+  const scopeCorpus = describeScope(effectiveRange, allCorpora, allSubs).corpus;
+  const refCorpus = method === "keywords" && ref && !isWordlistRef(ref) ? describeScope(ref, allCorpora, allSubs).corpus : null;
   const corpusId = scopeCorpus?.id;
+
   // 译法 needs a parallel corpus; until the corpora load the range is not judged.
   const notParallel = method === "translations" && !!scopeCorpus && !scopeCorpus.parallel;
   const fields = useQuery({
     queryKey: ["metadata-fields", corpusId],
     queryFn: () => api.get<MetadataField[]>(`/corpora/${corpusId}/metadata-fields`),
-    enabled: FIELD_METHODS.includes(method) && !!corpusId,
+    enabled: FIELD_METHODS.includes(method) && !isAntconc && !!corpusId,
   });
   const fieldOptions = (fields.data ?? []).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const languages = (fields.data ?? []).find((f) => f.field === "language")?.values ?? [];
@@ -193,56 +396,192 @@ function MethodForm({
   const by = Form.useWatch("by", form) as string | undefined;
   const kwItems = Form.useWatch("items", form) as string[] | undefined;
   const chosenMeasures = (Form.useWatch("measures", form) as string[] | undefined) ?? DEFAULT_MEASURES;
-  const itemsMode = method === "keywords" && !!kwItems?.length;
-  const dispersion = method === "frequency" && (unit === undefined || unit === "word" || unit === "lemma" || unit === "pos");
+  const itemsMode = !isAntconc && method === "keywords" && !!kwItems?.length;
+  const dispersion = !isAntconc && method === "frequency" && (unit === undefined || unit === "word" || unit === "lemma" || unit === "pos");
   const layers = useLayers(projectId);
-  const labelUnit = method === "frequency" && (unit === "span_label" || unit === "relation_label");
+  const labelUnit = !isAntconc && method === "frequency" && (unit === "span_label" || unit === "relation_label");
   const unitLayers = (layers.data ?? []).filter((l) => l.kind === (unit === "relation_label" ? "relation" : "span") && l.status === "ready" && (!corpusId || l.corpus_id === corpusId));
-  const punctOption = PUNCT_METHODS.includes(method) && (unit === undefined || unit === "word" || unit === "lemma");
+  const punctOption = !isAntconc && PUNCT_METHODS.includes(method) && (unit === undefined || unit === "word" || unit === "lemma");
   const caseOption =
+    !isAntconc &&
     CASE_METHODS.includes(method) &&
     (method === "breakdown" ? by === undefined || ["word", "lemma", "left1", "right1"].includes(by) : unit === undefined || unit === "word" || unit === "lemma");
 
-  // The range follows the shared scope (palette, breadcrumb, other tabs, search); declared before the
-  // opened-result effect so an opened result's own (possibly filtered) scope wins on mount.
+  const syncFromForm = () => {
+    draft.values = cloneFormValues(form.getFieldsValue(true) as Body);
+  };
+
+  const applyProfileSwitch = (next: StatProfile, userInitiated = true) => {
+    if (!hasProfile) return;
+    if (userInitiated) {
+      draft.profileFixed = true;
+      draft.editedOnVisit = true;
+    }
+    draft.profile = next;
+    setProfile(next);
+    onProfileChange?.(next);
+    const defs = profileDefaults(method, next);
+    const touched = draft.touched;
+    const patch: Body = {};
+    // Single-profile fields reset to the new profile's defaults (frontend-design.md 4.16.1).
+    for (const k of SINGLE_PROFILE_FIELDS) {
+      patch[k] = defs[k];
+      touched.delete(k);
+    }
+    // Untouched shared parameters switch to the new profile's defaults; touched ones stay.
+    if (!touched.has("min_freq")) patch.min_freq = defs.min_freq;
+    if (!touched.has("min_range")) patch.min_range = defs.min_range;
+    if (method === "keywords") {
+      if (!touched.has("likelihood")) patch.likelihood = defs.likelihood;
+      if (!touched.has("threshold")) patch.threshold = defs.threshold;
+      const curRef = form.getFieldValue("reference") as KeywordReference | undefined;
+      if (next === "platform" && isWordlistRef(curRef)) {
+        patch.reference = undefined;
+        touched.delete("reference");
+        onReference(null);
+      }
+    }
+    form.setFieldsValue(patch);
+    syncFromForm();
+  };
+
+  useLayoutEffect(() => {
+    const nextProf: StatProfile = hasProfile ? draft.profile : "platform";
+    setProfile(nextProf);
+    onProfileChange?.(nextProf);
+    const vals: Body = { ...profileDefaults(method, nextProf), ...draft.values };
+    if (scope) vals[scopeKey] = scope;
+    else if (method === "keywords") vals.target = undefined;
+    draft.values = cloneFormValues(vals);
+    form.setFieldsValue(vals);
+    const clearFields = Object.keys(vals).map((name) => ({ name, errors: [] as string[] }));
+    if (clearFields.length) form.setFields(clearFields);
+  }, [form, draft, draft.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    if (scope) form.setFieldValue(scopeKey, scope);
-  }, [scope, scopeKey, form]);
+    onProfileChange?.(effectiveProfile);
+  }, [effectiveProfile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Follow the project's default profile once it loads, unless the user already edited or opened a result.
   useEffect(() => {
-    if (method === "keywords" && reference && !form.getFieldValue("reference")) form.setFieldValue("reference", reference);
-  }, [method, reference, form]);
-  // An opened result (?stat=, 统计结果 drawer) shows the parameters it was computed with.
+    if (!hasProfile || draft.profileFixed || draft.touched.size > 0 || draft.editedOnVisit) return;
+    if (defaultProfile !== profile) applyProfileSwitch(defaultProfile, false);
+  }, [defaultProfile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Authoritative effective scope (top shared scope + any active historical temporary filter) drives scope / target.
   useEffect(() => {
-    if (initial && initial.method === method) form.setFieldsValue(formValues(initial));
-  }, [initial?.id, method]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The reference may not be the target: picking the reference's corpus as target clears it.
+    if (scope) {
+      form.setFieldValue(scopeKey, scope);
+    } else if (method === "keywords") {
+      form.setFieldValue("target", undefined);
+    }
+    syncFromForm();
+  }, [scope, scopeKey, method, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    if (method === "keywords" && formScope && ref && sameScope(formScope, ref)) {
+    if (method === "keywords" && reference && !form.getFieldValue("reference") && !draft.editedOnVisit) {
+      if (!(effectiveProfile === "platform" && isWordlistRef(reference))) {
+        form.setFieldValue("reference", reference);
+        syncFromForm();
+      }
+    }
+  }, [method, reference, effectiveProfile, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The reference may not equal the normalized target scope: picking the exact same scope as target clears it.
+  useEffect(() => {
+    if (method === "keywords" && effectiveRange && ref && !isWordlistRef(ref) && sameNormalizedScope(effectiveRange, ref)) {
       form.setFieldValue("reference", undefined);
+      syncFromForm();
       onReference(null);
     }
-  }, [method, formScope, ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [method, effectiveRange, ref]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The sort measure is one of the chosen measures.
   const sortMeasure = Form.useWatch("measure", form) as string | undefined;
   useEffect(() => {
-    if (method === "collocations" && sortMeasure && chosenMeasures.length && !chosenMeasures.includes(sortMeasure)) form.setFieldValue("measure", chosenMeasures[0]);
+    if (method === "collocations" && sortMeasure && chosenMeasures.length && !chosenMeasures.includes(sortMeasure)) {
+      form.setFieldValue("measure", chosenMeasures[0]);
+      syncFromForm();
+    }
   }, [method, sortMeasure, chosenMeasures.join(" ")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const savedStoplist = draft.savedStoplist ?? null;
+  useEffect(() => {
+    const id = form.getFieldValue("stoplist_id") as string | undefined;
+    if (id && stoplists.data?.some((s) => s.id === id) && form.getFieldError("stoplist_id").length > 0) {
+      form.setFields([{ name: "stoplist_id", errors: [] }]);
+    }
+  }, [stoplists.data, form]);
+  const stoplistExists = {
+    validator: (_: unknown, id?: string) => {
+      const current = qc.getQueryData<StoplistSummary[]>(["stoplists", projectId]) ?? stoplists.data;
+      return !id || !current || current.some((s) => s.id === id)
+        ? Promise.resolve()
+        : Promise.reject(
+            new Error(
+              savedStoplist && savedStoplist.id === id && savedStoplist.name
+                ? `停用词表「${savedStoplist.name}」已删除，请另选词表`
+                : "该停用词表已删除，请另选词表",
+            ),
+          );
+    },
+  };
 
   const submit = () => {
     const v = form.getFieldsValue(true) as Body;
+    const submitScope = scope ?? v.scope;
+    const submitTarget = scope ?? v.target;
     const body: Body = { project_id: projectId };
+
+    if (method === "frequency" && isAntconc) {
+      Object.assign(body, {
+        profile: "antconc",
+        scope: submitScope,
+        min_freq: v.min_freq ?? 1,
+        min_range: v.min_range ?? 1,
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+      onRun(body);
+      return;
+    }
+
+    if (method === "keywords" && isAntconc) {
+      Object.assign(body, {
+        profile: "antconc",
+        target: submitTarget,
+        reference: v.reference,
+        likelihood: v.likelihood ?? "ll4",
+        threshold: v.threshold ?? "p05_bonf",
+        effect: v.effect ?? "dice",
+        show_negative: !!v.show_negative,
+        min_freq: v.min_freq ?? 1,
+        min_range: v.min_range ?? 1,
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+      onRun(body);
+      return;
+    }
+
     const punct = punctOption ? !!v.exclude_punct : undefined;
     if (caseOption) body.case_sensitive = !!v.case_sensitive;
     if (method === "frequency") {
       const spanUnit = v.unit === "span_label" || v.unit === "relation_label";
-      Object.assign(body, { scope: v.scope, unit: v.unit, pos: spanUnit ? undefined : v.pos || undefined, top: v.top, min_freq: v.min_freq, exclude_punct: punct });
+      Object.assign(body, {
+        profile: "platform",
+        scope: submitScope,
+        unit: v.unit ?? "word",
+        pos: spanUnit ? undefined : v.pos || undefined,
+        top: v.top ?? 200,
+        min_freq: v.min_freq ?? 1,
+        exclude_punct: punct,
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
       if (spanUnit && v.layer_id) body.layers = { [v.unit === "span_label" ? "span" : "relation"]: v.layer_id };
       if (dispersion) Object.assign(body, { parts: v.parts ?? "document", dispersion: true });
     }
     if (method === "ngrams")
       Object.assign(body, {
-        scope: v.scope,
+        scope: submitScope,
         n: v.n,
         unit: v.unit,
         pos_pattern: typeof v.pos_pattern === "string" && v.pos_pattern.trim() ? v.pos_pattern.trim().split(/\s+/) : undefined,
@@ -256,19 +595,32 @@ function MethodForm({
       const sortBy = chosen.includes(v.measure as string) ? (v.measure as string) : chosen[0];
       // The first measure orders the rows (contracts/p2.md §三).
       const order = [sortBy, ...chosen.filter((m) => m !== sortBy)];
-      Object.assign(body, { scope: v.scope, node: String(v.node).trim(), window: v.window, unit: v.unit, pos: v.pos || undefined, measures: order, min_freq: v.min_freq, top: v.top, exclude_punct: punct });
+      Object.assign(body, { scope: submitScope, node: String(v.node).trim(), window: v.window, unit: v.unit, pos: v.pos || undefined, measures: order, min_freq: v.min_freq, top: v.top, exclude_punct: punct });
     }
     if (method === "keywords") {
       const items = (v.items as string[] | undefined)?.map((x) => x.trim()).filter(Boolean) ?? [];
-      Object.assign(body, { target: v.target, reference: v.reference, unit: v.unit, measure: v.measure, min_freq: v.min_freq, top: v.top, exclude_punct: punct, direction: v.direction ?? "positive" });
+      Object.assign(body, {
+        profile: "platform",
+        target: submitTarget,
+        reference: v.reference,
+        unit: v.unit ?? "word",
+        likelihood: v.likelihood ?? "ll2",
+        threshold: items.length ? "all" : (v.threshold ?? "all"),
+        measure: v.measure ?? "ll",
+        min_freq: v.min_freq ?? 3,
+        top: v.top ?? 200,
+        exclude_punct: punct,
+        direction: v.direction ?? "positive",
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
       if (items.length) body.items = items;
     }
-    if (method === "distribution") Object.assign(body, { scope: v.scope, query: String(v.query).trim(), field: v.field, bins: v.field === "position" ? v.bins : undefined });
+    if (method === "distribution") Object.assign(body, { scope: submitScope, query: String(v.query).trim(), field: v.field, bins: v.field === "position" ? v.bins : undefined });
     if (method === "breakdown")
-      Object.assign(body, { scope: v.scope, query: String(v.query).trim(), by: v.by === "meta" ? `meta:${v.by_field}` : v.by, top: v.top, min_freq: v.min_freq });
+      Object.assign(body, { scope: submitScope, query: String(v.query).trim(), by: v.by === "meta" ? `meta:${v.by_field}` : v.by, top: v.top, min_freq: v.min_freq });
     if (method === "translations")
       Object.assign(body, {
-        scope: v.scope,
+        scope: submitScope,
         query: String(v.query).trim(),
         unit: v.unit,
         measure: v.measure,
@@ -285,6 +637,16 @@ function MethodForm({
       <InputNumber min={1} className="mono" style={{ width: 96 }} disabled={itemsMode} />
     </Form.Item>
   );
+  const minRange = (
+    <Form.Item name="min_range" label="最低文档数" initialValue={1}>
+      <InputNumber min={1} className="mono" style={{ width: 96 }} />
+    </Form.Item>
+  );
+  const stoplistField = (
+    <Form.Item name="stoplist_id" label="停用词表" className="wide" rules={[stoplistExists]}>
+      <StoplistSelect projectId={projectId} editable={editable} saved={savedStoplist} />
+    </Form.Item>
+  );
   const top = (n: number) => (
     <Form.Item name="top" label="显示" initialValue={n}>
       <Select options={TOP_OPTIONS} style={{ width: 96 }} />
@@ -296,7 +658,30 @@ function MethodForm({
       <Input className="mono" style={{ width: 200 }} placeholder={placeholder} />
     </Form.Item>
   );
-  const defaultMinFreq = method === "frequency" || method === "breakdown" ? 1 : method === "ngrams" || method === "translations" ? 2 : 3;
+  const defaultMinFreq =
+    method === "frequency" || method === "breakdown"
+      ? 1
+      : method === "ngrams" || method === "translations"
+        ? 2
+        : method === "keywords" && isAntconc
+          ? 1
+          : 3;
+
+  const missingTarget = method === "keywords" && !effectiveRange;
+  const missingRef = method === "keywords" && !ref;
+  const sameRef = method === "keywords" && !!effectiveRange && !!ref && !isWordlistRef(ref) && sameNormalizedScope(effectiveRange, ref);
+  const indexBlock = antconcIndexBlockReason(effectiveProfile, method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]);
+  const blockedReason = notParallel
+    ? "仅平行语料"
+    : missingTarget
+      ? "先在顶部选择目标范围"
+      : missingRef
+        ? "先选择参照"
+        : sameRef
+          ? "参照与目标相同"
+          : indexBlock;
+
+  const showFoot = hasProfile || punctOption || caseOption;
 
   return (
     <>
@@ -304,40 +689,87 @@ function MethodForm({
         form={form}
         onSubmit={submit}
         running={running}
-        blocked={notParallel}
+        blocked={!!blockedReason}
+        blockedReason={blockedReason}
         fold={fold}
         submitRef={submitRef}
+        onValuesChange={(changed) => {
+          for (const k of Object.keys(changed)) {
+            if (k === "scope" || k === "target") continue;
+            draft.touched.add(k);
+            draft.editedOnVisit = true;
+          }
+          syncFromForm();
+        }}
         checks={
-          punctOption || caseOption ? (
-          <>
-            {punctOption && (
-              <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
-                <Checkbox>排除标点和数字</Checkbox>
-              </Form.Item>
-            )}
-            {caseOption && (
-              <Form.Item name="case_sensitive" valuePropName="checked" initialValue={false} className="chk">
-                <Checkbox>区分大小写</Checkbox>
-              </Form.Item>
-            )}
-          </>
+          showFoot ? (
+            <>
+              {hasProfile && (
+                <span className="profile-bar">
+                  <Segmented
+                    size="small"
+                    value={effectiveProfile}
+                    options={PROFILE_OPTIONS}
+                    onChange={(v) => applyProfileSwitch(v as StatProfile, true)}
+                  />
+                  <Tip title={PROFILE_COMPARE_TIP}>
+                    <button type="button" className="profile-help" aria-label="口径对照">
+                      ?
+                    </button>
+                  </Tip>
+                </span>
+              )}
+              {isAntconc && method === "keywords" && (
+                <Form.Item name="show_negative" valuePropName="checked" initialValue={false} className="chk">
+                  <Checkbox>显示负关键词</Checkbox>
+                </Form.Item>
+              )}
+              {punctOption && (
+                <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
+                  <Checkbox>排除标点和数字</Checkbox>
+                </Form.Item>
+              )}
+              {caseOption && (
+                <Form.Item name="case_sensitive" valuePropName="checked" initialValue={false} className="chk">
+                  <Checkbox>区分大小写</Checkbox>
+                </Form.Item>
+              )}
+            </>
           ) : undefined
         }
       >
         {method === "keywords" ? (
           <>
             <Form.Item name="target" label="目标" rules={scopeRule("请选择目标")}>
-              <ScopeSelect projectId={projectId} value={form.getFieldValue("target")} onChange={onScope} width={200} />
+              <ReadonlyScopeField scope={scope} corpora={allCorpora} subcorpora={allSubs} />
             </Form.Item>
             <Form.Item
               name="reference"
               label="参照"
               rules={[
                 ...scopeRule("请选择参照"),
-                { validator: (_, v) => (v && sameScope(v, form.getFieldValue("target")) ? Promise.reject(new Error("参照与目标相同")) : Promise.resolve()) },
+                {
+                  validator: (_, v?: KeywordReference) =>
+                    v && !isWordlistRef(v) && sameNormalizedScope(v, scope ?? form.getFieldValue("target"))
+                      ? Promise.reject(new Error("参照与目标相同"))
+                      : Promise.resolve(),
+                },
               ]}
             >
-              <ScopeSelect projectId={projectId} value={form.getFieldValue("reference")} onChange={onReference} exclude={formScope} width={200} />
+              <KeywordRefSelect
+                projectId={projectId}
+                profile={effectiveProfile}
+                value={ref}
+                onChange={(next) => {
+                  form.setFieldValue("reference", next);
+                  draft.touched.add("reference");
+                  draft.editedOnVisit = true;
+                  syncFromForm();
+                  onReference(next);
+                }}
+                exclude={effectiveRange}
+                width={220}
+              />
             </Form.Item>
           </>
         ) : (
@@ -370,7 +802,7 @@ function MethodForm({
             <Select options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} style={{ width: 72 }} />
           </Form.Item>
         )}
-        {method !== "distribution" && method !== "breakdown" && (
+        {!isAntconc && method !== "distribution" && method !== "breakdown" && (
           <Form.Item name="unit" label="单位" initialValue="word">
             <Select
               options={method === "frequency" ? FREQ_UNIT_OPTIONS : UNIT_OPTIONS}
@@ -383,7 +815,7 @@ function MethodForm({
             <Select allowClear style={{ width: 180 }} placeholder="最近更新的层" options={unitLayers.map((l) => ({ value: l.id, label: l.name }))} />
           </Form.Item>
         )}
-        {(method === "collocations" || (method === "frequency" && !labelUnit)) && (
+        {!isAntconc && (method === "collocations" || (method === "frequency" && !labelUnit)) && (
           <Form.Item name="pos" label={method === "collocations" ? "搭配词词性" : "词性"}>
             <Select allowClear placeholder="全部" options={POS_OPTIONS} style={{ width: 136 }} />
           </Form.Item>
@@ -426,28 +858,43 @@ function MethodForm({
         )}
         {method === "keywords" && (
           <>
-            <Form.Item name="measure" label="排序指标" initialValue="ll">
-              <Select options={KEYWORD_MEASURES} style={{ width: 120 }} />
+            <Form.Item name="likelihood" label="似然公式" initialValue={isAntconc ? "ll4" : "ll2"}>
+              <Select options={LIKELIHOOD_OPTIONS} style={{ width: 124 }} />
             </Form.Item>
-            <Form.Item name="direction" label="方向" initialValue="positive">
-              <Select options={DIRECTIONS} style={{ width: 128 }} disabled={itemsMode} />
+            <Form.Item name="threshold" label="显著性" className="wide" initialValue={isAntconc ? "p05_bonf" : "all"}>
+              <Select options={THRESHOLD_OPTIONS} style={{ width: 196 }} disabled={itemsMode} />
             </Form.Item>
-            <Form.Item
-              name="items"
-              label="指定词对比"
-              rules={[{ validator: (_, v?: string[]) => ((v?.length ?? 0) > 50 ? Promise.reject(new Error("最多 50 个词")) : Promise.resolve()) }]}
-            >
-              <Select
-                mode="tags"
-                open={false}
-                suffixIcon={null}
-                tokenSeparators={[" ", ",", "，", "、"]}
-                placeholder="输入词后回车"
-                style={{ minWidth: 180, maxWidth: 320 }}
-                maxTagCount="responsive"
-                aria-label="指定词对比"
-              />
-            </Form.Item>
+            {isAntconc ? (
+              <Form.Item name="effect" label="效应量" initialValue="dice">
+                <Select options={EFFECT_OPTIONS} style={{ width: 120 }} />
+              </Form.Item>
+            ) : (
+              <>
+                <Form.Item name="measure" label="排序指标" initialValue="ll">
+                  <Select options={KEYWORD_MEASURES} style={{ width: 120 }} />
+                </Form.Item>
+                <Form.Item name="direction" label="方向" initialValue="positive">
+                  <Select options={DIRECTIONS} style={{ width: 128 }} disabled={itemsMode} />
+                </Form.Item>
+                <Form.Item
+                  name="items"
+                  label="指定词对比"
+                  className="wide"
+                  rules={[{ validator: (_, v?: string[]) => ((v?.length ?? 0) > 50 ? Promise.reject(new Error("最多 50 个词")) : Promise.resolve()) }]}
+                >
+                  <Select
+                    mode="tags"
+                    open={false}
+                    suffixIcon={null}
+                    tokenSeparators={[" ", ",", "，", "、"]}
+                    placeholder="输入词后回车"
+                    style={{ minWidth: 180, maxWidth: 320 }}
+                    maxTagCount="responsive"
+                    aria-label="指定词对比"
+                  />
+                </Form.Item>
+              </>
+            )}
           </>
         )}
         {method === "translations" && (
@@ -475,10 +922,33 @@ function MethodForm({
           </>
         )}
         {method !== "distribution" && minFreq(defaultMinFreq)}
-        {method !== "distribution" && top(method === "translations" ? 100 : 200)}
+        {isAntconc && (method === "frequency" || method === "keywords") && minRange}
+        {!isAntconc && method !== "distribution" && top(method === "translations" ? 100 : 200)}
+        {(method === "frequency" || method === "keywords") && stoplistField}
       </ParamsCard>
-      {method === "keywords" && <ScriptWarning projectId={projectId} target={formScope} reference={ref} />}
-      <IndexPendingNote corpus={scopeCorpus?.index_pending ? scopeCorpus : method === "keywords" ? describeScope(ref ?? null, corpora.data?.items ?? [], subs.data?.items ?? []).corpus : null} />
+      {hasProfile && (
+        <AntconcIndexNotice
+          profile={effectiveProfile}
+          corpora={method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]}
+          projectId={projectId}
+          project={project.data}
+          me={me.data}
+          isDemo={isDemo}
+        />
+      )}
+      {method === "keywords" && (
+        <>
+          <KeywordLanguageWarning
+            target={effectiveRange}
+            reference={ref}
+            corpora={allCorpora}
+            subcorpora={allSubs}
+            wordlists={wordlists.data ?? []}
+          />
+          <ScriptWarning projectId={projectId} target={effectiveRange} reference={ref} />
+        </>
+      )}
+      <IndexPendingNote corpus={scopeCorpus?.index_pending ? scopeCorpus : method === "keywords" ? refCorpus : null} />
     </>
   );
 }
@@ -494,14 +964,57 @@ function shortAge(s: string, clock = false): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
-function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; projectId: string; chartRef: React.Ref<EChartHandle>; onRerun?: () => void }) {
+function ResultView({
+  stat,
+  projectId,
+  chartRef,
+  recomputeBlockedReason,
+  onChartStateChange,
+  onRerun,
+  onRecompute,
+  onRelaxThreshold,
+}: {
+  stat: StatResult;
+  projectId: string;
+  chartRef: React.Ref<EChartHandle>;
+  recomputeBlockedReason?: string | null;
+  onChartStateChange?: (offReason: string | null) => void;
+  onRerun?: () => void;
+  onRecompute?: (s: StatResult) => void;
+  onRelaxThreshold?: (s: StatResult) => void;
+}) {
   const [view, setView] = useState<"network" | "bar">("network");
-  const [picked, setPicked] = useState<number | null>(null);
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [appendix, setAppendix] = useState(false);
+  const [page, setPage] = useState(1);
+  const [showHidden, setShowHidden] = useState(false);
   const exporter = useExportJob(projectId);
   const corpora = useCorpora(projectId);
-  const corpus = corpora.data?.items.find((c) => c.id === stat.scope.corpus_id);
+  const profile = statProfile(stat);
+  const isAntconc = profile === "antconc";
+  const hasProfileTag = PROFILE_TAG_METHODS.includes(stat.method);
   const p = stat.params as Body;
+  const stoplist = p.stoplist as StoplistSnapshot | null | undefined;
+  const stoplists = useStoplists(projectId, !!stoplist);
+  const stoplistDeleted = !!stoplist && !!stoplists.data && !stoplists.data.some((s) => s.id === stoplist.id);
+
+  const isDefaultSlice = page === 1 && !showHidden;
+  const paged = useStatPage(stat.id, page, showHidden, isAntconc);
+  const sliceLoading = isAntconc && !isDefaultSlice && paged.isPending;
+  const sliceError = isAntconc && !isDefaultSlice ? paged.error : null;
+  const pageStat = isAntconc ? (isDefaultSlice ? stat : (paged.data ?? stat)) : stat;
+  const paging = isAntconc ? (isDefaultSlice ? stat.paging : paged.data?.paging) : stat.paging;
+
+  // Platform results return all stored rows (up to top) with `hidden: boolean`; filter client-side while preserving rank.
+  let tableStat = pageStat;
+  let tableRanks: number[] | undefined;
+  if (!isAntconc && !showHidden && stat.rows.some((r) => r.hidden)) {
+    const kept = stat.rows.map((row, idx) => ({ row, rank: idx + 1 })).filter((e) => !e.row.hidden);
+    tableStat = { ...stat, rows: kept.map((e) => e.row) };
+    tableRanks = kept.map((e) => e.rank);
+  }
+
+  const corpus = corpora.data?.items.find((c) => c.id === stat.scope.corpus_id);
   const measure =
     stat.method === "collocations"
       ? String(((p as { measures?: string[] }).measures ?? ["logdice"])[0])
@@ -512,42 +1025,176 @@ function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; 
 
   const t = stat.totals;
   const n = (v: number) => <span className="num">{fmt(v)}</span>;
-  // Token totals count every token, punctuation included, also when punctuation is left out of the rows; with
-  // 已排除标点和数字 on the same line saying so, the short form leaves （含标点） to the hover.
-  const parts: React.ReactNode[] = [stat.scope.name];
-  if (t.tokens != null)
+  const snapTarget = ((p.snapshot as { target?: { antconc_version?: string } } | undefined)?.target) ?? undefined;
+  const oldIndex = isAntconc
+    ? !!corpus?.antconc_index?.version && !!snapTarget?.antconc_version && corpus.antconc_index.version !== snapTarget.antconc_version
+    : !!corpus && corpus.index_version != null && stat.index_version != null && String(corpus.index_version) !== String(stat.index_version);
+
+  const parts: React.ReactNode[] = [];
+  if (isAntconc && stat.method === "frequency") {
+    parts.push(stat.scope.name);
+    parts.push(<>{n(t.tokens ?? 0)} 词次</>);
+    parts.push(<>{n(t.types ?? 0)} 词种</>);
     parts.push(
-      <span title={`${fmt(t.tokens)} 词（含标点）`}>
-        {n(t.tokens)} 词{p.exclude_punct === true ? "" : "（含标点）"}
-        {stat.method === "keywords" && t.reference && <> 对 {n(t.reference.tokens)} 词</>}
+      <>
+        TTR <span className="num">{fmtPct(t.ttr)}</span>
+      </>,
+    );
+    if (t.docs != null) parts.push(<>{n(t.docs)} 篇</>);
+    parts.push("不区分大小写");
+    if (!oldIndex && corpus?.meta?.indexed_at) {
+      parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引更新 {shortAge(corpus.meta.indexed_at)}</span>);
+    }
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  } else if (isAntconc && stat.method === "keywords") {
+    const refInfo = (p.reference as { name?: string; wordlist?: string } | undefined) ?? {};
+    const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
+    parts.push(
+      <>
+        目标 {n(t.target_docs ?? 0)} 篇 {n(t.target_tokens ?? 0)} 词次
+      </>,
+    );
+    parts.push(
+      <>
+        参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {n(t.ref_tokens ?? 0)} 词次
+        {refInfo.wordlist ? "（沿用 AntConc 计数，含标点）" : ""}
+      </>,
+    );
+    parts.push(likelihoodLabel(t.likelihood ?? p.likelihood));
+    if (th === "all") {
+      parts.push(<>全部显示（{n(t.m ?? 0)} 个候选）</>);
+    } else if (th.endsWith("_bonf")) {
+      parts.push(
+        <>
+          {thresholdShortLabel(th)}（{n(t.m ?? 0)} 个候选
+          {t.critical != null ? (
+            <>
+              ，LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>
+            </>
+          ) : null}
+          ）
+        </>,
+      );
+    } else {
+      parts.push(
+        <>
+          {thresholdShortLabel(th)}
+          {t.critical != null ? (
+            <>
+              （LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>）
+            </>
+          ) : null}
+        </>,
+      );
+    }
+    parts.push(effectLabel(t.effect ?? p.effect));
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  } else {
+    parts.push(stat.scope.name);
+    if (t.tokens != null)
+      parts.push(
+        <span title={`${fmt(t.tokens)} 词（含标点）`}>
+          {n(t.tokens)} 词{p.exclude_punct === true ? "" : "（含标点）"}
+          {stat.method === "keywords" && t.reference && <> 对 {n(t.reference.tokens)} 词</>}
+        </span>,
+      );
+    // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
+    const parallel = !!corpus?.parallel;
+    if (parallel && !stat.scope.subcorpus_id && corpus?.stats.pairs != null) parts.push(<>{n(corpus.stats.pairs)} 句对</>);
+    parts.push(...p10Meta(stat, parallel));
+    if (stat.method === "collocations" && t.node_hits != null) parts.push(<>节点 {n(t.node_hits)} 次</>);
+    if ((stat.method === "distribution" || stat.method === "breakdown") && t.hits != null) parts.push(<>{n(t.hits)} 命中</>);
+    if (stat.method === "breakdown" && typeof p.by === "string") parts.push(`按${breakdownByLabel(p.by)}`);
+    if (stat.method === "frequency" && t.parts != null) parts.push(<>{n(t.parts)} 部分（{partsLabel(String(p.parts ?? "document"))}）</>);
+    if (stat.method === "keywords") {
+      const hasItems = Array.isArray(p.items) && p.items.length > 0;
+      if (hasItems) parts.push(`指定 ${(p.items as unknown[]).length} 词`);
+      else if (p.direction && p.direction !== "positive") parts.push(DIRECTIONS.find((d) => d.value === p.direction)?.label ?? String(p.direction));
+      if (p.likelihood === "ll4") parts.push("四项式 LL");
+      if (!hasItems && typeof p.threshold === "string" && p.threshold !== "all") {
+        parts.push(
+          <>
+            {thresholdShortLabel(p.threshold)}
+            {t.critical != null ? (
+              <>
+                （LL ≥ <span className="num">{fmtFixed(t.critical, 2)}</span>）
+              </>
+            ) : null}
+          </>,
+        );
+      }
+    }
+    if (stat.method === "translations") {
+      if (t.target_language) parts.push(`译文 ${t.target_language}`);
+      if (t.hit_sentences != null) parts.push(<>命中句 {n(t.hit_sentences)}</>);
+      if (t.aligned_sentences != null) parts.push(<>有对齐 {n(t.aligned_sentences)}</>);
+      if (t.unaligned) parts.push(<>无对齐 {n(t.unaligned)}</>);
+    }
+    if (stat.method === "ngrams" && typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
+    if (p.case_sensitive === true) parts.push("区分大小写");
+    if (p.exclude_punct === true) parts.push(<>已排除标点和数字{t.excluded_tokens != null && <> {n(t.excluded_tokens)} 词</>}</>);
+    if (!oldIndex && corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  }
+
+  // Stoplist hidden summary & switch (both profiles, frontend-design.md 4.16.4)
+  if (stoplist) {
+    const hiddenCount = t.hidden ?? 0;
+    parts.push(
+      <span className="row" style={{ display: "inline-flex", gap: 8 }}>
+        <span>
+          停用词表「{stoplist.name}」{stoplistDeleted ? "（已删除）" : ""}隐藏 {n(hiddenCount)} 项，总词数不变
+        </span>
+        {hiddenCount > 0 && (
+          <span
+            className="meta-switch"
+            onClick={() => {
+              setShowHidden((v) => !v);
+              setPage(1);
+              setPickedKey(null);
+            }}
+          >
+            <button type="button" role="switch" className="switch" aria-checked={showHidden} aria-label="显示已隐藏项" />
+            <span>显示已隐藏项</span>
+          </span>
+        )}
       </span>,
     );
-  // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
-  const parallel = !!corpus?.parallel;
-  if (parallel && !stat.scope.subcorpus_id && corpus?.stats.pairs != null) parts.push(<>{n(corpus.stats.pairs)} 句对</>);
-  parts.push(...p10Meta(stat, parallel));
-  if (stat.method === "collocations" && t.node_hits != null) parts.push(<>节点 {n(t.node_hits)} 次</>);
-  if ((stat.method === "distribution" || stat.method === "breakdown") && t.hits != null) parts.push(<>{n(t.hits)} 命中</>);
-  if (stat.method === "breakdown" && typeof p.by === "string") parts.push(`按${breakdownByLabel(p.by)}`);
-  if (stat.method === "frequency" && t.parts != null) parts.push(<>{n(t.parts)} 部分（{partsLabel(String(p.parts ?? "document"))}）</>);
-  if (stat.method === "keywords" && Array.isArray(p.items) && p.items.length) parts.push(`指定 ${p.items.length} 词`);
-  else if (stat.method === "keywords" && p.direction && p.direction !== "positive") parts.push(DIRECTIONS.find((d) => d.value === p.direction)?.label ?? String(p.direction));
-  if (stat.method === "translations") {
-    if (t.target_language) parts.push(`译文 ${t.target_language}`);
-    if (t.hit_sentences != null) parts.push(<>命中句 {n(t.hit_sentences)}</>);
-    if (t.aligned_sentences != null) parts.push(<>有对齐 {n(t.aligned_sentences)}</>);
-    if (t.unaligned) parts.push(<>无对齐 {n(t.unaligned)}</>);
   }
-  if (stat.method === "ngrams" && typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
-  if (p.case_sensitive === true) parts.push("区分大小写");
-  if (p.exclude_punct === true) parts.push(<>已排除标点和数字{t.excluded_tokens != null && <> {n(t.excluded_tokens)} 词</>}</>);
-  // Data version in words (the index hash means nothing to users): computed on an older index (a warning in the head),
-  // or when the index was built.
-  const oldIndex = !!corpus && corpus.index_version != null && String(corpus.index_version) !== String(stat.index_version);
-  if (!oldIndex && corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
-  parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  // one compact line under the head: range, totals, options that change the numbers, data version, time
-  // A wrapped line never starts with a dot: each separator sits left of its fact and is clipped at the line start.
+
+  if ((t.excluded ?? 0) > 0) parts.push(<>{n(t.excluded!)} 行无法计算，未列出</>);
+  if (t.truncated) {
+    parts.push(
+      <>
+        已保存前 <span className="num">200,000</span> 行（共 {n(t.rows_total ?? stat.row_count)} 行）
+      </>,
+    );
+  }
+  if (stat.method !== "text_metrics" && Array.isArray(t.notes) && t.notes.length > 0) {
+    for (const note of t.notes) parts.push(note);
+  }
+
+  if (!isAntconc && hasProfileTag && onRecompute) {
+    const offReason = recomputeOffReason(stat) ?? recomputeBlockedReason ?? null;
+    parts.push(
+      offReason ? (
+        <Tip title={offReason}>
+          <span className="tip-host">
+            <button className="btn xs" type="button" disabled>
+              按 AntConc 口径重算
+            </button>
+          </span>
+        </Tip>
+      ) : (
+        <DemoGuard action="statsCompute">
+          <button className="btn xs" type="button" onClick={() => onRecompute(stat)}>
+            按 AntConc 口径重算
+          </button>
+        </DemoGuard>
+      ),
+    );
+  }
+
   const meta = (
     <div className="res-meta-row">
       <div className="meta-clip">
@@ -564,15 +1211,40 @@ function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; 
   );
   const notes = stat.method === "text_metrics" ? notesOf(stat) : [];
 
-  // head: one row (method, rows shown / total, 方法说明, 导出 ▾), then the meta line
+  const expectedSliceTotal =
+    paging?.total ??
+    (showHidden
+      ? t.truncated
+        ? Math.min(200_000, t.rows_total ?? stat.row_count)
+        : (t.rows_total ?? stat.row_count)
+      : (stat.paging?.total ?? t.rows_visible ?? stat.row_count));
+  const slicePageSize = paging?.page_size ?? stat.paging?.page_size ?? ANTCONC_PAGE_SIZE;
+  const antconcShownTotal = showHidden
+    ? (paging?.total ?? (t.truncated ? Math.min(200_000, t.rows_total ?? stat.row_count) : (t.rows_total ?? stat.row_count)))
+    : (t.rows_visible ?? stat.row_count);
+  const isNegativeKw = isAntconc && stat.method === "keywords" && !!(t.negative || p.show_negative === true);
+
+  // head: one row (method, profile tag, rows count, 方法说明, 导出 ▾), then the meta line
   const head = (
     <>
       <div className="card-head res-head">
         <h2>{stat.method === "ngrams" ? `${(p as { n?: number }).n ?? ""}-gram` : methodLabels[stat.method]}</h2>
+        {hasProfileTag && (
+          <span className={`tag ${isAntconc ? "t-info" : "t-gray"}`}>
+            {isAntconc ? "AntConc 口径" : "平台口径"}
+          </span>
+        )}
+        {isNegativeKw && <span className="tag t-line">负关键词</span>}
         <span className="res-count">
           <span className="num">
-            {fmt(stat.rows.length)}
-            {stat.row_count > stat.rows.length ? ` / ${fmt(stat.row_count)}` : ""}
+            {isAntconc ? (
+              fmt(antconcShownTotal)
+            ) : (
+              <>
+                {fmt(tableStat.rows.length)}
+                {stat.row_count > tableStat.rows.length ? ` / ${fmt(stat.row_count)}` : ""}
+              </>
+            )}
           </span>{" "}
           项
         </span>
@@ -624,29 +1296,148 @@ function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; 
       )}
     </>
   );
+
+  // Empty table state (stoplist hid all rows, empty words in scope, strict threshold, or general empty)
+  const threshold = String(t.threshold ?? p.threshold ?? "");
+  const allHiddenByStop = !!stoplist && (t.rows_total ?? 0) > 0 && (t.rows_visible ?? 0) === 0 && !showHidden;
+  const emptyWordsScope = isAntconc && stat.method === "frequency" && (t.tokens ?? 0) === 0;
+  const thresholdEmpty = stat.method === "keywords" && (t.rows_total ?? stat.row_count) === 0 && !!threshold && threshold !== "all";
+
+  let emptyNode: React.ReactNode = null;
+  if (tableStat.rows.length === 0) {
+    if (allHiddenByStop) {
+      emptyNode = (
+        <Empty icon="filter" text={`全部 ${fmt(t.rows_total!)} 项都在停用词表「${stoplist!.name}」中，已隐藏`}>
+          <button
+            className="btn s"
+            type="button"
+            onClick={() => {
+              setShowHidden(true);
+              setPage(1);
+            }}
+          >
+            显示已隐藏项
+          </button>
+        </Empty>
+      );
+    } else if (emptyWordsScope) {
+      emptyNode = <Empty icon="barchart" text="范围内没有可计数的词（AntConc 口径只计字母组成的词）" />;
+    } else if (thresholdEmpty) {
+      const critText = t.critical != null ? `（LL ≥ ${fmtFixed(t.critical, isAntconc ? 3 : 2)}）` : "";
+      emptyNode = (
+        <Empty icon="barchart" text={`在 ${thresholdShortLabel(threshold)}${critText}下没有关键词`}>
+          {threshold !== "p05" && onRelaxThreshold && (
+            <DemoGuard action="statsCompute">
+              <button className="btn s" type="button" onClick={() => onRelaxThreshold(stat)}>
+                改为 p &lt; 0.05（不校正）
+              </button>
+            </DemoGuard>
+          )}
+        </Empty>
+      );
+    } else if (isAntconc) {
+      emptyNode = <Empty icon="barchart" text={`当前条件下无结果（AntConc 口径 · 共 ${fmt(t.tokens ?? t.target_tokens ?? 0)} 词次）`} />;
+    } else {
+      emptyNode = <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />;
+    }
+  }
+
+  const highlightCol =
+    isAntconc && stat.method === "keywords"
+      ? "likelihood"
+      : measure && measureKey(measure);
+
+  const pagerNode =
+    isAntconc && expectedSliceTotal > slicePageSize ? (
+      <div className="res-pager">
+        <Pagination
+          size="small"
+          current={paging?.page ?? page}
+          pageSize={slicePageSize}
+          total={expectedSliceTotal}
+          showSizeChanger={false}
+          onChange={(next) => {
+            setPage(next);
+            setPickedKey(null);
+          }}
+        />
+      </div>
+    ) : null;
+
   const table = (
     <div className={`card ${stat.method === "ngrams" ? "res-ngram" : ""}`} key="table">
       {head}
-      {stat.rows.length === 0 ? (
-        <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />
+      {sliceError ? (
+        <>
+          <div className="card-pad">
+            <ErrorAlert error={sliceError}>
+              <button className="btn xs" type="button" disabled={paged.isFetching} onClick={() => void paged.refetch()}>
+                重试
+              </button>
+            </ErrorAlert>
+          </div>
+          {pagerNode}
+        </>
+      ) : sliceLoading ? (
+        <>
+          <Skeleton rows={6} />
+          {pagerNode}
+        </>
+      ) : tableStat.rows.length === 0 ? (
+        emptyNode
       ) : (
-        <div className="stat-scroll">
-          <StatTable stat={stat} projectId={projectId} highlight={measure && measureKey(measure)} selected={picked} cellBar={stat.method === "ngrams" ? "freq" : undefined} />
-        </div>
+        <>
+          <div className="stat-scroll">
+            <StatTable
+              stat={tableStat}
+              projectId={projectId}
+              highlight={highlightCol}
+              selectedKey={pickedKey}
+              cellBar={stat.method === "ngrams" ? "freq" : undefined}
+              ranks={tableRanks}
+            />
+          </div>
+          {pagerNode}
+        </>
       )}
     </div>
   );
-  if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} chartRef={chartRef} />;
-  if (stat.method === "ngrams" || stat.rows.length === 0) return table;
+  const chartStat = stat.method === "keywords" ? tableStat : isAntconc && page > 1 ? stat : tableStat;
+  const localChartOff: string | null =
+    stat.method === "ngrams"
+      ? "n-gram 结果没有图表"
+      : stat.method === "word_sketch" || stat.method === "sketch_diff"
+        ? "按栏显示，没有图表"
+        : isP10(stat.method)
+          ? stat.rows.length === 0
+            ? "没有结果，无图表"
+            : null
+          : sliceError
+            ? "当前页读取失败，无图表"
+            : stat.method === "keywords" && sliceLoading
+              ? "计算中"
+              : tableStat.rows.length === 0 || chartStat.rows.length === 0
+                ? "没有结果，无图表"
+                : null;
 
+  useEffect(() => {
+    onChartStateChange?.(localChartOff);
+    return () => onChartStateChange?.(null);
+  }, [localChartOff, onChartStateChange]);
+
+  if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} chartRef={chartRef} />;
+  if (localChartOff) return table;
+
+  const antconcEffectTitle = effectLabel(t.effect ?? p.effect);
   const chartTitle =
     stat.method === "frequency"
       ? `前 10 · ${stat.columns.some((c) => c.key === "per_million") ? "每百万词" : "频次"}`
       : stat.method === "collocations"
-        ? // the bar labels read 强度 · 共现次数
-          `搭配强度 · ${MEASURE_LABELS[measure ?? "logdice"] ?? measure}${view === "bar" ? " · 共现" : ""}`
+        ? `搭配强度 · ${MEASURE_LABELS[measure ?? "logdice"] ?? measure}${view === "bar" ? " · 共现" : ""}`
         : stat.method === "keywords"
-          ? "Log Ratio × LL"
+          ? isAntconc
+            ? `${antconcEffectTitle} × LL`
+            : "Log Ratio × LL"
           : stat.method === "breakdown"
             ? "前 10 · 命中数 · 占比"
             : stat.method === "translations"
@@ -672,7 +1463,7 @@ function ResultView({ stat, projectId, chartRef, onRerun }: { stat: StatResult; 
           </div>
         )}
       </div>
-      <StatChart ref={chartRef} stat={stat} measure={measure} view={view} onPick={setPicked} />
+      <StatChart ref={chartRef} stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
     </div>
   );
   return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
@@ -738,16 +1529,39 @@ function useStatsList(projectId: string, enabled: boolean) {
   });
 }
 
-function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onClose: () => void; projectId: string; onOpen: (s: StatResult) => void }) {
+function SavedResults({
+  open,
+  onClose,
+  projectId,
+  onOpen,
+  onDeleted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  onOpen: (s: StatResult) => void;
+  onDeleted: (deletedId: string) => void;
+}) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const isDemo = useIsDemo();
+  const project = useProject();
+  const me = useMe();
   const list = useStatsList(projectId, open);
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/stats/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["stats-list", projectId] }),
+    onSuccess: (_, deletedId) => {
+      qc.setQueryData<Page<StatResult>>(["stats-list", projectId], (old) =>
+        old ? { ...old, items: old.items.filter((x) => x.id !== deletedId), total: Math.max(0, old.total - 1) } : old,
+      );
+      qc.removeQueries({ queryKey: ["stat", deletedId] });
+      onDeleted(deletedId);
+      void qc.invalidateQueries({ queryKey: ["stats-list", projectId] });
+    },
     onError: (e) => message.error(errorText(e)),
   });
+  const canDeleteResult = (s: StatResult) =>
+    !isDemo && (canEdit(project.data) || (!!me.data?.id && s.created_by === me.data.id));
   return (
     <Drawer open={open} onClose={onClose} width={420} title="统计结果">
       <ErrorAlert error={list.error}>
@@ -759,7 +1573,14 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
       {list.data?.items.length === 0 && <Empty icon="barchart" text="暂无统计结果" />}
       <div className="col" style={{ gap: 4 }}>
         {list.data?.items.map((s) => (
-          <div key={s.id} className="list-item" role="button" tabIndex={0} onClick={() => onOpen(s)} onKeyDown={(e) => e.key === "Enter" && onOpen(s)}>
+          <div
+            key={s.id}
+            className="list-item"
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpen(s)}
+            onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && onOpen(s)}
+          >
             <span className="tag t-info saved-tag">
               <Icon name={methodIcon(s.method)} size={12} />
               {methodLabels[s.method]}
@@ -768,17 +1589,33 @@ function SavedResults({ open, onClose, projectId, onOpen }: { open: boolean; onC
               <span className="li-title ellipsis">{summary(s) || paramLine(s)}</span>
               <span className="saved-meta small muted tnum">
                 <span className="ellipsis">
-                  {s.scope.name} · {fmt(s.row_count)} 项
+                  {s.scope.name} · {statProfile(s) === "antconc" ? "AntConc 口径 · " : ""}{fmt(s.row_count)} 项
                 </span>
                 <span className="saved-time">{fmtShortTime(s.created_at)}</span>
               </span>
             </div>
-            {!isDemo && (
-              <Popconfirm title="删除这条结果？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate(s.id)}>
-                <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
-                  <Icon name="trash" size={14} />
-                </button>
-              </Popconfirm>
+            {canDeleteResult(s) && (
+              <span
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                <Popconfirm
+                  title="删除这条结果？"
+                  okText="删除"
+                  okButtonProps={{ danger: true }}
+                  cancelText="取消"
+                  onConfirm={(e) => {
+                    e?.stopPropagation();
+                    del.mutate(s.id);
+                  }}
+                  onCancel={(e) => e?.stopPropagation()}
+                >
+                  <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                </Popconfirm>
+              </span>
             )}
           </div>
         ))}
@@ -798,13 +1635,37 @@ export function joinParts(...parts: (string | false | null | undefined)[]): stri
 /** One line of a saved result's parameters (统计结果 drawer), in the form's own names; queries as the user wrote them. */
 function summary(s: StatResult): string {
   const p = s.params as Record<string, unknown>;
+  const isAntconc = statProfile(s) === "antconc";
+  const stoplistName = (p.stoplist as StoplistSnapshot | null | undefined)?.name;
+  if (isAntconc) {
+    if (s.method === "keywords") {
+      return joinParts(
+        p.likelihood != null && likelihoodLabel(p.likelihood),
+        p.threshold != null && thresholdShortLabel(p.threshold),
+        p.effect != null && effectLabel(p.effect),
+        p.show_negative === true && "负关键词",
+        stoplistName && `停用词表「${stoplistName}」`,
+      );
+    }
+    return joinParts(stoplistName && `停用词表「${stoplistName}」`);
+  }
   const q = (v: unknown) => plainQuery(String(v ?? ""));
   const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
   const pos = p.pos ? posText(p.pos) : "";
   if (s.method === "collocations") return joinParts(q(p.node), p.window != null && p.window !== "" && `±${p.window}`);
   if (s.method === "distribution") return joinParts(p.query ? q(p.query) : "全部", p.field != null && p.field !== "" && `按${distByText(p.field)}`);
   if (s.method === "ngrams") return joinParts(p.n != null && p.n !== "" && `${p.n}-gram`, unit, Boolean(p.contains) && `含 ${p.contains}`);
-  if (s.method === "keywords") return joinParts(optText(KEYWORD_MEASURES, p.measure), unit, Array.isArray(p.items) && p.items.length > 0 && `指定 ${p.items.length} 词`);
+  if (s.method === "keywords") {
+    const hasItems = Array.isArray(p.items) && p.items.length > 0;
+    return joinParts(
+      optText(KEYWORD_MEASURES, p.measure),
+      unit,
+      p.likelihood === "ll4" && "四项式 LL",
+      !hasItems && typeof p.threshold === "string" && p.threshold !== "all" && thresholdShortLabel(p.threshold),
+      hasItems && `指定 ${(p.items as unknown[]).length} 词`,
+      stoplistName && `停用词表「${stoplistName}」`,
+    );
+  }
   if (s.method === "breakdown") return joinParts(q(p.query), Boolean(p.by) && `按${breakdownByLabel(String(p.by))}`);
   if (s.method === "translations") return joinParts(q(p.query), unit, optText(TRANSLATION_MEASURES, p.measure));
   if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : p.sttr_window != null && p.sttr_window !== "" ? `STTR 窗口 ${p.sttr_window} 词` : "";
@@ -813,22 +1674,24 @@ function summary(s: StatResult): string {
     return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`);
   if (s.method === "word_sketch") return joinParts(String(p.lemma ?? ""), pos);
   if (s.method === "sketch_diff") return joinParts(p.lemma_a || p.lemma_b ? `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}` : "", pos);
-  return joinParts(unit, pos);
+  return joinParts(unit, pos, stoplistName && `停用词表「${stoplistName}」`);
 }
 
 /** The folded parameter card's line: range, the method's own parameters, cut-offs and options. */
 export function paramLine(s: StatResult): string {
   const p = s.params as Body;
+  const isAntconc = statProfile(s) === "antconc";
   const refName = s.method === "keywords" ? (p.reference as { name?: string } | undefined)?.name : undefined;
   return joinParts(
     refName ? `${s.scope.name} 对 ${refName}` : s.scope.name,
     summary(s),
-    s.method === "frequency" && typeof p.parts === "string" && p.parts && `部分 ${partsLabel(p.parts)}`,
+    !isAntconc && s.method === "frequency" && typeof p.parts === "string" && p.parts && `部分 ${partsLabel(p.parts)}`,
     // only the cut-offs the method's form offers (the server stores defaults for the others)
     CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
-    CUTOFF_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "word_sketch" || s.method === "sketch_diff" ? `每栏 ${p.top}` : `显示前 ${p.top}`),
-    p.exclude_punct === true && "排除标点和数字",
-    p.case_sensitive === true && "区分大小写",
+    isAntconc && typeof p.min_range === "number" && `最低文档数 ${p.min_range}`,
+    !isAntconc && CUTOFF_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "word_sketch" || s.method === "sketch_diff" ? `每栏 ${p.top}` : `显示前 ${p.top}`),
+    !isAntconc && p.exclude_punct === true && "排除标点和数字",
+    !isAntconc && p.case_sensitive === true && "区分大小写",
   );
 }
 
@@ -837,93 +1700,362 @@ function chartOffReason(stat: StatResult | undefined): string | null {
   if (!stat) return "先计算出结果";
   if (stat.method === "ngrams") return "n-gram 结果没有图表";
   if (stat.method === "word_sketch" || stat.method === "sketch_diff") return "按栏显示，没有图表";
-  if (stat.rows.length === 0) return "没有结果，无图表";
+  if (!stat.rows.some((r) => !r.hidden) && (stat.totals?.rows_visible ?? 0) === 0) return "没有结果，无图表";
   return null;
+}
+
+/** Build a relaxed-threshold keyword request (`threshold: "p05"`) from a stored keyword result. */
+function relaxThresholdBody(stat: StatResult, projectId: string, existingStoplistIds?: Set<string>): Body {
+  const p = stat.params as Body;
+  const profile = statProfile(stat);
+  const stopId = (p.stoplist as StoplistSnapshot | null | undefined)?.id;
+  const keepStop = stopId && (!existingStoplistIds || existingStoplistIds.has(stopId)) ? { stoplist_id: stopId } : {};
+  const target = toScope(p.target) ?? toScope(stat.scope);
+  const reference = toKeywordRef(p.reference);
+  if (profile === "antconc") {
+    return {
+      project_id: projectId,
+      profile: "antconc",
+      target,
+      reference,
+      likelihood: p.likelihood ?? "ll4",
+      threshold: "p05",
+      effect: p.effect ?? "dice",
+      show_negative: !!p.show_negative,
+      min_freq: p.min_freq ?? 1,
+      min_range: p.min_range ?? 1,
+      ...keepStop,
+    };
+  }
+  return {
+    project_id: projectId,
+    profile: "platform",
+    target,
+    reference,
+    unit: p.unit ?? "word",
+    likelihood: p.likelihood ?? "ll2",
+    threshold: "p05",
+    measure: p.measure ?? "ll",
+    direction: p.direction ?? "positive",
+    min_freq: p.min_freq ?? 3,
+    top: p.top ?? 200,
+    exclude_punct: p.exclude_punct ?? true,
+    case_sensitive: p.case_sensitive === true,
+    ...keepStop,
+  };
 }
 
 export default function Stats() {
   const projectId = useProjectId();
+  const qc = useQueryClient();
+  useStatsPageQuiet(projectId);
+  const project = useProject();
+  const me = useMe();
   const shell = useShell();
   const { message } = App.useApp();
   const allLayers = useLayers(projectId);
   const alignLayers = (allLayers.data ?? []).filter((l) => l.kind === "alignment" && l.status === "ready");
-  const [tab, setTab] = useState<StatMethod>("frequency");
-  const [runs, setRuns] = useState<Partial<Record<StatMethod, { body: Body; n: number }>>>({});
-  const [opened, setOpened] = useState<Partial<Record<StatMethod, string>>>({});
-  /** 调整参数 opened the folded parameter card of a method; a new run or result folds it again. */
-  const [unfolded, setUnfolded] = useState<Partial<Record<StatMethod, boolean>>>({});
+  const stoplists = useStoplists(projectId);
+  const defaultProfile: StatProfile = project.data?.stat_profile ?? "antconc";
+  const [pageState, setPageState] = useProjectStatsState(projectId);
+  const tab = pageState.tab;
+  const setTab = (m: StatMethod) => setPageState((p) => (p.tab === m ? p : { ...p, tab: m }));
+  const tempScope = pageState.tempScope;
+  const setTempScope = (s: SearchScope | null) => setPageState((p) => (p.tempScope === s ? p : { ...p, tempScope: s }));
+
+  const createDraft = (m: StatMethod): MethodDraft => {
+    const initProf: StatProfile = PROFILE_METHODS.includes(m) ? defaultProfile : "platform";
+    return {
+      profile: initProf,
+      profileFixed: false,
+      values: cloneFormValues(isP10(m) ? p10Defaults(m) : profileDefaults(m, initProf)),
+      touched: new Set<string>(),
+      editedOnVisit: false,
+      savedStoplist: null,
+      savedVocabList: null,
+      rev: 0,
+    };
+  };
+
+  const writeResultIntoDraft = (d: MethodDraft, s: StatResult, nextScope: SearchScope | null | undefined, overrides?: Body) => {
+    if (isP10(s.method)) {
+      const full: Body = { ...p10Defaults(s.method), ...p10Values(s), ...overrides };
+      if (s.method !== "compare" && nextScope) full.scope = nextScope;
+      d.profile = "platform";
+      d.profileFixed = true;
+      d.values = cloneFormValues(full);
+      d.touched.clear();
+      d.savedVocabList = (s.params as { vocab_list?: MethodDraft["savedVocabList"] } | undefined)?.vocab_list ?? null;
+      d.savedStoplist = null;
+      d.editedOnVisit = true;
+      d.rev += 1;
+      return;
+    }
+    const hasProf = PROFILE_METHODS.includes(s.method);
+    const prof: StatProfile = hasProf ? statProfile(s) : "platform";
+    const defs = profileDefaults(s.method, prof);
+    const vals = formValues(s);
+    const full: Body = { ...defs, ...vals, ...overrides };
+    const sk = s.method === "keywords" ? "target" : "scope";
+    if (nextScope) full[sk] = nextScope;
+    d.profile = prof;
+    d.profileFixed = true;
+    d.values = cloneFormValues(full);
+    d.touched.clear();
+    for (const k of ["min_freq", "min_range", "likelihood", "threshold", "stoplist_id", "reference"] as const) {
+      if (full[k] !== undefined && full[k] !== (defs as Body)[k]) d.touched.add(k);
+    }
+    d.savedStoplist = ((s.params as { stoplist?: StoplistSnapshot } | undefined)?.stoplist) ?? null;
+    d.savedVocabList = null;
+    d.editedOnVisit = true;
+    d.rev += 1;
+  };
+
+  const view = useMethodView(projectId, tab, createDraft);
+  const [activeProfile, setActiveProfile] = useState<StatProfile>(() =>
+    PROFILE_METHODS.includes(tab) ? view.draft.profile : defaultProfile,
+  );
+
+  const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
+  const lastShellScopeRef = useRef(shellScopeKey);
+  useEffect(() => {
+    if (lastShellScopeRef.current === shellScopeKey) return;
+    lastShellScopeRef.current = shellScopeKey;
+    setTempScope(null);
+  }, [shellScopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const handleScopeChange = (s: Scope) => {
+    setTempScope(null);
+    shell.setScope(s);
+  };
+  const effectiveScope: SearchScope | null = tempScope && sameBaseScope(tempScope, shell.scope) ? tempScope : shell.scope;
+
   const submitRef = useRef<(() => void) | null>(null);
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
+  const allCorpora = corpora.data?.items ?? [];
+  const allSubs = subs.data?.items ?? [];
   // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
-  const scopeCorpus = describeScope(shell.scope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
+  const scopeCorpus = describeScope(effectiveScope, allCorpora, allSubs).corpus;
   const noParallel = !!scopeCorpus && !scopeCorpus.parallel;
   const disabledTab = (m: StatMethod) => m === "translations" && noParallel && tab !== "translations";
   const onTabRow = (m: StatMethod) => COMMON_METHODS.includes(m) || (m === "translations" && !!scopeCorpus?.parallel);
   const moreMethods = METHODS.filter((m) => !onTabRow(m));
-  const [reference, setReference] = useState<Scope | null>(null);
+  const [reference, setReference] = useState<KeywordReference | null>(
+    () => (ensureMethodView(qc, projectId, "keywords", createDraft).draft.values.reference as KeywordReference | undefined) ?? null,
+  );
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
+  const [viewChartOff, setViewChartOff] = useState<string | null>(null);
   const chartRef = useRef<EChartHandle>(null);
-  const [params] = useSearchParams();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const statParam = params.get("stat");
-  const linked = useStatResult(statParam);
-  // A ?stat= link owns the result area from the moment it changes until its result opens: its loading and its failure
-  // show there, never the result opened before (contracts/p12.md §7.2).
-  const [link, setLink] = useState({ id: statParam, pending: !!statParam });
-  if (link.id !== statParam) setLink({ id: statParam, pending: !!statParam });
-  const linkPending = link.pending ? statParam : null;
+  // Every navigation carrying `?stat=` (identified by `location.key`, including re-clicking the same link) is a fresh open.
+  const linkToken = statParam ? `${location.key}:${statParam}` : null;
+  const [dismissedLinkToken, setDismissedLinkToken] = useState<string | null>(null);
+  const linkPending = linkToken && dismissedLinkToken !== linkToken ? statParam : null;
+  const linked = useStatResult(linkPending);
 
-  /** Show a stored result: its tab, its parameters, and its range as the shared scope. */
-  const openResult = (s: StatResult) => {
-    setLink((l) => ({ ...l, pending: false }));
-    setTab(s.method);
-    setOpened((o) => ({ ...o, [s.method]: s.id }));
-    setUnfolded((u) => ({ ...u, [s.method]: false }));
-    const sc = resultScope(s);
-    if (sc) shell.setScope(sc);
-    if (s.method === "keywords") setReference(toScope((s.params as Body).reference) ?? null);
+  const applyResultToDraft = (s: StatResult, nextScope: SearchScope | null | undefined, overrides?: Body) => {
+    const next = updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
+      writeResultIntoDraft(prev.draft, s, nextScope, overrides);
+      return { ...prev };
+    });
+    if (s.method === "keywords") setReference((next.draft.values.reference as KeywordReference | undefined) ?? null);
+    if (s.method === tab) setActiveProfile(next.draft.profile);
+  };
+
+  /** Rule 3 — Explicit open (drawer, link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`. */
+  const openResult = (s: StatResult, handledToken?: string | null) => {
+    const raw = resultSearchScope(s);
+    const base = baseScope(raw);
+    const hasFilter = !!(raw && "filter" in raw && raw.filter && Object.keys(raw.filter).length > 0);
+    if (base) {
+      lastShellScopeRef.current = `${JSON.stringify(base)}#${shell.scopePicks ?? 0}`;
+      shell.setScope(base);
+    }
+    const nextEffScope = hasFilter ? raw! : (base ?? effectiveScope);
+    const nextView = updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
+      writeResultIntoDraft(prev.draft, s, nextEffScope);
+      return { shownStatId: s.id, unfolded: false, draft: prev.draft, pending: null };
+    });
+    if (s.method === "keywords") setReference((nextView.draft.values.reference as KeywordReference | undefined) ?? null);
+    setActiveProfile(nextView.draft.profile);
+    if (handledToken ?? linkToken) setDismissedLinkToken((handledToken ?? linkToken)!);
+    setPageState((p) => ({ ...p, tab: s.method, tempScope: hasFilter ? raw! : null }));
   };
   useEffect(() => {
-    if (linked.data && linked.data.id === linkPending) openResult(linked.data);
-  }, [linked.data, linkPending]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (linkPending && linked.data && linked.data.id === linkPending) {
+      openResult(linked.data, linkToken);
+    }
+  }, [linked.data, linkPending, linkToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Demo visitors entering without a link land once on the newest saved result, as read on this visit
   // (contracts/p12.md §1.2, §7.2). Afterwards every method shows its usual page.
   const isDemo = useIsDemo();
-  const [landing, setLanding] = useState(() => isDemo && !statParam);
+  const [landing, setLanding] = useState(() => isDemo && !statParam && !pageState.demoLanded);
   const demoList = useStatsList(projectId, landing);
   const listed = landing && demoList.isFetchedAfterMount && demoList.status === "success" ? demoList.data : null;
   useEffect(() => {
     if (!listed) return;
     setLanding(false);
+    setPageState((p) => ({ ...p, demoLanded: true }));
     const first = listed.items[0];
-    if (first && !statParam && !Object.values(opened).some(Boolean)) openResult(first);
+    const hasAnyShown = hasAnyShownMethodView(qc, projectId);
+    if (first && !statParam && !hasAnyShown) openResult(first);
   }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The result shows on this page: no completion toast while it is open (the tray still lists the job).
-  const live = useStatJob(tab, runs[tab]?.body ?? null, projectId, runs[tab]?.n ?? 0, { quiet: "mounted" });
-  const savedId = linkPending ? undefined : opened[tab];
-  const saved = useStatResult(savedId);
-  const stat = linkPending ? undefined : savedId ? saved.data : live.stat;
-  const running = !linkPending && !savedId && live.running;
+  // The result area displays ONLY `view.shownStatId` (when not loading a `?stat=` navigation or running a submission).
+  const live = useStatSubmit(projectId, tab, createDraft, { quiet: "mounted" });
+  const shown = useStatResult(linkPending ? undefined : view.shownStatId);
+  const running = !linkPending && live.running;
+  const stat = !linkPending && !running ? shown.data : undefined;
   const landingError = landing ? demoList.error : null;
-  const error = linkPending ? linked.error : savedId ? saved.error : (live.error ?? landingError);
-  const loading = linkPending ? linked.isPending : savedId ? saved.isPending : landing;
+  const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
+
+  const refCorpus =
+    tab === "keywords" && reference && !isWordlistRef(reference)
+      ? describeScope(reference, allCorpora, allSubs).corpus
+      : null;
+  const activeCorpora = (tab === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]).filter((c): c is Corpus => !!c);
+
+  // Active failed/pending AntConc recompute on the preserved platform result currently displayed
+  const recomputeCtx =
+    !linkPending &&
+    !running &&
+    live.kind === "recompute" &&
+    !!live.error &&
+    !!live.sourceStatId &&
+    stat?.id === live.sourceStatId
+      ? (live.context ?? null)
+      : null;
+  const recomputeCorpora: Corpus[] = recomputeCtx
+    ? [
+        describeScope(recomputeCtx.scope, allCorpora, allSubs).corpus,
+        recomputeCtx.reference && !isWordlistRef(recomputeCtx.reference)
+          ? describeScope(recomputeCtx.reference, allCorpora, allSubs).corpus
+          : null,
+      ].filter((c): c is Corpus => !!c)
+    : [];
+  const formShownCorpusIds =
+    PROFILE_METHODS.includes(tab) && activeProfile === "antconc"
+      ? new Set(activeCorpora.map((c) => c.id))
+      : new Set<string>();
+  const recomputeNoticeCorpora = recomputeCorpora.filter((c) => !formShownCorpusIds.has(c.id));
+  const recomputeBlockedReason = recomputeCtx ? antconcIndexBlockReason("antconc", recomputeCorpora) : null;
+
+  const rawCode = errorCode(rawError);
+  const isIndexErr = rawCode === "ANTCONC_INDEX_PENDING" || rawCode === "ANTCONC_INDEX_FAILED";
+  const suppressIndexError = (() => {
+    if (!isIndexErr) return false;
+    if (live.kind === "recompute" && recomputeCtx) {
+      if (recomputeCorpora.some((c) => c.antconc_index?.state === "building" || c.antconc_index?.state === "failed")) return true;
+      if (
+        recomputeCorpora.length > 0 &&
+        recomputeCorpora.every((c) => c.antconc_index?.state === "ready") &&
+        (rawCode === "ANTCONC_INDEX_PENDING" || corpora.dataUpdatedAt >= (live.errorAt ?? 0))
+      ) {
+        return true;
+      }
+      return false;
+    }
+    if (!PROFILE_METHODS.includes(tab) || activeProfile !== "antconc") return true;
+    if (live.context) {
+      const prevTargetCorpus = describeScope(live.context.scope, allCorpora, allSubs).corpus?.id ?? null;
+      const prevRefCorpus =
+        live.context.reference && !isWordlistRef(live.context.reference)
+          ? (describeScope(live.context.reference, allCorpora, allSubs).corpus?.id ?? null)
+          : null;
+      const sameCorpora =
+        prevTargetCorpus === (scopeCorpus?.id ?? null) && (tab !== "keywords" || prevRefCorpus === (refCorpus?.id ?? null));
+      if (!sameCorpora) return true;
+    }
+    if (activeCorpora.some((c) => c.antconc_index?.state === "building" || c.antconc_index?.state === "failed")) return true;
+    if (
+      activeCorpora.length > 0 &&
+      activeCorpora.every((c) => c.antconc_index?.state === "ready") &&
+      (rawCode === "ANTCONC_INDEX_PENDING" || corpora.dataUpdatedAt >= (live.errorAt ?? 0))
+    ) {
+      return true;
+    }
+    return false;
+  })();
+  const error = suppressIndexError ? null : rawError;
+  const loading = linkPending ? linked.isPending : (!!view.shownStatId && shown.isPending) || landing;
   const linkGone = !!linkPending && linked.error instanceof ApiError && linked.error.status === 404;
-  const run = (body: Body) => {
-    setLink((l) => ({ ...l, pending: false }));
-    setOpened((o) => ({ ...o, [tab]: undefined }));
-    setUnfolded((u) => ({ ...u, [tab]: false }));
-    setRuns((r) => ({ ...r, [tab]: { body, n: (r[tab]?.n ?? 0) + 1 } }));
+
+  const buildContext = (targetMethod: StatMethod, body: Body, sourceStat?: StatResult): StatSubmitContext => {
+    const src = sourceStat ? (sourceStat.params as Body) : body;
+    const prof: StatProfile =
+      body.profile === "antconc" || body.profile === "platform"
+        ? (body.profile as StatProfile)
+        : PROFILE_METHODS.includes(targetMethod)
+          ? activeProfile
+          : "platform";
+    const sc =
+      (toScope(targetMethod === "keywords" ? src.target : src.scope) as SearchScope | undefined) ??
+      (sourceStat ? (toScope(sourceStat.scope) as SearchScope | undefined) : undefined) ??
+      effectiveScope;
+    const ref = targetMethod === "keywords" ? (toKeywordRef(src.reference) ?? reference) : null;
+    return { profile: prof, scope: sc, reference: ref };
   };
+
+  const run = (
+    body: Body,
+    opts: { url?: string; method?: StatMethod; kind?: StatSubmitKind; sourceStat?: StatResult; sourceStatId?: string | null } = {},
+  ) => {
+    const targetMethod = opts.method ?? tab;
+    const ctx = buildContext(targetMethod, body, opts.sourceStat);
+    if (linkToken) setDismissedLinkToken(linkToken);
+    live.submit(body, {
+      url: opts.url,
+      method: targetMethod,
+      kind: opts.kind ?? "compute",
+      sourceStatId: opts.sourceStatId ?? null,
+      context: ctx,
+    });
+  };
+
+  const handleRecompute = (s: StatResult) => {
+    run(
+      { profile: "antconc" },
+      { url: `/stats/${s.id}/recompute`, method: s.method, kind: "recompute", sourceStat: s, sourceStatId: s.id },
+    );
+  };
+
+  const handleRelaxThreshold = (s: StatResult) => {
+    const existingIds = stoplists.data ? new Set(stoplists.data.map((x) => x.id)) : undefined;
+    const body = relaxThresholdBody(s, projectId, existingIds);
+    const stopId = ((s.params as Body).stoplist as StoplistSnapshot | null | undefined)?.id;
+    const overrides: Body = { threshold: "p05" };
+    if (stopId && existingIds && !existingIds.has(stopId)) overrides.stoplist_id = undefined;
+    applyResultToDraft(s, effectiveScope, overrides);
+    run(body, { method: s.method, kind: "relax", sourceStat: s });
+  };
+
+  /** Rule 3 — Deleting the currently displayed result clears `shownStatId` and `pending` (empty state, never falling back). */
+  const handleResultDeleted = (deletedId: string) => {
+    clearDeletedMethodViews(qc, projectId, deletedId);
+    if (statParam === deletedId) {
+      if (linkToken) setDismissedLinkToken(linkToken);
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("stat");
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
+
   const fold =
     stat && !running
       ? {
-          collapsed: !unfolded[tab],
+          collapsed: !view.unfolded,
           summary: paramLine(stat),
-          onExpand: () => setUnfolded((u) => ({ ...u, [tab]: true })),
-          onCollapse: () => setUnfolded((u) => ({ ...u, [tab]: false })),
+          onExpand: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: true })),
+          onCollapse: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: false })),
         }
       : undefined;
 
@@ -958,7 +2090,7 @@ export default function Stats() {
     }
   }
 
-  const off = running ? "计算中" : chartOffReason(stat);
+  const off = running ? "计算中" : !stat ? "先计算出结果" : (viewChartOff ?? chartOffReason(stat));
   // one control for the chart image: SVG or PNG
   const chartExport = (
     <DemoGuard action="export">
@@ -1006,15 +2138,28 @@ export default function Stats() {
       </button>
     </Dropdown>
   );
+
+  const emptyPrompt = PROFILE_METHODS.includes(tab)
+    ? `选择参数后点击计算（当前为${activeProfile === "antconc" ? " AntConc 口径" : "平台口径"}）`
+    : "设置参数后点“计算”";
+
   return (
     <>
+      <StatsPageJobWatchers projectId={projectId} createDraft={createDraft} />
       <PageHeader
         title="统计"
         busy={running}
         actions={
           <>
             <BarLabel label="统计结果">
-              <button className="btn s" type="button" onClick={() => setSavedOpen(true)}>
+              <button
+                className="btn s"
+                type="button"
+                onClick={() => {
+                  refreshProjectWatchedJobs(qc, projectId);
+                  setSavedOpen(true);
+                }}
+              >
                 <Icon name="history" size={14} />
                 <span className="lbl">统计结果</span>
               </button>
@@ -1049,11 +2194,11 @@ export default function Stats() {
             <P10MethodForm
               method={tab}
               projectId={projectId}
-              scope={shell.scope}
-              onScope={shell.setScope}
-              initial={savedId ? saved.data : undefined}
+              draft={view.draft}
+              scope={effectiveScope}
+              onScope={handleScopeChange}
               running={running}
-              onRun={run}
+              onRun={(b) => run(b)}
               fold={fold}
               submitRef={submitRef}
             />
@@ -1061,15 +2206,27 @@ export default function Stats() {
             <MethodForm
               method={tab}
               projectId={projectId}
-              scope={shell.scope}
-              onScope={shell.setScope}
+              draft={view.draft}
+              defaultProfile={defaultProfile}
+              onProfileChange={setActiveProfile}
+              scope={effectiveScope}
+              onScope={handleScopeChange}
               reference={reference}
               onReference={setReference}
-              initial={savedId ? saved.data : undefined}
               running={running}
-              onRun={run}
+              onRun={(b) => run(b)}
               fold={fold}
               submitRef={submitRef}
+            />
+          )}
+          {recomputeCtx && recomputeNoticeCorpora.length > 0 && (
+            <AntconcIndexNotice
+              profile="antconc"
+              corpora={recomputeNoticeCorpora}
+              projectId={projectId}
+              project={project.data}
+              me={me.data}
+              isDemo={isDemo}
             />
           )}
           {linkGone ? (
@@ -1097,7 +2254,7 @@ export default function Stats() {
               <div className="card-head">
                 <h2>结果</h2>
                 <span className="res-meta">
-                  {live.job ? (
+                  {live.job?.id && live.job.progress ? (
                     <>
                       任务 #{live.job.id.slice(0, 8)} ·{" "}
                       <JobWait job={live.job}>
@@ -1114,8 +2271,20 @@ export default function Stats() {
               <Skeleton rows={6} />
             </div>
           )}
-          {!running && stat && <ResultView key={stat.id} stat={stat} projectId={projectId} chartRef={chartRef} onRerun={() => submitRef.current?.()} />}
-          {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="设置参数后点“计算”" />)}
+          {!running && stat && (
+            <ResultView
+              key={stat.id}
+              stat={stat}
+              projectId={projectId}
+              chartRef={chartRef}
+              recomputeBlockedReason={recomputeBlockedReason}
+              onChartStateChange={setViewChartOff}
+              onRerun={() => submitRef.current?.()}
+              onRecompute={handleRecompute}
+              onRelaxThreshold={handleRelaxThreshold}
+            />
+          )}
+          {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text={emptyPrompt} />)}
           {tab === "frequency" && alignLayers.length > 0 && <AlignmentStatsCard projectId={projectId} layers={alignLayers} />}
         </div>
       </div>
@@ -1128,6 +2297,7 @@ export default function Stats() {
           openResult(s);
           setSavedOpen(false);
         }}
+        onDeleted={handleResultDeleted}
       />
     </>
   );

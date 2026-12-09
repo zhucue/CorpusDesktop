@@ -242,6 +242,7 @@ describe("stats page forms", () => {
     const job = () => ({ id: "j1", kind: "stats", state: ahead == null ? "running" : "queued", queue_ahead: ahead, progress: { done: 0, total: 0, message: "" }, result: null });
     mockFetch((m, path) => (m === "POST" || path === "/api/jobs/j1" ? job() : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
+    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
     await screen.findByText("部分", { selector: "label" }, WAIT);
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     expect(await screen.findByText("排队中 · 前面还有 2 个任务", {}, WAIT)).toBeTruthy();
@@ -255,6 +256,7 @@ describe("stats page forms", () => {
   it("频次 sends parts; 关键词 sends direction and items", async () => {
     const posts = mockFetch((m, path) => (m === "POST" ? { id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
+    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
     await screen.findByText("部分", { selector: "label" }, WAIT);
     await pick("部分", "等分 10 段");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
@@ -262,6 +264,7 @@ describe("stats page forms", () => {
     expect(posts.find((p) => p.path === "/api/stats/frequency")!.body).toMatchObject({ parts: "segments", dispersion: true });
 
     fireEvent.click(screen.getByRole("tab", { name: /关键词/ }));
+    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
     await screen.findByText("方向", { selector: "label" }, WAIT);
     await pick("方向", "双向");
     const itemsField = screen.getByText("指定词对比", { selector: "label" }).closest(".ant-form-item")!;

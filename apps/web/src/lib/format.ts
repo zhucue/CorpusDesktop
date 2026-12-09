@@ -17,6 +17,12 @@ export function fmtFixed(n: number | null | undefined, digits: number): string {
   return fmt(n, digits);
 }
 
+/** Ratio (0–1) shown as a percentage with `digits` decimals (e.g. TTR 0.08126 → "8.13%"); null / NaN → "—". */
+export function fmtPct(ratio: number | null | undefined, digits = 2): string {
+  if (ratio == null || Number.isNaN(Number(ratio))) return "—";
+  return `${fmtFixed(Number(ratio) * 100, digits)}%`;
+}
+
 /** Integers print with separators; other numbers keep up to `digits` decimals. True minus for negatives. */
 export function fmtValue(v: unknown, digits = 2): string {
   if (v == null || v === "") return "";
