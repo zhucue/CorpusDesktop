@@ -827,6 +827,17 @@ def write_rows(path: Path, rows) -> int:
     return len(meta) + len(data)
 
 
+def read_row_set(path: Path) -> RowSet:
+    """Compact RowSet written by write_rows without materializing Python 4-tuples; FileNotFoundError when gone."""
+    path = Path(path)
+    arr = array("i")
+    with open(path / "rows.bin", "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        arr.frombytes(f.read((size // 16) * 16))
+    docs = json.loads((path / "docs.json").read_text("utf-8")) if arr else []
+    return RowSet(arr, docs)
+
+
 def read_rows(path: Path, lo: int, hi: int | None = None) -> list[Row]:
     """Rows lo..hi-1 written by write_rows (fewer past the end; hi None: to the end); FileNotFoundError when
     the files are gone."""
@@ -989,6 +1000,7 @@ class DocText:
             self.ix = None
         self.fallback = fallback
         self._loaded = {}
+        self._sent_starts = {}
 
     def _doc(self, doc_id: str):
         if self.ix is not None:
@@ -999,6 +1011,32 @@ class DocText:
                 raise ValueError(f"索引中没有文档：{doc_id}")
             self._loaded[doc_id] = self.fallback(doc_id)
         return None, self._loaded[doc_id]
+
+    def sentence_at(self, doc_id: str, cp: int) -> int:
+        """0-based index of the sentence containing document code point `cp` (0 when the document has none)."""
+        starts = self._sent_starts.get(doc_id)
+        if starts is None:
+            d, mem = self._doc(doc_id)
+            if d is not None:
+                n_sents = d[5]
+                if n_sents <= 0:
+                    starts = ([], None)
+                else:
+                    pairs = self.ix.pairs("sents.bin", d[4], n_sents)
+                    starts = ([s for s, _ in pairs], None)
+            else:
+                ordered = sorted((a, idx) for idx, (a, _) in mem[1].items())
+                starts = ([a for a, _ in ordered], [idx for _, idx in ordered])
+            self._sent_starts[doc_id] = starts
+        s_list, idx_list = starts
+        if not s_list:
+            return 0
+        pos = max(0, bisect_right(s_list, cp) - 1)
+        return pos if idx_list is None else idx_list[pos]
+
+    def length(self, doc_id: str) -> int:
+        d, mem = self._doc(doc_id)
+        return d[2] if d is not None else len(mem[0])
 
     def text(self, doc_id: str, a: int, b: int) -> str:
         d, mem = self._doc(doc_id)

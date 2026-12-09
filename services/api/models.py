@@ -267,6 +267,7 @@ class SavedQuery(Base):
     name: Mapped[str] = mapped_column(Text)
     query: Mapped[str] = mapped_column(Text)
     scope: Mapped[dict] = mapped_column(JSONB)
+    params: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created()
 

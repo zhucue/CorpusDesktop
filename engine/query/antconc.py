@@ -24,7 +24,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
-from engine.query import QueryError, QueryToken, _HAN, cqp_literal
+from engine.query import _HAN, QueryError, QueryToken, cqp_literal
 
 UNSUPPORTED_MESSAGE = "AntConc 口径不支持词性等条件，可切换到平台口径"
 ESCAPE = "#"  # engine.antconc.ESCAPE: prefix of non-NFC values in the CWB `lower` attribute
@@ -67,7 +67,11 @@ class AntConcQuery:
         if len(self.slots) != 1 or len(self.slots[0]) != 1:
             return None
         atom = self.slots[0][0]
-        return atom.text if atom.kind in ("word", "exact") else None
+        if atom.kind not in ("word", "exact"):
+            return None
+        if any(c.isspace() or c in "*?|" for c in atom.text):
+            return None
+        return atom.text
 
     @property
     def can_substring(self) -> bool:
@@ -75,8 +79,18 @@ class AntConcQuery:
         w = self.single_plain_word
         return w is not None and bool(_HAN.search(w))
 
-    def match_words(self, lower_words: Sequence[str]) -> list[tuple[int, int]]:
+    def match_words(
+        self, lower_words: Sequence[str], *, match: str = "word"
+    ) -> list[tuple[int, int]]:
         """(start, end) inclusive word indices of every match inside one document's lower-cased word sequence."""
+        if match == "substring":
+            if not self.can_substring:
+                raise ValueError("按字符匹配只用于单个、不带通配符、含汉字的查询串")
+            sub = self.single_plain_word
+            assert sub is not None
+            return [(i, i) for i, w in enumerate(lower_words) if sub in w]
+        if match != "word":
+            raise ValueError(f"未知匹配方式：{match}")
         k = len(self._matchers)
         limit = len(lower_words) - k + 1
         if limit <= 0:
@@ -94,19 +108,57 @@ class AntConcQuery:
                 hits.append((i, i + k - 1))
         return hits
 
-    def compile_cqp(self, escaped_lower: Iterable[tuple[str, str]] = ()) -> str:
+    def compile_cqp(
+        self,
+        escaped_lower: Iterable[tuple[str, str]] = (),
+        *,
+        match: str = "word",
+    ) -> str | None:
         """CQP sequence over positional attribute `lower` of an AntConc CWB index (`within doc` added by caller).
-        escaped_lower: (decoded_lower, stored_escaped) pairs for non-NFC lexicon entries starting with `#`."""
+        escaped_lower: (decoded_lower, stored_escaped) pairs for non-NFC lexicon entries starting with `#`.
+        Returns None when a substring query cannot match any entry in the corpus lexicon."""
         escaped = list(escaped_lower)
+        if match == "substring":
+            if not self.can_substring:
+                raise ValueError("按字符匹配只用于单个、不带通配符、含汉字的查询串")
+            sub = self.single_plain_word
+            assert sub is not None
+            patterns: list[str] = []
+            if unicodedata.is_normalized("NFC", sub):
+                patterns.append(f"([^#].*)?{cqp_literal(sub)}.*")
+            for raw, stored in escaped:
+                if sub in raw:
+                    patterns.append(cqp_literal(stored))
+            if not patterns:
+                return None
+            unique = list(dict.fromkeys(patterns))
+            if len(unique) == 1:
+                return f'[lower="{unique[0]}"]'
+            joined = "|".join(f"({p})" for p in unique)
+            return f'[lower="{joined}"]'
+        if match != "word":
+            raise ValueError(f"未知匹配方式：{match}")
         parts = [_cqp_slot(slot, escaped) for slot in self.slots]
         return " ".join(parts)
 
 
+_DOT_ABOVE = "\u0307"  # U+0130 `İ.lower()` -> `'i\u0307'`; the unique multi-codepoint `.lower()` of a Unicode letter
+
+
 def _wild_regex(pattern: str) -> re.Pattern[str]:
     collapsed = re.sub(r"\*+", "*", pattern)
-    body = "".join(
-        ".*" if c == "*" else "." if c == "?" else re.escape(c) for c in collapsed
-    )
+    n = len(collapsed)
+    parts: list[str] = []
+    for idx, c in enumerate(collapsed):
+        if c == "*":
+            parts.append(r"(?:[^\u0307]\u0307?)*")
+        elif c == "?":
+            parts.append(r"[^\u0307]\u0307?")
+        elif c == "i" and (idx + 1 >= n or collapsed[idx + 1] != _DOT_ABOVE):
+            parts.append(r"i(?!\u0307)")
+        else:
+            parts.append(re.escape(c))
+    body = "".join(parts)
     return re.compile(rf"\A{body}\Z", re.DOTALL)
 
 
@@ -137,13 +189,25 @@ def _stored_lower(low: str) -> str:
 def _cqp_wild(pattern: str) -> str:
     """CQP regex for `lower` matching `pattern` on normal (non-`#`-prefixed) lexicon entries."""
     collapsed = re.sub(r"\*+", "*", pattern)
+    n = len(collapsed)
     out: list[str] = []
     for idx, c in enumerate(collapsed):
         if c == "*":
-            # At position 0, prevent `.*` from matching `#f98e` hex-escaped non-NFC lexicon strings.
-            out.append("([^#].*)?" if idx == 0 else ".*")
+            # At position 0, prevent matching `#f98e` hex-escaped non-NFC lexicon strings; each letter in `lower`
+            # is one non-U+0307 code point optionally followed by U+0307 (from `İ.lower()`).
+            out.append(
+                f"([^#{_DOT_ABOVE}]{_DOT_ABOVE}?([^{_DOT_ABOVE}]{_DOT_ABOVE}?)*)?"
+                if idx == 0
+                else f"([^{_DOT_ABOVE}]{_DOT_ABOVE}?)*"
+            )
         elif c == "?":
-            out.append("[^#]" if idx == 0 else ".")
+            out.append(
+                f"[^#{_DOT_ABOVE}]{_DOT_ABOVE}?"
+                if idx == 0
+                else f"[^{_DOT_ABOVE}]{_DOT_ABOVE}?"
+            )
+        elif c == "i" and (idx + 1 >= n or collapsed[idx + 1] != _DOT_ABOVE):
+            out.append(f"i(?!{_DOT_ABOVE})")
         else:
             out.append(cqp_literal(c))
     return "".join(out)
@@ -155,19 +219,21 @@ def _cqp_slot(slot: list[AntConcAtom], escaped: list[tuple[str, str]]) -> str:
     patterns: list[str] = []
     for atom in slot:
         if atom.kind in ("word", "exact"):
-            patterns.append(cqp_literal(_stored_lower(atom.text)))
+            if not atom.text.startswith(ESCAPE):
+                patterns.append(cqp_literal(_stored_lower(atom.text)))
         else:
-            patterns.append(_cqp_wild(atom.text))
+            if unicodedata.is_normalized("NFC", atom.text):
+                patterns.append(_cqp_wild(atom.text))
             if escaped:
                 rx = _wild_regex(atom.text)
                 for raw, stored in escaped:
                     if rx.match(raw):
                         patterns.append(cqp_literal(stored))
     unique = list(dict.fromkeys(patterns))
+    if not unique:
+        return '[lower="#_"]'
     if len(unique) == 1:
         return f'[lower="{unique[0]}"]'
-    joined = "|".join(f"(?:{p})" if "|" in p else p for p in unique)
-    # CWB uses PCRE without needing `(?:...)`, plain `(` `)` works across all CWB builds
     joined = "|".join(f"({p})" for p in unique)
     return f'[lower="{joined}"]'
 

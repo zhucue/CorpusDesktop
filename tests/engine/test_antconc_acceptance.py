@@ -13,14 +13,19 @@ Corpus files are read as AntConc reads them (utf-8-sig) and their words taken fr
 the default import, the Chinese benchmark corpora are segmented with spaces (the "保留原分词" import of §三, whose
 word source is the document text, rule 2 of §2.3)."""
 
+import html
 import json
 import os
+import re
 from functools import cache
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from engine import antconc
-from engine.model import Document
+from engine import antconc, cwb
+from engine.model import Context, Document
+from engine.query import antconc as antconc_query
 from tests.engine.antconc import loader
 
 ACCEPTANCE = os.environ.get("ANTCONC_ACCEPTANCE") == "1"
@@ -103,6 +108,8 @@ def _kind(it) -> str | None:
     if q is None:
         q = info.get("search_query")
     pattern = s.get("pattern_seen_in_rows")
+    if tool == "KWIC":
+        return "kwic"
     if tool == "Keyword":
         return "keyword"
     if tool == "Collocate":
@@ -137,8 +144,8 @@ def test_manifest_present():
         if ACCEPTANCE:
             pytest.fail("AntConc manifest is empty or missing: acceptance cannot run")
         pytest.skip("AntConc manifest not on this machine")
-    # 13 Word (no query) + 15 Keyword + 6 N-Gram (no query) + 5 Collocate + 16 Breakdown = 55 items
-    assert len(ITEMS) == 55
+    # 13 Word (no query) + 15 Keyword + 6 N-Gram (no query) + 5 Collocate + 16 Breakdown + 17 KWIC = 72 items
+    assert len(ITEMS) == 72
 
 
 def _available(it):
@@ -165,8 +172,23 @@ def _python_list(key) -> antconc.WordList:
 
 @cache
 def _python_seq(key) -> antconc.WordSequence:
-    return antconc.WordSequence.from_words(
-        {name: antconc.words(t) for name, t in _documents(key)}
+    raw_docs = _documents(key)
+    items = [
+        (name, antconc.document_words(Document(name, "", text, {}, []), "text"))
+        for name, text in raw_docs
+    ]
+    return antconc.WordSequence.from_documents(
+        items, texts={name: text for name, text in raw_docs}
+    )
+
+
+@cache
+def _doc_text(key) -> cwb.DocText:
+    texts = dict(_documents(key))
+    return cwb.DocText(
+        Path("."),
+        "acc_mem",
+        fallback=lambda d: (texts[d], {0: (0, len(texts[d]))}),
     )
 
 
@@ -896,6 +918,212 @@ def check_breakdown(it, table, entry, backend, root):
         raise AssertionError(f"unexpected Breakdown carrier format {fmt}")
 
 
+# ---------------------------------------------------------------- KWIC (§4.7)
+
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def _strip_html(s: str) -> str:
+    return html.unescape(_HTML_TAG.sub("", s))
+
+
+def _kwic_sort_key(kpf: int | None, match_str: str, right_str: str) -> tuple:
+    tail = [w.lower() for w in (antconc.words(match_str)[1:] + antconc.words(right_str))]
+    r1 = tail[0] if len(tail) > 0 else ""
+    r2 = tail[1] if len(tail) > 1 else ""
+    r3 = tail[2] if len(tail) > 2 else ""
+    return (kpf if kpf is not None else -1, r1, r2, r3)
+
+
+def _kwic_result_from_seq(seq: antconc.WordSequence, doc_text: cwb.DocText, query_text: str):
+    pq = antconc_query.parse(query_text)
+    rows = seq.search_rows(pq, sort="right3", sort_mode="freq")
+    counts = antconc.count_rows(rows)
+    if counts["hits"] == 0 and pq.can_substring:
+        counts["substring_hits"] = seq.substring_hits(pq)
+    hits = seq.hits(rows, doc_text, Context(unit="word", size=10))
+    items = [
+        {
+            "file": h.doc_id,
+            "word_index": h.word_index,
+            "kpf": h.kpf,
+            "left": h.left,
+            "match": h.match,
+            "right": h.right,
+            "sort_key": _kwic_sort_key(h.kpf, h.match, h.right),
+        }
+        for h in hits
+    ]
+    return SimpleNamespace(counts=counts, rows=items)
+
+
+_WS_RUN = re.compile(r"\s+")
+
+
+def _norm_screen_col(s: str) -> str:
+    return _WS_RUN.sub(" ", s)
+
+
+def _assert_kwic_context(pr: dict, er: list[str], fmt: str, where) -> None:
+    """§9.1 strict column-by-column comparison: export carriers keep raw characters verbatim; screen / UI HTML
+    carriers strip HTML tags/entities and collapse whitespace runs per column (preserving edge spaces)."""
+    c_left, c_hit, c_right = er[2], er[3], er[4]
+    if fmt == "antconc_export":
+        assert (pr["left"], pr["match"], pr["right"]) == (
+            c_left,
+            c_hit,
+            c_right,
+        ), (
+            where,
+            "export_cols",
+            (pr["left"], pr["match"], pr["right"]),
+            (c_left, c_hit, c_right),
+        )
+        return
+    want = (
+        _norm_screen_col(_strip_html(c_left)),
+        _norm_screen_col(_strip_html(c_hit)),
+        _norm_screen_col(_strip_html(c_right)),
+    )
+    got = (
+        _norm_screen_col(pr["left"]),
+        _norm_screen_col(pr["match"]),
+        _norm_screen_col(pr["right"]),
+    )
+    assert got == want, (where, "screen_cols", got, want)
+
+
+def check_kwic_carrier(
+    it: dict,
+    result,
+    entry: dict,
+    *,
+    exact_tie_order: bool = True,
+) -> None:
+    fmt = entry["format"]
+    expected = loader.read_expected(entry)
+    if fmt == "values":
+        want_hits = int(expected.meta["values"]["hits"])
+        assert result.counts["hits"] == want_hits
+        assert len(result.rows) == want_hits
+        if want_hits == 0 and it["id"] == "luxun.kwic_qiqikefu_trans_nohit":
+            assert result.counts.get("substring_hits") == 0
+        return
+    if fmt == "tsv":
+        # kwic_id, file, token_index, hit (4-column location table without left/right context)
+        assert result.counts["hits"] == len(expected.rows) == len(result.rows)
+        got_locs = {
+            (r["file"], r["word_index"], " ".join(antconc.words(r["match"])).lower())
+            for r in result.rows
+        }
+        exp_locs = {
+            (er[1], int(er[2]), " ".join(antconc.words(er[3])).lower())
+            for er in expected.rows
+        }
+        assert got_locs == exp_locs, (it["id"], got_locs ^ exp_locs)
+        return
+    if fmt not in ("screen_json", "ui_json", "antconc_export"):
+        raise AssertionError(f"unexpected KWIC carrier format {fmt}")
+
+    if entry.get("antconc_status"):
+        want_total = int(number(entry["antconc_status"]["Total Hits:"]))
+    elif "counts" in expected.meta and "Total Hits:" in expected.meta["counts"]:
+        want_total = int(number(expected.meta["counts"]["Total Hits:"]))
+    else:
+        m = next(
+            re.search(r"of\s+([\d,]+)\s+hits", line)
+            for line in expected.meta["summary"]
+            if "hits" in line
+        )
+        assert m is not None
+        want_total = int(number(m.group(1)))
+    assert result.counts["hits"] == want_total, (it["id"], result.counts["hits"], want_total)
+    n = len(expected.rows)
+    assert len(result.rows) >= n
+    if n == want_total:
+        assert len(result.rows) == want_total
+
+    if exact_tie_order:
+        for idx, er in enumerate(expected.rows):
+            pr = result.rows[idx]
+            assert pr["file"] == er[0], (it["id"], idx, pr["file"], er[0])
+            assert pr["kpf"] == int(er[1]), (it["id"], idx, pr["kpf"], er[1])
+            _assert_kwic_context(pr, er, fmt, (it["id"], idx))
+        return
+
+    # §9.1 tie-group comparison when batch upload UUID order permutes ties sharing identical (KPF, r1, r2, r3)
+    prefix = n < want_total
+
+    def c_sort_key(er: list[str]) -> tuple:
+        ch = _strip_html(er[3]) if fmt in ("screen_json", "ui_json") else er[3]
+        cr = _strip_html(er[4]) if fmt in ("screen_json", "ui_json") else er[4]
+        return _kwic_sort_key(int(er[1]), ch, cr)
+
+    shown = result.rows[:n]
+    i = 0
+    while i < n:
+        j = i
+        sk = c_sort_key(expected.rows[i])
+        while j < n and c_sort_key(expected.rows[j]) == sk:
+            j += 1
+        for pr in shown[i:j]:
+            assert pr["sort_key"] == sk, (it["id"], i, pr["sort_key"], sk)
+        pool = (
+            [pr for pr in result.rows if pr["sort_key"] == sk]
+            if (prefix and j == n)
+            else list(shown[i:j])
+        )
+        used = [False] * len(pool)
+        for idx in range(i, j):
+            er = expected.rows[idx]
+            matched = False
+            for pidx, pr in enumerate(pool):
+                if used[pidx] or pr["file"] != er[0] or pr["kpf"] != int(er[1]):
+                    continue
+                try:
+                    _assert_kwic_context(pr, er, fmt, (it["id"], idx))
+                except AssertionError:
+                    continue
+                used[pidx] = True
+                matched = True
+                break
+            assert matched, (it["id"], idx, er)
+        i = j
+
+
+def check_eeb_t12(it: dict, backend: str, root) -> None:
+    """eeb.t12.must_should: answer sheet counts (must=1, should=5, 必須=3) + TSV locations for should (5) & 必須 (3)."""
+    en_seq = word_sequence("eeb_en", backend, root)
+    en_dt = _doc_text("eeb_en")
+    zh_seq = word_sequence("eeb_zh_icu", backend, root)
+    zh_dt = _doc_text("eeb_zh_icu")
+
+    res_must = _kwic_result_from_seq(en_seq, en_dt, "must")
+    res_should = _kwic_result_from_seq(en_seq, en_dt, "should")
+    res_bixu = _kwic_result_from_seq(zh_seq, zh_dt, "必須")
+
+    assert (res_must.counts["hits"], res_should.counts["hits"], res_bixu.counts["hits"]) == (1, 5, 3)
+    sheet = loader.read_expected(it["expected"][0])
+    assert any( sheet.rows[0][0] in r["file"] for r in res_must.rows )
+    for srow in sheet.rows[1:]:
+        assert any(srow[0] in r["file"] for r in res_should.rows), srow
+
+    check_kwic_carrier(it, res_should, it["expected"][1])
+    check_kwic_carrier(it, res_bixu, it["expected"][2])
+
+
+def check_kwic_item(it: dict, backend: str, root) -> None:
+    if it["id"] == "eeb.t12.must_should":
+        return check_eeb_t12(it, backend, root)
+    ckey = it["corpus"]["target"]
+    q_text = _setting(it, "search_query", "")
+    seq = word_sequence(ckey, backend, root)
+    dt = _doc_text(ckey)
+    res = _kwic_result_from_seq(seq, dt, q_text)
+    for entry in it["expected"]:
+        check_kwic_carrier(it, res, entry, exact_tie_order=True)
+
+
 # ---------------------------------------------------------------- tests
 
 
@@ -924,6 +1152,8 @@ def test_item(item_id, backend, index_root):
     if item_id == "eeb.t1.size":
         return check_size(it, backend, index_root)
     kind = _kind(it)
+    if kind == "kwic":
+        return check_kwic_item(it, backend, index_root)
     table = compute(it, backend, index_root)
     json.dumps(table.totals, allow_nan=False)
     json.dumps([r["values"] for r in table.rows], allow_nan=False)

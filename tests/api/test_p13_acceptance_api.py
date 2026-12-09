@@ -390,3 +390,165 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
                 val,
                 ant_text,
             )
+
+
+def _api_kwic(client, scope_dict: dict, query_text: str):
+    """Fetch all hits of an AntConc search through POST /api/search (paging 200 rows at a time)."""
+    page = 1
+    sid = None
+    counts = None
+    items = []
+    while True:
+        body = {
+            "profile": "antconc",
+            "scope": scope_dict,
+            "query": query_text,
+            "page": page,
+            "page_size": 200,
+        }
+        if sid is not None:
+            body["search_id"] = sid
+        r = client.post("/api/search", json=body)
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["sort_applied"] is True
+        assert "sentences" not in data["counts"]
+        sid = data["search_id"]
+        counts = data["counts"]
+        for h in data["items"]:
+            title = h["document_title"]
+            fname = title if title.endswith(".txt") else f"{title}.txt"
+            items.append(
+                {
+                    "file": fname,
+                    "word_index": h["word_index"],
+                    "kpf": h["kpf"],
+                    "left": h["left"],
+                    "match": h["match"],
+                    "right": h["right"],
+                    "sort_key": acc._kwic_sort_key(h["kpf"], h["match"], h["right"]),
+                }
+            )
+        if not data["items"] or len(items) >= counts["hits"]:
+            break
+        page += 1
+    assert len(items) == counts["hits"]
+    return SimpleNamespace(counts=counts, rows=items)
+
+
+def _unquote_excel_safe(val: str) -> str:
+    if len(val) >= 2 and val[0] == "'" and val[1] in ("=", "+", "-", "@", "\t", "\r"):
+        return val[1:]
+    return val
+
+
+def _exported_kwic_result(header: list[str], data_rows: list[list]):
+    col = {name: i for i, name in enumerate(header)}
+    items = []
+    for row in data_rows:
+        title = _unquote_excel_safe(str(row[col["文档"]] or ""))
+        fname = title if title.endswith(".txt") else f"{title}.txt"
+        kpf_raw = row[col["KPF"]]
+        kpf = int(kpf_raw) if kpf_raw not in (None, "") else None
+        left = _unquote_excel_safe(str(row[col["左语境"]] if row[col["左语境"]] is not None else ""))
+        match = _unquote_excel_safe(str(row[col["命中"]] if row[col["命中"]] is not None else ""))
+        right = _unquote_excel_safe(str(row[col["右语境"]] if row[col["右语境"]] is not None else ""))
+        items.append(
+            {
+                "file": fname,
+                "kpf": kpf,
+                "left": left,
+                "match": match,
+                "right": right,
+                "sort_key": acc._kwic_sort_key(kpf, match, right),
+            }
+        )
+    return SimpleNamespace(counts={"hits": len(items)}, rows=items)
+
+
+def test_kwic_benchmarks_through_the_api(owner, project):
+    """§9.2 all 17 KWIC benchmark items end-to-end through POST /api/search (and /api/search/export):
+    eeb.t12.must_should, lcq.12a_en_must, lcq.12b_en_should, luxun.kwic_duiyu_trans,
+    luxun.kwic_qi_qi_kefu_trans, luxun.kwic_yi_others, luxun.kwic_qiqikefu_trans_nohit, and all 10 luxun442.kwic_* items.
+    Note: `real` uses whitespace tokenisation on Chinese text as a stand-in for §三 segmentation='whitespace'."""
+    corpora: dict[str, dict] = {}
+
+    def get_scope(ckey: str) -> dict:
+        if ckey not in corpora:
+            lang = "en" if ckey.endswith("_en") else "zh"
+            corpora[ckey] = _corpus(owner, project, ckey, language=lang)
+        return corpora[ckey]
+
+    # 1. eeb.t12.must_should (English must=1, should=5 TSV + answer sheet; Chinese 必須=3 TSV)
+    it12 = _item("eeb.t12.must_should")
+    eeb_en = get_scope("eeb_en")
+    eeb_zh = get_scope("eeb_zh_icu")
+    res_must = _api_kwic(owner, eeb_en, "must")
+    res_should = _api_kwic(owner, eeb_en, "should")
+    res_bixu = _api_kwic(owner, eeb_zh, "必須")
+    assert (res_must.counts["hits"], res_should.counts["hits"], res_bixu.counts["hits"]) == (1, 5, 3)
+    sheet12 = loader.read_expected(it12["expected"][0])
+    assert any(sheet12.rows[0][0] in r["file"] for r in res_must.rows)
+    for srow in sheet12.rows[1:]:
+        assert any(srow[0] in r["file"] for r in res_should.rows), srow
+    acc.check_kwic_carrier(it12, res_should, it12["expected"][1], exact_tie_order=False)
+    acc.check_kwic_carrier(it12, res_bixu, it12["expected"][2], exact_tie_order=False)
+
+    # 2. All remaining 16 KWIC items in manifest.json
+    kwic_ids = [
+        it["id"]
+        for it in loader.manifest()["items"]
+        if it["tool"] == "KWIC" and it["id"] != "eeb.t12.must_should"
+    ]
+    assert len(kwic_ids) == 16
+    for iid in kwic_ids:
+        it = _item(iid)
+        sc = get_scope(it["corpus"]["target"])
+        q_text = acc._setting(it, "search_query", "")
+        res = _api_kwic(owner, sc, q_text)
+        for entry in it["expected"]:
+            acc.check_kwic_carrier(it, res, entry, exact_tie_order=False)
+
+    # 3. Verify AntConc search CSV & XLSX export row-by-row and column-by-column against real carriers
+    # on BOTH lcq.12a_en_must (11 rows, e.g. `waste lead-`) and luxun.kwic_duiyu_trans (243 rows, e.g. `对于 ` / `调克 ， `),
+    # confirming word context is forced even when sentence context is passed in the export request.
+    for iid in ("lcq.12a_en_must", "luxun.kwic_duiyu_trans"):
+        exp_item = _item(iid)
+        exp_scope = get_scope(exp_item["corpus"]["target"])
+        exp_query = acc._setting(exp_item, "search_query", "")
+        carrier = exp_item["expected"][0]
+        for fmt in ("csv", "xlsx"):
+            er = owner.post(
+                "/api/search/export",
+                json={
+                    "profile": "antconc",
+                    "scope": exp_scope,
+                    "query": exp_query,
+                    "context": {"unit": "sentence"},
+                    "format": fmt,
+                },
+            )
+            assert er.status_code == 200, er.text
+            drain()
+            ej = owner.get(f"/api/jobs/{er.json()['id']}").json()
+            assert ej["state"] == "succeeded", ej
+            raw = owner.get(f"/api/jobs/{ej['id']}/download").content
+            if fmt == "csv":
+                lines = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+                assert "口径：AntConc 口径" in lines[0][0] and "句：" not in lines[0][0]
+                hidx = next(i for i, row in enumerate(lines) if row and row[0] == "命中 ID")
+                header = lines[hidx]
+                assert "KPF" in header
+                parsed_export = _exported_kwic_result(header, lines[hidx + 1 :])
+            else:
+                wb = load_workbook(io.BytesIO(raw))
+                ws = wb.active
+                xrows = list(ws.iter_rows())
+                hidx = next(i for i, row in enumerate(xrows) if row and row[0].value == "命中 ID")
+                assert all(c.font.name == "宋体" and c.font.bold for c in xrows[hidx])
+                assert all(c.fill.fill_type is None for row in xrows for c in row)
+                header = [str(c.value) for c in xrows[hidx]]
+                data_vals = [[c.value for c in row] for row in xrows[hidx + 1 :]]
+                parsed_export = _exported_kwic_result(header, data_vals)
+            acc.check_kwic_carrier(exp_item, parsed_export, carrier, exact_tie_order=False)
+

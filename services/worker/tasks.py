@@ -1,9 +1,11 @@
 """Job handlers. Each handler ends with one transaction that locks the job row,
 writes results and marks the job succeeded, so a cancel either wins entirely or not at all."""
 
+import contextlib
 import csv
 import itertools
 import json
+import os
 import shutil
 import time
 import uuid
@@ -638,23 +640,62 @@ FIXED_COLUMNS = [
     ("aligned", "对齐句"),
 ]
 
+ANTCONC_FIXED_COLUMNS = [
+    ("hit_id", "命中 ID"),
+    ("document_title", "文档"),
+    ("document_id", "文档 ID"),
+    ("sentence_index", "句序"),
+    ("start_cp", "起始码点"),
+    ("end_cp", "结束码点"),
+    ("kpf", "KPF"),
+    ("left", "左语境"),
+    ("match", "命中"),
+    ("right", "右语境"),
+    ("aligned", "对齐句"),
+]
 
-def _rows(items):
+
+def _item_export_row(item, cols, meta_keys):
+    values = {
+        **item,
+        "sentence_index": item["sentence_index"] + 1,  # 句 n in the KWIC, from 1
+        "aligned": "\n".join(
+            f"[{a['language']}] {a['text']}" for a in item["aligned"]
+        ),
+    }
+    row = [values.get(key) for key, _ in cols]
+    row += [_cell(item["metadata"].get(k)) for k in meta_keys]
+    return row
+
+
+def _rows(items, *, profile: str = "platform"):
+    cols = ANTCONC_FIXED_COLUMNS if profile == "antconc" else FIXED_COLUMNS
     meta_keys = sorted({k for item in items for k in item["metadata"]})
-    header = [title for _, title in FIXED_COLUMNS] + meta_keys
-    rows = []
-    for item in items:
-        values = {
-            **item,
-            "sentence_index": item["sentence_index"] + 1,  # 句 n in the KWIC, from 1
-            "aligned": "\n".join(
-                f"[{a['language']}] {a['text']}" for a in item["aligned"]
-            ),
-        }
-        row = [values[key] for key, _ in FIXED_COLUMNS]
-        row += [_cell(item["metadata"].get(k)) for k in meta_keys]
-        rows.append(row)
+    header = [title for _, title in cols] + meta_keys
+    rows = [_item_export_row(item, cols, meta_keys) for item in items]
     return header, rows
+
+
+def _hit_meta_keys(db, rows) -> list[str]:
+    """Sorted metadata keys across the distinct documents referenced by `rows`, without materializing hits."""
+    if isinstance(rows, cwb.RowSet):
+        doc_ids = [uuid.UUID(rows.docs[i]) for i in set(rows.arr[2::4])]
+    else:
+        doc_ids = [uuid.UUID(r[2]) for r in rows]
+        doc_ids = list(dict.fromkeys(doc_ids))
+    if not doc_ids:
+        return []
+    keys: set[str] = set()
+    for i in range(0, len(doc_ids), 2000):
+        batch = doc_ids[i : i + 2000]
+        keys.update(
+            db.scalars(
+                select(func.distinct(func.jsonb_object_keys(Document.meta))).where(
+                    Document.id.in_(batch)
+                )
+            )
+        )
+    return sorted(keys)
 
 
 def _cell(value):
@@ -707,10 +748,16 @@ def _write_xlsx(path, header, rows, sheet="检索结果", notice=()):
 
 
 SORT_NAMES = {"position": "按出处", "left": "按左语境", "right": "按右语境"}
+ANTCONC_SORT_NAMES = {
+    "position": "按出处",
+    "right3": "右 1–3",
+    "left3": "左 1–3",
+}
+ANTCONC_SORT_MODES = {"freq": "按模式频次", "alpha": "按字母"}
 
 
 def _export_result_rows(rows_dir):
-    """The rows of the API's finished result set named by the job (services.api.search.SearchCache), or None
+    """The compact RowSet of the API's finished result set named by the job (services.api.search.SearchCache), or None
     when there is none or the API has evicted it meanwhile."""
     from services.api.search import SearchCache
 
@@ -720,9 +767,85 @@ def _export_result_rows(rows_dir):
     if path.parent != SearchCache.root().resolve():
         return None
     try:
-        return cwb.read_rows(path, 0)
+        return cwb.read_row_set(path)
     except FileNotFoundError:
         return None
+
+
+def _write_search_export_tmp(
+    run,
+    fmt: str,
+    tmp_path: Path,
+    header: list[str],
+    batch_iter,
+    total_hits: int,
+    notice: list[str],
+) -> int:
+    """Stream batches of export rows to `tmp_path` (`csv` or `xlsx`), checking cancellation between batches (and
+    periodically inside XLSX writes) and cleaning up openpyxl's internal worksheet temp file on abort."""
+    run.check()
+    written = 0
+    if fmt == "csv":
+        with open(tmp_path, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f)
+            if notice:
+                writer.writerows([[excel_safe(line)] for line in notice] + [[]])
+            writer.writerow([excel_safe(h) for h in header])
+            for batch in batch_iter:
+                run.check()
+                for row in batch:
+                    writer.writerow([excel_safe(v) for v in row])
+                written += len(batch)
+                run.progress(written, total_hits, "导出")
+        return written
+
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("检索结果")
+    saved = False
+    try:
+        title_font = Font(name="宋体", bold=True)
+        for line in notice:
+            ws.append([excel_safe(line)])
+        if notice:
+            ws.append([])
+        cells = []
+        for title in header:
+            cell = WriteOnlyCell(ws, value=excel_safe(title))
+            cell.font = title_font
+            cells.append(cell)
+        ws.append(cells)
+        for batch in batch_iter:
+            run.check()
+            for idx_r, row in enumerate(batch):
+                if (idx_r & 127) == 0:
+                    run.check()
+                ws.append([excel_safe(v) for v in row])
+            written += len(batch)
+            run.progress(written, total_hits, "导出")
+        run.check()
+        wb.save(tmp_path)
+        saved = True
+        return written
+    finally:
+        if not saved:
+            with contextlib.suppress(Exception):
+                ws.close()
+        with contextlib.suppress(Exception):
+            wb.close()
+        if not saved:
+            w_out = getattr(getattr(ws, "_writer", None), "out", None)
+            if isinstance(w_out, str):
+                with contextlib.suppress(OSError):
+                    os.unlink(w_out)
+
+
+def _publish_search_export(run, fmt: str, tmp_path: Path, path: Path, written: int, total_hits: int) -> None:
+    run.check()
+    filename = f"检索结果-{datetime.now():%Y%m%d-%H%M}.{fmt}"
+    with transaction() as db:
+        run.lock(db)
+        os.replace(tmp_path, path)
+        run.succeed(db, {"rows": written, "hits": total_hits, "filename": filename})
 
 
 def _export_head(db, corpus, req, text, counts, at):
@@ -749,9 +872,151 @@ def _export_head(db, corpus, req, text, counts, at):
     return "；".join(parts)
 
 
+def _antconc_export_head(db, corpus, req, counts: dict, ac_version: str | None, at):
+    info = _scope_info(db, req.scope, corpus)
+    scope = info["name"]
+    if req.scope.filter is not None:
+        scope += f"（临时筛选 {json.dumps(req.scope.filter, ensure_ascii=False)}）"
+    parts = [f"查询式：{req.query}", "口径：AntConc 口径"]
+    if req.match == "substring":
+        parts.append("匹配方式：按字符匹配")
+    parts.append(f"范围：{scope}")
+    if req.collocate is not None:
+        c = req.collocate
+        parts.append(f"搭配条件：{c.word}（左 {c.window_left} / 右 {c.window_right}）")
+    parts += [f"命中：{counts['hits']}", f"文档：{counts['documents']}"]
+    if req.sort in ("right3", "left3"):
+        mode_name = ANTCONC_SORT_MODES.get(req.sort_mode or "freq", "按模式频次")
+        sort_label = f"{ANTCONC_SORT_NAMES[req.sort]}（{mode_name}）"
+    else:
+        sort_label = (
+            ANTCONC_SORT_NAMES.get(req.sort) or f"随机（种子 {req.seed}）"
+        )
+    parts.append(f"排序：{sort_label}")
+    parts.append(f"导出时间：{at:%Y-%m-%d %H:%M} UTC")
+    parts.append(
+        f"索引版本：{corpus.index_version or '—'} / 词序列 {ac_version or '—'}"
+    )
+    return "；".join(parts)
+
+
+def _run_antconc_export(run, req):
+    import subprocess
+
+    from engine import antconc
+    from services.api.errors import ApiError
+    from services.api.search import (
+        MAX_HITS,
+        antconc_collocate,
+        antconc_doc_sig,
+        antconc_scope_doc_ids,
+        plan_antconc_query,
+        too_many_text,
+    )
+
+    fmt = run.params["format"]
+    path = export_path(run.id, fmt)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    counts = {"hits": 0, "documents": 0}
+    written = 0
+    try:
+        for attempt in range(2):
+            tmp_path.unlink(missing_ok=True)
+            try:
+                with session() as db:
+                    user = db.get(User, run.owner_id)
+                    try:
+                        corpus, _ = resolve_scope(db, req.scope, user, position=False)
+                        ast = plan_antconc_query(req.query, req.match or "word")
+                    except ApiError as e:
+                        raise JobFailed(e.code, e.message) from e
+                    coll = antconc_collocate(req.collocate)
+                    doc_ids = antconc_scope_doc_ids(db, corpus, req.scope)
+                    cur_doc_sig = antconc_doc_sig(doc_ids)
+                    try:
+                        seq = antconc.word_sequence(
+                            index_dir(corpus.id), corpus_key(corpus.id), doc_ids
+                        )
+                    except antconc.NotBuilt as e:
+                        if req.search_id:
+                            raise JobFailed(
+                                "SEARCH_EXPIRED", "语料已变化，请重新检索后导出"
+                            ) from e
+                        raise JobFailed(
+                            "ANTCONC_INDEX_PENDING", antconc_tasks.PENDING
+                        ) from e
+                    same_snapshot = (
+                        run.params.get("rows_index_version") == corpus.index_version
+                        and run.params.get("rows_antconc_version") == seq.version
+                        and run.params.get("rows_doc_sig") == cur_doc_sig
+                    )
+                    if req.search_id and not same_snapshot:
+                        raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
+                    rows = None
+                    if attempt == 0 and same_snapshot:
+                        rows = _export_result_rows(run.params.get("rows_dir"))
+                    if rows is None:
+                        try:
+                            rows = seq.search_rows(
+                                ast,
+                                match=req.match or "word",
+                                sort=req.sort or "right3",
+                                sort_mode=req.sort_mode or "freq",
+                                seed=req.seed,
+                                collocate=coll,
+                                timeout=EXPORT_COUNT_TIMEOUT,
+                                cancel=run.cancel,
+                                max_hits=MAX_HITS,
+                            )
+                        except subprocess.TimeoutExpired as e:
+                            raise JobFailed(
+                                "TIMEOUT",
+                                f"检索超时（{EXPORT_COUNT_TIMEOUT} 秒），请缩小范围或加条件",
+                            ) from e
+                        except cwb.TooManyHits as e:
+                            raise JobFailed("TOO_MANY_HITS", too_many_text(e)) from e
+                    counts = antconc.count_rows(rows)
+                    meta_keys = _hit_meta_keys(db, rows)
+                    cols = ANTCONC_FIXED_COLUMNS
+                    header = [title for _, title in cols] + meta_keys
+                    head = _antconc_export_head(
+                        db, corpus, req, counts, seq.version, datetime.now(UTC)
+                    )
+                    notice = [head, *source_notice(db, [corpus.id])]
+                    # contracts/p13.md §4.7: export always uses shared 10-word context
+                    ctx = antconc.WORD_CONTEXT
+                    texts = effective.doc_text(db, corpus)
+
+                    def batches():
+                        for i in range(0, len(rows), EXPORT_PAGE):
+                            run.check()
+                            chunk = seq.hits(rows[i : i + EXPORT_PAGE], texts, ctx)
+                            enriched = enrich(db, chunk, profile="antconc")
+                            yield [_item_export_row(item, cols, meta_keys) for item in enriched]
+
+                    written = _write_search_export_tmp(
+                        run, fmt, tmp_path, header, batches(), counts["hits"], notice
+                    )
+                    seq.verify_unchanged()
+                break
+            except antconc.IndexChanged as e:
+                tmp_path.unlink(missing_ok=True)
+                if req.search_id:
+                    raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出") from e
+                if attempt == 1:
+                    raise JobFailed(
+                        "ANTCONC_INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE
+                    ) from e
+        _publish_search_export(run, fmt, tmp_path, path, written, counts["hits"])
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def run_export(run):
     """Hits of a search (contracts/p11.md §一): the rows of the API's finished result set (params.rows_dir),
-    else the complete rows computed once; texts and context are read EXPORT_PAGE rows at a time. The file
+    else the complete rows computed once; texts and context are read and streamed EXPORT_PAGE rows at a time. The file
     opens with the query, scope, translation condition, counts, sort, export time and index version, then the
     source lines; 句序 counts from 1 as in the KWIC."""
     import subprocess
@@ -766,58 +1031,82 @@ def run_export(run):
     )
 
     req = ExportInput.model_validate(run.params)  # seed and 简繁通查 pinned at enqueue
-    items = []
-    with session() as db:
-        user = db.get(User, run.owner_id)
-        corpus, restrict = resolve_scope(db, req.scope, user, position=True)
-        tagset = corpus_tagset(corpus)
-        text, ast, cqp = plan_search(corpus, req, tagset)
-        layers = effective.check_layers(db, req.layers, corpus, user)
-        with_span_layer(db, cqp, layers, corpus, user)
-        aligned = req.aligned
-        if aligned is not None and variants_on(corpus, req):
-            try:
-                expanded = query.script_variants(aligned.query, tagset)
-                aligned = aligned.model_copy(update={"query": expanded})
-            except query.QueryError:
-                pass  # plan_aligned reports it
-        keep = _aligned_keep(db, corpus, user, aligned, layers, req.scope)
-        rows = None
-        if run.params.get("rows_index_version") == corpus.index_version:
-            rows = _export_result_rows(run.params.get("rows_dir"))
-        if rows is None:  # no stored rows, or the index was rebuilt since
-            try:
-                rows = complete_rows(
-                    db,
-                    corpus,
-                    restrict,
-                    ast,
-                    cqp,
-                    layers,
-                    req,
-                    keep,
-                    EXPORT_COUNT_TIMEOUT,
-                    run.cancel,
-                )
-            except subprocess.TimeoutExpired as e:
-                raise JobFailed(
-                    "TIMEOUT",
-                    f"检索超时（{EXPORT_COUNT_TIMEOUT} 秒），请缩小范围或加条件",
-                ) from e
-            except cwb.TooManyHits as e:
-                raise JobFailed("TOO_MANY_HITS", too_many_text(e)) from e
-        counts = cwb.count_rows(rows)
-        ctx = search_context(corpus, req)
-        for i in range(0, len(rows), EXPORT_PAGE):
-            run.check()
-            chunk = rows_hits(db, corpus, ast, cqp, rows[i : i + EXPORT_PAGE], ctx)
-            items += enrich(db, chunk)
-            run.progress(len(items), counts.hits, "导出")
-        head = _export_head(db, corpus, req, text, counts, datetime.now(UTC))
-        notice = [head, *source_notice(db, [corpus.id])]
-    run.check()
-    header, out = _rows(items)
-    _finish_export(run, "检索结果", header, out, {"hits": counts.hits}, notice)
+    if req.profile == "antconc":
+        return _run_antconc_export(run, req)
+    fmt = run.params["format"]
+    path = export_path(run.id, fmt)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    total_hits = 0
+    written = 0
+    try:
+        with session() as db:
+            user = db.get(User, run.owner_id)
+            corpus, restrict = resolve_scope(db, req.scope, user, position=True)
+            tagset = corpus_tagset(corpus)
+            text, ast, cqp = plan_search(corpus, req, tagset)
+            layers = effective.check_layers(db, req.layers, corpus, user)
+            with_span_layer(db, cqp, layers, corpus, user)
+            aligned = req.aligned
+            if aligned is not None and variants_on(corpus, req):
+                try:
+                    expanded = query.script_variants(aligned.query, tagset)
+                    aligned = aligned.model_copy(update={"query": expanded})
+                except query.QueryError:
+                    pass  # plan_aligned reports it
+            keep = _aligned_keep(db, corpus, user, aligned, layers, req.scope)
+            same_version = run.params.get("rows_index_version") == corpus.index_version
+            if req.search_id and not same_version:
+                raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
+            rows = None
+            if same_version:
+                rows = _export_result_rows(run.params.get("rows_dir"))
+            if rows is None:  # no stored rows, or the index was rebuilt since
+                try:
+                    rows = complete_rows(
+                        db,
+                        corpus,
+                        restrict,
+                        ast,
+                        cqp,
+                        layers,
+                        req,
+                        keep,
+                        EXPORT_COUNT_TIMEOUT,
+                        run.cancel,
+                    )
+                except subprocess.TimeoutExpired as e:
+                    raise JobFailed(
+                        "TIMEOUT",
+                        f"检索超时（{EXPORT_COUNT_TIMEOUT} 秒），请缩小范围或加条件",
+                    ) from e
+                except cwb.TooManyHits as e:
+                    raise JobFailed("TOO_MANY_HITS", too_many_text(e)) from e
+            counts = cwb.count_rows(rows)
+            total_hits = counts.hits
+            meta_keys = _hit_meta_keys(db, rows)
+            cols = FIXED_COLUMNS
+            header = [title for _, title in cols] + meta_keys
+            head = _export_head(db, corpus, req, text, counts, datetime.now(UTC))
+            notice = [head, *source_notice(db, [corpus.id])]
+            ctx = search_context(corpus, req)
+
+            def batches():
+                for i in range(0, len(rows), EXPORT_PAGE):
+                    run.check()
+                    chunk = rows_hits(
+                        db, corpus, ast, cqp, rows[i : i + EXPORT_PAGE], ctx
+                    )
+                    enriched = enrich(db, chunk)
+                    yield [_item_export_row(item, cols, meta_keys) for item in enriched]
+
+            written = _write_search_export_tmp(
+                run, fmt, tmp_path, header, batches(), total_hits, notice
+            )
+        _publish_search_export(run, fmt, tmp_path, path, written, total_hits)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _aligned_keep(db, corpus, user, aligned, layers, scope=None):

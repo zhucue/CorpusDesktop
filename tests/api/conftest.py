@@ -331,20 +331,25 @@ class FakeAntConc:
 
     def __init__(self):
         self.indexes = {}  # corpus key -> (version, {document id: [form, …]})
+        self.spans = {}  # corpus key -> {document id: [(start_cp, end_cp), …]}
         self.fail = None
         self.builds = 0
+        self.delay = 0
+        self.gate = None
+        self.calls = []
 
     def builder(self, index_dir, corpus_key):
         fake = self
 
         class Builder:
             def __init__(self):
-                self.docs, self.info = {}, None
+                self.docs, self.spans, self.info = {}, {}, None
                 self.digest = hashlib.sha256(b"fake-antconc")
 
             def add(self, doc_id, items):
                 forms = [f for f, _, _ in items]
                 self.docs[str(doc_id)] = forms
+                self.spans[str(doc_id)] = [(a, b) for _, a, b in items]
                 self.digest.update(json.dumps([str(doc_id), forms]).encode())
 
             def encode(self):
@@ -358,6 +363,7 @@ class FakeAntConc:
 
             def switch(self):
                 fake.indexes[corpus_key] = (self.info.version, self.docs)
+                fake.spans[corpus_key] = self.spans
                 fake.builds += 1
                 return self.info
 
@@ -374,15 +380,36 @@ class FakeAntConc:
         if corpus_key not in self.indexes:
             raise antconc.NotBuilt(corpus_key)
         version, docs = self.indexes[corpus_key]
-        ids = docs if doc_ids is None else [str(d) for d in doc_ids if str(d) in docs]
+        want = None if doc_ids is None else {str(d) for d in doc_ids}
+        ids = docs if want is None else [d for d in docs if d in want]
         return antconc.WordList.from_words({d: docs[d] for d in ids}, version)
 
     def word_sequence(self, index_dir, corpus_key, doc_ids=None):
         if corpus_key not in self.indexes:
             raise antconc.NotBuilt(corpus_key)
         version, docs = self.indexes[corpus_key]
-        ids = docs if doc_ids is None else [str(d) for d in doc_ids if str(d) in docs]
-        return antconc.WordSequence.from_words({d: docs[d] for d in ids}, version)
+        spans = self.spans.get(corpus_key) or {}
+        want = None if doc_ids is None else {str(d) for d in doc_ids}
+        ids = docs if want is None else [d for d in docs if d in want]
+        seq = antconc.WordSequence.from_words(
+            {d: docs[d] for d in ids},
+            version,
+            spans={d: spans[d] for d in ids if d in spans},
+        )
+        fake = self
+        real_search_rows = seq.search_rows
+
+        def tracked_search_rows(query, **kw):
+            timeout = kw.get("timeout", 300.0)
+            fake.calls.append({"query": query.text, **kw})
+            if timeout < fake.delay:
+                raise subprocess.TimeoutExpired("antconc", timeout)
+            if fake.gate is not None:
+                assert fake.gate.wait(10)
+            return real_search_rows(query, **kw)
+
+        seq.search_rows = tracked_search_rows
+        return seq
 
     def current(self, index_dir, corpus_key):
         if corpus_key not in self.indexes:

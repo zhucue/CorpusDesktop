@@ -70,6 +70,8 @@ class Hit:
     left: str
     match: str
     right: str
+    kpf: int | None = None
+    word_index: int | None = None
 
 
 @dataclass

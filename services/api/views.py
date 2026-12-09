@@ -244,12 +244,26 @@ def job_view(j):
 
 
 def saved_query_view(q):
+    """Saved queries before profiles existed (contracts/p13.md §2.4) have empty params and open as platform."""
+    params = q.params or {}
+    profile = params.get("profile") or "platform"
+    default_sort = "right3" if profile == "antconc" else "position"
+    sort = params.get("sort") or default_sort
+    sort_mode = params.get("sort_mode")
+    if profile == "antconc" and sort in ("right3", "left3") and sort_mode is None:
+        sort_mode = "freq"
     return {
         "id": q.id,
         "project_id": q.project_id,
         "name": q.name,
         "query": q.query,
         "scope": q.scope,
+        "profile": profile,
+        "match": params.get("match") or "word",
+        "sort": sort,
+        "sort_mode": sort_mode,
+        "seed": params.get("seed"),
+        "collocate": params.get("collocate"),
         "created_at": q.created_at,
     }
 
