@@ -356,7 +356,7 @@ function UploadTab({ corpusId }: { corpusId: string }) {
     },
   });
   return (
-    <Form form={form} layout="vertical" onFinish={upload.mutate} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
+    <Form form={form} layout="vertical" onFinish={(v) => !zhSeg.detecting && upload.mutate(v)} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
       <Form.Item>
         <FilePicker files={files} setFiles={setFiles} hint={FORMATS_HINT} />
       </Form.Item>
@@ -369,9 +369,9 @@ function UploadTab({ corpusId }: { corpusId: string }) {
         <MetadataInput />
       </Form.Item>
       <ErrorAlert error={upload.error} style={{ marginBottom: 12 }} />
-      <button className="btn p" type="submit" disabled={upload.isPending || files.length === 0 || !table.ready}>
+      <button className="btn p" type="submit" disabled={upload.isPending || files.length === 0 || !table.ready || zhSeg.detecting}>
         <Icon name="upload" size={14} />
-        上传
+        {zhSeg.detecting ? "正在识别…" : "上传"}
       </button>
     </Form>
   );

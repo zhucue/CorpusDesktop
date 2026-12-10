@@ -112,6 +112,24 @@ def test_sentences_end_at_each_final_token_and_whole_numbers_are_m():
         assert nlp.zh_whitespace_tag(word) == "x", word
 
 
+def test_signed_and_full_width_numbers_are_m():
+    """§3.4: one leading sign is allowed, and full-width digits and punctuation are read as half-width before the
+    same check (thousands grouping, trailing percent sign); the stored form is the original."""
+    for word in ("-12", "-3.14", "-5%", "+2", "-1,234.56%", "１，２３４．５６％", "－５％", "＋２", "１２３４"):
+        assert nlp.zh_whitespace_tag(word) == "m", word
+    for word in ("--5", "+-2", "5-", "-3，", "１，２３", "１．２．３", "３％５"):
+        assert nlp.zh_whitespace_tag(word) == "x", word
+    for word in ("-", "+", "-%", "－"):
+        assert nlp.zh_whitespace_tag(word) == "w", word
+    text = "增长 -5% ， 达到 １，２３４．５６％ 和 +2 。"
+    doc = Document("n", "zh", text, {}, [])
+    doc.import_settings = {"segmentation": "whitespace", "zh_script": "hans"}
+    nlp.annotate(doc)
+    pos = {t.form: t.pos for s in doc.sentences for t in s.tokens}
+    assert [t.form for s in doc.sentences for t in s.tokens] == text.split()
+    assert (pos["-5%"], pos["１，２３４．５６％"], pos["+2"]) == ("m", "m", "m")
+
+
 @cwb_only
 def test_two_long_words_differing_in_the_last_character(tmp_path):
     """§3.6: tokens up to 1,000 characters are kept whole in both indexes (two words that differ only in the last

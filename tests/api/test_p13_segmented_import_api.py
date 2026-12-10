@@ -340,6 +340,50 @@ def test_overlong_token_fails_and_line_per_word_warning(owner, project):
     ]
 
 
+def test_stored_long_text_is_skipped_before_the_length_check(owner, project, monkeypatch):
+    """§3.5 before §3.6: a text already in the corpus is skipped as a duplicate even when keeping its spaces would
+    give a token over 1,000 characters; the new document of the same batch is imported."""
+    monkeypatch.setattr(parsers, "parse", REAL_PARSE)
+    c = owner.post(
+        f"/api/projects/{project['id']}/corpora",
+        json={"name": "重复长正文", "language": "zh"},
+    ).json()
+    stored = "研究" * 510
+    r = upload(owner, c["id"], {"first.txt": stored})
+    drain()
+    assert owner.get(f"/api/jobs/{r.json()['id']}").json()["state"] == "succeeded"
+
+    r = upload(
+        owner,
+        c["id"],
+        {"again.txt": stored, "new.txt": "新的 两词"},
+        segmentation="whitespace",
+    )
+    assert r.status_code == 200, r.text
+    drain()
+    j = owner.get(f"/api/jobs/{r.json()['id']}").json()
+    assert j["state"] == "succeeded", j
+    assert j["result"]["documents"] == 1
+    assert j["result"]["skipped_duplicates"] == 1
+    assert j["result"]["duplicates"] == ["again.txt"]
+    assert j["result"]["duplicate_message"] == "正文已存在，已跳过；要改分词方式，先删除该文档再上传"
+    titles = {d["title"] for d in owner.get(f"/api/corpora/{c['id']}/documents").json()["items"]}
+    assert titles == {"first", "new"}
+
+    # a new long text in the same batch still fails the whole batch
+    r = upload(
+        owner,
+        c["id"],
+        {"again.txt": stored, "long.txt": "甲" * 1001, "other.txt": "另 一篇"},
+        segmentation="whitespace",
+    )
+    drain()
+    j = owner.get(f"/api/jobs/{r.json()['id']}").json()
+    assert j["state"] == "failed", j
+    assert j["error"] == {"code": "TOKEN_TOO_LONG", "message": "long.txt：有超过 1,000 字的词，文本可能未分词，请改用自动分词"}
+    assert owner.get(f"/api/corpora/{c['id']}/documents").json()["total"] == 2
+
+
 def test_two_long_words_differing_in_the_last_character(owner, project, monkeypatch):
     """Two 1,000-character words that differ only in the last character stay two words in both the platform and the
     AntConc index (the length limit keeps them under the CWB attribute limit)."""

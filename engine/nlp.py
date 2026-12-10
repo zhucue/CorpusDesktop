@@ -407,14 +407,17 @@ def _zh_tag(word: str, flag: str) -> str:
     return flag
 
 
-# an integer or a valid thousands grouping, an optional decimal part and an optional trailing percent sign
-_ZH_NUMBER = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:[.．]\d+)?[%％]?")
+# an optional sign, an integer or a valid thousands grouping, an optional decimal part and an optional trailing
+# percent sign; full-width digits, signs and punctuation (１，２３４．５６％, －５) are read as half-width first
+_ZH_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
+_HALF_WIDTH = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}
 
 
 def zh_whitespace_tag(word: str, dict_kind: str = "hans") -> str:
     """POS tag for a pre-segmented Chinese token (contracts/p13.md §3.4): punctuation/symbols → w, a whole number
-    (2026, 1,234, 3.14, 1,234.56%) → m, jieba dictionary entry → its tag, out-of-vocabulary → x."""
-    if _ZH_NUMBER.fullmatch(word):
+    (2026, 1,234, 3.14, 1,234.56%, -5%, +2, １，２３４．５６％) → m, jieba dictionary entry → its tag,
+    out-of-vocabulary → x. The token's form is not changed."""
+    if _ZH_NUMBER.fullmatch(word.translate(_HALF_WIDTH)):
         return "m"
     return _zh_tag(word, _jieba_for(dict_kind).word_tag_tab.get(word, "x"))
 

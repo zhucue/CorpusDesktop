@@ -371,8 +371,6 @@ def run_import(run):
                 raise JobFailed(
                     "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
                 )
-            if segmentation == "whitespace" and nlp.zh_overlong_token(d.text):
-                raise JobFailed("TOKEN_TOO_LONG", f"{_upload_name(d)}：{TOKEN_TOO_LONG_MSG}")
     # the same text twice (already in the corpus, or twice in this batch) is imported once; checked here so
     # duplicates are not annotated, and again under the corpus lock before writing (concurrent imports)
     with session() as db:
@@ -431,6 +429,13 @@ def run_import(run):
             documents, late, stored_late = _skip_duplicates(
                 db, corpus_id, documents, alignments
             )
+            # §3.6: only texts still to be written are checked, so a stored duplicate is skipped (§3.5), not failed
+            if segmentation == "whitespace":
+                for d in documents:
+                    if nlp.zh_overlong_token(d.text):
+                        raise JobFailed(
+                            "TOKEN_TOO_LONG", f"{_upload_name(d)}：{TOKEN_TOO_LONG_MSG}"
+                        )
             skipped += late
             stored_skipped = stored_early + stored_late
             total = len(documents)

@@ -311,10 +311,10 @@ export default function UploadDialog({
       title="上传语料"
       open={open}
       onCancel={() => (uploading ? abort.current?.abort() : onClose())}
-      okText="上传"
+      okText={zhSeg.detecting ? "正在识别…" : "上传"}
       cancelText={uploading ? "取消上传" : "取消"}
       width={table.tables.length ? 760 : 560}
-      okButtonProps={{ disabled: files.length === 0 || !table.ready, loading: uploading }}
+      okButtonProps={{ disabled: files.length === 0 || !table.ready || zhSeg.detecting, loading: uploading }}
       onOk={() => form.submit()}
       maskClosable={!uploading}
       destroyOnHidden
@@ -324,7 +324,7 @@ export default function UploadDialog({
       <Form
         form={form}
         layout="vertical"
-        onFinish={(v) => upload.mutate(v)}
+        onFinish={(v) => !zhSeg.detecting && upload.mutate(v)}
         initialValues={{ corpus: corpusId && own.some((c) => c.id === corpusId) ? corpusId : NEW, language: AUTO_LANGUAGE, metadata: emptyMeta() }}
         requiredMark={false}
       >

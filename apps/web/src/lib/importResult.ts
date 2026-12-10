@@ -19,12 +19,17 @@ export function importSummary(job: Job): string {
   return text;
 }
 
+const allWarnings = (job: Job): string[] => (Array.isArray(job.result?.warnings) ? (job.result.warnings as string[]) : []);
+
 /** The import's warnings, first IMPORT_WARNINGS_SHOWN, then "等 n 条警告"; empty without warnings. */
 export function importWarnings(job: Job): string[] {
-  const all = Array.isArray(job.result?.warnings) ? (job.result.warnings as string[]) : [];
+  const all = allWarnings(job);
   const shown = all.slice(0, IMPORT_WARNINGS_SHOWN);
   return all.length > shown.length ? [...shown, `等 ${fmt(all.length)} 条警告`] : shown;
 }
+
+/** How many warnings the import has (the jobs list shows "n 条警告" beside the result). */
+export const importWarningCount = (job: Job): number => allWarnings(job).length;
 
 /** Whether the import changed nothing because all of it was already stored. */
 export const importOnlyDuplicates = (job: Job) => Number(job.result?.documents ?? 0) === 0 && typeof job.result?.duplicate_message === "string";

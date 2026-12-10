@@ -4,6 +4,7 @@
 .jprog .row.done { justify-content: flex-start; gap: 6px; flex-wrap: nowrap; }
 .jprog .row.done > .ellipsis { min-width: 0; }
 .jprog .row.done > :not(.ellipsis) { flex-shrink: 0; white-space: nowrap; }
+.jprog .jwarn { align-self: flex-start; white-space: nowrap; }
 .jtype { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; }
 .jtype .ji { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: var(--fill); color: var(--text-2); }
 .jtype .ji .ic { width: 14px; height: 14px; }

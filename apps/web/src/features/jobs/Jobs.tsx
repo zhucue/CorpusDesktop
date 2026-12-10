@@ -13,7 +13,7 @@ import { canEdit, isActiveJob, useJob, useMe, useProject, useProjectId } from ".
 import { JobDownloadLink } from "../../lib/download";
 import { DemoGuard } from "../demo/demo";
 import { fmt, fmtDuration, fmtTime } from "../../lib/format";
-import { importSummary, importWarnings } from "../../lib/importResult";
+import { importSummary, importWarningCount, importWarnings } from "../../lib/importResult";
 import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
 import "./jobs.css";
 
@@ -74,8 +74,7 @@ function resultText(j: Job): React.ReactNode {
   if (!j.result) return null;
   if (j.kind === "export" || typeof j.result.filename === "string") return j.result.rows != null ? `${j.result.filename ?? ""} · ${fmt(j.result.rows)} 行` : (j.result.filename ?? "");
   if (j.kind === "import" && j.result.documents != null) {
-    const warned = Array.isArray(j.result.warnings) ? j.result.warnings.length : 0;
-    return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.sentences ?? 0))} 句 · ${fmt(Number(j.result.tokens ?? 0))} 词${warned ? ` · ${fmt(warned)} 条警告` : ""}`;
+    return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.sentences ?? 0))} 句 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
   }
   if (j.kind === "index" && j.result.documents != null) return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
   if (j.kind === "kb_extract") return `新增 ${fmt(Number(j.result.created ?? 0))} 条草稿，跳过 ${fmt(Number(j.result.skipped ?? 0))} 条`;
@@ -393,6 +392,7 @@ export default function Jobs() {
                     if (j.state === "succeeded") {
                       const r = resultText(j);
                       const d = jobDuration(j);
+                      const warned = j.kind === "import" ? importWarningCount(j) : 0;
                       return (
                         <div className="jprog">
                           <div className="row done">
@@ -400,6 +400,8 @@ export default function Jobs() {
                             {r && d && <span aria-hidden="true">·</span>}
                             {d && <span className="tnum">{d}</span>}
                           </div>
+                          {/* its own line, so the result never cuts it off */}
+                          {warned > 0 && <span className="tag t-warn jwarn">{fmt(warned)} 条警告</span>}
                         </div>
                       );
                     }

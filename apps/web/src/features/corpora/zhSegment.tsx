@@ -25,6 +25,8 @@ const WS_TOKEN_END = /(?:[。！？；!?;…]+|\.+)[”’」』）》〉】〕�
 const WS_TRAIL = /^[。！？；!?;….”’」』）》〉】〕］｝"')\]}]+$/;
 /** Han pairs adjacent or separated by whitespace, line breaks included (§3.3). */
 const HAN_PAIR = /\p{Script=Han}(\s*)(?=\p{Script=Han})/gu;
+/** A space or tab inside a line, full-width spaces included (services/worker/tasks._INLINE_SPACE). */
+const INLINE_SPACE = /[^\S\r\n\uFEFF]/;
 
 // engine.nlp._detect, up to its Chinese decision: letters only; kana above 5% → Japanese; Cyrillic above 50% → Russian;
 // other scripts (not Han, kana, Cyrillic or Latin) above 30% → not supported; then Han above 10% → Chinese
@@ -154,6 +156,20 @@ export function isChineseSample(text: string): boolean {
   return han / letters > 0.1;
 }
 
+// engine.nlp._ALIASES
+const LANG_ALIASES: Record<string, string> = { cmn: "zh", zho: "zh", chi: "zh", eng: "en", jpn: "ja", fra: "fr", fre: "fr", deu: "de", ger: "de", spa: "es", rus: "ru" };
+
+/** Primary language code as the server reads a language value (engine.nlp.lang_code): zh-Hans, cmn → zh. */
+export function langCode(language: string): string {
+  const code = language.toLowerCase().replace(/_/g, "-").split("-")[0];
+  return LANG_ALIASES[code] ?? code;
+}
+
+/** Whether any line has a space or tab between its characters: the server warns only for files without one (§3.6). */
+export function hasInlineSpace(text: string): boolean {
+  return text.split(/\r\n|\r|\n/).some((line) => INLINE_SPACE.test(line.trim()));
+}
+
 export function detectChineseScript(text: string): DetectedScript {
   let hans = 0;
   let hant = 0;
@@ -211,33 +227,50 @@ export function segmentationLabel(seg: CorpusSegmentationSummary): string {
   return `自动分词 ${fmt(seg.auto)} 篇 · 保留原分词 ${fmt(seg.whitespace)} 篇`;
 }
 
-interface SampleInfo {
+export interface SampleInfo {
   name: string;
   /** For the preview and the simplified / traditional check: the TXT head, or a table's rows one per line. */
   text: string;
+  /** Every document of the file is Chinese (a TXT is one document, each table row is one). */
   isChinese: boolean;
   isSegmented: boolean;
+  hasSpace: boolean;
 }
 
 function txtSample(name: string, text: string): SampleInfo {
-  return { name, text, isChinese: isChineseSample(text), isSegmented: isSegmentedSample(text) };
+  return { name, text, isChinese: isChineseSample(text), isSegmented: isSegmentedSample(text), hasSpace: hasInlineSpace(text) };
 }
 
-/** A table's sample: the text columns of each preview row, one document each (no word boundary between rows);
- * null when the table lacks a text column. */
-export function tableSample(name: string, pv: Pick<TablePreview, "columns" | "rows">, textColumns: string[]): SampleInfo | null {
+/** A table's sample: the text columns of each preview row, one document each (no word boundary between rows), its
+ * language from the mapped language column or else detected row by row; null when the table lacks a text column. */
+export function tableSample(
+  name: string,
+  pv: Pick<TablePreview, "columns" | "rows">,
+  textColumns: string[],
+  languageColumn: string | null = null,
+): SampleInfo | null {
   const idxs = textColumns.map((c) => pv.columns.indexOf(c));
   if (!idxs.length || idxs.some((i) => i < 0)) return null;
-  const docs = pv.rows
-    .map((row) =>
-      idxs
-        .map((i) => (row[i] ?? "").trim())
-        .filter(Boolean)
-        .join("\n\n"),
-    )
-    .filter(Boolean);
-  const text = docs.join("\n");
-  return { name, text, isChinese: isChineseSample(text), isSegmented: isSegmentedSample(...docs) };
+  const langIdx = languageColumn ? pv.columns.indexOf(languageColumn) : -1;
+  const docs: string[] = [];
+  let allChinese = true;
+  for (const row of pv.rows) {
+    const doc = idxs
+      .map((i) => (row[i] ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+    if (!doc) continue;
+    docs.push(doc);
+    const given = langIdx >= 0 ? (row[langIdx] ?? "").trim() : "";
+    if (!(given ? langCode(given) === "zh" : isChineseSample(doc))) allChinese = false;
+  }
+  return {
+    name,
+    text: docs.join("\n"),
+    isChinese: docs.length > 0 && allChinese,
+    isSegmented: isSegmentedSample(...docs),
+    hasSpace: docs.some(hasInlineSpace),
+  };
 }
 
 type TableResult = { name: string; state: "pending" | "unknown" } | { name: string; state: "sampled"; sample: SampleInfo };
@@ -255,7 +288,8 @@ export function useZhSegmentation(
 
   const txtFiles = useMemo(() => files.filter((f) => TXT_EXT.test(f.name)).slice(0, MAX_TXT_SAMPLES), [files]);
   const txtKey = txtFiles.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join("|");
-  const [txtSamples, setTxtSamples] = useState<{ key: string; items: SampleInfo[] }>({ key: "", items: [] });
+  // null: the file could not be read, so it is not sampled
+  const [txtSamples, setTxtSamples] = useState<{ key: string; items: (SampleInfo | null)[] }>({ key: "", items: [] });
 
   useEffect(() => {
     if (!txtFiles.length) {
@@ -265,9 +299,13 @@ export function useZhSegmentation(
     let cancelled = false;
     void Promise.all(
       txtFiles.map(async (f) => {
-        const truncated = f.size > TXT_SAMPLE_BYTES;
-        const bytes = await readSliceBytes(truncated ? f.slice(0, TXT_SAMPLE_BYTES) : f);
-        return txtSample(f.name, decodeSampleBytes(bytes, truncated));
+        try {
+          const truncated = f.size > TXT_SAMPLE_BYTES;
+          const bytes = await readSliceBytes(truncated ? f.slice(0, TXT_SAMPLE_BYTES) : f);
+          return txtSample(f.name, decodeSampleBytes(bytes, truncated));
+        } catch {
+          return null;
+        }
       }),
     ).then((items) => {
       if (!cancelled) setTxtSamples({ key: txtKey, items });
@@ -277,36 +315,45 @@ export function useZhSegmentation(
     };
   }, [txtKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const txtPending = txtFiles.length > 0 && txtSamples.key !== txtKey;
-  const currentTxtItems = txtSamples.key === txtKey ? txtSamples.items : [];
+  const currentTxtItems = useMemo(() => (txtSamples.key === txtKey ? txtSamples.items : []), [txtSamples, txtKey]);
 
   // every table is sampled with the batch's text columns: the first through the mapping's own preview, the others
   // through the same preview request (same sheet)
   const otherTables = useQueries({ queries: table.tables.slice(1).map((f) => tablePreviewQuery(f, table.sheet)) });
   const tableQueries = [table.preview, ...otherTables];
   const textColumns = table.mapping?.text ?? [];
+  const languageColumn = table.mapping?.language ?? null;
   const tablesKey = [
     ...table.tables.map((f, i) => `${f.name}:${f.size}:${f.lastModified}:${tableQueries[i]?.status}:${tableQueries[i]?.dataUpdatedAt}`),
     textColumns.join(","),
+    languageColumn ?? "",
   ].join("|");
   const tableResults = useMemo<TableResult[]>(
     () =>
       table.tables.map((f, i) => {
         const q = tableQueries[i];
         if (!q || q.status === "pending") return { name: f.name, state: "pending" };
+        // a failed preview ends the wait: the table is not sampled
         const pv = q.data as Pick<TablePreview, "columns" | "rows"> | undefined;
-        const sample = pv && textColumns.length ? tableSample(f.name, pv, textColumns) : null;
+        const sample = pv && textColumns.length ? tableSample(f.name, pv, textColumns, languageColumn) : null;
         return sample ? { name: f.name, state: "sampled", sample } : { name: f.name, state: "unknown" };
       }),
     [tablesKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const samples = useMemo(
-    () => [...currentTxtItems, ...tableResults.flatMap((r) => (r.state === "sampled" ? [r.sample] : []))],
+    () => [
+      ...currentTxtItems.filter((s): s is SampleInfo => s !== null),
+      ...tableResults.flatMap((r) => (r.state === "sampled" ? [r.sample] : [])),
+    ],
     [currentTxtItems, tableResults],
   );
   const pending = txtPending || tableResults.some((r) => r.state === "pending");
-  // DOCX / PDF are not sampled; nor is a table whose preview failed or that lacks a text column
-  const unknownCount = files.filter((f) => DOCX_PDF_EXT.test(f.name)).length + tableResults.filter((r) => r.state === "unknown").length;
+  // DOCX / PDF are not sampled; nor is an unreadable TXT, or a table whose preview failed or that lacks a text column
+  const unknownCount =
+    files.filter((f) => DOCX_PDF_EXT.test(f.name)).length +
+    currentTxtItems.filter((s) => s === null).length +
+    tableResults.filter((r) => r.state === "unknown").length;
 
   const detectedChinese = samples.length > 0 && samples.every((s) => s.isChinese);
   const script = useMemo(() => detectChineseScript(samples.map((s) => s.text).join("\n")), [samples]);
@@ -314,7 +361,8 @@ export function useZhSegmentation(
   const segmentedCount = samples.filter((s) => s.isSegmented).length;
   const unsegmentedNames = useMemo(() => samples.filter((s) => !s.isSegmented).map((s) => s.name), [samples]);
   const partialSegmented = segmentedCount > 0 && unsegmentedNames.length > 0;
-  const noneSegmented = samples.length > 0 && segmentedCount === 0;
+  // as the server's warning (§3.6): no file has a space or tab, and none has one word per line
+  const noSpaceAll = samples.length > 0 && samples.every((s) => !s.hasSpace && !s.isSegmented);
   // kept automatically only when every sampled file is segmented and nothing in the batch is left unsampled
   const autoSelected = detectedChinese && !pending && unknownCount === 0 && samples.length > 0 && unsegmentedNames.length === 0;
 
@@ -330,8 +378,12 @@ export function useZhSegmentation(
   const [override, setOverride] = useState<{ batch: string; mode: ZhSegmentationMode } | null>(null);
   useEffect(() => setOverride(null), [batchKey]);
   const autoMode: ZhSegmentationMode = autoSelected ? "whitespace" : "auto";
-  const mode: ZhSegmentationMode = override?.batch === batchKey ? override.mode : autoMode;
+  const manual = override?.batch === batchKey;
+  const mode: ZhSegmentationMode = manual ? override.mode : autoMode;
   const setMode = (next: ZhSegmentationMode) => setOverride({ batch: batchKey, mode: next });
+  // the submitted settings follow the detection until every sample is in (or has failed): uploading waits. Only a
+  // given non-Chinese language, or Chinese given together with a hand-picked segmentation, does not depend on it.
+  const detecting = pending && supported && !langInfo.explicitNonZh && !(langInfo.explicitZh && manual);
 
   const previewSample = samples.find((s) => s.text.trim().length > 0) ?? null;
   const preview = useMemo(() => {
@@ -350,8 +402,9 @@ export function useZhSegmentation(
     script,
     zhScriptChoice: langInfo.zhScript,
     autoSelected,
+    detecting,
     partialSegmented,
-    noneSegmented,
+    noSpaceAll,
     unsegmentedNames,
     preview,
     submitLanguage: langInfo.language,
@@ -405,7 +458,7 @@ export function ZhSegmentationFields({ state }: { state: ReturnType<typeof useZh
           )}
         </div>
       )}
-      {!state.onlyDocxPdf && state.noneSegmented && state.mode === "whitespace" && (
+      {!state.onlyDocxPdf && state.noSpaceAll && state.mode === "whitespace" && (
         <div className="alert warn zh-seg-alert" role="alert">
           <span className="grow">所选文件未检测到空格，保留原分词会把两个空格之间的整串汉字算作一个词。</span>
           <button className="btn xs" type="button" onClick={() => state.setMode("auto")}>

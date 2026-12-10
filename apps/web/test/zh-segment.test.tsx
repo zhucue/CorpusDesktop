@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App, Form } from "antd";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Corpus, Job } from "../src/api";
@@ -10,7 +10,7 @@ import CorpusDrawer from "../src/features/corpora/CorpusDrawer";
 import Jobs from "../src/features/jobs/Jobs";
 import { recordSubmittedJob } from "../src/lib/data";
 import { useTableMapping } from "../src/features/corpora/TableMapping";
-import { importSummary, uploadFiles } from "../src/features/corpora/UploadDialog";
+import UploadDialog, { importSummary, uploadFiles } from "../src/features/corpora/UploadDialog";
 import {
   detectChineseScript,
   firstSentencePreviewTokens,
@@ -42,6 +42,7 @@ function Harness({ files, language, corpusLanguage }: { files: File[]; language?
     <Form>
       <ZhSegmentationFields state={state} />
       <output data-testid="submit">{[state.submitLanguage, state.submitSegmentation, state.submitZhScript].join(" ")}</output>
+      <output data-testid="state">{`${table.mapping ? "mapped" : "-"} ${state.detecting ? "detecting" : "ready"}`}</output>
     </Form>
   );
 }
@@ -129,6 +130,26 @@ describe("upload dialog: Chinese segmentation (frontend-design §4.16.3)", () =>
     expect(submitted()).toBe("auto auto auto");
   });
 
+  it("keep-segmentation chosen by hand: no space warning for text that has spaces, as the server judges (B39)", async () => {
+    for (const [name, text] of [
+      ["s.txt", "甲。 乙。 丙。 丁"],
+      ["q.txt", "甲 ？ 」 乙 。 丙"],
+      ["f.txt", "甲。\u3000乙。\u3000丙"],
+    ]) {
+      const view = renderFields([txt(name, text)], "zh");
+      await screen.findByText("中文分词");
+      fireEvent.click(radio("保留原分词（按空格）"));
+      await waitFor(() => expect(submitted()).toBe("zh whitespace auto"));
+      expect(screen.queryByText(/未检测到空格/)).toBeNull();
+      view.unmount();
+    }
+    // spaces only at the ends of a line are trimmed by the parser: no word boundary, so the warning shows
+    renderFields([txt("t.txt", "  没有空格的一整段汉字。  \n\u3000第二行同样没有空格。")], "zh");
+    await screen.findByText("中文分词");
+    fireEvent.click(radio("保留原分词（按空格）"));
+    expect(await screen.findByText("所选文件未检测到空格，保留原分词会把两个空格之间的整串汉字算作一个词。")).toBeTruthy();
+  });
+
   it("choosing keep-segmentation for text without spaces warns and offers automatic segmentation", async () => {
     renderFields([txt("c.txt", UNSEGMENTED_HANS)], "zh");
     await screen.findByText("中文分词");
@@ -178,6 +199,34 @@ describe("upload dialog: Chinese segmentation (frontend-design §4.16.3)", () =>
     view.unmount();
 
     renderFields([csv("a.csv"), csv("c.csv")]);
+    expect(await screen.findByText("检测到文本已用空格分词，已选择保留原分词。")).toBeTruthy();
+    expect(submitted()).toBe("auto whitespace auto");
+  });
+
+  it("automatic language: each table row is a document; one row not in Chinese hides the Chinese group", async () => {
+    const tables: Record<string, { columns: string[]; rows: string[][]; language: string | null }> = {
+      "zh-en.csv": { columns: ["id", "text"], rows: [["1", "语言 研究 方法"], ["2", "We study how language changes across generations."]], language: null },
+      "zh-ja.csv": { columns: ["id", "text"], rows: [["1", "语言 研究 方法 ".repeat(15).trim()], ["2", "東京 都市 研究 について"]], language: null },
+      "col-en.csv": { columns: ["id", "text", "lang"], rows: [["1", "语言 研究 方法", "zh"], ["2", "术语 对照 表", "en"]], language: "lang" },
+      "col-zh.csv": { columns: ["id", "text", "lang"], rows: [["1", "语言 研究 方法", "zh-Hans"], ["2", "术语 对照 表", "cmn"]], language: "lang" },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const t = tables[((init!.body as FormData).get("file") as File).name];
+      const body = { columns: t.columns, rows: t.rows, defaults: { text: ["text"], title: null, language: t.language, metadata: null } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const csv = (name: string) => new File(["id,text\n"], name, { type: "text/csv" });
+    // the rows joined would pass as Chinese (Han above 10%, kana under 5%); row by row they do not
+    expect(isChineseSample(tables["zh-en.csv"].rows.map((r) => r[1]).join("\n"))).toBe(true);
+    expect(isChineseSample(tables["zh-ja.csv"].rows.map((r) => r[1]).join("\n"))).toBe(true);
+    for (const name of ["zh-en.csv", "zh-ja.csv", "col-en.csv"]) {
+      const view = renderFields([csv(name)]);
+      await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("mapped ready"));
+      expect(screen.queryByText("中文分词")).toBeNull();
+      expect(submitted()).toBe("auto auto auto");
+      view.unmount();
+    }
+    renderFields([csv("col-zh.csv")]);
     expect(await screen.findByText("检测到文本已用空格分词，已选择保留原分词。")).toBeTruthy();
     expect(submitted()).toBe("auto whitespace auto");
   });
@@ -273,6 +322,149 @@ describe("upload request and result", () => {
   });
 });
 
+// review counterexample: two CSVs, both segmented ("语言研究 法 词 句", "数据分析 字 词 句"); the second preview comes
+// back later. Submitting at any moment must send what the finished detection gives.
+describe("uploading waits for the detection of the whole batch", () => {
+  const ROWS: Record<string, string[][]> = { "a.csv": [["1", "语言研究 法 词 句"]], "b.csv": [["1", "数据分析 字 词 句"]] };
+  const corpusC1 = {
+    id: "c1",
+    project_id: "p1",
+    name: "上传目标",
+    language: "auto",
+    description: "",
+    parallel: false,
+    status: "ready",
+    error: null,
+    stats: { documents: 0, sentences: 0, tokens: 0 },
+    index_version: null,
+    meta: {},
+    segmentation: null,
+    created_at: "2026-12-01T00:00:00Z",
+  } as unknown as Corpus;
+
+  /** Previews answer at once except those held until release(name); failing ones answer 422. */
+  function mockServer(failing: string[] = []) {
+    const gates: Record<string, () => void> = {};
+    const held: Record<string, Promise<void>> = {
+      "b.csv": new Promise<void>((r) => {
+        gates["b.csv"] = r;
+      }),
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://x").pathname;
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      if (path === "/api/imports/preview") {
+        const name = ((init!.body as FormData).get("file") as File).name;
+        await held[name];
+        if (failing.includes(name)) return json({ error: { code: "PARSE_ERROR", message: `${name} 无法解析` } }, 422);
+        return json({ columns: ["id", "text"], rows: ROWS[name], defaults: { text: ["text"], title: null, language: null, metadata: null } });
+      }
+      if (path === "/api/auth/me") return json({ id: "u1", email: "me@x.edu", display_name: "me", is_admin: false });
+      if (path === "/api/projects/p1") return json({ id: "p1", name: "P", role: "owner", created_at: "" });
+      if (path === "/api/corpora/c1") return json(corpusC1);
+      if (path === "/api/corpora/c1/documents") return json({ items: [], total: 0 });
+      if (path === "/api/corpora/c1/semantic-index") return json({ status: "none" });
+      return json([]);
+    });
+    const bodies: FormData[] = [];
+    class FakeXhr {
+      upload = {};
+      status = 200;
+      responseText = '{"id":"j1"}';
+      withCredentials = false;
+      onload?: () => void;
+      open() {}
+      send(body: FormData) {
+        bodies.push(body);
+        this.onload?.();
+      }
+      abort() {}
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    return { release: (name: string) => gates[name](), bodies };
+  }
+
+  const csv = (name: string) => new File(["id,text\n"], name, { type: "text/csv" });
+  const pick = async (files: File[]) => {
+    await waitFor(() => expect(document.querySelector('input[type="file"]')).not.toBeNull());
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+  };
+  // role queries are slow on these large trees: the button and the segmented choice by class
+  const button = (selector: string) => document.querySelector(selector) as HTMLButtonElement;
+  const chosen = () => document.querySelector(".zh-seg-group .ant-segmented-item-selected")?.textContent;
+
+  function renderInRouter(node: ReactNode, path: string, route: string) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <App>
+            <Routes>
+              <Route path={route} element={node} />
+            </Routes>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const okButton = () => button(".ant-modal-footer .ant-btn-primary");
+
+  it("upload dialog: greyed out while a preview is out, then sends the finished detection", async () => {
+    const server = mockServer();
+    renderInRouter(<UploadDialog open projectId="p1" corpora={[corpusC1]} corpusId="c1" onClose={() => {}} />, "/p/p1/corpora", "/p/:projectId/corpora");
+    await pick([csv("a.csv"), csv("b.csv")]);
+    await screen.findByText("列映射"); // a.csv is in, b.csv is still out
+    expect(okButton().textContent).toBe("正在识别…");
+    expect(okButton().disabled).toBe(true);
+    fireEvent.click(okButton());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.bodies).toHaveLength(0);
+
+    server.release("b.csv");
+    await waitFor(() => expect(okButton().disabled).toBe(false));
+    expect(okButton().textContent?.replace(/\s/g, "")).toBe("上传");
+    expect(chosen()).toBe("保留原分词（按空格）");
+    fireEvent.click(okButton());
+    await waitFor(() => expect(server.bodies).toHaveLength(1));
+    expect(server.bodies[0].get("segmentation")).toBe("whitespace");
+  });
+
+  it("upload dialog: a failed preview ends the wait; that table counts as not sampled", async () => {
+    const server = mockServer(["b.csv"]);
+    renderInRouter(<UploadDialog open projectId="p1" corpora={[corpusC1]} corpusId="c1" onClose={() => {}} />, "/p/p1/corpora", "/p/:projectId/corpora");
+    await pick([csv("a.csv"), csv("b.csv")]);
+    await screen.findByText("列映射");
+    expect(okButton().disabled).toBe(true);
+    server.release("b.csv");
+    await waitFor(() => expect(okButton().disabled).toBe(false));
+    expect(chosen()).toBe("自动分词");
+    fireEvent.click(okButton());
+    await waitFor(() => expect(server.bodies).toHaveLength(1));
+    expect(server.bodies[0].get("segmentation")).toBeNull();
+  });
+
+  it("corpus drawer upload tab: the same wait", async () => {
+    const server = mockServer();
+    renderInRouter(<CorpusDrawer corpusId="c1" onClose={() => {}} />, "/p/p1/corpora/c1", "/p/:projectId/corpora/:corpusId");
+    fireEvent.click(await screen.findByText("上传", { selector: ".ant-tabs-tab-btn" }));
+    await pick([csv("a.csv"), csv("b.csv")]);
+    await screen.findByText("列映射");
+    const submit = () => button('.ant-tabs-tabpane-active button[type="submit"]');
+    expect(submit().textContent).toBe("正在识别…");
+    expect(submit().disabled).toBe(true);
+    server.release("b.csv");
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    expect(submit().textContent).toBe("上传");
+    expect(chosen()).toBe("保留原分词（按空格）");
+    fireEvent.click(submit());
+    await waitFor(() => expect(server.bodies).toHaveLength(1));
+    expect(server.bodies[0].get("segmentation")).toBe("whitespace");
+  });
+});
+
 describe("import results", () => {
   const DUP = "正文已存在，已跳过；要改分词方式，先删除该文档再上传";
   const done = (id: string, result: Record<string, unknown>): Job =>
@@ -357,7 +549,11 @@ describe("import results", () => {
     for (const w of warnings.slice(0, 3)) expect(within(insp).getByText(w)).toBeTruthy();
     expect(within(insp).getByText("等 4 条警告")).toBeTruthy();
     expect(within(insp).queryByText(warnings[3])).toBeNull();
-    expect(screen.getByText(/3 篇 · 9 句 · 40 词 · 4 条警告/)).toBeTruthy();
+    // the list: the result, and "4 条警告" as its own tag so a narrow column never cuts it off (B40)
+    const row = screen.getByText("3 篇 · 9 句 · 40 词").closest(".jprog") as HTMLElement;
+    const tag = within(row).getByText("4 条警告");
+    expect(tag.classList.contains("tag")).toBe(true);
+    expect(tag.closest(".ellipsis")).toBeNull();
   });
 });
 
