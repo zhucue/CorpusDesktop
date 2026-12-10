@@ -1717,26 +1717,65 @@ def antconc_page_hits(
     return hits, searches.counts(entry), req.sort == "position"
 
 
+CROSS_SENTENCE_TEXT = "命中跨句，术语例句和证据篮只收单句"
+
+
+def crosses_sentence(start_cp: int, end_cp: int, s_start: int, s_end: int) -> bool:
+    """The hit [start_cp, end_cp) runs outside its sentence [s_start, s_end): AntConc hits may span a sentence
+    end, with or without punctuation (contracts/p13.md §4.7)."""
+    return start_cp < s_start or end_cp > s_end
+
+
+def reject_cross_sentence(db, document_id, start_cp, end_cp, sentence_index=None):
+    """422 HIT_CROSSES_SENTENCE when a hit given by document code points runs past the sentence holding it (by
+    sentence_index, else the one containing start_cp): term examples and the evidence basket keep one sentence.
+    Returns that sentence (None when the document has none there)."""
+    where = (
+        [Sentence.idx == sentence_index]
+        if sentence_index is not None
+        else [Sentence.start_cp <= start_cp, Sentence.end_cp > start_cp]
+    )
+    s = db.scalar(
+        select(Sentence)
+        .where(Sentence.document_id == document_id, *where)
+        .order_by(Sentence.idx)
+        .limit(1)
+    )
+    if (
+        s is not None
+        and s.start_cp <= start_cp < s.end_cp
+        and crosses_sentence(start_cp, end_cp, s.start_cp, s.end_cp)
+    ):
+        raise ApiError(422, "HIT_CROSSES_SENTENCE", CROSS_SENTENCE_TEXT)
+    return s
+
+
 def enrich(db, hits, *, profile: str = "platform"):
-    """Engine hits → HTTP hits with document title, metadata and aligned sentences."""
+    """Engine hits → HTTP hits with document title, metadata, aligned sentences and cross_sentence (the hit runs
+    past its sentence, judged by the sentences' code point spans: one query per page)."""
     doc_ids = {UUID(h.doc_id) for h in hits}
     docs = {
         d.id: d for d in db.scalars(select(Document).where(Document.id.in_(doc_ids)))
     }
     keys = {(UUID(h.doc_id), h.sentence_index) for h in hits}
-    sentence_ids = {}
+    sentences = {}
     if keys:
         rows = db.execute(
-            select(Sentence.id, Sentence.document_id, Sentence.idx).where(
-                tuple_(Sentence.document_id, Sentence.idx).in_(keys)
-            )
+            select(
+                Sentence.id,
+                Sentence.document_id,
+                Sentence.idx,
+                Sentence.start_cp,
+                Sentence.end_cp,
+            ).where(tuple_(Sentence.document_id, Sentence.idx).in_(keys))
         )
-        sentence_ids = {(doc, idx): sid for sid, doc, idx in rows}
-    aligned = aligned_texts(db, sentence_ids.values())
+        sentences = {(doc, idx): (sid, a, b) for sid, doc, idx, a, b in rows}
+    aligned = aligned_texts(db, [s[0] for s in sentences.values()])
     items = []
     for h in hits:
         doc = docs.get(UUID(h.doc_id))
-        sid = sentence_ids.get((UUID(h.doc_id), h.sentence_index))
+        sent = sentences.get((UUID(h.doc_id), h.sentence_index))
+        sid = sent[0] if sent else None
         item = {
             "hit_id": h.hit_id,
             "document_id": h.doc_id,
@@ -1749,6 +1788,9 @@ def enrich(db, hits, *, profile: str = "platform"):
             "end_cp": h.end_cp,
             "metadata": doc.meta if doc else {},
             "aligned": aligned.get(sid, []),
+            "cross_sentence": bool(
+                sent and crosses_sentence(h.start_cp, h.end_cp, sent[1], sent[2])
+            ),
         }
         if profile == "antconc":
             item["kpf"] = h.kpf

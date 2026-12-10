@@ -413,6 +413,42 @@ const PLATFORM_NGRAM: StatResult = {
   created_at: "2026-12-01T10:00:00Z",
 };
 
+/** A shown result, then a resubmission whose job fails on the server, then a retry that succeeds (POSTs recorded). */
+function mockFailedJob(method: string, shown: StatResult, next: StatResult, posts: Record<string, unknown>[]) {
+  const queued = (id: string) => ({ id, kind: "stats", state: "queued", progress: { done: 0, total: null }, result: null, error: null });
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(String(input), "http://x");
+    if ((init?.method ?? "GET") === "POST" && url.pathname === `/api/stats/${method}`) {
+      posts.push(JSON.parse(String(init?.body)));
+      return json(queued(posts.length === 1 ? "j-fail" : "j-ok"));
+    }
+    if (url.pathname === "/api/jobs/j-fail")
+      return json({ ...queued("j-fail"), state: "failed", error: { code: "STATS_INVALID", message: "统计任务失败：磁盘已满" } });
+    if (url.pathname === "/api/jobs/j-ok") return json(succeeded("j-ok", next.id));
+    const m = /^\/api\/stats\/([^/]+)$/.exec(url.pathname);
+    const hit = m && [shown, next].find((x) => x.id === m[1]);
+    if (hit) return json(hit);
+    return commonGet(url.pathname);
+  });
+}
+
+const buttonText = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
+
+/** Resubmits the shown result's parameters; the server job fails, the shown result stays, and 计算 runs it again. */
+async function failThenRetry(posts: Record<string, unknown>[], kept: string, fresh: string) {
+  fireEvent.click(buttonText("调整参数")!);
+  fireEvent.click(submitStatsBtn());
+  expect(await screen.findByText("统计任务失败：磁盘已满", {}, WAIT)).toBeTruthy();
+  expect(posts).toHaveLength(1);
+  expect(document.querySelector(".stat-tbl")?.textContent).toContain(kept);
+  expect(submitStatsBtn().disabled).toBe(false);
+  fireEvent.click(submitStatsBtn());
+  await waitFor(() => expect(posts).toHaveLength(2), WAIT);
+  expect(posts[1]).toEqual(posts[0]);
+  await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain(fresh), WAIT);
+  expect(screen.queryByText("统计任务失败：磁盘已满")).toBeNull();
+}
+
 /** fetch mock serving stored results by id; `post` handles POSTs (return undefined to fall through). */
 function mockStats(results: StatResult[], post?: (path: string, body: Record<string, unknown>) => Response | undefined) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -485,6 +521,16 @@ describe("P13 UI B — AntConc n-gram", () => {
     const meta = document.querySelector(".res-meta")?.textContent ?? "";
     expect(meta).toContain("0 词次");
     expect(meta).toContain("TTR —");
+  }, SLOW);
+
+  it("keeps the shown n-gram result when the server job fails, and runs it again", async () => {
+    const posts: Record<string, unknown>[] = [];
+    const next: StatResult = { ...NGRAM, id: "ang-2", rows: [{ ...NGRAM.rows[0], key: "zero waste policy", values: { ...NGRAM.rows[0].values, ngram: "zero waste policy" } }] };
+    mockFailedJob("ngrams", NGRAM, next, posts);
+    renderWorkspace("/p/p1/stats?stat=ang-1");
+    await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("municipal solid waste"), WAIT);
+    await failThenRetry(posts, "municipal solid waste", "zero waste policy");
+    expect(posts[0]).toMatchObject({ profile: "antconc", n: 3, contains: "waste" });
   }, SLOW);
 
   it("recomputes an old platform n-gram result into a new AntConc result and keeps the old one", async () => {
@@ -643,6 +689,16 @@ describe("P13 UI B — AntConc collocations", () => {
     expect(names).toEqual(["food"]);
   }, SLOW);
 
+  it("keeps the shown collocation result when the server job fails, and runs it again", async () => {
+    const posts: Record<string, unknown>[] = [];
+    const next: StatResult = { ...COLL, id: "ac-2", rows: [{ ...COLL.rows[0], key: "plastic", values: { ...COLL.rows[0].values, collocate: "plastic" } }], row_count: 1 };
+    mockFailedJob("collocations", COLL, next, posts);
+    renderWorkspace("/p/p1/stats?stat=ac-pos");
+    await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("food"), WAIT);
+    await failThenRetry(posts, "food", "plastic");
+    expect(posts[0]).toMatchObject({ profile: "antconc", node: "waste", window_left: 5, window_right: 5 });
+  }, SLOW);
+
   it("explains a node without hits", async () => {
     mockStats([COLL_NO_NODE]);
     renderWorkspace("/p/p1/stats?stat=ac-nonode");
@@ -758,7 +814,7 @@ function mockWorkspace(
       page: 1,
       page_size: 50,
     }),
-  extra?: (path: string, init?: RequestInit) => Response | undefined,
+  extra?: (path: string, init?: RequestInit) => Response | Promise<Response> | undefined,
 ) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input), "http://x");
@@ -1239,12 +1295,14 @@ describe("P13 UI B — results bound to the search on screen", () => {
     expect(reason.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
   }, SLOW);
 
-  it("greys 术语 and 钉住 on a hit that runs across a sentence end", async () => {
+  it("greys 术语 and 钉住 on the hits the server marks as running across a sentence end", async () => {
     const bodies: Record<string, unknown>[] = [];
     const contexts: string[] = [];
     const items = [
-      { ...KWIC_ITEM, hit_id: "h-cross", left: "Reduce ", match: "waste. Food ", right: "matters.", start_cp: 7, end_cp: 18 },
-      { ...KWIC_ITEM, hit_id: "h-one", left: "less ", match: "waste food ", right: "today", start_cp: 40, end_cp: 50, sentence_index: 1 },
+      { ...KWIC_ITEM, hit_id: "h-cross", left: "Reduce ", match: "waste. Food ", right: "matters.", start_cp: 7, end_cp: 18, cross_sentence: true },
+      // a sentence end at a line break without punctuation: the newline is a space in the 10-word context
+      { ...KWIC_ITEM, hit_id: "h-newline", left: "Cheluva-Narayana Swamy ", match: "Temple The ", right: "principal temple", start_cp: 2043, end_cp: 2053, sentence_index: 20, cross_sentence: true },
+      { ...KWIC_ITEM, hit_id: "h-one", left: "less ", match: "waste food ", right: "today", start_cp: 40, end_cp: 50, sentence_index: 1, cross_sentence: false },
     ];
     mockWorkspace(
       [],
@@ -1254,29 +1312,32 @@ describe("P13 UI B — results bound to the search on screen", () => {
           search_id: "sid-x",
           profile: "antconc",
           parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
-          counts: { hits: 2, documents: 1, complete: true },
+          counts: { hits: 3, documents: 2, complete: true },
           sort_applied: true,
           items,
           page: 1,
           page_size: 50,
         }),
-      (path, init) => {
+      (path) => {
         if (path !== "/api/search/context") return undefined;
-        contexts.push(String(init?.method ?? "GET"));
-        return json({ document: { id: "d1", title: "EEB_01" }, sentences: [{ index: 0, text: "Reduce waste.", highlight: [7, 13] }] });
+        contexts.push(path);
+        return json({ document: { id: "d1", title: "EEB_01" }, sentences: [] });
       },
     );
     renderWorkspace("/p/p1/search?q=waste%20food&scope=%7B%22corpus_id%22%3A%22c-en%22%7D&profile=antconc");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
-    const cross = () => document.querySelector<HTMLElement>('tr[data-row="h-cross"]')!;
-    await waitFor(() => expect(cross().querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(true), WAIT);
-    expect(cross().querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(true);
-    // only the hit whose match holds a sentence end is checked
-    expect(contexts).toHaveLength(1);
-    const one = document.querySelector<HTMLElement>('tr[data-row="h-one"]')!;
-    expect(one.querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(false);
-    expect(one.querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(false);
+    // greyed as soon as the page shows: no per-row check to wait for
+    const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!;
+    for (const id of ["h-cross", "h-newline"]) {
+      expect(row(id).querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(true);
+      expect(row(id).querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(true);
+    }
+    expect(row("h-one").querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(false);
+    expect(row("h-one").querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(false);
+    // the page asks nothing per row
+    await new Promise((r) => setTimeout(r, 200));
+    expect(contexts).toHaveLength(0);
   }, SLOW);
 
   it("replays a saved collocate query of another range with its condition, and saves it again", async () => {
@@ -1351,9 +1412,14 @@ describe("P13 UI B — results bound to the search on screen", () => {
     renderWorkspace(`${EN_URL}&sort=left3`);
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
-    fireEvent.click(screen.getByRole("button", { name: "计算" }));
+    await computeDistribution("文档位置");
     await waitFor(() => expect(distPosts).toHaveLength(1), WAIT);
-    const part = await screen.findByRole("button", { name: /0–10%/ }, WAIT);
+    expect(distPosts[0]).toMatchObject({ field: "position", query: "waste", scope: { corpus_id: "c-en" } });
+    const part = await waitFor(() => {
+      const p = distPart("0–10%");
+      expect(p).not.toBeNull();
+      return p!;
+    }, WAIT);
     fireEvent.click(part);
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
     expect(bodies[1]).toMatchObject({ profile: "platform", query: "waste", scope: { corpus_id: "c-en", filter: {}, position: { bin: 0, bins: 10 } }, sort: "position" });
@@ -1365,5 +1431,269 @@ describe("P13 UI B — results bound to the search on screen", () => {
     expect(bodies[2]).toMatchObject({ profile: "antconc", query: "waste", scope: { corpus_id: "c-en" }, sort: "left3" });
     expect(bodies[2]).not.toHaveProperty("scope.position");
     expect(profileSeg().getByText("AntConc 口径").closest(".ant-segmented-item")?.className).toContain("selected");
+  }, SLOW);
+});
+
+/* ------------------------------------------------------------------ distribution parts */
+
+const ZH_Q = "能源 | 環保";
+const ZH_SCOPE = { corpus_id: "c-zh" };
+const ZH_PART_SCOPE = { corpus_id: "c-zh", filter: {}, position: { bin: 0, bins: 10 } };
+
+function distStat(id: string, field: string, query: string, scope: Record<string, unknown>, rows: StatResult["rows"]): StatResult {
+  return {
+    id,
+    project_id: "p1",
+    method: "distribution",
+    params: { scope, query, field, bins: 10 },
+    scope: { corpus_id: String(scope.corpus_id), subcorpus_id: null, name: "范围" },
+    index_version: "v1",
+    totals: { tokens: 30000 },
+    columns: [
+      { key: "bin", label: "区间", type: "string" },
+      { key: "hits", label: "命中", type: "number" },
+    ],
+    rows,
+    row_count: rows.length,
+    created_at: "2026-12-10T10:00:00Z",
+  };
+}
+
+/** Search answers: AntConc pages of a two-page result; platform pages expand 简繁 unless script_variants is false. */
+function distSearch(bodies: Record<string, unknown>[]) {
+  return (b: Record<string, unknown>) => {
+    const platform = b.profile !== "antconc";
+    return json({
+      search_id: `sid-${bodies.length}`,
+      profile: b.profile ?? "platform",
+      parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
+      script_variants: platform && b.script_variants !== false,
+      searched_query: platform && b.script_variants !== false ? `${b.query}|环保` : b.query,
+      counts: platform ? { hits: 2, sentences: 2, documents: 2, complete: true } : { hits: 75, documents: 12, complete: true },
+      sort_applied: true,
+      items: Array.from({ length: platform ? 2 : 3 }, (_, idx) => ({ ...KWIC_ITEM, hit_id: `h-${idx}`, sentence_index: idx, match: "能源" })),
+      page: b.page ?? 1,
+      page_size: 50,
+      ...(b.seed != null ? { seed: b.seed } : {}),
+    });
+  };
+}
+
+/** Distribution jobs by field: POST /stats/distribution → j-dist-<field> → the stat of that field. */
+function distJobs(distPosts: Record<string, unknown>[], byField: Record<string, StatResult>) {
+  return (path: string, init?: RequestInit) => {
+    if (path === "/api/stats/distribution" && init?.method === "POST") {
+      const b = JSON.parse(String(init.body));
+      distPosts.push(b);
+      return json(succeeded(`j-dist-${b.field}`, byField[b.field].id));
+    }
+    const m = /^\/api\/jobs\/j-dist-(.+)$/.exec(path);
+    if (m) return json(succeeded(`j-dist-${m[1]}`, byField[m[1]].id));
+    return undefined;
+  };
+}
+
+/** Picks a field in 分布 [字段 ▾] and presses 计算. */
+async function computeDistribution(label: string) {
+  fireEvent.mouseDown(document.querySelector(".sum-dist .ant-select-selector")!);
+  const dd = await waitFor(() => {
+    const open = [...document.querySelectorAll<HTMLElement>(".ant-select-dropdown")].filter((d) => !d.classList.contains("ant-select-dropdown-hidden"));
+    expect(open.length).toBeGreaterThan(0);
+    return open[open.length - 1];
+  }, WAIT);
+  fireEvent.click(option(dd, label));
+  const calc = await waitFor(() => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>(".sum-dist button")].find((x) => x.textContent?.trim() === "计算");
+    expect(b).toBeTruthy();
+    return b!;
+  }, WAIT);
+  fireEvent.click(calc);
+}
+
+// Controls looked up directly: role queries re-read every stylesheet the earlier tests injected (jsdom
+// getComputedStyle), which made this group take seconds per query in a full run.
+const distPart = (label: string) => document.querySelector<HTMLButtonElement>(`.distbar button[aria-label^="${label} "]`);
+const clearPartBtn = () => document.querySelector<HTMLButtonElement>('.dist-row .filter-chip button[aria-label="清除筛选"]');
+const ctxTab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="语境长度"] button')].find((b) => b.textContent === label)!;
+const segSelected = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>(".q-profile-tools .ant-segmented-item")].find((e) => e.textContent === label)?.className.includes("selected");
+
+describe("P13 UI B — distribution parts", () => {
+  it("opens a Chinese part with the distribution's own query and no 简繁 expansion, and restores the search on its page", async () => {
+    shellStore.scope = ZH_SCOPE;
+    const bodies: Record<string, unknown>[] = [];
+    const distPosts: Record<string, unknown>[] = [];
+    const pos = distStat("sd-zh", "position", ZH_Q, ZH_SCOPE, [
+      { key: "0", values: { bin: "0–10%", hits: 2, per_million: 300 }, search_query: ZH_Q, search_scope: ZH_PART_SCOPE },
+      { key: "1", values: { bin: "10–20%", hits: 1, per_million: 150 }, search_query: ZH_Q, search_scope: { ...ZH_PART_SCOPE, position: { bin: 1, bins: 10 } } },
+    ]);
+    mockWorkspace([pos], bodies, distSearch(bodies), distJobs(distPosts, { position: pos }));
+    renderWorkspace(`/p/p1/search?q=${encodeURIComponent(ZH_Q)}&scope=${encodeURIComponent(JSON.stringify(ZH_SCOPE))}&profile=antconc&sort=random&seed=42`);
+    await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+    await settled();
+    fireEvent.click(ctxTab("40 字"));
+    await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
+    await settled();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')!);
+    await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
+    expect(bodies[2]).toMatchObject({ profile: "antconc", page: 2, sort: "random", seed: 42, context: { unit: "char", size: 40 } });
+    await settled();
+
+    await computeDistribution("文档位置");
+    await waitFor(() => expect(distPosts).toHaveLength(1), WAIT);
+    expect(distPosts[0]).toMatchObject({ field: "position", query: ZH_Q, scope: ZH_SCOPE });
+    await waitFor(() => expect(distPart("0–10%")).not.toBeNull(), WAIT);
+    fireEvent.click(distPart("0–10%")!);
+
+    // the examples use the part's own query and range, without 简繁 expansion: the distribution counted none
+    await waitFor(() => expect(bodies).toHaveLength(4), WAIT);
+    expect(bodies[3]).toMatchObject({ profile: "platform", query: ZH_Q, scope: ZH_PART_SCOPE, script_variants: false, sort: "position", page: 1 });
+    expect(bodies[3]).not.toHaveProperty("search_id");
+    expect(bodies[3]).not.toHaveProperty("collocate");
+    await settled();
+    expect(segSelected("平台口径")).toBe(true);
+    expect(document.querySelector('[aria-label="简繁通查"]')?.getAttribute("aria-checked")).toBe("false");
+    // opening the part does not recompute the distribution: the part still says 2
+    await new Promise((r) => setTimeout(r, 300));
+    expect(distPosts).toHaveLength(1);
+    expect(distPart("0–10%")?.getAttribute("aria-label")).toBe("0–10% 2 次");
+
+    // 清除筛选 restores the AntConc search: context, order, seed and the page it was on
+    fireEvent.click(clearPartBtn()!);
+    await waitFor(() => expect(bodies).toHaveLength(5), WAIT);
+    expect(bodies[4]).toMatchObject({ profile: "antconc", query: ZH_Q, scope: ZH_SCOPE, context: { unit: "char", size: 40 }, sort: "random", seed: 42, page: 2 });
+    expect(bodies[4]).not.toHaveProperty("search_id");
+    expect(bodies[4]).not.toHaveProperty("script_variants");
+    await settled();
+    expect(document.querySelector(".card-foot .num")?.textContent).toMatch(/^51–/);
+    expect(segSelected("AntConc 口径")).toBe(true);
+    expect(clearPartBtn()).toBeNull();
+    expect(distPosts).toHaveLength(1);
+  }, SLOW);
+
+  it("undoes an open part before computing another field, so the search is never left filtered without 清除筛选", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const distPosts: Record<string, unknown>[] = [];
+    const EN_PART = { corpus_id: "c-en", filter: {}, position: { bin: 0, bins: 10 } };
+    const pos = distStat("sd-en", "position", "waste", { corpus_id: "c-en" }, [
+      { key: "0", values: { bin: "0–10%", hits: 23, per_million: 300 }, search_query: "waste", search_scope: EN_PART },
+    ]);
+    const genre = distStat("sd-genre", "genre", "waste", { corpus_id: "c-en" }, []);
+    mockWorkspace([pos, genre], bodies, distSearch(bodies), distJobs(distPosts, { position: pos, genre }));
+    renderWorkspace(EN_URL);
+    await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+    await settled();
+    await computeDistribution("文档位置");
+    await waitFor(() => expect(distPart("0–10%")).not.toBeNull(), WAIT);
+    fireEvent.click(distPart("0–10%")!);
+    await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
+    expect(bodies[1]).toMatchObject({ profile: "platform", query: "waste", scope: EN_PART });
+    await settled();
+    expect(clearPartBtn()).not.toBeNull();
+
+    await computeDistribution("体裁");
+    // the part is undone first: the AntConc search over the whole range runs again
+    await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
+    expect(bodies[2]).toMatchObject({ profile: "antconc", query: "waste", scope: { corpus_id: "c-en" }, page: 1 });
+    await waitFor(() => expect(distPosts).toHaveLength(2), WAIT);
+    expect(distPosts[1]).toMatchObject({ field: "genre", query: "waste", scope: { corpus_id: "c-en" } });
+    expect(await screen.findByText("无体裁数据", {}, WAIT)).toBeTruthy();
+    await settled();
+    expect(segSelected("AntConc 口径")).toBe(true);
+    expect(clearPartBtn()).toBeNull();
+  }, SLOW);
+});
+
+describe("P13 UI B — results bound to the search they came from", () => {
+  it("keeps a new search usable when an earlier search's export answers SEARCH_EXPIRED late", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const exports: Record<string, unknown>[] = [];
+    let answer: (r: Response) => void = () => {};
+    const late = new Promise<Response>((r) => (answer = r));
+    mockWorkspace([], bodies, zeroOrPage(bodies, { on: false }), (path, init) => {
+      if (path !== "/api/search/export") return undefined;
+      exports.push(JSON.parse(String(init?.body)));
+      return late;
+    });
+    renderWorkspace(EN_URL);
+    await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+    await settled();
+    fireEvent.click(await exportItem());
+    await waitFor(() => expect(exports).toHaveLength(1), WAIT);
+    expect(exports[0]).toMatchObject({ profile: "antconc", search_id: "sid-1", query: "waste" });
+
+    // a new search while the export is still being submitted
+    fireEvent.change(queryInput(), { target: { value: "supply" } });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.query-card form button[type="submit"]')!);
+    await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
+    expect(bodies[1]).toMatchObject({ profile: "antconc", query: "supply" });
+    await settled();
+
+    await act(async () => answer(apiErr(409, "SEARCH_EXPIRED", "检索结果已失效")));
+    // only a notice: the search on screen is not the one the export was started from
+    await waitFor(() => expect(document.querySelector(".ant-message")?.textContent).toContain("检索结果已失效"), WAIT);
+    // the submission has settled (the menu opens again) before the page is judged
+    await waitFor(() => expect(exportBtn().disabled).toBe(false), WAIT);
+    expect(retryBtn()).toBeUndefined();
+    expect(document.querySelector(".results-row .alert.err")).toBeNull();
+    const pins = [...document.querySelectorAll<HTMLButtonElement>('tr[data-row] button[aria-label="钉住到证据篮"]')];
+    expect(pins.length).toBeGreaterThan(0);
+    expect(pins.every((b) => !b.disabled)).toBe(true);
+    expect((await exportItem()).getAttribute("aria-disabled")).not.toBe("true");
+  }, SLOW);
+
+  it("names the range of the search a row came from when it becomes a term example after the range changed", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const examples: Record<string, unknown>[] = [];
+    const term = {
+      id: "t1",
+      project_id: "p1",
+      term: "waste",
+      language: "en",
+      translations: [],
+      definition: "",
+      domain: "",
+      examples: [],
+      source: "manual",
+      status: "confirmed",
+      created_by: OWNER.id,
+      confirmed_by: OWNER.id,
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+    };
+    mockWorkspace([], bodies, zeroOrPage(bodies, { on: false }), (path, init) => {
+      if (path === "/api/projects/p1/kb/terms") return json({ items: [term], total: 1 });
+      if (path === "/api/search/context") return json({ document: { id: "d1", title: "环保报告" }, sentences: [{ index: 0, text: "Reduce food waste.", highlight: null }] });
+      if (path === "/api/kb/terms/t1/examples" && init?.method === "POST") {
+        examples.push(JSON.parse(String(init.body)));
+        return json(term);
+      }
+      return undefined;
+    });
+    renderWorkspace(EN_URL);
+    await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+    await settled();
+    // the user picks another range; the English rows stay on screen
+    act(() => shell.pickScope({ corpus_id: "c-zh" }));
+    await waitFor(() => expect(document.querySelector(".query-input")?.getAttribute("placeholder")).toBe("能源 | 环保"), WAIT);
+    expect(bodies).toHaveLength(1);
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('tr[data-row="h-0"] button[aria-label="加入术语例句"]')!);
+    const pop = await waitFor(() => {
+      const p = document.querySelector<HTMLElement>(".ant-popover:not(.ant-popover-hidden) .ant-select-selector");
+      expect(p).not.toBeNull();
+      return p!;
+    }, WAIT);
+    fireEvent.mouseDown(pop);
+    const dd = await waitFor(() => {
+      const open = [...document.querySelectorAll<HTMLElement>(".ant-select-dropdown")].filter((d) => !d.classList.contains("ant-select-dropdown-hidden"));
+      expect(open.length).toBeGreaterThan(0);
+      expect(open[open.length - 1].querySelector('.ant-select-item-option[title="waste"]')).not.toBeNull();
+      return open[open.length - 1];
+    }, WAIT);
+    fireEvent.click(option(dd, "waste"));
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".ant-popover button")].find((b) => b.textContent?.trim() === "加入")!);
+    await waitFor(() => expect(examples).toHaveLength(1), WAIT);
+    expect(examples[0]).toMatchObject({ document_id: "d1", source: "环保报告 · 句 1 · EEB 英文" });
   }, SLOW);
 });

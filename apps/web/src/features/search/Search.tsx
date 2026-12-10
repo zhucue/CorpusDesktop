@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Input, Modal, Popover, Segmented, Select, Space } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -8,7 +8,6 @@ import {
   errorCode,
   errorText,
   type CollocateCondition,
-  type ContextResult,
   type Hit,
   type Job,
   type MetadataField,
@@ -114,8 +113,6 @@ type CtxMode = "word" | "char" | "sentence" | "paragraph";
 const PENDING_OFF = "检索完成后可用";
 const EXPIRED_OFF = "检索结果已失效，请重新检索";
 const CROSS_SENTENCE_OFF = "命中跨句，术语例句和证据篮只收单句";
-/** A sentence-final mark followed by more text inside a match: the hit may run into the next sentence. */
-const SENTENCE_BREAK = /[.!?。！？…]["'”’」』)\]]*\s*\S/u;
 
 function resolveUrlProfile(p: URLSearchParams, fallback: StatProfile): StatProfile {
   const raw = p.get("profile");
@@ -956,13 +953,21 @@ export default function Search() {
   const distFields = useMemo(() => distributionFields(fields.data ?? []), [fields.data]);
   const distSelected = distPick && distFields.includes(distPick) ? distPick : distFields[0];
   const distKey = distBase ? JSON.stringify(distBase) : "";
+  // The query the distribution counts: the base search's query as searched (简繁通查 expanded), read from the base
+  // search's own returned page. A distribution part's examples on screen never change it, so opening them does not
+  // recompute the distribution.
+  const baseSearched = useRef<{ key: string; query: string } | null>(null);
+  if (resultFresh && picked == null && req && distBase && req.query === distBase.query) {
+    baseSearched.current = { key: distKey, query: searched ?? req.query };
+  }
+  const distQuery = baseSearched.current?.key === distKey ? baseSearched.current.query : null;
   // Re-paging keeps distBase, so the same computed field (and the cached stat) is reused.
   const distField = distBase ? (distRuns[distKey] ?? null) : null;
   const distBody =
-    distBase && distField && result
+    distBase && distField && distQuery
       ? {
           scope: distBase.scope,
-          query: searched && distBase.query === req?.query ? searched : distBase.query,
+          query: distQuery,
           field: distField,
           bins: 10,
           project_id: projectId,
@@ -1000,6 +1005,8 @@ export default function Search() {
     aligned?: SearchRequest["aligned"] | null;
     keepWithin?: boolean;
     variants?: boolean;
+    /** a restored search opens on the page it was left on */
+    page?: number;
   }): SearchRequest | undefined {
     const q = (opts?.query ?? query).trim();
     const sc = opts && "scope" in opts ? opts.scope : scope;
@@ -1034,7 +1041,7 @@ export default function Search() {
         sort: effSort,
         ...(effSort === "right3" || effSort === "left3" ? { sort_mode: effSortMode } : {}),
         ...(effCollocate ? { collocate: effCollocate } : {}),
-        page: 1,
+        page: opts?.page ?? 1,
         page_size: PAGE_SIZE,
         include_tokens: false,
       };
@@ -1047,7 +1054,7 @@ export default function Search() {
         query: q,
         context: { unit: effCtx === "word" ? "char" : effCtx, size: 40 },
         sort: effSort,
-        page: 1,
+        page: opts?.page ?? 1,
         page_size: PAGE_SIZE,
         include_tokens: true,
       };
@@ -1348,61 +1355,68 @@ export default function Search() {
     if (req) run({ query: req.query, scope: req.scope, fromDist: true, aligned: req.aligned ?? null, keepWithin: true, variants: on });
   }
 
-  // The distribution is counted in the platform profile: under AntConc a part opens its examples in the platform profile
-  // with the row's own query and range; clearing the pick restores the AntConc search with its conditions.
+  // The distribution is counted in the platform profile with the base search's query as searched (distBody). A part
+  // opens its examples in the platform profile with that query and the part's own range, expanding 简繁 only as the
+  // base search did (an AntConc search expands nothing), so the examples are the hits the part counts. Clearing the
+  // pick restores the search it replaced: profile, conditions, context, order, seed and page.
   function pickDist(i: number | null) {
     setPicked(i);
     if (!distBase) return;
-    const aligned = distBase.aligned ?? null;
     if (i == null || !dRows?.[i]) {
       const o = distOrigin.current;
       distOrigin.current = null;
-      if (o) {
-        const oCtx: CtxMode = o.context.unit === "word" ? "word" : (o.context.unit as CtxMode);
-        setProfile("antconc");
-        setMatch(o.match ?? "word");
-        setCtxMode(oCtx);
-        setSort(o.sort);
-        setSortMode(o.sort_mode ?? "freq");
-        setCollocate(o.collocate ?? null);
-        run({
-          profile: "antconc",
-          match: o.match ?? "word",
-          ctxMode: oCtx,
-          sort: o.sort,
-          sortMode: o.sort_mode ?? "freq",
-          seed: o.seed,
-          collocate: o.collocate ?? null,
-          query: o.query,
-          scope: o.scope,
-          fromDist: true,
-        });
-        return;
-      }
-      run({ query: distBase.query, scope: distBase.scope, fromDist: true, aligned });
+      if (o) restoreSearch(o);
       return;
     }
-    if (!distOrigin.current && req?.profile === "antconc") distOrigin.current = req;
-    if (distOrigin.current) {
+    if (!distOrigin.current && req) distOrigin.current = req;
+    const origin = distOrigin.current;
+    const fromAntconc = origin?.profile === "antconc";
+    if (fromAntconc) {
       setProfile("platform");
       setMatch("word");
       setCtxMode("char");
       setSort("position");
       setCollocate(null);
-      run({
-        profile: "platform",
-        match: "word",
-        ctxMode: "char",
-        sort: "position",
-        collocate: null,
-        query: dRows[i].query || distBase.query,
-        scope: dRows[i].scope,
-        fromDist: true,
-        aligned,
-      });
-      return;
     }
-    run({ query: distBase.query, scope: dRows[i].scope, fromDist: true, aligned });
+    run({
+      profile: "platform",
+      ...(fromAntconc ? { match: "word" as const, ctxMode: "char" as const, sort: "position" as const, collocate: null } : {}),
+      query: dRows[i].query || distBody?.query || distBase.query,
+      scope: dRows[i].scope,
+      variants: fromAntconc ? false : !!origin?.script_variants,
+      aligned: distBase.aligned ?? null,
+      fromDist: true,
+      keepWithin: true,
+    });
+  }
+
+  function restoreSearch(o: SearchRequest) {
+    const oProf: StatProfile = o.profile ?? "platform";
+    const oCtx: CtxMode = o.context.unit === "word" ? "word" : (o.context.unit as CtxMode);
+    const oSortMode = o.sort_mode ?? "freq";
+    setProfile(oProf);
+    setMatch(o.match ?? "word");
+    setCtxMode(oCtx);
+    setSort(o.sort);
+    setSortMode(oSortMode);
+    setCollocate(o.collocate ?? null);
+    run({
+      profile: oProf,
+      match: o.match ?? "word",
+      ctxMode: oCtx,
+      sort: o.sort,
+      sortMode: oSortMode,
+      seed: o.seed,
+      collocate: o.collocate ?? null,
+      query: o.query,
+      scope: o.scope,
+      aligned: o.aligned ?? null,
+      layers: o.layers,
+      variants: o.script_variants,
+      page: o.page,
+      fromDist: true,
+      keepWithin: true,
+    });
   }
 
   function changePage(page: number) {
@@ -1413,10 +1427,15 @@ export default function Search() {
 
   // Background export: "已开始导出", then a toast with 下载 when the job finishes (QA Q32).
   const exporter = useExportJob(projectId);
+  // The search on screen once its page has returned (null while a new search is loading): a late export error
+  // marks the page expired only when it belongs to this search.
+  const liveSearchId = useRef<string | null>(null);
+  liveSearchId.current = resultFresh ? result.search_id : null;
   // AntConc: the export is bound to the search on screen (its search_id and seed, contracts/p13.md §4.7).
   const exportAs = (format: "csv" | "xlsx") => {
     if (!req || !result || !resultFresh) return;
     setExportExpiredError(null);
+    const sid = result.search_id;
     const activeSeed = result.seed ?? req.seed;
     exporter.start(
       {
@@ -1431,8 +1450,9 @@ export default function Search() {
         label: format.toUpperCase(),
       },
       {
+        // the hook already shows the error; only the search the export was started from is marked expired
         onError: (e) => {
-          if (isExpired(e)) setExportExpiredError(e);
+          if (isExpired(e) && liveSearchId.current === sid) setExportExpiredError(e);
         },
       },
     );
@@ -1509,41 +1529,14 @@ export default function Search() {
 
   /* ---------- rows ---------- */
   const terms = conditionTerms(result?.parse.conditions);
-  const corpusName = info.corpus?.name ?? "";
+  // the rows' source names the range of the search they came from, not the range picked since
+  const corpusName = shownReq ? (describeScope(shownReq.scope, allCorpora, allSubs).corpus?.name ?? "") : "";
   const parallel = !!info.corpus?.parallel;
   const showAligned = !isAntconc && parallel && (alignedOpen || !!alignedQuery.trim());
   const alignedError = !isAntconc && isAlignedError(search.error) ? search.error : null;
   // Row actions stay off while the rows are the previous search's page or the search has expired.
   const resultExpired = isExpired(pollError) || !!exportExpiredError;
   const rowsOff = resultExpired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
-  // AntConc hits may run across a sentence end (文档内跨句); 术语 and 钉住 keep one sentence. A hit whose match holds a
-  // sentence-final mark is checked against its sentence's span.
-  const crossCandidates = resultFresh && req?.profile === "antconc" ? (result?.items ?? []).filter((h) => SENTENCE_BREAK.test(h.match.trim())) : [];
-  const crossChecks = useQueries({
-    queries: crossCandidates.map((h) => ({
-      queryKey: ["hit-sentence", h.document_id, h.sentence_index, h.start_cp, h.end_cp],
-      queryFn: () =>
-        api.get<ContextResult>("/search/context", {
-          document_id: h.document_id,
-          sentence_index: h.sentence_index,
-          before: 0,
-          after: 0,
-          start_cp: h.start_cp,
-          end_cp: h.end_cp,
-        }),
-      staleTime: Infinity,
-      retry: false,
-      meta: { background: true },
-    })),
-  });
-  const crossIds = new Set(
-    crossCandidates
-      .filter((h, i) => {
-        const hl = crossChecks[i]?.data?.sentences.find((x) => x.index === h.sentence_index)?.highlight;
-        return !!hl && hl[1] - hl[0] < h.end_cp - h.start_cp;
-      })
-      .map((h) => h.hit_id),
-  );
   const rows: (KwicRow & { hit: Hit })[] = (result?.items ?? []).map((h) => ({
       id: h.hit_id,
       left: h.left,
@@ -1555,7 +1548,8 @@ export default function Search() {
       noAligned: parallel,
       tokens: h.tokens,
       evidence: shownReq ? hitEvidence(h, shownReq.query, shownReq.scope, corpusName) : undefined,
-      actionsOff: rowsOff ?? (crossIds.has(h.hit_id) ? CROSS_SENTENCE_OFF : null),
+      // AntConc hits may run across a sentence end (文档内跨句); the server says so per hit
+      actionsOff: rowsOff ?? (h.cross_sentence ? CROSS_SENTENCE_OFF : null),
       hit: h,
     }));
   const posAvailable = hasPos(rows);
@@ -1625,6 +1619,8 @@ export default function Search() {
   const from = result ? (result.page - 1) * result.page_size + 1 : 0;
   const posShown = !isAntconc && posOn && posAvailable;
   const reqAntconc = req?.profile === "antconc";
+  // a distribution part's examples show the 简繁 expansion they were searched with (pickDist)
+  const variantsShown = picked != null && req?.profile === "platform" ? !!req.script_variants : variants;
   const substringHits =
     reqAntconc && (req?.match ?? "word") === "word" && !!counts?.complete && counts.hits === 0 ? (counts.substring_hits ?? 0) : 0;
   const shownSearchError = parseBad || alignedError || isSearchIndexErr ? null : search.error;
@@ -1790,7 +1786,7 @@ export default function Search() {
                 {zh && (
                   <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
                     <span className="pos-toggle">
-                      <button className="switch" type="button" role="switch" aria-checked={variants} aria-label="简繁通查" onClick={() => toggleVariants(!variants)} />
+                      <button className="switch" type="button" role="switch" aria-checked={variantsShown} aria-label="简繁通查" onClick={() => toggleVariants(!variantsShown)} />
                       <span>简繁通查</span>
                     </span>
                   </Tip>
@@ -1957,7 +1953,8 @@ export default function Search() {
                       selected={distSelected}
                       onSelect={setDistPick}
                       onRun={() => {
-                        setPicked(null);
+                        // another distribution describes the search before the pick: an open part is undone first
+                        if (picked != null) pickDist(null);
                         setDistRuns((r) => ({ ...r, [distKey]: distSelected }));
                       }}
                       field={distField}
@@ -1970,7 +1967,7 @@ export default function Search() {
                   )}
                 </div>
               )}
-              {result && distField && (
+              {distField && (result || picked != null) && (
                 <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} />
               )}
               <div className="card-head kwic-head">

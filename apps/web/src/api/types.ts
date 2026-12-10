@@ -237,6 +237,8 @@ export interface Hit {
   tokens?: HitToken[];
   kpf?: number | null;
   word_index?: number;
+  /** The hit runs past its sentence (judged by the server against the sentence spans); 术语 and 钉住 keep one sentence. */
+  cross_sentence?: boolean;
 }
 
 export interface Counts {

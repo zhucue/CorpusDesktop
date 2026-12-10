@@ -21,7 +21,7 @@ from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.kb import EDIT, cookie_only, is_bearer
 from services.api.models import Document, KbDocument, KbTerm, Subcorpus
-from services.api.search import Scope, resolve_scope
+from services.api.search import Scope, reject_cross_sentence, resolve_scope
 from services.api.usage import check_quota
 from services.api.views import job_view, term_view
 
@@ -109,13 +109,27 @@ def _load(db, term_id, user, roles) -> tuple[KbTerm, str]:
     return term, require_project(db, term.project_id, user, roles)
 
 
-def _check_examples(db, user, examples):
+def _hit_key(e) -> tuple:
+    get = e.get if isinstance(e, dict) else lambda k: getattr(e, k)
+    return (str(get("document_id")), get("start_cp"), get("end_cp"))
+
+
+def _check_examples(db, user, examples, stored=()):
+    """Examples from the corpus: a document the user can read, and a hit inside one sentence (422
+    HIT_CROSSES_SENTENCE). Examples already stored on the term (`stored`) are not judged again."""
+    known = {_hit_key(x) for x in stored}
     for e in examples or []:
         if e.document_id:  # a corpus document the user can read
             doc = db.get(Document, e.document_id)
             if not doc:
                 raise not_found("文档")
             load_corpus(db, doc.corpus_id, user)
+            if (
+                e.start_cp is not None
+                and e.end_cp is not None
+                and _hit_key(e) not in known
+            ):
+                reject_cross_sentence(db, doc.id, e.start_cp, e.end_cp)
 
 
 def _apply(term, body, user, fields):
@@ -207,7 +221,7 @@ def create_term(project_id: UUID, body: TermInput, user: CurrentUser, db: Db):
 def patch_term(term_id: UUID, body: TermPatch, user: CurrentUser, db: Db):
     term, _ = _load(db, term_id, user, EDIT)
     cookie_only(user)
-    _check_examples(db, user, body.examples)
+    _check_examples(db, user, body.examples, term.examples or [])
     fields = [
         k
         for k in body.model_fields_set

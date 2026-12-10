@@ -615,6 +615,121 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     monkeypatch.setattr(antconc, "word_sequence", real_ws)
 
 
+def test_cross_sentence_flag_and_single_sentence_writes(
+    owner, project, fake_antconc, fake_engine
+):
+    """A hit running past its sentence (§4.7): every search hit says so (both profiles), judged against the
+    stored sentence spans, including a sentence end at a line break without punctuation; pinning and term
+    examples refuse such a hit with 422 HIT_CROSSES_SENTENCE instead of cutting it to its first sentence.
+    The assistant pins through the same route with only hit_id."""
+    from services.api.db import transaction
+    from services.api.models import KbTerm
+
+    c = make_corpus(
+        owner,
+        project,
+        "跨句判定",
+        {
+            "d1.txt": "First sentence here.\nSecond sentence has target word\nand continues here."
+        },
+    )
+    sc = scope(c)
+    pid = project["id"]
+
+    def first_hit(query):
+        r = owner.post(
+            "/api/search", json={"profile": "antconc", "scope": sc, "query": query}
+        )
+        assert r.status_code == 200, r.text
+        return r.json()["items"][0]
+
+    newline = first_hit("word and")  # sentence 2 ends at "word", no punctuation
+    assert newline["match"] == "word and "
+    assert newline["cross_sentence"] is True
+    punct = first_hit("here second")  # "here." ends sentence 1
+    assert punct["cross_sentence"] is True
+    one = first_hit("target word")
+    assert one["cross_sentence"] is False
+    fake_engine.needle = "target"
+    plat = owner.post("/api/search", json={"scope": sc, "query": "target"}).json()
+    assert plat["items"] and all(i["cross_sentence"] is False for i in plat["items"])
+
+    def ref(h, **extra):
+        return {
+            "hit_id": h["hit_id"],
+            "document_id": h["document_id"],
+            "start_cp": h["start_cp"],
+            "end_cp": h["end_cp"],
+            "search_query": "q",
+            **extra,
+        }
+
+    def pin(r):
+        return owner.post(
+            f"/api/projects/{pid}/evidence",
+            json={"kind": "hit", "ref": r, "text": "KWIC 窗口", "source": "页面来源"},
+        )
+
+    for h in (newline, punct):
+        error(
+            pin(ref(h, sentence_index=h["sentence_index"])),
+            422,
+            "HIT_CROSSES_SENTENCE",
+            "命中跨句",
+        )
+        error(pin({"hit_id": h["hit_id"]}), 422, "HIT_CROSSES_SENTENCE")
+    ok = pin(ref(one, sentence_index=one["sentence_index"]))
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["text"] == "Second sentence has **target word**"
+    assert len(owner.get(f"/api/projects/{pid}/evidence").json()["items"]) == 1
+
+    term = owner.post(f"/api/projects/{pid}/kb/terms", json={"term": "target word"})
+    assert term.status_code == 200, term.text
+    tid = term.json()["id"]
+
+    def example(h):
+        return {
+            "hit_id": h["hit_id"],
+            "document_id": h["document_id"],
+            "start_cp": h["start_cp"],
+            "end_cp": h["end_cp"],
+            "text": "例句",
+            "source": "来源",
+        }
+
+    error(
+        owner.post(f"/api/kb/terms/{tid}/examples", json=example(newline)),
+        422,
+        "HIT_CROSSES_SENTENCE",
+    )
+    error(
+        owner.post(
+            f"/api/projects/{pid}/kb/terms",
+            json={"term": "word and", "examples": [example(punct)]},
+        ),
+        422,
+        "HIT_CROSSES_SENTENCE",
+    )
+    added = owner.post(f"/api/kb/terms/{tid}/examples", json=example(one))
+    assert added.status_code == 200, added.text
+    assert [x["hit_id"] for x in added.json()["examples"]] == [one["hit_id"]]
+
+    # an example stored before the rule is kept when the list is edited; a new cross one is still refused
+    with transaction() as db:
+        t = db.get(KbTerm, uuid.UUID(tid))
+        t.examples = [*t.examples, example(newline)]
+    kept = owner.patch(f"/api/kb/terms/{tid}", json={"examples": [example(newline)]})
+    assert kept.status_code == 200, kept.text
+    error(
+        owner.patch(
+            f"/api/kb/terms/{tid}",
+            json={"examples": [example(newline), example(punct)]},
+        ),
+        422,
+        "HIT_CROSSES_SENTENCE",
+    )
+
+
 @pytest.mark.usefixtures("real")
 def test_real_cwb_conllu_multiword_and_permissions(
     monkeypatch, owner, project, member, make_user

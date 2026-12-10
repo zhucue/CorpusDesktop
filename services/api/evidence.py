@@ -19,8 +19,8 @@ from services.api.access import (
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
-from services.api.models import Corpus, Document, Evidence, Sentence, StatResult
-from services.api.search import aligned_texts
+from services.api.models import Corpus, Document, Evidence, StatResult
+from services.api.search import aligned_texts, reject_cross_sentence
 from services.api.views import evidence_view, job_view
 
 router = APIRouter(prefix="/api")
@@ -71,26 +71,6 @@ class ExportInput(BaseModel):
     format: Literal["csv", "xlsx", "docx"]
 
 
-def hit_sentence(db, doc, ref):
-    """The sentence holding a pinned hit: by ref.sentence_index, else the one containing start_cp."""
-    if ref.sentence_index is not None:
-        return db.scalar(
-            select(Sentence).where(
-                Sentence.document_id == doc.id, Sentence.idx == ref.sentence_index
-            )
-        )
-    return db.scalar(
-        select(Sentence)
-        .where(
-            Sentence.document_id == doc.id,
-            Sentence.start_cp <= ref.start_cp,
-            Sentence.end_cp > ref.start_cp,
-        )
-        .order_by(Sentence.idx)
-        .limit(1)
-    )
-
-
 def _flat(s: str) -> str:
     """Whitespace runs → one space (edge spaces kept, so the pieces around the match join correctly)."""
     return re.sub(r"\s+", " ", s)
@@ -100,10 +80,11 @@ def sentence_evidence(db, doc, ref):
     """A pinned hit is kept as its own sentence (parallel corpora: its sentence pair), never the KWIC window,
     which can run into unrelated neighbouring sentences. Returns (text, source, ref fields) or None:
     text = the sentence with the match in **bold** plus one `XX：…` line per aligned translation;
-    ref gets sentence_index, sentence (plain), match [start, end) code points in it, aligned, document_title."""
+    ref gets sentence_index, sentence (plain), match [start, end) code points in it, aligned, document_title.
+    A hit running past its sentence is refused (422 HIT_CROSSES_SENTENCE), not cut to the first sentence."""
     if ref.start_cp is None or ref.end_cp is None:
         return None
-    s = hit_sentence(db, doc, ref)
+    s = reject_cross_sentence(db, doc.id, ref.start_cp, ref.end_cp, ref.sentence_index)
     if s is None or not (s.start_cp <= ref.start_cp < s.end_cp):
         return None
     a = ref.start_cp - s.start_cp
