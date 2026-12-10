@@ -7,6 +7,9 @@
 .params-fields > .ant-form-item { min-width: 0; }
 .params-fields > .ant-form-item:is(.wide, :has(.scope-select, .scope-readonly, .ant-select-multiple)) { grid-column: span 2; }
 .params-fields > .ant-form-item.span3 { grid-column: span 3; }
+/* AntConc 搭配窗口：左 [5] — 右 [5] in one field */
+.win-pair-row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.win-pair-row .ant-input-number { flex: 1 1 0; }
 .params-run-cell { grid-column: -2 / -1; justify-self: end; display: flex; align-items: center; gap: 8px; }
 .params-run-cell.with-fold { grid-column: span 2 / -1; }
 /* after a result: one line of the result's parameters and 调整参数; the fields stay mounted, hidden */

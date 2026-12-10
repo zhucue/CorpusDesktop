@@ -40,6 +40,10 @@
 .kwic .lww { direction: rtl; text-align: right; white-space: normal; height: 1.6em; overflow: hidden; }
 .kwic .lww .w { display: inline-block; direction: ltr; unicode-bidi: isolate; white-space: nowrap; margin-left: .3em; }
 .kwic:not(.wrap) .rc .rt { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.kwic.raw-ctx .lcw > span { unicode-bidi: isolate; }
+.kwic.raw-ctx:not(.wrap) :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre; }
+.kwic.raw-ctx:not(.wrap) .rc .rt { display: block; -webkit-line-clamp: none; overflow: hidden; text-overflow: ellipsis; }
+.kwic.raw-ctx.wrap :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre-wrap; }
 
 /* Assistant drawer (contracts/p12.md §3.4): left context one clipped line, hit column fixed, right context and
    translation wrap; the card scrolls sideways under its fixed head and foot. */

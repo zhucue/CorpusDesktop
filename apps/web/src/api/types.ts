@@ -56,6 +56,15 @@ export interface Stats {
   pairs?: number;
 }
 
+export type ZhSegmentationMode = "auto" | "whitespace";
+export type ZhScriptChoice = "auto" | "hans" | "hant";
+
+export interface CorpusSegmentationSummary {
+  mode: "auto" | "whitespace" | "mixed";
+  auto: number;
+  whitespace: number;
+}
+
 export interface AntconcIndexState {
   state: "ready" | "building" | "failed" | "missing";
   version?: string | null;
@@ -81,6 +90,8 @@ export interface Corpus {
   index_version: number | string | null;
   /** Source and license; empty object when none. */
   meta?: CorpusMeta;
+  /** Chinese segmentation summary over non-CoNLL-U Chinese documents (contracts/p13.md §3.2). */
+  segmentation?: CorpusSegmentationSummary | null;
   /** Searchable corpus with an import/index job running; the old index serves until it is replaced. */
   updating?: boolean;
   /** An index job is queued or running: results may still include deleted or edited documents (contracts/p9.md §八). */
@@ -149,11 +160,20 @@ export type Scope = { corpus_id: string } | { subcorpus_id: string };
 export type ScopePosition = { bin: number; bins: number };
 export type SearchScope = Scope | { corpus_id: string; filter: Filter; position?: ScopePosition };
 
+export interface CollocateCondition {
+  word: string;
+  window_left: number;
+  window_right: number;
+}
+
 export interface SearchRequest {
+  profile?: StatProfile;
+  match?: "word" | "substring";
   scope: SearchScope;
   query: string;
-  context: { unit: "char" | "sentence" | "paragraph"; size: number };
-  sort: "position" | "left" | "right" | "random";
+  context: { unit: "word" | "char" | "sentence" | "paragraph"; size?: number };
+  sort: "position" | "left" | "right" | "right3" | "left3" | "random";
+  sort_mode?: "freq" | "alpha";
   seed?: number;
   page: number;
   page_size: number;
@@ -164,6 +184,8 @@ export interface SearchRequest {
   layers?: { pos?: string; dep?: string; span?: string };
   /** P8: keep only hits whose aligned sentence contains (+) / lacks (-) a match of `query` (parallel corpora). */
   aligned?: AlignedCondition;
+  /** P13: AntConc collocate drill-down window condition (contracts/p13.md §4.5, §4.7). */
+  collocate?: CollocateCondition;
 }
 
 /** P8 译文条件 (contracts/p8.md §四); also the stats row `search_aligned`. */
@@ -177,7 +199,7 @@ export interface ParseResult {
   anchor: string;
   conditions: { op: "+" | "-"; text: string }[];
   tokens: { kind: string; text: string }[];
-  error: { position: number; message: string } | null;
+  error: { position: number; message: string; code?: string } | null;
   /** Present when parsed with a scope: what the searched corpus offers. */
   corpus?: ParseCorpus;
 }
@@ -213,6 +235,8 @@ export interface Hit {
   metadata: Metadata;
   aligned: { language: string; text: string }[];
   tokens?: HitToken[];
+  kpf?: number | null;
+  word_index?: number;
 }
 
 export interface Counts {
@@ -220,6 +244,7 @@ export interface Counts {
   sentences: number;
   documents: number;
   complete: boolean;
+  substring_hits?: number;
 }
 
 export interface SearchResult {
@@ -229,6 +254,7 @@ export interface SearchResult {
   items: Hit[];
   page: number;
   page_size: number;
+  seed?: number;
 }
 
 export interface ContextResult {
@@ -242,6 +268,12 @@ export interface SavedQuery {
   name: string;
   query: string;
   scope: Scope;
+  profile?: StatProfile;
+  match?: "word" | "substring";
+  sort?: SearchRequest["sort"];
+  sort_mode?: "freq" | "alpha" | null;
+  seed?: number | null;
+  collocate?: CollocateCondition | null;
   created_at: string;
 }
 
@@ -456,6 +488,7 @@ export type KeywordDirection = "positive" | "negative" | "both";
 export type KeywordMeasure = "ll" | "log_ratio" | "pct_diff" | "odds_ratio";
 export type KeywordLikelihood = "ll4" | "ll2";
 export type KeywordEffect = "dice" | "log_ratio";
+export type CollocationEffect = "mi" | "t" | "dice" | "logdice";
 export type StatThreshold =
   | "all"
   | "p05"
@@ -546,8 +579,9 @@ export interface StatRow {
   /** collocations: collocate on the left of the node */
   search_query_reverse?: string | null;
   search_scope: SearchScope;
-  /** P13: profile of the search link, and stoplist hiding state. */
+  /** P13: profile of the search link, collocate window condition, and stoplist hiding state. */
   search_profile?: StatProfile;
+  search_collocate?: CollocateCondition | null;
   hidden?: boolean;
   order?: number;
   /** P8 translations rows: the translation condition to open the search with. */
@@ -615,8 +649,13 @@ export interface StatResult {
     node_freq?: number;
     node_freq_a?: number;
     node_freq_b?: number;
-    /** P13 AntConc & stoplist totals (contracts/p13.md §4.1–§4.3). */
+    /** P13 AntConc & stoplist totals (contracts/p13.md §4.1–§4.6). */
     types?: number;
+    ngram_tokens?: number;
+    window_left?: number;
+    window_right?: number;
+    scale?: number;
+    counted?: number;
     ttr?: number | null;
     docs?: number;
     rows_total?: number;
@@ -632,7 +671,7 @@ export interface StatResult {
     ref_docs?: number;
     likelihood?: KeywordLikelihood;
     threshold?: StatThreshold;
-    effect?: KeywordEffect;
+    effect?: KeywordEffect | CollocationEffect;
     m?: number;
     critical?: number | null;
     negative?: boolean;

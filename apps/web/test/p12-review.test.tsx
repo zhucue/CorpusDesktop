@@ -614,7 +614,7 @@ describe("demo search landing", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/api/projects/p1/queries")).toBe(true), WAIT);
     await waitFor(() => expect(calls.some((c) => c.path === "/api/corpora")).toBe(true), WAIT);
     await act(() => new Promise((r) => setTimeout(r, 300)));
-    expect((screen.getByPlaceholderText("翻译/v +文化") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("查询式") as HTMLInputElement).value).toBe("");
     expect(calls.filter((c) => c.path === "/api/search")).toEqual([]);
   }, SLOW);
 });

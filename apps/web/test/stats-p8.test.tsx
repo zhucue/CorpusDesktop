@@ -229,6 +229,7 @@ describe("stats page forms", () => {
     expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /译法/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /命中分解/ }));
+    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
     fireEvent.change(await screen.findByPlaceholderText("翻译/v", {}, WAIT), { target: { value: "翻译/v" } });
     await pick("按", "左一词");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));

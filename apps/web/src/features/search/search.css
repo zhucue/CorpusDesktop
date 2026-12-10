@@ -96,6 +96,15 @@
 /* parse line: the query chips keep an edge on the dark surface */
 :root[data-theme="dark"] .parse .q { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
+/* P13 AntConc profile controls & sort menu on Search */
+.q-profile-tools { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.q-tools .profile-bar { display: inline-flex; align-items: center; gap: 6px; }
+.sort-pop { display: flex; flex-direction: column; gap: 2px; min-width: 196px; }
+.sort-pop-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sort-pop-item:hover, .sort-pop-item:focus-visible { background: var(--fill-hover); color: var(--text); }
+.sort-pop-item.on { background: var(--accent-tint); color: var(--accent-text); font-weight: 600; }
+.sort-pop-foot { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+
 /* 语义: the sentence in the interface font, the count inside the field */
 .sem-field { position: relative; flex: 1; min-width: 0; display: flex; }
 .sem-field .sem-input { font-family: var(--font); font-size: 15px; padding-right: 72px; }

@@ -37,6 +37,8 @@ import { JobWait } from "../../lib/jobWait";
 import {
   AntconcIndexNotice,
   antconcIndexBlockReason,
+  checkAntconcQuery,
+  COLLOCATION_EFFECT_OPTIONS,
   EFFECT_OPTIONS,
   effectLabel,
   isWordlistRef,
@@ -54,7 +56,7 @@ import {
   toKeywordRef,
   useReferenceWordlists,
 } from "./antconc";
-import { measureKey, statProfile } from "./columns";
+import { measureKey, num, statProfile } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { notesOf, P10Result } from "./P10Results";
@@ -114,6 +116,8 @@ const WIDE_METHODS: StatMethod[] = ["frequency", "collocations", "keywords", "te
 const CUTOFF_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations", "word_sketch", "sketch_diff"];
 /** Methods whose form offers the corpus's metadata fields. */
 const FIELD_METHODS: StatMethod[] = ["frequency", "distribution", "breakdown", "translations"];
+/** Methods whose parameter card offers a stoplist (both profiles, frontend-design.md 4.16.4). */
+const STOPLIST_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords"];
 
 const methodIcon = (m: StatMethod): IconName => statIcon[m] ?? "barchart";
 
@@ -214,13 +218,34 @@ function formValues(stat: StatResult): Body {
     v.scope = toScope(p.scope) ?? toScope(stat.scope);
   }
   if (stat.method === "ngrams") Object.assign(v, { n: p.n, pos_pattern: Array.isArray(p.pos_pattern) ? p.pos_pattern.join(" ") : undefined, contains: p.contains ?? undefined });
-  if (stat.method === "collocations")
-    Object.assign(v, { node: p.node, window: p.window, measure: Array.isArray(p.measures) ? p.measures[0] : undefined, measures: Array.isArray(p.measures) ? p.measures : undefined });
+  if (stat.method === "collocations") {
+    if (profile === "antconc") {
+      Object.assign(v, {
+        node: p.node,
+        window_left: p.window_left ?? 5,
+        window_right: p.window_right ?? 5,
+        likelihood: p.likelihood ?? "ll4",
+        threshold: p.threshold ?? "p05_bonf",
+        effect: p.effect ?? "mi",
+      });
+    } else {
+      Object.assign(v, {
+        node: p.node,
+        window: p.window,
+        measure: Array.isArray(p.measures) ? p.measures[0] : undefined,
+        measures: Array.isArray(p.measures) ? p.measures : undefined,
+      });
+    }
+  }
   if (stat.method === "distribution") Object.assign(v, { query: p.query ?? undefined, field: p.field, bins: p.bins });
   if (stat.method === "frequency" && typeof p.parts === "string") v.parts = p.parts;
   if (stat.method === "breakdown") {
     const by = String(p.by ?? "word");
-    Object.assign(v, { query: p.query ?? undefined, by: by.startsWith("meta:") ? "meta" : by, by_field: by.startsWith("meta:") ? by.slice(5) : undefined });
+    if (profile === "antconc") {
+      Object.assign(v, { query: p.query ?? undefined, by });
+    } else {
+      Object.assign(v, { query: p.query ?? undefined, by: by.startsWith("meta:") ? "meta" : by, by_field: by.startsWith("meta:") ? by.slice(5) : undefined });
+    }
   }
   if (stat.method === "translations") Object.assign(v, { query: p.query ?? undefined, measure: p.measure, target_language: p.target_language ?? undefined });
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null));
@@ -270,11 +295,15 @@ function profileDefaults(method: StatMethod, profile: StatProfile) {
   const minFreq =
     method === "frequency" || method === "breakdown"
       ? 1
-      : method === "ngrams" || method === "translations"
-        ? 2
-        : method === "keywords" && profile === "antconc"
+      : method === "ngrams"
+        ? profile === "antconc"
           ? 1
-          : 3;
+          : 2
+        : method === "translations"
+          ? 2
+          : (method === "keywords" || method === "collocations") && profile === "antconc"
+            ? 1
+            : 3;
   return {
     scope: undefined,
     target: undefined,
@@ -283,7 +312,7 @@ function profileDefaults(method: StatMethod, profile: StatProfile) {
     min_range: 1,
     likelihood: profile === "antconc" ? "ll4" : "ll2",
     threshold: profile === "antconc" ? "p05_bonf" : "all",
-    effect: "dice",
+    effect: method === "collocations" ? "mi" : "dice",
     show_negative: false,
     unit: "word",
     pos: undefined,
@@ -295,6 +324,8 @@ function profileDefaults(method: StatMethod, profile: StatProfile) {
     measure: method === "collocations" ? "logdice" : method === "translations" ? "dice" : "ll",
     measures: DEFAULT_MEASURES,
     window: 5,
+    window_left: 5,
+    window_right: 5,
     node: undefined,
     n: 2,
     contains: undefined,
@@ -314,12 +345,14 @@ function profileDefaults(method: StatMethod, profile: StatProfile) {
 const SINGLE_PROFILE_FIELDS = [
   "unit",
   "pos",
+  "pos_pattern",
   "layer_id",
   "parts",
   "top",
   "exclude_punct",
   "case_sensitive",
   "measure",
+  "measures",
   "direction",
   "items",
   "effect",
@@ -370,7 +403,7 @@ function MethodForm({
 
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
-  const stoplists = useStoplists(projectId, hasProfile);
+  const stoplists = useStoplists(projectId, STOPLIST_METHODS.includes(method));
   const wordlists = useReferenceWordlists(method === "keywords");
   const scopeKey = method === "keywords" ? "target" : "scope";
   const watchedScope = Form.useWatch(scopeKey, form) as SearchScope | undefined;
@@ -387,13 +420,17 @@ function MethodForm({
   const fields = useQuery({
     queryKey: ["metadata-fields", corpusId],
     queryFn: () => api.get<MetadataField[]>(`/corpora/${corpusId}/metadata-fields`),
-    enabled: FIELD_METHODS.includes(method) && !isAntconc && !!corpusId,
+    enabled: FIELD_METHODS.includes(method) && (!isAntconc || method === "breakdown") && !!corpusId,
   });
   const fieldOptions = (fields.data ?? []).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const languages = (fields.data ?? []).find((f) => f.field === "language")?.values ?? [];
   const field = Form.useWatch("field", form);
   const unit = Form.useWatch("unit", form) as string | undefined;
   const by = Form.useWatch("by", form) as string | undefined;
+  const watchedNode = Form.useWatch("node", form) as string | undefined;
+  const watchedQuery = Form.useWatch("query", form) as string | undefined;
+  const watchedWinL = Form.useWatch("window_left", form) as number | undefined;
+  const watchedWinR = Form.useWatch("window_right", form) as number | undefined;
   const kwItems = Form.useWatch("items", form) as string[] | undefined;
   const chosenMeasures = (Form.useWatch("measures", form) as string[] | undefined) ?? DEFAULT_MEASURES;
   const itemsMode = !isAntconc && method === "keywords" && !!kwItems?.length;
@@ -441,7 +478,56 @@ function MethodForm({
         onReference(null);
       }
     }
+    if (method === "collocations") {
+      patch.likelihood = defs.likelihood;
+      patch.threshold = defs.threshold;
+      touched.delete("likelihood");
+      touched.delete("threshold");
+      if (next === "antconc") {
+        if (touched.has("window") && !touched.has("window_left") && !touched.has("window_right")) {
+          const w = Number(form.getFieldValue("window") ?? 5);
+          if (Number.isFinite(w) && w >= 0 && w <= 10) {
+            patch.window_left = w;
+            patch.window_right = w;
+            touched.add("window_left");
+            touched.add("window_right");
+          }
+        } else {
+          if (!touched.has("window_left")) patch.window_left = defs.window_left;
+          if (!touched.has("window_right")) patch.window_right = defs.window_right;
+        }
+      } else {
+        const wl = Number(form.getFieldValue("window_left") ?? 5);
+        const wr = Number(form.getFieldValue("window_right") ?? 5);
+        if ((touched.has("window_left") || touched.has("window_right")) && wl === wr && wl >= 1 && wl <= 10) {
+          patch.window = wl;
+          touched.add("window");
+        } else if (!touched.has("window")) {
+          patch.window = defs.window;
+        }
+      }
+    }
+    if (method === "breakdown") {
+      const curBy = String(form.getFieldValue("by") ?? "word");
+      const curField = form.getFieldValue("by_field") as string | undefined;
+      if (next === "antconc") {
+        if (curBy === "meta" && curField) {
+          patch.by = `meta:${curField}`;
+          patch.by_field = undefined;
+        } else if (curBy === "lemma" || curBy === "pos" || curBy === "meta") {
+          patch.by = "word";
+          patch.by_field = undefined;
+          touched.delete("by");
+          touched.delete("by_field");
+        }
+      } else if (curBy.startsWith("meta:")) {
+        patch.by = "meta";
+        patch.by_field = curBy.slice(5);
+      }
+    }
     form.setFieldsValue(patch);
+    const clearNames = ["node", "query", "window_left", "window_right"].map((name) => ({ name, errors: [] as string[] }));
+    form.setFields(clearNames);
     syncFromForm();
   };
 
@@ -562,6 +648,53 @@ function MethodForm({
       return;
     }
 
+    if (method === "ngrams" && isAntconc) {
+      Object.assign(body, {
+        profile: "antconc",
+        scope: submitScope,
+        n: v.n ?? 2,
+        contains: typeof v.contains === "string" && v.contains.trim() ? v.contains.trim() : undefined,
+        min_freq: v.min_freq ?? 1,
+        min_range: v.min_range ?? 1,
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+      onRun(body);
+      return;
+    }
+
+    if (method === "collocations" && isAntconc) {
+      Object.assign(body, {
+        profile: "antconc",
+        scope: submitScope,
+        node: String(v.node ?? "").trim(),
+        window_left: v.window_left ?? 5,
+        window_right: v.window_right ?? 5,
+        min_freq: v.min_freq ?? 1,
+        min_range: v.min_range ?? 1,
+        likelihood: v.likelihood ?? "ll4",
+        threshold: v.threshold ?? "p05_bonf",
+        effect: v.effect ?? "mi",
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+      onRun(body);
+      return;
+    }
+
+    if (method === "breakdown" && isAntconc) {
+      const rawBy = String(v.by ?? "word");
+      const finalBy = rawBy === "meta" && v.by_field ? `meta:${v.by_field}` : rawBy;
+      Object.assign(body, {
+        profile: "antconc",
+        scope: submitScope,
+        query: String(v.query ?? "").trim(),
+        by: finalBy,
+        min_freq: v.min_freq ?? 1,
+        min_range: v.min_range ?? 1,
+      });
+      onRun(body);
+      return;
+    }
+
     const punct = punctOption ? !!v.exclude_punct : undefined;
     if (caseOption) body.case_sensitive = !!v.case_sensitive;
     if (method === "frequency") {
@@ -579,8 +712,9 @@ function MethodForm({
       if (spanUnit && v.layer_id) body.layers = { [v.unit === "span_label" ? "span" : "relation"]: v.layer_id };
       if (dispersion) Object.assign(body, { parts: v.parts ?? "document", dispersion: true });
     }
-    if (method === "ngrams")
+    if (method === "ngrams") {
       Object.assign(body, {
+        profile: "platform",
         scope: submitScope,
         n: v.n,
         unit: v.unit,
@@ -590,12 +724,26 @@ function MethodForm({
         min_freq: v.min_freq,
         exclude_punct: punct,
       });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+    }
     if (method === "collocations") {
       const chosen = (v.measures as string[] | undefined)?.length ? (v.measures as string[]) : DEFAULT_MEASURES;
       const sortBy = chosen.includes(v.measure as string) ? (v.measure as string) : chosen[0];
       // The first measure orders the rows (contracts/p2.md §三).
       const order = [sortBy, ...chosen.filter((m) => m !== sortBy)];
-      Object.assign(body, { scope: submitScope, node: String(v.node).trim(), window: v.window, unit: v.unit, pos: v.pos || undefined, measures: order, min_freq: v.min_freq, top: v.top, exclude_punct: punct });
+      Object.assign(body, {
+        profile: "platform",
+        scope: submitScope,
+        node: String(v.node).trim(),
+        window: v.window,
+        unit: v.unit,
+        pos: v.pos || undefined,
+        measures: order,
+        min_freq: v.min_freq,
+        top: v.top,
+        exclude_punct: punct,
+      });
+      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
     }
     if (method === "keywords") {
       const items = (v.items as string[] | undefined)?.map((x) => x.trim()).filter(Boolean) ?? [];
@@ -617,7 +765,7 @@ function MethodForm({
     }
     if (method === "distribution") Object.assign(body, { scope: submitScope, query: String(v.query).trim(), field: v.field, bins: v.field === "position" ? v.bins : undefined });
     if (method === "breakdown")
-      Object.assign(body, { scope: submitScope, query: String(v.query).trim(), by: v.by === "meta" ? `meta:${v.by_field}` : v.by, top: v.top, min_freq: v.min_freq });
+      Object.assign(body, { profile: "platform", scope: submitScope, query: String(v.query).trim(), by: v.by === "meta" ? `meta:${v.by_field}` : v.by, top: v.top, min_freq: v.min_freq });
     if (method === "translations")
       Object.assign(body, {
         scope: submitScope,
@@ -652,20 +800,71 @@ function MethodForm({
       <Select options={TOP_OPTIONS} style={{ width: 96 }} />
     </Form.Item>
   );
+  const antconcQueryRule = {
+    validator: (_: unknown, val?: string) => {
+      if (!isAntconc || !val || !val.trim()) return Promise.resolve();
+      const res = checkAntconcQuery(val);
+      return res.ok ? Promise.resolve() : Promise.reject(new Error(res.message));
+    },
+  };
+  const unsupportedHelp = (
+    <span>
+      AntConc 口径不支持词性等条件{" "}
+      <button type="button" className="wordlink" onClick={() => applyProfileSwitch("platform", true)}>
+        切换到平台口径
+      </button>
+    </span>
+  );
+  const isUnsupportedQuery = (val?: string) => {
+    if (!isAntconc || !val?.trim()) return false;
+    const res = checkAntconcQuery(val);
+    return !res.ok && res.code === "ANTCONC_QUERY_UNSUPPORTED";
+  };
+  const nodeUnsupported = method === "collocations" && isUnsupportedQuery(watchedNode);
+  const queryUnsupported = method === "breakdown" && isUnsupportedQuery(watchedQuery);
+  const zeroWindow = isAntconc && method === "collocations" && (watchedWinL ?? 5) === 0 && (watchedWinR ?? 5) === 0;
+  const zeroWindowRule = {
+    validator: () => {
+      if (!isAntconc || method !== "collocations") return Promise.resolve();
+      const wl = Number(form.getFieldValue("window_left") ?? 5);
+      const wr = Number(form.getFieldValue("window_right") ?? 5);
+      return wl === 0 && wr === 0 ? Promise.reject(new Error("左右窗口不能都为 0")) : Promise.resolve();
+    },
+  };
+
   // 译法 queries are one word or two: one column, so its six fields fit one row
-  const queryField = (placeholder: string) => (
-    <Form.Item name="query" label="查询式" className={method === "translations" ? undefined : "wide"} rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
+  const queryField = (placeholder: string, wideCls?: string) => (
+    <Form.Item
+      name="query"
+      label="查询式"
+      className={wideCls ?? (method === "translations" ? undefined : "wide")}
+      rules={[{ required: true, whitespace: true, message: "请输入查询式" }, ...(isAntconc && method === "breakdown" ? [antconcQueryRule] : [])]}
+      validateStatus={queryUnsupported ? "error" : undefined}
+      help={queryUnsupported ? unsupportedHelp : undefined}
+    >
       <Input className="mono" style={{ width: 200 }} placeholder={placeholder} />
     </Form.Item>
   );
   const defaultMinFreq =
     method === "frequency" || method === "breakdown"
       ? 1
-      : method === "ngrams" || method === "translations"
-        ? 2
-        : method === "keywords" && isAntconc
+      : method === "ngrams"
+        ? isAntconc
           ? 1
-          : 3;
+          : 2
+        : method === "translations"
+          ? 2
+          : (method === "keywords" || method === "collocations") && isAntconc
+            ? 1
+            : 3;
+
+  const antconcMetaOptions = (() => {
+    const opts = fieldOptions.map((o) => ({ value: `meta:${o.value}`, label: o.label }));
+    if (isAntconc && method === "breakdown" && typeof by === "string" && by.startsWith("meta:") && !opts.some((o) => o.value === by)) {
+      opts.unshift({ value: by, label: fieldLabel(by.slice(5)) });
+    }
+    return opts;
+  })();
 
   const missingTarget = method === "keywords" && !effectiveRange;
   const missingRef = method === "keywords" && !ref;
@@ -778,25 +977,50 @@ function MethodForm({
           </Form.Item>
         )}
         {method === "collocations" && (
-          <Form.Item name="node" label="节点词" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]}>
-            <Input className="mono" style={{ width: 150 }} placeholder="翻译/v" />
+          <Form.Item
+            name="node"
+            label={isAntconc ? "节点" : "节点词"}
+            className="wide"
+            rules={[{ required: true, whitespace: true, message: "请输入查询式" }, ...(isAntconc ? [antconcQueryRule] : [])]}
+            validateStatus={nodeUnsupported ? "error" : undefined}
+            help={nodeUnsupported ? unsupportedHelp : undefined}
+          >
+            <Input className="mono" style={{ width: 150 }} placeholder={isAntconc ? "waste / st*e" : "翻译/v"} />
           </Form.Item>
         )}
         {method === "distribution" && queryField("翻译/v +文化")}
-        {method === "breakdown" && queryField("翻译/v")}
+        {method === "breakdown" &&
+          queryField(
+            isAntconc ? "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram，如 st*e、* * * waste" : "翻译/v",
+            isAntconc ? "span3" : "wide",
+          )}
         {method === "translations" && queryField("翻译")}
-        {method === "breakdown" && (
-          <>
-            <Form.Item name="by" label="按" initialValue="word">
-              <Select options={BREAKDOWN_BY} style={{ width: 120 }} />
+        {method === "breakdown" &&
+          (isAntconc ? (
+            <Form.Item name="by" label="分解方式" initialValue="word">
+              <Select
+                style={{ width: 140 }}
+                loading={fields.isFetching}
+                options={[
+                  { value: "word", label: "按词形" },
+                  { value: "left1", label: "左一词" },
+                  { value: "right1", label: "右一词" },
+                  ...(antconcMetaOptions.length ? [{ label: "元数据字段", options: antconcMetaOptions }] : []),
+                ]}
+              />
             </Form.Item>
-            {by === "meta" && (
-              <Form.Item name="by_field" label="字段" rules={[{ required: true, message: "请选择字段" }]}>
-                <Select style={{ width: 140 }} loading={fields.isFetching} options={fieldOptions} />
+          ) : (
+            <>
+              <Form.Item name="by" label="按" initialValue="word">
+                <Select options={BREAKDOWN_BY} style={{ width: 120 }} />
               </Form.Item>
-            )}
-          </>
-        )}
+              {by === "meta" && (
+                <Form.Item name="by_field" label="字段" rules={[{ required: true, message: "请选择字段" }]}>
+                  <Select style={{ width: 140 }} loading={fields.isFetching} options={fieldOptions} />
+                </Form.Item>
+              )}
+            </>
+          ))}
         {method === "ngrams" && (
           <Form.Item name="n" label="n" initialValue={2}>
             <Select options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} style={{ width: 72 }} />
@@ -836,26 +1060,55 @@ function MethodForm({
         {method === "ngrams" && (
           <>
             <Form.Item name="contains" label="包含词">
-              <Input className="mono" placeholder="文化" style={{ width: 120 }} allowClear />
+              <Input className="mono" placeholder={isAntconc ? "waste" : "文化"} style={{ width: 120 }} allowClear />
             </Form.Item>
-            <Form.Item name="pos_pattern" label="词性模式" className="wide">
-              <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
-            </Form.Item>
+            {!isAntconc && (
+              <Form.Item name="pos_pattern" label="词性模式" className="wide">
+                <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
+              </Form.Item>
+            )}
           </>
         )}
-        {method === "collocations" && (
-          <>
-            <Form.Item name="window" label="窗口 ±" initialValue={5}>
-              <InputNumber min={1} max={10} className="mono" style={{ width: 80 }} />
-            </Form.Item>
-            <Form.Item name="measures" label="指标" className="span3" initialValue={DEFAULT_MEASURES} rules={[{ required: true, message: "至少选一个指标" }]}>
-              <Select mode="multiple" options={MEASURES} style={{ minWidth: 200, maxWidth: 360 }} maxTagCount="responsive" />
-            </Form.Item>
-            <Form.Item name="measure" label="排序指标" initialValue="logdice">
-              <Select options={MEASURES.filter((m) => chosenMeasures.includes(m.value))} style={{ width: 104 }} />
-            </Form.Item>
-          </>
-        )}
+        {method === "collocations" &&
+          (isAntconc ? (
+            <>
+              {/* 窗口“左 [5] — 右 [5]” (frontend-design.md 4.16.6): one field, both inputs red when both are 0 */}
+              <Form.Item label="窗口" className="wide win-pair" validateStatus={zeroWindow ? "error" : undefined} help={zeroWindow ? "左右窗口不能都为 0" : undefined}>
+                <span className="win-pair-row">
+                  <span>左</span>
+                  <Form.Item name="window_left" noStyle initialValue={5} rules={[zeroWindowRule]} dependencies={["window_right"]}>
+                    <InputNumber min={0} max={10} precision={0} className="mono" aria-label="左窗口" status={zeroWindow ? "error" : undefined} />
+                  </Form.Item>
+                  <span>—</span>
+                  <span>右</span>
+                  <Form.Item name="window_right" noStyle initialValue={5}>
+                    <InputNumber min={0} max={10} precision={0} className="mono" aria-label="右窗口" status={zeroWindow ? "error" : undefined} />
+                  </Form.Item>
+                </span>
+              </Form.Item>
+              <Form.Item name="likelihood" label="似然公式" initialValue="ll4">
+                <Select options={LIKELIHOOD_OPTIONS} style={{ width: 124 }} />
+              </Form.Item>
+              <Form.Item name="threshold" label="显著性" className="wide" initialValue="p05_bonf">
+                <Select options={THRESHOLD_OPTIONS} style={{ width: 196 }} />
+              </Form.Item>
+              <Form.Item name="effect" label="效应量" initialValue="mi">
+                <Select options={COLLOCATION_EFFECT_OPTIONS} style={{ width: 120 }} />
+              </Form.Item>
+            </>
+          ) : (
+            <>
+              <Form.Item name="window" label="窗口 ±" initialValue={5}>
+                <InputNumber min={1} max={10} className="mono" style={{ width: 80 }} />
+              </Form.Item>
+              <Form.Item name="measures" label="指标" className="span3" initialValue={DEFAULT_MEASURES} rules={[{ required: true, message: "至少选一个指标" }]}>
+                <Select mode="multiple" options={MEASURES} style={{ minWidth: 200, maxWidth: 360 }} maxTagCount="responsive" />
+              </Form.Item>
+              <Form.Item name="measure" label="排序指标" initialValue="logdice">
+                <Select options={MEASURES.filter((m) => chosenMeasures.includes(m.value))} style={{ width: 104 }} />
+              </Form.Item>
+            </>
+          ))}
         {method === "keywords" && (
           <>
             <Form.Item name="likelihood" label="似然公式" initialValue={isAntconc ? "ll4" : "ll2"}>
@@ -922,9 +1175,9 @@ function MethodForm({
           </>
         )}
         {method !== "distribution" && minFreq(defaultMinFreq)}
-        {isAntconc && (method === "frequency" || method === "keywords") && minRange}
+        {isAntconc && PROFILE_METHODS.includes(method) && minRange}
         {!isAntconc && method !== "distribution" && top(method === "translations" ? 100 : 200)}
-        {(method === "frequency" || method === "keywords") && stoplistField}
+        {STOPLIST_METHODS.includes(method) && stoplistField}
       </ParamsCard>
       {hasProfile && (
         <AntconcIndexNotice
@@ -1088,6 +1341,93 @@ function ResultView({
       );
     }
     parts.push(effectLabel(t.effect ?? p.effect));
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  } else if (isAntconc && stat.method === "ngrams") {
+    if ((t.tokens ?? 0) === 0) {
+      parts.push(<>0 词次</>);
+      parts.push(<>0 词种</>);
+      parts.push(<>TTR —</>);
+    } else {
+      const ng = Number(p.n ?? 2);
+      parts.push(stat.scope.name);
+      parts.push(
+        <>
+          <span className="num">{ng}</span>-gram {n(t.ngram_tokens ?? 0)} 个
+        </>,
+      );
+      parts.push(<>种数 {n(t.types ?? 0)}</>);
+      parts.push("文档内跨句、跨标点");
+      parts.push("不区分大小写");
+    }
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  } else if (isAntconc && stat.method === "collocations") {
+    const wl = Number(t.window_left ?? p.window_left ?? 5);
+    const wr = Number(t.window_right ?? p.window_right ?? 5);
+    const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
+    parts.push(
+      <>
+        节点「{String(p.node ?? "")}」{n(t.node_hits ?? 0)} 次
+      </>,
+    );
+    parts.push(
+      <>
+        窗口 左 {n(wl)} — 右 {n(wr)}
+      </>,
+    );
+    parts.push("文档内跨句");
+    parts.push(likelihoodLabel(t.likelihood ?? p.likelihood));
+    if (th === "all") {
+      parts.push(<>全部显示（{n(t.m ?? 0)} 个搭配词）</>);
+    } else if (th.endsWith("_bonf")) {
+      parts.push(
+        <>
+          {thresholdShortLabel(th)}（{n(t.m ?? 0)} 个搭配词
+          {t.critical != null ? (
+            <>
+              ，LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>
+            </>
+          ) : null}
+          ）
+        </>,
+      );
+    } else {
+      parts.push(
+        <>
+          {thresholdShortLabel(th)}
+          {t.critical != null ? (
+            <>
+              （LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>）
+            </>
+          ) : null}
+        </>,
+      );
+    }
+    parts.push(effectLabel(t.effect ?? p.effect ?? "mi"));
+    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+  } else if (isAntconc && stat.method === "breakdown") {
+    const byVal = String(p.by ?? "word");
+    const byDesc =
+      byVal === "word"
+        ? "按词形"
+        : byVal === "left1"
+          ? "左一词"
+          : byVal === "right1"
+            ? "右一词"
+            : byVal.startsWith("meta:")
+              ? `按 ${fieldText(byVal.slice(5))}`
+              : byVal;
+    parts.push(
+      <>
+        「{String(p.query ?? "")}」{byDesc}
+      </>,
+    );
+    parts.push(<>命中 {n(t.hits ?? 0)} 次</>);
+    parts.push(
+      <>
+        计入 {n(t.counted ?? t.hits ?? 0)} 次{byVal === "left1" || byVal === "right1" ? "（文档首尾无邻词的不计）" : ""}
+      </>,
+    );
+    parts.push(<>{n(t.rows_total ?? stat.row_count)} 种</>);
     parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
   } else {
     parts.push(stat.scope.name);
@@ -1300,8 +1640,19 @@ function ResultView({
   // Empty table state (stoplist hid all rows, empty words in scope, strict threshold, or general empty)
   const threshold = String(t.threshold ?? p.threshold ?? "");
   const allHiddenByStop = !!stoplist && (t.rows_total ?? 0) > 0 && (t.rows_visible ?? 0) === 0 && !showHidden;
-  const emptyWordsScope = isAntconc && stat.method === "frequency" && (t.tokens ?? 0) === 0;
+  const emptyWordsScope = isAntconc && (stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0;
   const thresholdEmpty = stat.method === "keywords" && (t.rows_total ?? stat.row_count) === 0 && !!threshold && threshold !== "all";
+  const collNoNodeHits = isAntconc && stat.method === "collocations" && (t.node_hits ?? 0) === 0;
+  const breakdownNoHits = isAntconc && stat.method === "breakdown" && (t.hits ?? 0) === 0;
+  const breakdownEdgeOnly =
+    isAntconc &&
+    stat.method === "breakdown" &&
+    (t.hits ?? 0) > 0 &&
+    (t.rows_total ?? stat.row_count) === 0 &&
+    (p.by === "left1" || p.by === "right1") &&
+    // the engine applies the thresholds before counting, so only thresholds of 1 leave the document edges as the reason
+    Number(p.min_freq ?? 1) <= 1 &&
+    Number(p.min_range ?? 1) <= 1;
 
   let emptyNode: React.ReactNode = null;
   if (tableStat.rows.length === 0) {
@@ -1322,6 +1673,18 @@ function ResultView({
       );
     } else if (emptyWordsScope) {
       emptyNode = <Empty icon="barchart" text="范围内没有可计数的词（AntConc 口径只计字母组成的词）" />;
+    } else if (collNoNodeHits) {
+      emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.node ?? "")}」`} />;
+    } else if (isAntconc && stat.method === "collocations") {
+      const wl = Number(t.window_left ?? p.window_left ?? 5);
+      const wr = Number(t.window_right ?? p.window_right ?? 5);
+      emptyNode = <Empty icon="barchart" text={`在当前门槛与窗口（左 ${wl} — 右 ${wr}）下没有搭配词`} />;
+    } else if (breakdownNoHits) {
+      emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.query ?? "")}」`} />;
+    } else if (breakdownEdgeOnly) {
+      emptyNode = <Empty icon="barchart" text={`${fmt(t.hits!)} 次命中都在文档首尾，没有${p.by === "left1" ? "左一词" : "右一词"}`} />;
+    } else if (isAntconc && stat.method === "breakdown") {
+      emptyNode = <Empty icon="barchart" text="当前门槛下没有结果" />;
     } else if (thresholdEmpty) {
       const critText = t.critical != null ? `（LL ≥ ${fmtFixed(t.critical, isAntconc ? 3 : 2)}）` : "";
       emptyNode = (
@@ -1343,7 +1706,7 @@ function ResultView({
   }
 
   const highlightCol =
-    isAntconc && stat.method === "keywords"
+    isAntconc && (stat.method === "keywords" || stat.method === "collocations")
       ? "likelihood"
       : measure && measureKey(measure);
 
@@ -1402,8 +1765,16 @@ function ResultView({
       )}
     </div>
   );
-  const chartStat = stat.method === "keywords" ? tableStat : isAntconc && page > 1 ? stat : tableStat;
-  const localChartOff: string | null =
+  // keywords and AntConc collocations chart the table page on screen; the 前 10 charts stay on the first page
+  const pageChart = stat.method === "keywords" || (isAntconc && stat.method === "collocations");
+  const chartStat = pageChart ? tableStat : isAntconc && page > 1 ? stat : tableStat;
+  const noPositiveNetwork =
+    isAntconc &&
+    stat.method === "collocations" &&
+    view === "network" &&
+    chartStat.rows.length > 0 &&
+    !chartStat.rows.some((r) => (num(r.values.effect) ?? 0) > 0);
+  const hideChartCard =
     stat.method === "ngrams"
       ? "n-gram 结果没有图表"
       : stat.method === "word_sketch" || stat.method === "sketch_diff"
@@ -1414,11 +1785,12 @@ function ResultView({
             : null
           : sliceError
             ? "当前页读取失败，无图表"
-            : stat.method === "keywords" && sliceLoading
+            : pageChart && sliceLoading
               ? "计算中"
               : tableStat.rows.length === 0 || chartStat.rows.length === 0
                 ? "没有结果，无图表"
                 : null;
+  const localChartOff: string | null = hideChartCard ?? (noPositiveNetwork ? "没有正关联的搭配词" : null);
 
   useEffect(() => {
     onChartStateChange?.(localChartOff);
@@ -1426,14 +1798,15 @@ function ResultView({
   }, [localChartOff, onChartStateChange]);
 
   if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} chartRef={chartRef} />;
-  if (localChartOff) return table;
+  if (hideChartCard) return table;
 
-  const antconcEffectTitle = effectLabel(t.effect ?? p.effect);
+  const antconcEffectTitle = effectLabel(t.effect ?? p.effect ?? (stat.method === "collocations" ? "mi" : "dice"));
+  const collChartMeasureLabel = isAntconc ? antconcEffectTitle : (MEASURE_LABELS[measure ?? "logdice"] ?? measure);
   const chartTitle =
     stat.method === "frequency"
       ? `前 10 · ${stat.columns.some((c) => c.key === "per_million") ? "每百万词" : "频次"}`
       : stat.method === "collocations"
-        ? `搭配强度 · ${MEASURE_LABELS[measure ?? "logdice"] ?? measure}${view === "bar" ? " · 共现" : ""}`
+        ? `搭配强度 · ${collChartMeasureLabel}${view === "bar" ? " · 共现" : ""}`
         : stat.method === "keywords"
           ? isAntconc
             ? `${antconcEffectTitle} × LL`
@@ -1448,8 +1821,8 @@ function ResultView({
       <div className="row between" style={{ gap: 12 }}>
         <div className="row" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
           <h2>{chartTitle}</h2>
-          {stat.method === "collocations" && view === "network" && measure && (
-            <span className="small muted">距离 · 线宽 · 圆点大小 = {MEASURE_LABELS[measure] ?? measure}</span>
+          {stat.method === "collocations" && view === "network" && !noPositiveNetwork && collChartMeasureLabel && (
+            <span className="small muted">距离 · 线宽 · 圆点大小 = {collChartMeasureLabel}</span>
           )}
         </div>
         {stat.method === "collocations" && (
@@ -1463,7 +1836,11 @@ function ResultView({
           </div>
         )}
       </div>
-      <StatChart ref={chartRef} stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
+      {noPositiveNetwork ? (
+        <Empty icon={methodIcon("collocations")} text="没有正关联的搭配词" />
+      ) : (
+        <StatChart ref={chartRef} stat={chartStat} measure={isAntconc && stat.method === "collocations" ? String(t.effect ?? p.effect ?? "mi") : measure} view={view} onPick={setPickedKey} />
+      )}
     </div>
   );
   return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
@@ -1647,14 +2024,43 @@ function summary(s: StatResult): string {
         stoplistName && `停用词表「${stoplistName}」`,
       );
     }
+    if (s.method === "ngrams") {
+      return joinParts(
+        p.n != null && p.n !== "" && `${p.n}-gram`,
+        Boolean(p.contains) && `含 ${p.contains}`,
+        stoplistName && `停用词表「${stoplistName}」`,
+      );
+    }
+    if (s.method === "collocations") {
+      return joinParts(
+        String(p.node ?? ""),
+        `左 ${p.window_left ?? 5} — 右 ${p.window_right ?? 5}`,
+        p.likelihood != null && likelihoodLabel(p.likelihood),
+        p.threshold != null && thresholdShortLabel(p.threshold),
+        p.effect != null && effectLabel(p.effect),
+        stoplistName && `停用词表「${stoplistName}」`,
+      );
+    }
+    if (s.method === "breakdown") {
+      const byVal = String(p.by ?? "word");
+      const byText =
+        byVal === "word"
+          ? "按词形"
+          : byVal === "left1"
+            ? "左一词"
+            : byVal === "right1"
+              ? "右一词"
+              : `按${breakdownByLabel(byVal)}`;
+      return joinParts(String(p.query ?? ""), Boolean(p.by) && byText);
+    }
     return joinParts(stoplistName && `停用词表「${stoplistName}」`);
   }
   const q = (v: unknown) => plainQuery(String(v ?? ""));
   const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
   const pos = p.pos ? posText(p.pos) : "";
-  if (s.method === "collocations") return joinParts(q(p.node), p.window != null && p.window !== "" && `±${p.window}`);
+  if (s.method === "collocations") return joinParts(q(p.node), p.window != null && p.window !== "" && `±${p.window}`, stoplistName && `停用词表「${stoplistName}」`);
   if (s.method === "distribution") return joinParts(p.query ? q(p.query) : "全部", p.field != null && p.field !== "" && `按${distByText(p.field)}`);
-  if (s.method === "ngrams") return joinParts(p.n != null && p.n !== "" && `${p.n}-gram`, unit, Boolean(p.contains) && `含 ${p.contains}`);
+  if (s.method === "ngrams") return joinParts(p.n != null && p.n !== "" && `${p.n}-gram`, unit, Boolean(p.contains) && `含 ${p.contains}`, stoplistName && `停用词表「${stoplistName}」`);
   if (s.method === "keywords") {
     const hasItems = Array.isArray(p.items) && p.items.length > 0;
     return joinParts(
@@ -1802,7 +2208,23 @@ export default function Stats() {
     d.profileFixed = true;
     d.values = cloneFormValues(full);
     d.touched.clear();
-    for (const k of ["min_freq", "min_range", "likelihood", "threshold", "stoplist_id", "reference"] as const) {
+    const sharedKeys = [
+      "min_freq",
+      "min_range",
+      "stoplist_id",
+      "reference",
+      "n",
+      "contains",
+      "node",
+      "window",
+      "window_left",
+      "window_right",
+      "query",
+      "by",
+      "by_field",
+      ...(s.method === "keywords" ? (["likelihood", "threshold"] as const) : []),
+    ] as const;
+    for (const k of sharedKeys) {
       if (full[k] !== undefined && full[k] !== (defs as Body)[k]) d.touched.add(k);
     }
     d.savedStoplist = ((s.params as { stoplist?: StoplistSnapshot } | undefined)?.stoplist) ?? null;

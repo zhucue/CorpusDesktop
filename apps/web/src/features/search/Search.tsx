@@ -1,16 +1,20 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, Modal, Popover, Select, Space } from "antd";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Form, Input, Modal, Popover, Segmented, Select, Space } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   ApiError,
   api,
+  errorCode,
   errorText,
+  type CollocateCondition,
+  type ContextResult,
   type Hit,
   type Job,
   type MetadataField,
   type ParseCorpus,
   type ParseResult,
+  type Project,
   type SavedQuery,
   type Scope,
   type ScopePosition,
@@ -18,6 +22,7 @@ import {
   type SearchResult,
   type SearchScope,
   type Span,
+  type StatProfile,
 } from "../../api";
 import { ErrorAlert, Empty, IndexPendingNote, QueryChip, Tip } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
@@ -32,6 +37,12 @@ import { fmt, fmtShortTime } from "../../lib/format";
 import { useExportJob } from "../../lib/exportJob";
 import { JobWait } from "../../lib/jobWait";
 import { posLegend } from "../../lib/pos";
+import {
+  AntconcIndexNotice,
+  antconcIndexBlockReason,
+  checkAntconcQuery,
+  PROFILE_OPTIONS,
+} from "../stats/antconc";
 import { distRows, type DistRow } from "../stats/columns";
 import { useStatJob } from "../stats/useStatJob";
 import { defaultLayer, useLabelSets, useLayers } from "../annotate/data";
@@ -39,13 +50,25 @@ import ContextInspector, { hitEvidence } from "./ContextInspector";
 import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
-import { loadHistory, pushHistory, type HistoryEntry } from "./history";
+import { loadHistory, pushHistory, sameHistoryEntry, type HistoryEntry } from "./history";
 import { distributionFields, fieldLabel } from "./fields";
 import { posGroups } from "./posTags";
 import { convertScript, guessScript, scriptLabel } from "./script";
 import { sortNote, useCountPoll, type SearchCounts, type SearchPage } from "./countPoll";
 import { withCondition } from "./condition";
-import { AlignedInput, AnalyzeMenu, ExportMenu, hasPosition, isAlignedError, parseAlignedParam, POSITION_OFF, SampleDialog } from "./SearchTools";
+import {
+  AlignedInput,
+  AnalyzeMenu,
+  COLLOCATE_OFF,
+  ExportMenu,
+  hasPosition,
+  isAlignedError,
+  parseAlignedParam,
+  parseCollocateParam,
+  PLATFORM_PROFILE_TIP,
+  POSITION_OFF,
+  SampleDialog,
+} from "./SearchTools";
 import SemanticSearch from "./SemanticSearch";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDemoLanding } from "../demo/landing";
@@ -70,6 +93,44 @@ const CHIPS: [string, string, string][] = [
   ["{lemma=}", "{lemma=}", "词元"],
   ["[标签]", "[]", "片段标签：[时态]、词[时态]、[时态:k=v]"],
 ];
+
+/** AntConc profile syntax chips (frontend-design.md 4.16.8). */
+const ANTCONC_CHIPS: [string, string, string][] = [
+  ["*", "*", "任意词或任意字母串"],
+  ["?", "?", "任意单字母"],
+  ["|", "|", "或"],
+];
+
+const ANTCONC_SORTS: ["right3" | "left3" | "position" | "random", string][] = [
+  ["right3", "右 1 › 右 2 › 右 3"],
+  ["left3", "左 1 › 左 2 › 左 3"],
+  ["position", "出处"],
+  ["random", "随机"],
+];
+
+type CtxMode = "word" | "char" | "sentence" | "paragraph";
+
+/** Why row actions and the hits export are off: the rows are the previous search's page, or the search expired. */
+const PENDING_OFF = "检索完成后可用";
+const EXPIRED_OFF = "检索结果已失效，请重新检索";
+const CROSS_SENTENCE_OFF = "命中跨句，术语例句和证据篮只收单句";
+/** A sentence-final mark followed by more text inside a match: the hit may run into the next sentence. */
+const SENTENCE_BREAK = /[.!?。！？…]["'”’」』)\]]*\s*\S/u;
+
+function resolveUrlProfile(p: URLSearchParams, fallback: StatProfile): StatProfile {
+  const raw = p.get("profile");
+  if (raw === "antconc" || raw === "platform") return raw;
+  // Legacy saved queries, help links and old stats links carry ?q= without ?profile=: open in platform profile (§2.4).
+  if (p.get("q")) return "platform";
+  return fallback;
+}
+
+function parseUrlSort(raw: string | null, prof: StatProfile): BaseSearchRequest["sort"] {
+  if (prof === "antconc") {
+    return raw === "left3" || raw === "position" || raw === "random" ? raw : "right3";
+  }
+  return raw === "left" || raw === "right" || raw === "random" ? raw : "position";
+}
 
 /** P11: 简繁通查 (contracts/p11.md §一); omitted = on for corpora with Chinese. */
 type SearchRequest = BaseSearchRequest & { script_variants?: boolean };
@@ -109,11 +170,36 @@ export function attrPairs(q: string): [string, string][] {
   return out;
 }
 
-export function ParseLine({ query, parse, error }: { query: string; parse: ParseResult | undefined; error: unknown }) {
+export function ParseLine({
+  query,
+  parse,
+  error,
+  onSwitchToPlatform,
+}: {
+  query: string;
+  parse: ParseResult | undefined;
+  error: unknown;
+  onSwitchToPlatform?: () => void;
+}) {
   if (!query) return <span className="muted">输入查询式</span>;
   if (error) return <span className="bad">{errorText(error)}</span>;
   if (!parse) return null;
   if (!parse.ok && parse.error) {
+    if (parse.error.code === "ANTCONC_QUERY_UNSUPPORTED") {
+      return (
+        <>
+          <span className="bad">
+            <Icon name="alert" size={14} />
+            AntConc 口径不支持词性等条件
+          </span>
+          {onSwitchToPlatform && (
+            <button type="button" className="wordlink" onClick={onSwitchToPlatform}>
+              切换到平台口径
+            </button>
+          )}
+        </>
+      );
+    }
     const chars = Array.from(query);
     const p = parse.error.position;
     return (
@@ -164,6 +250,7 @@ export function SummaryCounts({
   searching,
   note,
   parallel,
+  antconc,
 }: {
   counts: SearchCounts | null;
   /** A new search is running: the previous counts are not shown. */
@@ -172,6 +259,8 @@ export function SummaryCounts({
   note?: string;
   /** Parallel corpus: sentence pairs, not documents (one document per language side). */
   parallel?: boolean;
+  /** AntConc profile counts bar shows only hits and documents (frontend-design.md 4.16.8). */
+  antconc?: boolean;
 }) {
   const pending = searching ? "检索中" : !counts ? "检索中" : !counts.complete ? (counts.failed ? "未完成" : "计算中") : null;
   const third = parallel ? counts?.pairs ?? counts?.sentences : counts?.documents;
@@ -180,6 +269,14 @@ export function SummaryCounts({
       <span className="sum-k">命中</span>
       {pending ? (
         <span className="sum-pending">{pending}</span>
+      ) : antconc ? (
+        <>
+          <b className="num">{fmt(counts!.hits)}</b>
+          <span>次</span>
+          <span className="sum-sep">·</span>
+          <b className="num">{fmt(counts!.documents ?? 0)}</b>
+          <span>篇</span>
+        </>
       ) : (
         <>
           <b className="num">{fmt(counts!.hits)}</b>
@@ -342,8 +439,10 @@ function DistributionPick({
   job,
   error,
   off,
+  tip,
 }: {
   off?: string;
+  tip?: string;
   /** the distribution job, for its place in the queue */
   job?: Job;
   fields: string[];
@@ -355,7 +454,7 @@ function DistributionPick({
   error: unknown;
 }) {
   return (
-    <div className="sum-dist" role="group" aria-label="分布">
+    <div className="sum-dist" role="group" aria-label="分布" title={off ?? tip}>
       <span className="sum-k">分布</span>
       <Select
         size="small"
@@ -373,7 +472,7 @@ function DistributionPick({
       ) : (
         (selected !== field || !!error) && (
           <DemoGuard action="statsCompute">
-            <button className="btn xs" type="button" disabled={!!off} title={off} onClick={onRun}>
+            <button className="btn xs" type="button" disabled={!!off} title={off ?? tip} onClick={onRun}>
               计算
             </button>
           </DemoGuard>
@@ -494,14 +593,14 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
 function HistoryPanel({
   open,
   items,
-  current,
+  currentReq,
   onPick,
   onClose,
   scopeName,
 }: {
   open: boolean;
   items: HistoryEntry[];
-  current: string;
+  currentReq: SearchRequest | null;
   onPick: (h: HistoryEntry) => void;
   onClose: () => void;
   /** The range's current name (corpora loaded), else the name saved with the entry. */
@@ -528,23 +627,45 @@ function HistoryPanel({
       </div>
       <div className="hist-list">
         {items.length === 0 && <Empty icon="history" text="暂无查询历史" />}
-        {items.map((h, i) => (
-          <button
-            key={`${h.query}-${i}`}
-            className={`hist-item ${h.query === current ? "on" : ""}`}
-            type="button"
-            style={{ ["--i" as string]: i }}
-            onClick={() => onPick(h)}
-            tabIndex={open ? 0 : -1}
-          >
-            <QueryChip q={h.query} />
-            <span className="num">{h.hits != null ? `${fmt(h.hits)} 次` : ""}</span>
-            <span className="meta">{scopeName(h)}</span>
-            <span className="meta" style={{ textAlign: "right" }}>
-              {fmtShortTime(h.at)}
-            </span>
-          </button>
-        ))}
+        {items.map((h, i) => {
+          const isCurrent =
+            !!currentReq &&
+            sameHistoryEntry(h, {
+              query: currentReq.query,
+              scope: currentReq.scope,
+              profile: currentReq.profile ?? "platform",
+              match: currentReq.match ?? "word",
+              collocate: currentReq.collocate ?? null,
+              aligned: currentReq.aligned ?? null,
+            });
+          const extra = [
+            h.profile === "antconc" ? "AntConc 口径" : null,
+            h.match === "substring" ? "按字符" : null,
+            h.collocate?.word ? `搭配「${h.collocate.word}」` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <button
+              key={`${h.query}-${h.profile ?? "platform"}-${i}`}
+              className={`hist-item ${isCurrent ? "on" : ""}`}
+              type="button"
+              style={{ ["--i" as string]: i }}
+              onClick={() => onPick(h)}
+              tabIndex={open ? 0 : -1}
+            >
+              <QueryChip q={h.query} />
+              <span className="num">{h.hits != null ? `${fmt(h.hits)} 次` : ""}</span>
+              <span className="meta">
+                {scopeName(h)}
+                {extra ? ` · ${extra}` : ""}
+              </span>
+              <span className="meta" style={{ textAlign: "right" }}>
+                {fmtShortTime(h.at)}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </aside>
     </>
@@ -566,17 +687,31 @@ export default function Search() {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const shell = useShell();
+  const project = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => api.get<Project>(`/projects/${projectId}`),
+    enabled: !!projectId,
+    meta: { background: true },
+  });
+  const defaultProfile: StatProfile = project.data?.stat_profile ?? "antconc";
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
   const [params, setParams] = useSearchParams();
 
+  const initialProfile = resolveUrlProfile(params, defaultProfile);
+  const [profile, setProfile] = useState<StatProfile>(initialProfile);
+  const profileFixedRef = useRef<boolean>(Boolean(params.get("profile") || params.get("q")));
+  const [match, setMatch] = useState<"word" | "substring">(() => (params.get("match") === "substring" ? "substring" : "word"));
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"query" | "semantic">("query");
   const [tempScope, setTempScope] = useState<SearchScope | null>(null); // filtered scope from stats links
-  const [ctxMode, setCtxMode] = useState<"char" | "sentence" | "paragraph">("char");
-  const [sort, setSort] = useState<SearchRequest["sort"]>("position");
+  const [collocate, setCollocate] = useState<CollocateCondition | null>(() => parseCollocateParam(params.get("collocate")));
+  const [ctxMode, setCtxMode] = useState<CtxMode>(() => (initialProfile === "antconc" ? "word" : "char"));
+  const [sort, setSort] = useState<SearchRequest["sort"]>(() => parseUrlSort(params.get("sort"), initialProfile));
+  const [sortMode, setSortMode] = useState<"freq" | "alpha">(() => (params.get("sort_mode") === "alpha" ? "alpha" : "freq"));
   const [req, setReq] = useState<SearchRequest | null>(null);
   const [runId, setRunId] = useState(0);
+  const [exportExpiredError, setExportExpiredError] = useState<unknown>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [within, setWithin] = useState("");
   const [withinOp, setWithinOp] = useState<"+" | "-">("+");
@@ -603,6 +738,10 @@ export default function Search() {
   const [alignedOpen, setAlignedOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastParams = useRef<string>("");
+  // the AntConc search a distribution part's (platform) examples replaced; restored when the pick is cleared
+  const distOrigin = useRef<SearchRequest | null>(null);
+  // shell range set by a replay (link, history, saved query): keeps the conditions restored with it
+  const replayScope = useRef<string | null>(null);
 
   const scope: SearchScope | null = tempScope ?? shell.scope;
   // a document-position part (B06): search and its CSV / XLSX export only; the other tools are off
@@ -611,7 +750,20 @@ export default function Search() {
   const allSubs = subcorpora.data?.items ?? [];
   const info = describeScope(scope, allCorpora, allSubs);
   const zh = zhCorpus(info.corpus);
+  const isAntconc = profile === "antconc";
+  const effectiveMatch: "word" | "substring" = isAntconc && zh ? match : "word";
   const variants = variantsPick && variantsPick.corpus === info.corpus?.id ? variantsPick.on : zh;
+
+  // Follow the project's default profile once it loads on a fresh open without URL query/profile or user edits.
+  useEffect(() => {
+    if (profileFixedRef.current || req || query.trim()) return;
+    if (defaultProfile !== profile) {
+      setProfile(defaultProfile);
+      setCtxMode(defaultProfile === "antconc" ? "word" : "char");
+      setSort(defaultProfile === "antconc" ? "right3" : "position");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultProfile]);
 
   /* ---------- annotation layers for {pos=} / {dep=} (default: latest ready layer of the corpus) ---------- */
   const layersQ = useLayers(projectId);
@@ -628,7 +780,7 @@ export default function Search() {
   const layerKinds = (["pos", "dep", "span"] as const).filter((k) => corpusLayers.some((l) => l.kind === k));
   // a layer other than the corpus default (latest ready layer) counts as set
   const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
-  const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
+  const showLayers = !isAntconc && layerKinds.length > 0 && (layersOpen || layersSet);
   // the folded tag names the layers in effect on hover
   const layerNames = layerKinds
     .map((k) => corpusLayers.find((l) => l.id === pickLayer(k)))
@@ -659,24 +811,51 @@ export default function Search() {
   const facts = corpusFacts.data?.corpus;
   const debounced = useDebounced(query.trim(), 300);
   const parse = useQuery({
-    queryKey: ["parse", debounced, scopeStr],
-    queryFn: () => api.post<ParseResult>("/search/parse", scope && corpusReady ? { query: debounced, scope } : { query: debounced }),
+    queryKey: ["parse", profile, effectiveMatch, debounced, scopeStr],
+    queryFn: () =>
+      isAntconc
+        ? api.post<ParseResult>("/search/parse", {
+            profile: "antconc",
+            query: debounced,
+            match: effectiveMatch,
+            ...(scope && corpusReady ? { scope } : {}),
+          })
+        : api.post<ParseResult>("/search/parse", scope && corpusReady ? { query: debounced, scope } : { query: debounced }),
     enabled: debounced.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     meta: { background: true },
   });
-  const parseShown = debounced && debounced === query.trim() ? parse.data : undefined;
+  const localAntconcCheck = isAntconc && query.trim() ? checkAntconcQuery(query.trim()) : null;
+  const serverParseShown = debounced && debounced === query.trim() ? parse.data : undefined;
+  const parseShown: ParseResult | undefined =
+    localAntconcCheck && !localAntconcCheck.ok
+      ? serverParseShown && !serverParseShown.ok
+        ? serverParseShown
+        : {
+            ok: false,
+            anchor: "",
+            conditions: [],
+            tokens: [],
+            error: {
+              position: localAntconcCheck.position,
+              message: localAntconcCheck.message,
+              code: localAntconcCheck.code,
+            },
+          }
+      : serverParseShown;
   const parseBad = !!parseShown && !parseShown.ok;
 
   /* ---------- search ---------- */
   const search = useQuery({
     queryKey: ["search", runId, req],
+    // SEARCH_EXPIRED: the platform profile searches again without search_id (contracts/p1.md); the AntConc profile
+    // binds paging to the search it started and asks for a new search (contracts/p13.md §4.7).
     queryFn: async () => {
       try {
         return await api.post<SearchPage>("/search", req);
       } catch (e) {
-        if (!isExpired(e) || !req?.search_id) throw e;
+        if (!isExpired(e) || !req?.search_id || req.profile === "antconc") throw e;
         message.info(errorText(e));
         return api.post<SearchPage>("/search", withoutSearchId(req));
       }
@@ -686,14 +865,42 @@ export default function Search() {
     staleTime: Infinity,
     retry: false,
   });
-  const result = search.data;
+  // No request (cleared by a profile switch): no result on screen, even while the query cache keeps the last page.
+  const result = req ? search.data : undefined;
+  // The page on screen belongs to the request in effect only once it has returned, not while the previous page is kept
+  // during a new search; row actions and exports are bound to that returned pair.
+  const resultFresh = !!result && !search.isPlaceholderData;
+  const shownReqRef = useRef<SearchRequest | null>(null);
+  if (resultFresh) shownReqRef.current = req;
+  const shownReq = resultFresh ? req : shownReqRef.current;
+  const searchErrCode = errorCode(search.error);
+  const isSearchIndexErr = isAntconc && (searchErrCode === "ANTCONC_INDEX_PENDING" || searchErrCode === "ANTCONC_INDEX_FAILED");
+  useEffect(() => {
+    if (isSearchIndexErr) void qc.invalidateQueries({ queryKey: ["corpora", projectId] });
+  }, [isSearchIndexErr, projectId, qc]);
+  const noticeCorpus =
+    isSearchIndexErr &&
+    searchErrCode === "ANTCONC_INDEX_PENDING" &&
+    info.corpus &&
+    info.corpus.antconc_index?.state !== "building" &&
+    info.corpus.antconc_index?.state !== "failed"
+      ? { ...info.corpus, antconc_index: { ...info.corpus.antconc_index, state: "building" as const } }
+      : info.corpus;
+  const indexBlockReason = antconcIndexBlockReason(profile, [noticeCorpus]);
+  useEffect(() => {
+    if (isAntconc && req && searchErrCode === "ANTCONC_INDEX_PENDING" && info.corpus?.antconc_index?.state === "ready") {
+      setRunId((n) => n + 1);
+    }
+  }, [isAntconc, req, searchErrCode, info.corpus?.antconc_index?.state]);
+
   // 简繁通查: the query as searched (Han strings with their other spellings), for the tools that count the
   // same hits (distribution, breakdown, translations, sampling, tidy export)
   const searched = result?.searched_query && req && result.searched_query !== req.query ? result.searched_query : null;
   const toolReq = req && searched ? { ...req, query: searched } : req;
 
   // Poll the background count; once done, the page on screen is fetched again when it was unsorted or short.
-  const { counts, error: pollError } = useCountPoll({
+  const [pollExpiredError, setPollExpiredError] = useState<unknown>(null);
+  const { counts, error: rawPollError } = useCountPoll({
     req,
     result,
     placeholder: search.isPlaceholderData,
@@ -703,18 +910,39 @@ export default function Search() {
       setReq(next);
     },
     expired: (r) => {
+      if (r.profile === "antconc") {
+        setPollExpiredError(new ApiError(409, "SEARCH_EXPIRED", "检索结果已失效"));
+        return;
+      }
       setRunId((k) => k + 1);
       setReq(withoutSearchId(r));
     },
     isExpired,
   });
+  const pollError = rawPollError ?? pollExpiredError;
 
-  // History keeps the final hit count.
+  // History keeps the final hit count and criteria.
   useEffect(() => {
     if (!req || !counts?.complete || picked != null) return;
-    setHistory(pushHistory(me, projectId, { query: req.query, scope: req.scope, scopeName: info.name, hits: counts.hits, at: new Date().toISOString() }));
+    const reqProf: StatProfile = req.profile ?? "platform";
+    setHistory(
+      pushHistory(me, projectId, {
+        query: req.query,
+        scope: req.scope,
+        scopeName: info.name,
+        hits: counts.hits,
+        at: new Date().toISOString(),
+        profile: reqProf,
+        match: reqProf === "antconc" ? (req.match ?? "word") : undefined,
+        sort: req.sort,
+        sort_mode: reqProf === "antconc" && (req.sort === "right3" || req.sort === "left3") ? (req.sort_mode ?? "freq") : null,
+        seed: req.sort === "random" ? (req.seed ?? (resultFresh ? result?.seed : null) ?? null) : null,
+        collocate: reqProf === "antconc" ? (req.collocate ?? null) : null,
+        aligned: reqProf === "platform" ? (req.aligned ?? null) : null,
+      }),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counts?.complete, counts?.hits, req?.query]);
+  }, [counts?.complete, counts?.hits, req?.query, req?.profile, req?.match, req?.sort, req?.sort_mode, result?.seed]);
 
   /* ---------- distribution (stats.distribution) ---------- */
   const distCorpusId = distBase ? describeScope(distBase.scope, allCorpora, allSubs).corpus?.id : undefined;
@@ -758,6 +986,13 @@ export default function Search() {
   }
 
   function run(opts?: {
+    profile?: StatProfile;
+    match?: "word" | "substring";
+    ctxMode?: CtxMode;
+    sort?: SearchRequest["sort"];
+    sortMode?: "freq" | "alpha";
+    seed?: number;
+    collocate?: CollocateCondition | null;
     query?: string;
     scope?: SearchScope | null;
     fromDist?: boolean;
@@ -765,34 +1000,72 @@ export default function Search() {
     aligned?: SearchRequest["aligned"] | null;
     keepWithin?: boolean;
     variants?: boolean;
-  }) {
+  }): SearchRequest | undefined {
     const q = (opts?.query ?? query).trim();
     const sc = opts && "scope" in opts ? opts.scope : scope;
     if (!sc || !q) return;
-    // 译文条件: an explicit value (link, re-run) is always sent (the API answers NOT_PARALLEL; corpora may not
-    // be loaded yet on a fresh page); the input applies on parallel corpora only.
-    const scParallel = !!describeScope(sc, allCorpora, allSubs).corpus?.parallel;
-    const al = opts && "aligned" in opts ? opts.aligned : scParallel && alignedQuery.trim() ? { op: alignedOp, query: alignedQuery.trim() } : null;
-    const next: SearchRequest = {
-      scope: sc,
-      query: q,
-      context: { unit: ctxMode, size: 40 },
-      sort,
-      page: 1,
-      page_size: PAGE_SIZE,
-      include_tokens: true,
-    };
+    const prof: StatProfile = opts?.profile ?? profile;
     const scCorpus = describeScope(sc, allCorpora, allSubs).corpus;
-    const scVariants = opts?.variants ?? (variantsPick && variantsPick.corpus === scCorpus?.id ? variantsPick.on : zhCorpus(scCorpus));
-    if (zhCorpus(scCorpus) || scVariants) next.script_variants = scVariants;
-    const lay = opts?.layers ? { ...layersFor(sc), ...opts.layers } : layersFor(sc);
-    if (lay) next.layers = lay;
-    if (al) next.aligned = al;
-    if (sort === "random") next.seed = Math.floor(Math.random() * 1e9);
+    const scZh = zhCorpus(scCorpus);
+    const effCtx: CtxMode = opts?.ctxMode ?? (prof === "antconc" ? ctxMode : ctxMode === "word" ? "char" : ctxMode);
+    const effSort: SearchRequest["sort"] =
+      opts?.sort ??
+      (prof === "antconc"
+        ? sort === "left" || sort === "right"
+          ? "right3"
+          : sort
+        : sort === "right3" || sort === "left3"
+          ? "position"
+          : sort);
+    const effSortMode: "freq" | "alpha" = opts?.sortMode ?? sortMode;
+    const rawMatch = opts?.match ?? match;
+    // When corpora haven't loaded yet (`!allCorpora.length`), keep explicit `"substring"` from URL/history; otherwise require Chinese corpus.
+    const effMatch: "word" | "substring" = prof === "antconc" && (scZh || (!allCorpora.length && rawMatch === "substring")) ? rawMatch : "word";
+    const effCollocate: CollocateCondition | null = prof === "antconc" ? (opts && "collocate" in opts ? (opts.collocate ?? null) : collocate) : null;
+
+    let next: SearchRequest;
+    if (prof === "antconc") {
+      next = {
+        profile: "antconc",
+        match: effMatch,
+        scope: sc,
+        query: q,
+        context: effCtx === "word" ? { unit: "word", size: 10 } : { unit: effCtx, size: 40 },
+        sort: effSort,
+        ...(effSort === "right3" || effSort === "left3" ? { sort_mode: effSortMode } : {}),
+        ...(effCollocate ? { collocate: effCollocate } : {}),
+        page: 1,
+        page_size: PAGE_SIZE,
+        include_tokens: false,
+      };
+    } else {
+      const scParallel = !!scCorpus?.parallel;
+      const al = opts && "aligned" in opts ? opts.aligned : scParallel && alignedQuery.trim() ? { op: alignedOp, query: alignedQuery.trim() } : null;
+      next = {
+        profile: "platform",
+        scope: sc,
+        query: q,
+        context: { unit: effCtx === "word" ? "char" : effCtx, size: 40 },
+        sort: effSort,
+        page: 1,
+        page_size: PAGE_SIZE,
+        include_tokens: true,
+      };
+      const scVariants = opts?.variants ?? (variantsPick && variantsPick.corpus === scCorpus?.id ? variantsPick.on : scZh);
+      if (scZh || scVariants) next.script_variants = scVariants;
+      const lay = opts?.layers ? { ...layersFor(sc), ...opts.layers } : layersFor(sc);
+      if (lay) next.layers = lay;
+      if (al) next.aligned = al;
+    }
+    if (effSort === "random") next.seed = opts?.seed ?? Math.floor(Math.random() * 1e9);
+
+    setExportExpiredError(null);
+    setPollExpiredError(null);
     setRunId((n) => n + 1);
     setReq(next);
     setSelected(null);
     setExpanded(null);
+    if (!opts?.fromDist) distOrigin.current = null;
     if (!opts?.keepWithin) {
       setWithin("");
       setWithinBase(null);
@@ -800,13 +1073,106 @@ export default function Search() {
     if (!opts?.fromDist) {
       setPicked(null);
       setDistBase({ query: q, scope: sc, aligned: next.aligned });
-      const p: Record<string, string> = { q };
-      p.scope = JSON.stringify(sc);
+      const p: Record<string, string> = { q, scope: JSON.stringify(sc), profile: prof };
+      if (prof === "antconc" && effMatch === "substring") p.match = "substring";
+      if (effSort !== (prof === "antconc" ? "right3" : "position")) p.sort = effSort;
+      if (prof === "antconc" && (effSort === "right3" || effSort === "left3") && effSortMode !== "freq") p.sort_mode = effSortMode;
+      if (effSort === "random" && next.seed != null) p.seed = String(next.seed);
       if (next.aligned) p.aligned = JSON.stringify(next.aligned);
+      if (next.collocate) p.collocate = JSON.stringify(next.collocate);
       lastParams.current = new URLSearchParams(p).toString();
       setParams(p, { replace: true });
-      setHistory(pushHistory(me, projectId, { query: q, scope: sc, scopeName: describeScope(sc, allCorpora, allSubs).name, hits: null, at: new Date().toISOString() }));
+      setHistory(
+        pushHistory(me, projectId, {
+          query: q,
+          scope: sc,
+          scopeName: describeScope(sc, allCorpora, allSubs).name,
+          hits: null,
+          at: new Date().toISOString(),
+          profile: prof,
+          match: prof === "antconc" ? effMatch : undefined,
+          sort: effSort,
+          sort_mode: prof === "antconc" && (effSort === "right3" || effSort === "left3") ? effSortMode : null,
+          seed: effSort === "random" ? (next.seed ?? null) : null,
+          collocate: effCollocate,
+          aligned: next.aligned ?? null,
+        }),
+      );
     }
+    return next;
+  }
+
+  function switchProfile(next: StatProfile) {
+    if (next === profile) return;
+    profileFixedRef.current = true;
+    setProfile(next);
+    setExportExpiredError(null);
+    setPollExpiredError(null);
+    setReq(null);
+    setRunId((n) => n + 1);
+    setSelected(null);
+    setExpanded(null);
+    setPicked(null);
+    setDistBase(null);
+    distOrigin.current = null;
+    setCollocate(null);
+    setMatch("word");
+
+    let nextScope = scope;
+    let nextCtx: CtxMode = ctxMode;
+    let nextSort: SearchRequest["sort"] = sort;
+    const nextSortMode: "freq" | "alpha" = "freq";
+
+    if (next === "antconc") {
+      nextCtx = "word";
+      nextSort = "right3";
+      setCtxMode("word");
+      setSort("right3");
+      setSortMode("freq");
+      setWithin("");
+      setWithinBase(null);
+      setAlignedQuery("");
+      setAlignedOpen(false);
+      setPosOn(false);
+      if (tempScope && "filter" in tempScope && tempScope.position) {
+        const { position: _pos, ...rest } = tempScope;
+        const cleaned = Object.keys(rest.filter).length > 0 ? rest : null;
+        setTempScope(cleaned);
+        nextScope = cleaned ?? shell.scope;
+      }
+    } else {
+      nextCtx = ctxMode === "word" ? "char" : ctxMode;
+      nextSort = sort === "right3" || sort === "left3" ? "position" : sort;
+      setCtxMode(nextCtx);
+      setSort(nextSort);
+    }
+
+    const q = query.trim();
+    if (!q || !nextScope) return;
+    if (next === "antconc") {
+      if (!checkAntconcQuery(q).ok) return;
+      if (antconcIndexBlockReason("antconc", [describeScope(nextScope, allCorpora, allSubs).corpus])) return;
+    }
+    run({
+      profile: next,
+      query: q,
+      scope: nextScope,
+      match: "word",
+      ctxMode: nextCtx,
+      sort: nextSort,
+      sortMode: nextSortMode,
+      collocate: null,
+      aligned: null,
+    });
+  }
+
+  /** Sets the shell range for a replay (link, history, saved query) without clearing the conditions restored with it. */
+  function setReplayScope(sc: Scope) {
+    const norm = "subcorpus_id" in sc && sc.subcorpus_id ? { subcorpus_id: sc.subcorpus_id } : { corpus_id: (sc as { corpus_id: string }).corpus_id };
+    const key = `${JSON.stringify(norm)}#${shell.scopePicks ?? 0}`;
+    // an unchanged range fires no change to skip
+    replayScope.current = key === shellScopeKey ? null : key;
+    shell.setScope(sc);
   }
 
   // Open from a link: ?q=…&scope=… (stats "回到例句", saved queries, palette).
@@ -820,15 +1186,40 @@ export default function Search() {
     if (sc && "filter" in sc) setTempScope(sc);
     else {
       setTempScope(null);
-      if (sc) shell.setScope(sc as Scope);
+      if (sc) setReplayScope(sc as Scope);
     }
-    if (!q) return;
+    if (!q) {
+      if (params.get("profile") === "antconc" || params.get("profile") === "platform") {
+        const p = params.get("profile") as StatProfile;
+        profileFixedRef.current = true;
+        setProfile(p);
+        setCtxMode(p === "antconc" ? "word" : "char");
+        setSort(p === "antconc" ? "right3" : "position");
+      }
+      return;
+    }
+    const urlProf = resolveUrlProfile(params, defaultProfile);
+    const urlMatch: "word" | "substring" = urlProf === "antconc" && params.get("match") === "substring" ? "substring" : "word";
+    const urlSort = parseUrlSort(params.get("sort"), urlProf);
+    const urlSortMode: "freq" | "alpha" = params.get("sort_mode") === "alpha" ? "alpha" : "freq";
+    const rawSeed = params.get("seed");
+    const urlSeed = rawSeed != null && rawSeed !== "" && Number.isFinite(Number(rawSeed)) ? Number(rawSeed) : undefined;
+    const urlCollocate = urlProf === "antconc" ? parseCollocateParam(params.get("collocate")) : null;
+    const urlCtx: CtxMode = urlProf === "antconc" ? "word" : "char";
+
+    profileFixedRef.current = true;
+    setProfile(urlProf);
+    setMatch(urlMatch);
+    setCtxMode(urlCtx);
+    setSort(urlSort);
+    setSortMode(urlSortMode);
+    setCollocate(urlCollocate);
     setQuery(q);
     const effective = sc ?? shell.scope;
     // "回到例句" from a statistic counted on annotation layers carries them (?layers=)
     let urlLayers: SearchRequest["layers"] | undefined;
     try {
-      urlLayers = params.get("layers") ? (JSON.parse(params.get("layers")!) as SearchRequest["layers"]) : undefined;
+      urlLayers = urlProf === "platform" && params.get("layers") ? (JSON.parse(params.get("layers")!) as SearchRequest["layers"]) : undefined;
     } catch {
       urlLayers = undefined;
     }
@@ -837,10 +1228,24 @@ export default function Search() {
       if (cid) setLayerPick({ corpus: cid, ...urlLayers });
     }
     // 译文条件 from stats rows / assistant links: ?aligned=<JSON {op, query}>
-    const urlAligned = parseAlignedParam(params.get("aligned"));
+    const urlAligned = urlProf === "platform" ? parseAlignedParam(params.get("aligned")) : null;
     setAlignedOp(urlAligned?.op ?? "+");
     setAlignedQuery(urlAligned?.query ?? "");
-    if (effective) run({ query: q, scope: effective, layers: urlLayers, aligned: urlAligned });
+    if (effective) {
+      run({
+        profile: urlProf,
+        match: urlMatch,
+        ctxMode: urlCtx,
+        sort: urlSort,
+        sortMode: urlSortMode,
+        seed: urlSeed,
+        collocate: urlCollocate,
+        query: q,
+        scope: effective,
+        layers: urlLayers,
+        aligned: urlAligned,
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
@@ -850,24 +1255,77 @@ export default function Search() {
   const landing = useDemoLanding(projectId, isDemo && bare && !req);
   useEffect(() => {
     const l = landing.saved;
-    if (l && bare && !req) setParams({ q: l.query, scope: JSON.stringify(l.scope) }, { replace: true });
+    if (l && bare && !req) {
+      const nextParams: Record<string, string> = {
+        q: l.query,
+        scope: JSON.stringify(l.scope),
+        profile: l.profile ?? "platform",
+      };
+      if (l.match && l.match !== "word") nextParams.match = l.match;
+      if (l.sort) nextParams.sort = l.sort;
+      if (l.sort_mode) nextParams.sort_mode = l.sort_mode;
+      if (l.seed != null) nextParams.seed = String(l.seed);
+      if (l.collocate?.word) nextParams.collocate = JSON.stringify(l.collocate);
+      setParams(nextParams, { replace: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing.saved]);
 
   // The project scope changed elsewhere, or was picked again in the breadcrumb or palette: a temporary filter no longer applies.
+  // Only the user's own range switch clears them; a replay sets the range together with its conditions.
   const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
   const lastShellScope = useRef(shellScopeKey);
   useEffect(() => {
     if (lastShellScope.current === shellScopeKey) return;
     lastShellScope.current = shellScopeKey;
+    const replay = replayScope.current === shellScopeKey;
+    replayScope.current = null;
+    if (replay) return;
     setTempScope(null);
+    setCollocate(null);
   }, [shellScopeKey]);
 
-  // Re-run when context length or sort changes.
+  // Re-run when context length, sort, sort mode or annotation layers change on the active search.
   useEffect(() => {
-    if (req) run({ query: req.query, scope: req.scope, fromDist: true, aligned: req.aligned ?? null, keepWithin: true });
+    if (!req) return;
+    const reqProf = req.profile ?? "platform";
+    if (reqProf !== profile) return;
+    const wantCtx = ctxMode === "word" ? { unit: "word", size: 10 } : { unit: ctxMode, size: 40 };
+    const sameCtx = req.context.unit === wantCtx.unit && (req.context.size ?? 0) === (wantCtx.size ?? 0);
+    const sameSort =
+      req.sort === sort &&
+      (reqProf !== "antconc" || (sort !== "right3" && sort !== "left3") || (req.sort_mode ?? "freq") === sortMode);
+    const wantLayers = reqProf === "antconc" ? undefined : layersFor(req.scope);
+    const sameLayers = JSON.stringify(req.layers ?? null) === JSON.stringify(wantLayers ?? null);
+    if (sameCtx && sameSort && sameLayers) return;
+    const next = run({
+      profile: reqProf,
+      match: req.match,
+      collocate: req.collocate ?? null,
+      query: req.query,
+      scope: req.scope,
+      fromDist: true,
+      aligned: req.aligned ?? null,
+      keepWithin: true,
+      // a random order keeps its seed when only the context changes
+      seed: sameSort && req.sort === "random" ? req.seed : undefined,
+    });
+    // the link follows the request in effect, so reopening or sharing it shows the same order
+    if (next && params.get("q") && picked == null) {
+      const p = new URLSearchParams(params);
+      if (next.sort !== (reqProf === "antconc" ? "right3" : "position")) p.set("sort", next.sort);
+      else p.delete("sort");
+      if (next.sort_mode && next.sort_mode !== "freq") p.set("sort_mode", next.sort_mode);
+      else p.delete("sort_mode");
+      if (next.sort === "random" && next.seed != null) p.set("seed", String(next.seed));
+      else p.delete("seed");
+      if (p.toString() !== params.toString()) {
+        lastParams.current = p.toString();
+        setParams(p, { replace: true });
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxMode, sort, posLayer, depLayer, spanLayer]);
+  }, [ctxMode, sort, sortMode, posLayer, depLayer, spanLayer]);
 
   /** 结果内筛选: the term becomes a same-sentence condition and the search runs again over all hits. */
   function applyWithin(term: string) {
@@ -890,30 +1348,122 @@ export default function Search() {
     if (req) run({ query: req.query, scope: req.scope, fromDist: true, aligned: req.aligned ?? null, keepWithin: true, variants: on });
   }
 
+  // The distribution is counted in the platform profile: under AntConc a part opens its examples in the platform profile
+  // with the row's own query and range; clearing the pick restores the AntConc search with its conditions.
   function pickDist(i: number | null) {
     setPicked(i);
     if (!distBase) return;
     const aligned = distBase.aligned ?? null;
-    if (i == null || !dRows?.[i]) run({ query: distBase.query, scope: distBase.scope, fromDist: true, aligned });
-    else run({ query: distBase.query, scope: dRows[i].scope, fromDist: true, aligned });
+    if (i == null || !dRows?.[i]) {
+      const o = distOrigin.current;
+      distOrigin.current = null;
+      if (o) {
+        const oCtx: CtxMode = o.context.unit === "word" ? "word" : (o.context.unit as CtxMode);
+        setProfile("antconc");
+        setMatch(o.match ?? "word");
+        setCtxMode(oCtx);
+        setSort(o.sort);
+        setSortMode(o.sort_mode ?? "freq");
+        setCollocate(o.collocate ?? null);
+        run({
+          profile: "antconc",
+          match: o.match ?? "word",
+          ctxMode: oCtx,
+          sort: o.sort,
+          sortMode: o.sort_mode ?? "freq",
+          seed: o.seed,
+          collocate: o.collocate ?? null,
+          query: o.query,
+          scope: o.scope,
+          fromDist: true,
+        });
+        return;
+      }
+      run({ query: distBase.query, scope: distBase.scope, fromDist: true, aligned });
+      return;
+    }
+    if (!distOrigin.current && req?.profile === "antconc") distOrigin.current = req;
+    if (distOrigin.current) {
+      setProfile("platform");
+      setMatch("word");
+      setCtxMode("char");
+      setSort("position");
+      setCollocate(null);
+      run({
+        profile: "platform",
+        match: "word",
+        ctxMode: "char",
+        sort: "position",
+        collocate: null,
+        query: dRows[i].query || distBase.query,
+        scope: dRows[i].scope,
+        fromDist: true,
+        aligned,
+      });
+      return;
+    }
+    run({ query: distBase.query, scope: dRows[i].scope, fromDist: true, aligned });
   }
 
   function changePage(page: number) {
-    if (!req || !result) return;
+    if (!req || !result || !resultFresh) return;
     setReq({ ...req, page, search_id: result.search_id });
     setSelected(null);
   }
 
   // Background export: "已开始导出", then a toast with 下载 when the job finishes (QA Q32).
   const exporter = useExportJob(projectId);
-  const exportAs = (format: "csv" | "xlsx") =>
-    exporter.start({ url: "/search/export", body: { ...withoutSearchId(req!), format, project_id: projectId }, label: format.toUpperCase() });
+  // AntConc: the export is bound to the search on screen (its search_id and seed, contracts/p13.md §4.7).
+  const exportAs = (format: "csv" | "xlsx") => {
+    if (!req || !result || !resultFresh) return;
+    setExportExpiredError(null);
+    const activeSeed = result.seed ?? req.seed;
+    exporter.start(
+      {
+        url: "/search/export",
+        body: {
+          ...withoutSearchId(req),
+          ...(req.profile === "antconc" ? { search_id: result.search_id } : {}),
+          ...(activeSeed != null ? { seed: activeSeed } : {}),
+          format,
+          project_id: projectId,
+        },
+        label: format.toUpperCase(),
+      },
+      {
+        onError: (e) => {
+          if (isExpired(e)) setExportExpiredError(e);
+        },
+      },
+    );
+  };
   // 导出整洁数据 (contracts/p10.md §三): one row per document of the current scope, hit columns for the current query
   const tidyExport = (format: "csv" | "xlsx") =>
+    resultFresh &&
     exporter.start({ url: "/stats/tidy_export", body: { project_id: projectId, scope: req!.scope, queries: [toolReq!.query], format }, label: `整洁数据 ${format.toUpperCase()}` });
 
   const saveQuery = useMutation({
-    mutationFn: (name: string) => api.post<SavedQuery>(`/projects/${projectId}/queries`, { name, query: query.trim(), scope }),
+    mutationFn: (name: string) => {
+      const activeSeed = sort === "random" ? ((resultFresh ? result?.seed : undefined) ?? req?.seed) : undefined;
+      return api.post<SavedQuery>(`/projects/${projectId}/queries`, {
+        name,
+        query: query.trim(),
+        scope,
+        profile,
+        ...(isAntconc
+          ? {
+              match: effectiveMatch,
+              sort,
+              ...(sort === "right3" || sort === "left3" ? { sort_mode: sortMode } : {}),
+              ...(activeSeed != null ? { seed: activeSeed } : {}),
+              ...(collocate ? { collocate } : {}),
+            }
+          : {
+              sort,
+              ...(activeSeed != null ? { seed: activeSeed } : {}),
+            }),
+      });
+    },
     onSuccess: (s) => {
       setSaving(false);
       message.success(`已保存查询「${s.name}」`);
@@ -921,13 +1471,15 @@ export default function Search() {
     },
   });
 
-  // Page shortcuts: H history, P POS colouring.
+  // Page shortcuts: H history, P POS colouring (platform profile only).
+  const isAntconcRef = useRef(isAntconc);
+  isAntconcRef.current = isAntconc;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "h" || e.key === "H") setHistOpen((o) => !o);
-      else if (e.key === "p" || e.key === "P") setPosOn((o) => !o);
+      else if ((e.key === "p" || e.key === "P") && !isAntconcRef.current) setPosOn((o) => !o);
       else if (e.key === "Escape") setHistOpen(false);
     };
     document.addEventListener("keydown", onKey);
@@ -959,8 +1511,39 @@ export default function Search() {
   const terms = conditionTerms(result?.parse.conditions);
   const corpusName = info.corpus?.name ?? "";
   const parallel = !!info.corpus?.parallel;
-  const showAligned = parallel && (alignedOpen || !!alignedQuery.trim());
-  const alignedError = isAlignedError(search.error) ? search.error : null;
+  const showAligned = !isAntconc && parallel && (alignedOpen || !!alignedQuery.trim());
+  const alignedError = !isAntconc && isAlignedError(search.error) ? search.error : null;
+  // Row actions stay off while the rows are the previous search's page or the search has expired.
+  const resultExpired = isExpired(pollError) || !!exportExpiredError;
+  const rowsOff = resultExpired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
+  // AntConc hits may run across a sentence end (文档内跨句); 术语 and 钉住 keep one sentence. A hit whose match holds a
+  // sentence-final mark is checked against its sentence's span.
+  const crossCandidates = resultFresh && req?.profile === "antconc" ? (result?.items ?? []).filter((h) => SENTENCE_BREAK.test(h.match.trim())) : [];
+  const crossChecks = useQueries({
+    queries: crossCandidates.map((h) => ({
+      queryKey: ["hit-sentence", h.document_id, h.sentence_index, h.start_cp, h.end_cp],
+      queryFn: () =>
+        api.get<ContextResult>("/search/context", {
+          document_id: h.document_id,
+          sentence_index: h.sentence_index,
+          before: 0,
+          after: 0,
+          start_cp: h.start_cp,
+          end_cp: h.end_cp,
+        }),
+      staleTime: Infinity,
+      retry: false,
+      meta: { background: true },
+    })),
+  });
+  const crossIds = new Set(
+    crossCandidates
+      .filter((h, i) => {
+        const hl = crossChecks[i]?.data?.sentences.find((x) => x.index === h.sentence_index)?.highlight;
+        return !!hl && hl[1] - hl[0] < h.end_cp - h.start_cp;
+      })
+      .map((h) => h.hit_id),
+  );
   const rows: (KwicRow & { hit: Hit })[] = (result?.items ?? []).map((h) => ({
       id: h.hit_id,
       left: h.left,
@@ -971,14 +1554,15 @@ export default function Search() {
       aligned: h.aligned,
       noAligned: parallel,
       tokens: h.tokens,
-      evidence: hitEvidence(h, req!.query, req!.scope, corpusName),
+      evidence: shownReq ? hitEvidence(h, shownReq.query, shownReq.scope, corpusName) : undefined,
+      actionsOff: rowsOff ?? (crossIds.has(h.hit_id) ? CROSS_SENTENCE_OFF : null),
       hit: h,
     }));
   const posAvailable = hasPos(rows);
 
   /* ---------- script (简/繁): recorded at import, else guessed from the hits; zero-hit hint (QA Q36) ---------- */
   const script = info.corpus?.meta?.script ?? facts?.script ?? guessScript(rows.slice(0, 20).map((r) => r.left + r.match + r.right).join(""));
-  const zeroHits = !!req && !!counts?.complete && counts.hits === 0 && /[一-鿿]/.test(req.query) && !req.search_id && !result?.script_variants;
+  const zeroHits = !isAntconc && !!req && !!counts?.complete && counts.hits === 0 && /[一-鿿]/.test(req.query) && !req.search_id && !result?.script_variants;
   const altScript = useQuery({
     queryKey: ["script-alt", req],
     enabled: zeroHits,
@@ -1026,7 +1610,8 @@ export default function Search() {
   }
   // 依存树 expander: the dependency layer the search used, else the corpus default; hidden without one.
   const treeLayer = req ? (req.layers?.dep ?? defaultLayer(allLayers, describeScope(req.scope, allCorpora, allSubs).corpus?.id, "dep")?.id ?? null) : null;
-  const selectedHit = rows.find((r) => r.id === selected)?.hit ?? null;
+  const selectedRow = rows.find((r) => r.id === selected) ?? null;
+  const selectedHit = selectedRow?.hit ?? null;
   // 双语对照 word links: the most recent ready word alignment layer whose source is the searched corpus.
   const hitCorpusId = req ? describeScope(req.scope, allCorpora, allSubs).corpus?.id : undefined;
   // No dependency layer: the corpus's own CoNLL-U head / deprel (B04), when the parse facts say it has them.
@@ -1038,7 +1623,26 @@ export default function Search() {
   const total = counts?.complete ? counts.hits : null;
   const pages = result ? (total != null ? Math.max(1, Math.ceil(total / result.page_size)) : result.page + (result.items.length === result.page_size ? 1 : 0)) : 1;
   const from = result ? (result.page - 1) * result.page_size + 1 : 0;
-  const posShown = posOn && posAvailable;
+  const posShown = !isAntconc && posOn && posAvailable;
+  const reqAntconc = req?.profile === "antconc";
+  const substringHits =
+    reqAntconc && (req?.match ?? "word") === "word" && !!counts?.complete && counts.hits === 0 ? (counts.substring_hits ?? 0) : 0;
+  const shownSearchError = parseBad || alignedError || isSearchIndexErr ? null : search.error;
+  const distOff = hasPosition(distBase?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : undefined;
+  const tidyOff = hasPosition(req?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : null;
+  // the hits export is bound to the page on screen: an AntConc export carries its search_id, so an expired search
+  // only offers 重新检索
+  const exportOff = isExpired(search.error) || resultExpired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
+  const sampleDisabled = !req || !counts?.complete || !counts.hits || hasPosition(req.scope) || !!req.collocate;
+  const sampleTitle = hasPosition(req?.scope)
+    ? POSITION_OFF
+    : req?.collocate
+      ? COLLOCATE_OFF
+      : !counts?.complete
+        ? "计数完成后可抽样"
+        : reqAntconc
+          ? PLATFORM_PROFILE_TIP
+          : "从全部命中中抽样并逐条编码";
 
   return (
     <>
@@ -1061,18 +1665,45 @@ export default function Search() {
       <HistoryPanel
         open={histOpen}
         items={history}
-        current={req?.query ?? ""}
+        currentReq={req}
         scopeName={(h) => (allCorpora.length ? describeScope(h.scope, allCorpora, allSubs).name : h.scopeName)}
         onClose={() => setHistOpen(false)}
         onPick={(h) => {
           setHistOpen(false);
+          const hProf: StatProfile = h.profile ?? "platform";
+          const hMatch: "word" | "substring" = hProf === "antconc" && h.match === "substring" ? "substring" : "word";
+          const hCtx: CtxMode = hProf === "antconc" ? (profile === "antconc" ? ctxMode : "word") : ctxMode === "word" ? "char" : ctxMode;
+          const hSort: SearchRequest["sort"] = h.sort ?? (hProf === "antconc" ? "right3" : "position");
+          const hSortMode: "freq" | "alpha" = h.sort_mode === "alpha" ? "alpha" : "freq";
+          const hCollocate = hProf === "antconc" ? (h.collocate ?? null) : null;
+          const hAligned = hProf === "platform" ? (h.aligned ?? null) : null;
+          profileFixedRef.current = true;
+          setProfile(hProf);
+          setMatch(hMatch);
+          setCtxMode(hCtx);
+          setSort(hSort);
+          setSortMode(hSortMode);
+          setCollocate(hCollocate);
+          setAlignedOp(hAligned?.op ?? "+");
+          setAlignedQuery(hAligned?.query ?? "");
           setQuery(h.query);
           if ("filter" in h.scope) setTempScope(h.scope);
           else {
             setTempScope(null);
-            shell.setScope(h.scope as Scope);
+            setReplayScope(h.scope as Scope);
           }
-          run({ query: h.query, scope: h.scope });
+          run({
+            profile: hProf,
+            match: hMatch,
+            ctxMode: hCtx,
+            sort: hSort,
+            sortMode: hSortMode,
+            seed: hSort === "random" && h.seed != null ? h.seed : undefined,
+            collocate: hCollocate,
+            aligned: hAligned,
+            query: h.query,
+            scope: h.scope,
+          });
         }}
       />
       <div className="content">
@@ -1112,43 +1743,97 @@ export default function Search() {
               onChange={(e) => setQuery(e.target.value)}
               autoComplete="off"
               spellCheck={false}
-              placeholder="翻译/v +文化"
+              placeholder={isAntconc ? (zh ? "能源 | 环保" : "waste | st*e") : "翻译/v +文化"}
               data-slash
             />
-            <button className="btn p lg" type="submit" disabled={!query.trim() || !scope || parseBad || search.isFetching}>
-              {search.isFetching ? <span className="spin" /> : <Icon name="search" />}
-              检索
-            </button>
+            <Tip title={indexBlockReason || undefined}>
+              <span className="tip-host">
+                <button
+                  className="btn p lg"
+                  type="submit"
+                  disabled={!query.trim() || !scope || parseBad || search.isFetching || !!indexBlockReason}
+                >
+                  {search.isFetching ? <span className="spin" /> : <Icon name="search" />}
+                  检索
+                </button>
+              </span>
+            </Tip>
           </form>
           <div className="row wrap q-tools">
             <span className="small muted" style={{ marginRight: 2 }}>
               插入
             </span>
-            <PosPicker info={facts} onInsert={insert} />
-            {CHIPS.slice(0, CHIPS_SHOWN).map(([label, snippet, tip]) => (
-              <Tip key={label} title={tip}>
-                <button className="chip" type="button" onClick={() => insert(snippet)}>
-                  {label}
-                </button>
-              </Tip>
-            ))}
-            <MoreSyntax onInsert={insert} />
-            {((layerKinds.length > 0 && !showLayers) || (parallel && !showAligned)) && <span className="q-sep" aria-hidden />}
-            {layerKinds.length > 0 && !showLayers && <FoldTag label="标注层" title={layerNames || undefined} onOpen={() => setLayersOpen(true)} />}
-            {parallel && !showAligned && <FoldTag label="译文条件" onOpen={() => setAlignedOpen(true)} />}
-            {/* 繁体 stays a tag; 简繁混合 is said on the 简繁通查 switch when there is one */}
-            {(script === "traditional" || (script === "mixed" && !zh)) && <span className="tag t-gray">{scriptLabel[script]}</span>}
-            {zh && (
-              <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
-                <span className="pos-toggle">
-                  <button className="switch" type="button" role="switch" aria-checked={variants} aria-label="简繁通查" onClick={() => toggleVariants(!variants)} />
-                  <span>简繁通查</span>
-                </span>
-              </Tip>
+            {isAntconc ? (
+              ANTCONC_CHIPS.map(([label, snippet, tip]) => (
+                <Tip key={label} title={tip}>
+                  <button className="chip" type="button" onClick={() => insert(snippet)}>
+                    {label}
+                  </button>
+                </Tip>
+              ))
+            ) : (
+              <>
+                <PosPicker info={facts} onInsert={insert} />
+                {CHIPS.slice(0, CHIPS_SHOWN).map(([label, snippet, tip]) => (
+                  <Tip key={label} title={tip}>
+                    <button className="chip" type="button" onClick={() => insert(snippet)}>
+                      {label}
+                    </button>
+                  </Tip>
+                ))}
+                <MoreSyntax onInsert={insert} />
+                {((layerKinds.length > 0 && !showLayers) || (parallel && !showAligned)) && <span className="q-sep" aria-hidden />}
+                {layerKinds.length > 0 && !showLayers && <FoldTag label="标注层" title={layerNames || undefined} onOpen={() => setLayersOpen(true)} />}
+                {parallel && !showAligned && <FoldTag label="译文条件" onOpen={() => setAlignedOpen(true)} />}
+                {/* 繁体 stays a tag; 简繁混合 is said on the 简繁通查 switch when there is one */}
+                {(script === "traditional" || (script === "mixed" && !zh)) && <span className="tag t-gray">{scriptLabel[script]}</span>}
+                {zh && (
+                  <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
+                    <span className="pos-toggle">
+                      <button className="switch" type="button" role="switch" aria-checked={variants} aria-label="简繁通查" onClick={() => toggleVariants(!variants)} />
+                      <span>简繁通查</span>
+                    </span>
+                  </Tip>
+                )}
+              </>
             )}
-            <div className="grow" />
             <div className="parse" aria-live="polite">
-              <ParseLine query={query.trim()} parse={parseShown} error={parse.error} />
+              <ParseLine
+                query={query.trim()}
+                parse={parseShown}
+                error={parse.error}
+                onSwitchToPlatform={isAntconc ? () => switchProfile("platform") : undefined}
+              />
+            </div>
+            <div className="grow" />
+            <div className="q-profile-tools">
+              <span className="profile-bar">
+                <Segmented
+                  size="small"
+                  value={profile}
+                  options={PROFILE_OPTIONS}
+                  onChange={(v) => switchProfile(v as StatProfile)}
+                />
+              </span>
+              {isAntconc && zh && (
+                <Tip title="按完整词匹配，查「能源」不命中「新能源」；关闭后按字符匹配">
+                  <span className="pos-toggle">
+                    <button
+                      className="switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={effectiveMatch === "word"}
+                      aria-label="整词匹配"
+                      onClick={() => {
+                        const nextMatch = effectiveMatch === "word" ? "substring" : "word";
+                        setMatch(nextMatch);
+                        if (req) run({ query: req.query, scope: req.scope, match: nextMatch, collocate });
+                      }}
+                    />
+                    <span>整词匹配</span>
+                  </span>
+                </Tip>
+              )}
             </div>
           </div>
           {showLayers && (
@@ -1198,25 +1883,52 @@ export default function Search() {
               <ScopeSelect projectId={projectId} value={null} onChange={(sc) => shell.setScope(sc)} size="small" />
             </div>
           )}
-          <IndexPendingNote corpus={info.corpus} />
-          {tempScope && (
-            <div className="row">
-              <span className="filter-chip">
-                临时筛选 · {"filter" in tempScope ? filterText(tempScope.filter, tempScope.position) : ""}
-                <button
-                  type="button"
-                  aria-label="清除筛选"
-                  onClick={() => {
-                    setTempScope(null);
-                    if (req && shell.scope) run({ query: req.query, scope: shell.scope });
-                  }}
-                >
-                  <Icon name="x" size={14} />
-                </button>
-              </span>
+          {!isAntconc && <IndexPendingNote corpus={info.corpus} />}
+          {(tempScope || (isAntconc && collocate)) && (
+            <div className="row wrap" style={{ gap: 8 }}>
+              {tempScope && (
+                <span className="filter-chip">
+                  临时筛选 · {"filter" in tempScope ? filterText(tempScope.filter, tempScope.position) : ""}
+                  <button
+                    type="button"
+                    aria-label="清除筛选"
+                    onClick={() => {
+                      setTempScope(null);
+                      if (req && shell.scope) run({ query: req.query, scope: shell.scope });
+                    }}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                </span>
+              )}
+              {isAntconc && collocate && (
+                <span className="filter-chip">
+                  搭配词「{collocate.word}」· 左 {collocate.window_left} — 右 {collocate.window_right}
+                  <button
+                    type="button"
+                    aria-label="清除搭配条件"
+                    onClick={() => {
+                      setCollocate(null);
+                      if (req) run({ query: req.query, scope: req.scope, collocate: null });
+                    }}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                </span>
+              )}
             </div>
           )}
         </section>
+
+        <AntconcIndexNotice
+          profile={profile}
+          corpora={[noticeCorpus]}
+          projectId={projectId}
+          project={project.data}
+          me={me}
+          isDemo={isDemo}
+          actionLabel="检索"
+        />
 
         {landing.error && bare && !req && (
           <ErrorAlert error={landing.error}>
@@ -1226,7 +1938,7 @@ export default function Search() {
           </ErrorAlert>
         )}
 
-        {(result || search.error || search.isFetching) && (
+        {(result || shownSearchError || exportExpiredError || search.isFetching) && (
           // a query with a syntax error greys out the previous results (QA Q23)
           <section className="results-row insp-host" style={parseBad ? { opacity: 0.45 } : undefined}>
             <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
@@ -1237,6 +1949,7 @@ export default function Search() {
                     searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
                     note={req?.aligned ? `译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : undefined}
                     parallel={parallel}
+                    antconc={reqAntconc}
                   />
                   {result && distBase && (
                     <DistributionPick
@@ -1251,7 +1964,8 @@ export default function Search() {
                       running={dist.running}
                       job={dist.job}
                       error={dist.error}
-                      off={hasPosition(distBase.scope) ? POSITION_OFF : undefined}
+                      off={distOff}
+                      tip={reqAntconc ? PLATFORM_PROFILE_TIP : undefined}
                     />
                   )}
                 </div>
@@ -1260,61 +1974,74 @@ export default function Search() {
                 <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} />
               )}
               <div className="card-head kwic-head">
-                <SegmentedCtx value={ctxMode} onChange={setCtxMode} />
-                <Select
-                  size="small"
-                  value={sort}
-                  onChange={setSort}
-                  style={{ width: 116 }}
-                  aria-label="排序"
-                  options={[
-                    { value: "position", label: "按出处" },
-                    { value: "left", label: "按左语境" },
-                    { value: "right", label: "按右语境" },
-                    { value: "random", label: "随机" },
-                  ]}
-                />
-                <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
+                <SegmentedCtx value={ctxMode} onChange={setCtxMode} antconc={isAntconc} />
+                {isAntconc ? (
+                  <AntconcSortMenu
+                    value={sort === "left3" || sort === "position" || sort === "random" ? sort : "right3"}
+                    sortMode={sortMode}
+                    onChange={setSort}
+                    onSortModeChange={setSortMode}
+                  />
+                ) : (
                   <Select
                     size="small"
-                    value={withinOp}
-                    onChange={setWithinOp}
-                    style={{ width: 72 }}
-                    aria-label="筛选方式"
+                    value={sort}
+                    onChange={setSort}
+                    style={{ width: 116 }}
+                    aria-label="排序"
                     options={[
-                      { value: "+", label: "含" },
-                      { value: "-", label: "不含" },
+                      { value: "position", label: "按出处" },
+                      { value: "left", label: "按左语境" },
+                      { value: "right", label: "按右语境" },
+                      { value: "random", label: "随机" },
                     ]}
                   />
-                  <Tip title="作为同句条件重新检索全部结果，回车生效">
-                    <Input
-                      size="small"
-                      placeholder="结果内筛选"
-                      value={within}
-                      onChange={(e) => {
-                        setWithin(e.target.value);
-                        if (!e.target.value && withinBase != null) applyWithin("");
-                      }}
-                      onPressEnter={() => applyWithin(within)}
-                      style={{ width: 128 }}
-                      allowClear
-                    />
-                  </Tip>
-                </Space.Compact>
-                <span className="pos-toggle">
-                  <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
-                    <button
-                      className="switch"
-                      type="button"
-                      role="switch"
-                      aria-checked={posShown}
-                      aria-label="词性着色"
-                      disabled={!posAvailable}
-                      onClick={() => setPosOn((o) => !o)}
-                    />
-                  </Tip>
-                  <span>词性</span>
-                </span>
+                )}
+                {!isAntconc && (
+                  <>
+                    <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
+                      <Select
+                        size="small"
+                        value={withinOp}
+                        onChange={setWithinOp}
+                        style={{ width: 72 }}
+                        aria-label="筛选方式"
+                        options={[
+                          { value: "+", label: "含" },
+                          { value: "-", label: "不含" },
+                        ]}
+                      />
+                      <Tip title="作为同句条件重新检索全部结果，回车生效">
+                        <Input
+                          size="small"
+                          placeholder="结果内筛选"
+                          value={within}
+                          onChange={(e) => {
+                            setWithin(e.target.value);
+                            if (!e.target.value && withinBase != null) applyWithin("");
+                          }}
+                          onPressEnter={() => applyWithin(within)}
+                          style={{ width: 128 }}
+                          allowClear
+                        />
+                      </Tip>
+                    </Space.Compact>
+                    <span className="pos-toggle">
+                      <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
+                        <button
+                          className="switch"
+                          type="button"
+                          role="switch"
+                          aria-checked={posShown}
+                          aria-label="词性着色"
+                          disabled={!posAvailable}
+                          onClick={() => setPosOn((o) => !o)}
+                        />
+                      </Tip>
+                      <span>词性</span>
+                    </span>
+                  </>
+                )}
                 <div className="grow" />
                 {sortNote(result, counts) && (
                   <span className="muted sort-note" role="status" title={sortNote(result, counts) ?? undefined}>
@@ -1328,8 +2055,8 @@ export default function Search() {
                     fields={distFields}
                     translations={parallel || !!req?.aligned}
                     sample={{
-                      disabled: !req || !counts?.complete || !counts.hits || hasPosition(req.scope),
-                      title: hasPosition(req?.scope) ? POSITION_OFF : counts?.complete ? "从全部命中中抽样并逐条编码" : "计数完成后可抽样",
+                      disabled: sampleDisabled,
+                      title: sampleTitle,
                     }}
                     onSample={() => setSampling(true)}
                   />
@@ -1338,7 +2065,9 @@ export default function Search() {
                   <ExportMenu
                     busy={exporter.busy}
                     off={!req}
-                    tidyOff={hasPosition(req?.scope) ? POSITION_OFF : null}
+                    hitsOff={exportOff}
+                    tidyOff={tidyOff ?? (req && !resultFresh ? PENDING_OFF : null)}
+                    tidyTip={reqAntconc ? PLATFORM_PROFILE_TIP : undefined}
                     onHits={exportAs}
                     onTidy={tidyExport}
                   />
@@ -1354,8 +2083,31 @@ export default function Search() {
                   ))}
                 </div>
               )}
-              <ErrorAlert error={parseBad || alignedError ? null : search.error} style={{ margin: 16 }} />
-              {pollError ? <ErrorAlert error={pollError} style={{ margin: 16 }} /> : null}
+              {shownSearchError ? (
+                <ErrorAlert error={shownSearchError} style={{ margin: 16 }}>
+                  {isExpired(shownSearchError) && (
+                    <button className="btn xs" type="button" onClick={() => run()}>
+                      重新检索
+                    </button>
+                  )}
+                </ErrorAlert>
+              ) : null}
+              {pollError ? (
+                <ErrorAlert error={pollError} style={{ margin: 16 }}>
+                  {isExpired(pollError) && (
+                    <button className="btn xs" type="button" onClick={() => run()}>
+                      重新检索
+                    </button>
+                  )}
+                </ErrorAlert>
+              ) : null}
+              {exportExpiredError ? (
+                <ErrorAlert error={exportExpiredError} style={{ margin: 16 }}>
+                  <button className="btn xs" type="button" onClick={() => run()}>
+                    重新检索
+                  </button>
+                </ErrorAlert>
+              ) : null}
               {counts?.failed && (
                 <div className="alert warn" role="alert" style={{ margin: 16 }}>
                   <Icon name="info" size={14} />
@@ -1371,7 +2123,25 @@ export default function Search() {
               ) : result && result.items.length === 0 ? (
                 <>
                   <Empty icon="searchx" text="没有命中" />
-                  {altScript.data && (
+                  {substringHits > 0 && (
+                    <div className="alert info" role="status" style={{ margin: "0 16px 16px" }}>
+                      <Icon name="info" size={14} />
+                      <span className="grow">
+                        按整词匹配没有命中「{req!.query}」；按字符匹配有 <span className="num">{fmt(substringHits)}</span> 处。
+                      </span>
+                      <button
+                        className="btn xs"
+                        type="button"
+                        onClick={() => {
+                          setMatch("substring");
+                          run({ query: req!.query, scope: req!.scope, match: "substring", collocate });
+                        }}
+                      >
+                        改为按字符匹配
+                      </button>
+                    </div>
+                  )}
+                  {!reqAntconc && altScript.data && (
                     <div className="alert info" style={{ margin: "0 16px 16px" }}>
                       <Icon name="info" size={14} />
                       <span className="grow">
@@ -1396,21 +2166,33 @@ export default function Search() {
                   <div className="kwic-scroll" style={{ opacity: search.isFetching ? 0.55 : 1, transition: "opacity 200ms" }}>
                     <KwicTable
                       rows={rows}
-                      wrap={ctxMode !== "char"}
-                      terms={terms}
+                      wrap={ctxMode === "sentence" || ctxMode === "paragraph"}
+                      rawContext={reqAntconc}
+                      terms={reqAntconc ? [] : terms}
                       posColor={posShown}
                       selected={selected}
                       onSelect={setSelected}
                       expanded={expanded}
                       onExpand={setExpanded}
-                      marks={markLayer ? rowMarks : undefined}
+                      marks={!reqAntconc && markLayer ? rowMarks : undefined}
                       extraActions={(r) => {
                         const hit = rows.find((x) => x.id === r.id)?.hit;
-                        return hit ? (
+                        if (!hit) return null;
+                        return (
                           <span className="act-term">
-                            <TermExampleButton projectId={projectId} hit={hit} source={r.evidence?.source ?? hit.document_title} />
+                            {r.actionsOff ? (
+                              <Tip title={r.actionsOff}>
+                                <span className="tip-host">
+                                  <button className="pin-btn" type="button" aria-label="加入术语例句" disabled>
+                                    <Icon name="term" size={14} />
+                                  </button>
+                                </span>
+                              </Tip>
+                            ) : (
+                              <TermExampleButton projectId={projectId} hit={hit} source={r.evidence?.source ?? hit.document_title} />
+                            )}
                           </span>
-                        ) : null;
+                        );
                       }}
                       renderExpanded={
                         treeLayer || nativeTree
@@ -1437,7 +2219,7 @@ export default function Search() {
             <ContextInspector
               hit={selectedHit}
               terms={terms}
-              evidence={selectedHit && req ? hitEvidence(selectedHit, req.query, req.scope, corpusName) : null}
+              evidence={selectedRow?.evidence && !selectedRow.actionsOff ? selectedRow.evidence : null}
               alignLayer={alignLayer}
               projectId={projectId}
               parallel={parallel}
@@ -1452,8 +2234,18 @@ export default function Search() {
       <SampleDialog open={sampling} onClose={() => setSampling(false)} projectId={projectId} req={toolReq} query={req?.query} hits={counts?.complete ? counts.hits : null} />
 
       <Modal title="保存查询" open={saving} footer={null} onCancel={() => setSaving(false)} destroyOnHidden>
-        <div className="col" style={{ marginBottom: 12 }}>
-          <QueryChip q={query.trim()} />
+        <div className="col" style={{ marginBottom: 12, gap: 6 }}>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <QueryChip q={query.trim()} />
+            <span className={`tag ${isAntconc ? "t-info" : "t-gray"}`}>
+              {isAntconc ? `AntConc 口径${effectiveMatch === "substring" ? " · 按字符" : ""}` : "平台口径"}
+            </span>
+            {isAntconc && collocate && (
+              <span className="tag t-line">
+                搭配词「{collocate.word}」（左 {collocate.window_left} — 右 {collocate.window_right}）
+              </span>
+            )}
+          </div>
           <span className="small muted">{info.name}</span>
         </div>
         <Form layout="vertical" onFinish={(v: { name: string }) => saveQuery.mutate(v.name.trim())} requiredMark={false}>
@@ -1495,19 +2287,90 @@ function SearchMode({ value, onChange, semanticOff }: { value: "query" | "semant
   );
 }
 
-function SegmentedCtx({ value, onChange }: { value: "char" | "sentence" | "paragraph"; onChange: (v: "char" | "sentence" | "paragraph") => void }) {
-  const opts: ["char" | "sentence" | "paragraph", string][] = [
-    ["char", "40 字"],
-    ["sentence", "整句"],
-    ["paragraph", "整段"],
-  ];
+function SegmentedCtx({ value, onChange, antconc }: { value: CtxMode; onChange: (v: CtxMode) => void; antconc?: boolean }) {
+  const opts: [CtxMode, string, string?][] = antconc
+    ? [
+        ["word", "10 词", "左 10 词、右为 10 减命中词数"],
+        ["char", "40 字"],
+        ["sentence", "整句"],
+        ["paragraph", "整段"],
+      ]
+    : [
+        ["char", "40 字"],
+        ["sentence", "整句"],
+        ["paragraph", "整段"],
+      ];
   return (
     <div className="seg-mini" role="tablist" aria-label="语境长度">
-      {opts.map(([v, l]) => (
-        <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)}>
+      {opts.map(([v, l, tip]) => (
+        <button key={v} type="button" role="tab" aria-selected={value === v} title={tip} onClick={() => onChange(v)}>
           {l}
         </button>
       ))}
     </div>
+  );
+}
+
+function AntconcSortMenu({
+  value,
+  sortMode,
+  onChange,
+  onSortModeChange,
+}: {
+  value: "right3" | "left3" | "position" | "random";
+  sortMode: "freq" | "alpha";
+  onChange: (v: "right3" | "left3" | "position" | "random") => void;
+  onSortModeChange: (m: "freq" | "alpha") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const currentLabel = ANTCONC_SORTS.find(([k]) => k === value)?.[1] ?? "右 1 › 右 2 › 右 3";
+  const suffix = (value === "right3" || value === "left3") && sortMode === "alpha" ? "（按字母）" : "";
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomLeft"
+      content={
+        <div className="sort-pop" role="menu" aria-label="排序选项">
+          {ANTCONC_SORTS.map(([k, label]) => (
+            <button
+              key={k}
+              className={`sort-pop-item ${value === k ? "on" : ""}`}
+              type="button"
+              role="menuitemradio"
+              aria-checked={value === k}
+              onClick={() => {
+                onChange(k);
+                setOpen(false);
+              }}
+            >
+              <span>{label}</span>
+              {value === k && <Icon name="check" size={14} />}
+            </button>
+          ))}
+          <div className="sort-pop-foot">
+            <Segmented
+              size="small"
+              block
+              value={sortMode}
+              options={[
+                { value: "freq", label: "按模式频次" },
+                { value: "alpha", label: "按字母" },
+              ]}
+              onChange={(v) => onSortModeChange(v as "freq" | "alpha")}
+            />
+          </div>
+        </div>
+      }
+    >
+      <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open}>
+        <span>
+          排序：{currentLabel}
+          {suffix}
+        </span>
+        <Icon name="down" size={12} />
+      </button>
+    </Popover>
   );
 }

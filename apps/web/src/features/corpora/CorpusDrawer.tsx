@@ -13,7 +13,8 @@ import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
 import { draftFrom, emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
 import { StatusCell } from "./StatusCell";
 import { TableMappingFields, useTableMapping } from "./TableMapping";
-import { AUTO_LANGUAGE, FilePicker, FORMATS_HINT, uploadFiles, uploadLanguageOptions, useImportNotice } from "./UploadDialog";
+import { AUTO_LANGUAGE, FilePicker, FORMATS_HINT, uploadFiles, uploadLanguageOptions } from "./UploadDialog";
+import { segmentationLabel, useZhSegmentation, ZhSegmentationFields } from "./zhSegment";
 
 const PAGE_SIZE = 50;
 const SENTENCE_PAGE = 50;
@@ -79,6 +80,12 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
               </div>
             </div>
           </div>
+          {c.segmentation && (
+            <dl className="kv corp-meta" aria-label="分词">
+              <dt>分词</dt>
+              <dd>{segmentationLabel(c.segmentation)}</dd>
+            </dl>
+          )}
           <div className="row">
             <StatusCell c={c} />
             <div className="grow" />
@@ -313,25 +320,32 @@ function EditDocument({ doc, onDone }: { doc: Doc; onDone: () => void }) {
 
 function UploadTab({ corpusId }: { corpusId: string }) {
   const projectId = useProjectId();
+  const corpus = useCorpus(corpusId);
   const qc = useQueryClient();
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
+  const [form] = Form.useForm<{ language?: string; metadata?: MetaDraft }>();
+  const languageChoice = Form.useWatch("language", form) ?? AUTO_LANGUAGE;
   const [files, setFiles] = useState<UploadFile[]>([]);
-  const table = useTableMapping(files.map((f) => f.originFileObj as File));
-  const watchImport = useImportNotice();
+  const rawFiles = files.map((f) => f.originFileObj as File).filter(Boolean);
+  const table = useTableMapping(rawFiles);
+  const zhSeg = useZhSegmentation(rawFiles, languageChoice, table, corpus.data?.language);
   const upload = useMutation({
     mutationFn: (v: { language?: string; metadata?: MetaDraft }) =>
       uploadFiles(
         corpusId,
-        files.map((f) => f.originFileObj as File),
-        v.language,
+        rawFiles,
+        zhSeg.submitLanguage,
         metadataFromDraft(v.metadata),
         table.mapping,
+        {
+          segmentation: zhSeg.submitSegmentation,
+          zhScript: zhSeg.submitZhScript,
+        },
       ),
     onSuccess: (job: Job) => {
       setFiles([]);
-      jobCreated(projectId);
-      watchImport(job);
+      jobCreated(projectId, job.id);
       qc.invalidateQueries({ queryKey: ["corpus", corpusId] });
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
       message.success(
@@ -342,7 +356,7 @@ function UploadTab({ corpusId }: { corpusId: string }) {
     },
   });
   return (
-    <Form layout="vertical" onFinish={upload.mutate} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
+    <Form form={form} layout="vertical" onFinish={upload.mutate} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
       <Form.Item>
         <FilePicker files={files} setFiles={setFiles} hint={FORMATS_HINT} />
       </Form.Item>
@@ -350,6 +364,7 @@ function UploadTab({ corpusId }: { corpusId: string }) {
       <Form.Item name="language" label="语言">
         <Select options={uploadLanguageOptions} aria-label="语言" />
       </Form.Item>
+      <ZhSegmentationFields state={zhSeg} />
       <Form.Item name="metadata" label="元数据（应用到本批全部文档）" rules={[metaDraftRule]}>
         <MetadataInput />
       </Form.Item>

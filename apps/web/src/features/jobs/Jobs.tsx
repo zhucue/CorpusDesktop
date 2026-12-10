@@ -13,6 +13,7 @@ import { canEdit, isActiveJob, useJob, useMe, useProject, useProjectId } from ".
 import { JobDownloadLink } from "../../lib/download";
 import { DemoGuard } from "../demo/demo";
 import { fmt, fmtDuration, fmtTime } from "../../lib/format";
+import { importSummary, importWarnings } from "../../lib/importResult";
 import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
 import "./jobs.css";
 
@@ -72,7 +73,10 @@ function Actions({ job, manage, onAct, pending }: { job: Job; manage: boolean; o
 function resultText(j: Job): React.ReactNode {
   if (!j.result) return null;
   if (j.kind === "export" || typeof j.result.filename === "string") return j.result.rows != null ? `${j.result.filename ?? ""} · ${fmt(j.result.rows)} 行` : (j.result.filename ?? "");
-  if (j.kind === "import" && j.result.documents != null) return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.sentences ?? 0))} 句 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
+  if (j.kind === "import" && j.result.documents != null) {
+    const warned = Array.isArray(j.result.warnings) ? j.result.warnings.length : 0;
+    return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.sentences ?? 0))} 句 · ${fmt(Number(j.result.tokens ?? 0))} 词${warned ? ` · ${fmt(warned)} 条警告` : ""}`;
+  }
   if (j.kind === "index" && j.result.documents != null) return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
   if (j.kind === "kb_extract") return `新增 ${fmt(Number(j.result.created ?? 0))} 条草稿，跳过 ${fmt(Number(j.result.skipped ?? 0))} 条`;
   if (j.kind === "stats" && j.result.stat_id) return <Link to={`/p/${j.project_id}/stats?stat=${j.result.stat_id}`} onClick={(e) => e.stopPropagation()}>查看结果</Link>;
@@ -186,6 +190,22 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
                   <dd>
                     <Link to={`/p/${projectId}/stats?stat=${j.result.stat_id}`}>打开统计结果</Link>
                   </dd>
+                </>
+              )}
+              {j.kind === "import" && j.state === "succeeded" && j.result && (
+                <>
+                  <dt>结果</dt>
+                  <dd>{importSummary(j)}</dd>
+                  {importWarnings(j).length > 0 && (
+                    <>
+                      <dt>警告</dt>
+                      <dd>
+                        {importWarnings(j).map((w) => (
+                          <div key={w}>{w}</div>
+                        ))}
+                      </dd>
+                    </>
+                  )}
                 </>
               )}
             </dl>

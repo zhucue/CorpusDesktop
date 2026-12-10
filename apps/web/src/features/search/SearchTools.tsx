@@ -2,7 +2,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Form, Input, InputNumber, Modal, Select, type MenuProps } from "antd";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, errorText, type AlignedCondition, type BreakdownBy, type Job, type LabelSet, type ParseResult, type SearchRequest, type SearchScope } from "../../api";
+import {
+  api,
+  errorText,
+  type AlignedCondition,
+  type BreakdownBy,
+  type CollocateCondition,
+  type Job,
+  type LabelSet,
+  type ParseResult,
+  type SearchRequest,
+  type SearchScope,
+} from "../../api";
 import { ErrorAlert, exportTip } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
 
@@ -21,6 +32,22 @@ export function parseAlignedParam(s: string | null): AlignedCondition | null {
   try {
     const v = JSON.parse(s) as Partial<AlignedCondition>;
     return (v.op === "+" || v.op === "-") && typeof v.query === "string" && v.query.trim() ? { op: v.op, query: v.query } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ?collocate=<JSON {word, window_left, window_right}> from AntConc collocation rows and saved queries. */
+export function parseCollocateParam(s: string | null): CollocateCondition | null {
+  if (!s) return null;
+  try {
+    const v = JSON.parse(s) as Partial<CollocateCondition>;
+    const wl = typeof v.window_left === "number" && Number.isInteger(v.window_left) ? v.window_left : -1;
+    const wr = typeof v.window_right === "number" && Number.isInteger(v.window_right) ? v.window_right : -1;
+    if (typeof v.word !== "string" || !v.word.trim() || wl < 0 || wl > 10 || wr < 0 || wr > 10 || (wl === 0 && wr === 0)) {
+      return null;
+    }
+    return { word: v.word.trim(), window_left: wl, window_right: wr };
   } catch {
     return null;
   }
@@ -154,8 +181,18 @@ const BREAKDOWN: [BreakdownBy, string][] = [
   ["right1", "按右一词"],
 ];
 
-/** Statistics from the result bar count the hits without a translation condition: disabled while one is set. */
+const ANTCONC_BREAKDOWN: [BreakdownBy, string][] = [
+  ["word", "按词形"],
+  ["left1", "按左一词"],
+  ["right1", "按右一词"],
+];
+
+/** Statistics from the result bar count the hits without a translation or collocate condition: disabled while one is set. */
 const ALIGNED_OFF = "含译文条件时不可用";
+export const COLLOCATE_OFF = "含搭配条件时不可用";
+export const PLATFORM_PROFILE_TIP = "按平台口径计算";
+/** The breakdown counts whole-word hits; a search matching characters inside words has other hits. */
+export const SUBSTRING_BREAKDOWN_OFF = "按字符匹配时不能分解：分解按整词计算";
 /** Tools that count other things than the hits of one document-position part refuse it (contracts/p2.md B06). */
 export const POSITION_OFF = "文档位置区间仅用于查看例句";
 /** The search runs on one document-position part (回到例句 of a 文档位置 distribution row). */
@@ -186,17 +223,22 @@ export function AnalyzeMenu({
   onSample: () => void;
 }) {
   const launch = useStatLaunch(projectId);
-  const offTip = hasPosition(req?.scope) ? POSITION_OFF : req?.aligned ? ALIGNED_OFF : null;
+  const isAntconc = req?.profile === "antconc";
+  const offTip = hasPosition(req?.scope) ? POSITION_OFF : req?.aligned ? ALIGNED_OFF : req?.collocate ? COLLOCATE_OFF : null;
   const statOff = !req || launch.busy || !!offTip;
+  const breakdownTip = offTip ?? (isAntconc && req?.match === "substring" ? SUBSTRING_BREAKDOWN_OFF : null);
   const meta = fields.filter((f) => f !== "position");
+  const breakdownOpts = isAntconc ? ANTCONC_BREAKDOWN : BREAKDOWN;
   const items: MenuItem[] = [
-    entry("breakdown", "分解", "table", statOff, offTip ?? "命中频次分解，结果在统计页", {
+    entry("breakdown", "分解", "table", statOff || !!breakdownTip, breakdownTip ?? "命中频次分解，结果在统计页", {
       children: [
-        ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
+        ...breakdownOpts.map(([k, label]) => ({ key: `by:${k}`, label })),
         ...(meta.length ? [{ type: "divider" as const }, ...meta.map((f) => ({ key: `by:meta:${f}`, label: `按${fieldLabel(f)}` }))] : []),
       ],
     }),
-    ...(translations ? [entry("translations", "统计译法", "align", statOff, offTip ?? "对齐句中的译文词，结果在统计页")] : []),
+    ...(translations
+      ? [entry("translations", "统计译法", "align", statOff, offTip ?? (isAntconc ? PLATFORM_PROFILE_TIP : "对齐句中的译文词，结果在统计页"))]
+      : []),
     entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
   const pick = (key: string) => {
@@ -204,7 +246,21 @@ export function AnalyzeMenu({
     if (!req) return;
     const base = { project_id: projectId, scope: req.scope, query: req.query, ...(req.layers ? { layers: req.layers } : {}) };
     if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2, exclude_punct: true });
-    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), top: 200, min_freq: 1 });
+    else if (key.startsWith("by:")) {
+      if (isAntconc) {
+        launch.run("breakdown", {
+          profile: "antconc",
+          project_id: projectId,
+          scope: req.scope,
+          query: req.query,
+          by: key.slice(3),
+          min_freq: 1,
+          min_range: 1,
+        });
+      } else {
+        launch.run("breakdown", { profile: "platform", ...base, by: key.slice(3), top: 200, min_freq: 1 });
+      }
+    }
   };
   return (
     <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items, onClick: ({ key }) => pick(key) }}>
@@ -221,24 +277,30 @@ export function AnalyzeMenu({
 export function ExportMenu({
   busy,
   off,
+  hitsOff,
   tidyOff,
+  tidyTip,
   onHits,
   onTidy,
 }: {
   busy: boolean;
   /** no search yet */
   off: boolean;
+  /** why the hits export is off (the search on screen is still loading or has expired), else null */
+  hitsOff?: string | null;
   /** why the tidy export is off, else null */
   tidyOff: string | null;
+  /** hover hint when tidy export is enabled (e.g. "按平台口径计算" under AntConc profile) */
+  tidyTip?: string;
   onHits: (format: "csv" | "xlsx") => void;
   onTidy: (format: "csv" | "xlsx") => void;
 }) {
   const items: MenuItem[] = [
-    entry("hits:csv", "命中 CSV", "download", false, exportTip("导出 CSV")),
-    entry("hits:xlsx", "命中 XLSX", "download", false, exportTip("导出 XLSX")),
+    entry("hits:csv", "命中 CSV", "download", !!hitsOff, hitsOff ?? exportTip("导出 CSV")),
+    entry("hits:xlsx", "命中 XLSX", "download", !!hitsOff, hitsOff ?? exportTip("导出 XLSX")),
     { type: "divider" },
-    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? undefined),
-    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? undefined),
+    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? tidyTip),
+    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? tidyTip),
   ];
   return (
     <Dropdown

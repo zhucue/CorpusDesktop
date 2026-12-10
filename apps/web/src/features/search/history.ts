@@ -1,4 +1,4 @@
-import type { SearchScope, User } from "../../api";
+import type { AlignedCondition, CollocateCondition, SearchRequest, SearchScope, StatProfile, User } from "../../api";
 
 export interface HistoryEntry {
   query: string;
@@ -6,6 +6,13 @@ export interface HistoryEntry {
   scopeName: string;
   hits: number | null;
   at: string;
+  profile?: StatProfile;
+  match?: "word" | "substring";
+  sort?: SearchRequest["sort"];
+  sort_mode?: "freq" | "alpha" | null;
+  seed?: number | null;
+  collocate?: CollocateCondition | null;
+  aligned?: AlignedCondition | null;
 }
 
 /** Whose history: members keep theirs per project in this browser; the shared demo account only per tab. */
@@ -60,9 +67,23 @@ export function loadHistory(owner: HistoryOwner | undefined, projectId: string):
   return legacy;
 }
 
-/** Most recent first; the same query + scope is kept once. */
+export function sameHistoryEntry(
+  a: Pick<HistoryEntry, "query" | "scope" | "profile" | "match" | "collocate" | "aligned">,
+  b: Pick<HistoryEntry, "query" | "scope" | "profile" | "match" | "collocate" | "aligned">,
+): boolean {
+  return (
+    a.query === b.query &&
+    JSON.stringify(a.scope) === JSON.stringify(b.scope) &&
+    (a.profile ?? "platform") === (b.profile ?? "platform") &&
+    (a.match ?? "word") === (b.match ?? "word") &&
+    JSON.stringify(a.collocate ?? null) === JSON.stringify(b.collocate ?? null) &&
+    JSON.stringify(a.aligned ?? null) === JSON.stringify(b.aligned ?? null)
+  );
+}
+
+/** Most recent first; deduplicated by query + scope + profile + match + conditions (collocate / aligned). */
 export function pushHistory(owner: HistoryOwner | undefined, projectId: string, entry: HistoryEntry): HistoryEntry[] {
-  const same = (h: HistoryEntry) => h.query === entry.query && JSON.stringify(h.scope) === JSON.stringify(entry.scope);
+  const same = (h: HistoryEntry) => sameHistoryEntry(h, entry);
   const prev = loadHistory(owner, projectId);
   const old = prev.find(same);
   const next = [{ ...entry, hits: entry.hits ?? old?.hits ?? null }, ...prev.filter((h) => !same(h))].slice(0, MAX);

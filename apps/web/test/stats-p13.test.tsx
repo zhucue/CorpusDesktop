@@ -271,11 +271,13 @@ describe("P13 slice 1 — profile switch & project default", () => {
     expect(screen.queryByText("显示", { selector: "label" })).toBeNull();
     expect(screen.queryByText("排除标点和数字")).toBeNull();
 
-    // n-gram, 搭配, 命中分解 do NOT show the profile switch in slice 1
+    // n-gram, 搭配, 命中分解 now show the profile switch too; 分布 remains platform-only
     for (const tabName of ["n-gram", "搭配", "命中分解"]) {
       clickTab(tabName);
-      await waitFor(() => expect(document.querySelector(".profile-bar")).toBeNull(), WAIT);
+      await waitFor(() => expect(document.querySelector(".profile-bar")).not.toBeNull(), WAIT);
     }
+    clickTab("分布");
+    await waitFor(() => expect(document.querySelector(".profile-bar")).toBeNull(), WAIT);
 
     // Switch to 关键词: default AntConc has min_freq=1; pick BE06, then switch to 平台口径 -> BE06 clears, min_freq becomes 3
     clickTab("关键词");

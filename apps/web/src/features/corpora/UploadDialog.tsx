@@ -2,13 +2,26 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Input, Modal, Progress, Select, Upload, type UploadFile } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, ApiError, errorFromResponse, errorText, unavailableText, type Corpus, type CorpusMeta, type Job, type Metadata } from "../../api";
+import {
+  api,
+  ApiError,
+  errorFromResponse,
+  errorText,
+  unavailableText,
+  type Corpus,
+  type CorpusMeta,
+  type Job,
+  type Metadata,
+  type ZhScriptChoice,
+  type ZhSegmentationMode,
+} from "../../api";
 import { CorpusStatusTag, ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
-import { isActiveJob, useJob, useJobCreated } from "../../lib/data";
+import { useJobCreated } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
 import { TableMappingFields, useTableMapping, type ImportMapping } from "./TableMapping";
+import { useZhSegmentation, ZhSegmentationFields } from "./zhSegment";
 
 /** Languages with automatic annotation (engine.nlp.SUPPORTED). */
 export const languageOptions = [
@@ -23,7 +36,18 @@ export const languageOptions = [
 
 /** Upload language: "auto" detects each document's language from its text (CSV rows one by one). */
 export const AUTO_LANGUAGE = "auto";
-export const uploadLanguageOptions = [{ value: AUTO_LANGUAGE, label: "自动（按内容识别）" }, ...languageOptions];
+export const uploadLanguageOptions = [
+  { value: AUTO_LANGUAGE, label: "自动" },
+  { value: "zh", label: "中文（自动）" },
+  { value: "zh-Hans", label: "中文（简体）" },
+  { value: "zh-Hant", label: "中文（繁体）" },
+  { value: "en", label: "英语" },
+  { value: "ja", label: "日语" },
+  { value: "fr", label: "法语" },
+  { value: "de", label: "德语" },
+  { value: "es", label: "西班牙语" },
+  { value: "ru", label: "俄语" },
+];
 
 export const ACCEPT = ".txt,.docx,.pdf,.csv,.tsv,.xlsx,.jsonl,.conllu,.tmx";
 export const FORMATS_HINT = "TXT · DOCX · PDF · CSV/TSV · XLSX · JSONL · CoNLL-U · TMX";
@@ -75,6 +99,8 @@ export type SourceValues = Partial<Record<"license" | "attribution" | "source_ur
 export interface UploadOptions {
   /** Corpus source and license: a filled field is set, an empty one removed. */
   source?: SourceValues;
+  segmentation?: ZhSegmentationMode;
+  zhScript?: ZhScriptChoice;
   onProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -122,6 +148,8 @@ export async function uploadFiles(
   if (metadata && Object.keys(metadata).length) body.append("metadata", JSON.stringify(metadata));
   if (mapping) body.append("mapping", JSON.stringify(mapping));
   if (options.source) body.append("source", JSON.stringify(options.source));
+  if (options.segmentation && options.segmentation !== "auto") body.append("segmentation", options.segmentation);
+  if (options.zhScript && options.zhScript !== "auto") body.append("zh_script", options.zhScript);
   return postForm<Job>(`/corpora/${corpusId}/documents`, body, options);
 }
 
@@ -143,29 +171,8 @@ function mb(n: number): string {
   return (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
 }
 
-/** "导入完成：3 篇，跳过重复 2 篇（a.csv #4、b.txt）" from an import job result. */
-export function importSummary(job: Job): string {
-  const r = job.result ?? {};
-  const skipped = Number(r.skipped_duplicates ?? 0);
-  const names = Array.isArray(r.duplicates) ? (r.duplicates as string[]) : [];
-  let text = `导入完成：${fmt(Number(r.documents ?? 0))} 篇`;
-  if (skipped) text += `，跳过重复 ${fmt(skipped)} 篇${names.length ? `（${names.slice(0, 3).join("、")}${skipped > 3 ? " 等" : ""}）` : ""}`;
-  return text;
-}
-
-/** Watch an import job after upload; when it succeeds, tell how many documents came in and how many were duplicates. */
-export function useImportNotice(): (job: Job) => void {
-  const { message } = App.useApp();
-  const [id, setId] = useState<string | null>(null);
-  const job = useJob(id, 2000);
-  useEffect(() => {
-    const j = job.data;
-    if (!j || isActiveJob(j)) return;
-    setId(null);
-    if (j.state === "succeeded") message.success(importSummary(j), 6);
-  }, [job.data, message]);
-  return (j: Job) => setId(j.id);
-}
+// an import's outcome (documents, duplicates, warnings) is told per job by the task tray and kept on the jobs page
+export { importSummary } from "../../lib/importResult";
 
 /** File picker shared by the upload dialog and the corpus drawer: duplicates are dropped with a notice. */
 export function FilePicker({ files, setFiles, hint }: { files: UploadFile[]; setFiles: (f: UploadFile[]) => void; hint: string }) {
@@ -215,10 +222,12 @@ export default function UploadDialog({
   const [form] = Form.useForm<Values>();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const target = Form.useWatch("corpus", form);
+  const languageChoice = Form.useWatch("language", form) ?? AUTO_LANGUAGE;
   const own = corpora.filter((c) => c.project_id === projectId || (isAdmin && c.project_id === null));
   const current = own.find((c) => c.id === target);
-  const table = useTableMapping(files.map((f) => f.originFileObj as File));
-  const watchImport = useImportNotice();
+  const rawFiles = files.map((f) => f.originFileObj as File).filter(Boolean);
+  const table = useTableMapping(rawFiles);
+  const zhSeg = useZhSegmentation(rawFiles, languageChoice, table, current?.language);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
@@ -248,17 +257,26 @@ export default function UploadDialog({
         const filled = Object.fromEntries(Object.entries(sourceBody(v.source, undefined) ?? {}).filter(([, x]) => x));
         const c = await api.post<Corpus>(`/projects/${projectId}/corpora`, {
           name: v.name!.trim(),
-          language: v.language,
+          language: zhSeg.submitLanguage,
           ...(Object.keys(filled).length ? { meta: filled } : {}),
         });
         id = created = c.id;
       }
       try {
-        return await uploadFiles(id, files.map((f) => f.originFileObj as File), v.language, metadataFromDraft(v.metadata), table.mapping, {
-          source: created ? undefined : sourceBody(v.source, currentMeta),
-          signal: ctrl.signal,
-          onProgress: (loaded, total) => setProgress({ loaded, total }),
-        });
+        return await uploadFiles(
+          id,
+          rawFiles,
+          zhSeg.submitLanguage,
+          metadataFromDraft(v.metadata),
+          table.mapping,
+          {
+            source: created ? undefined : sourceBody(v.source, currentMeta),
+            segmentation: zhSeg.submitSegmentation,
+            zhScript: zhSeg.submitZhScript,
+            signal: ctrl.signal,
+            onProgress: (loaded, total) => setProgress({ loaded, total }),
+          },
+        );
       } catch (e) {
         // a corpus made for this upload is kept only when the upload got through
         if (created) await api.del(`/corpora/${created}`).catch(() => undefined);
@@ -274,8 +292,7 @@ export default function UploadDialog({
     },
     onSuccess: (job: Job) => {
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
-      jobCreated(projectId);
-      watchImport(job);
+      jobCreated(projectId, job.id);
       message.success(
         <span>
           已创建导入任务，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
@@ -339,6 +356,7 @@ export default function UploadDialog({
         <Form.Item name="language" label="语言">
           <Select options={uploadLanguageOptions} aria-label="语言" />
         </Form.Item>
+        <ZhSegmentationFields state={zhSeg} />
         <Form.Item name="metadata" label="元数据（应用到本批全部文档）" rules={[metaDraftRule]}>
           <MetadataInput />
         </Form.Item>

@@ -213,13 +213,36 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
 }
 
 /** Pin to evidence basket. Renders nothing outside an EvidenceProvider or for read-only viewers. label: show 钉住 / 已钉 next to the icon. */
-export function PinButton({ input, className, label }: { input: EvidenceInput; className?: string; label?: boolean }) {
+export function PinButton({
+  input,
+  className,
+  label,
+  off,
+}: {
+  input: EvidenceInput;
+  className?: string;
+  label?: boolean;
+  /** why the hit cannot be pinned now (shown on hover over the greyed button), else null */
+  off?: string | null;
+}) {
   const ev = useEvidence();
   const ref = useRef<HTMLButtonElement>(null);
   const k = pinKey(input);
   const watch = ev?.watch;
-  useEffect(() => (watch && k && ev?.canPin ? watch(k) : undefined), [watch, k, ev?.canPin]);
+  useEffect(() => (watch && k && ev?.canPin && !off ? watch(k) : undefined), [watch, k, ev?.canPin, off]);
   if (!ev || !ev.canPin) return null;
+  if (off) {
+    return (
+      <Tip title={off}>
+        <span className="tip-host">
+          <button type="button" className={`pin-btn ${className ?? ""}`} aria-label="钉住到证据篮" disabled>
+            <Icon name="pin" />
+            {label && <span className="act-l">钉住</span>}
+          </button>
+        </span>
+      </Tip>
+    );
+  }
   const on = !!ev.find(input);
   return (
     <DemoGuard action="evidence">

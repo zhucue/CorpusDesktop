@@ -6,6 +6,7 @@ import type { Job } from "../../api";
 import { isActiveJob, notifiedJobs, quietJobs, submittedJobs, useBuiltinJobs, useMe, useProjectJobs } from "../../lib/data";
 import { JobDownloadLink, jobDownloadUrl } from "../../lib/download";
 import { fmt, fmtDuration } from "../../lib/format";
+import { importOnlyDuplicates, importSummary, importWarnings } from "../../lib/importResult";
 import { queueLabel } from "../../lib/jobWait";
 import { Empty, Progress, Sparkline } from "../common";
 import { Icon } from "../Icon";
@@ -116,6 +117,25 @@ export function TaskTray({ projectId, open, onToggle, rail = false }: { projectI
       if (quietJobs.has(j.id)) continue;
       const title = jobKindLabels[j.kind] ?? j.kind;
       if (j.state === "succeeded" && !hasDownload(j) && onJobsPage.current) continue;
+      // an import tells what came in, skipped duplicates and the server's warnings, one notice per job
+      if (j.state === "succeeded" && j.kind === "import") {
+        const warnings = importWarnings(j);
+        notification[warnings.length ? "warning" : importOnlyDuplicates(j) ? "info" : "success"]({
+          key: j.id,
+          message: importSummary(j),
+          description: (
+            <>
+              {warnings.map((w) => (
+                <div key={w}>{w}</div>
+              ))}
+              <Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+            </>
+          ),
+          placement: "bottomRight",
+          duration: warnings.length ? 10 : 6,
+        });
+        continue;
+      }
       if (j.state === "succeeded")
         notification.success({
           message: `${title}完成`,

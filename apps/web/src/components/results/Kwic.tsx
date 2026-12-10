@@ -19,6 +19,8 @@ export interface KwicRow {
   noAligned?: boolean;
   tokens?: HitToken[];
   evidence?: EvidenceInput;
+  /** why 钉住 (and the row's own actions such as 术语) are off for this row, else null */
+  actionsOff?: string | null;
 }
 
 /** Wrap occurrences of literal condition terms (from "+term") in .hit-2. */
@@ -191,6 +193,7 @@ export function KwicTable({
   marks,
   onRowVisible,
   wrap = false,
+  rawContext = false,
 }: {
   rows: KwicRow[];
   terms?: string[];
@@ -212,6 +215,8 @@ export function KwicTable({
   onRowVisible?: (id: string) => void;
   /** Whole sentences / paragraphs: contexts and translations wrap instead of being clipped. */
   wrap?: boolean;
+  /** AntConc profile: render API-returned left / match / right verbatim without frontend re-splitting. */
+  rawContext?: boolean;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const visibleRef = useRef(onRowVisible);
@@ -240,7 +245,7 @@ export function KwicTable({
   const actionCount = 1 + (renderExpanded ? 1 : 0) + (extraActions ? 1 : 0);
   const actionWidth = 8 + (compact ? 28 : 54) * actionCount;
   return (
-    <table className={`tbl kwic ${posColor ? "poscolor" : ""} ${wrap ? "wrap" : ""} ${compact ? "compact" : ""}`}>
+    <table className={`tbl kwic ${posColor ? "poscolor" : ""} ${wrap ? "wrap" : ""} ${compact ? "compact" : ""} ${rawContext ? "raw-ctx" : ""}`}>
       <colgroup>
         {offset != null && <col style={{ width: 52 }} />}
         {/* left and right context share the free width equally */}
@@ -298,21 +303,41 @@ export function KwicTable({
             >
               {offset != null && <td className="mono muted small">{offset + i + 1}</td>}
               <td className="lc">
-                {!pos && !mk?.length && !wrap && spaced(r.left) ? (
+                {!rawContext && !pos && !mk?.length && !wrap && spaced(r.left) ? (
                   <LeftWords text={r.left} terms={terms} />
                 ) : (
                   <div className="lcw">
-                    <span>{pos ? <PosText text={full} runs={runs!} from={0} to={ml} /> : mk?.length ? markSpans(r.left, 0, mk, terms) : markTerms(r.left, terms)}</span>
+                    <span>
+                      {rawContext ? (
+                        r.left
+                      ) : pos ? (
+                        <PosText text={full} runs={runs!} from={0} to={ml} />
+                      ) : mk?.length ? (
+                        markSpans(r.left, 0, mk, terms)
+                      ) : (
+                        markTerms(r.left, terms)
+                      )}
+                    </span>
                   </div>
                 )}
               </td>
               <td className="kw">
                 <span className="hit" data-testid="kwic-match">
-                  {pos ? <PosText text={full} runs={runs!} from={ml} to={me} /> : mk?.length ? markSpans(r.match, lLen, mk, []) : r.match}
+                  {rawContext ? r.match : pos ? <PosText text={full} runs={runs!} from={ml} to={me} /> : mk?.length ? markSpans(r.match, lLen, mk, []) : r.match}
                 </span>
               </td>
               <td className="rc">
-                <div className="rt">{pos ? <PosText text={full} runs={runs!} from={me} to={full.length} /> : mk?.length ? markSpans(r.right, lLen + mLen, mk, terms) : markTerms(r.right, terms)}</div>
+                <div className="rt">
+                  {rawContext ? (
+                    r.right
+                  ) : pos ? (
+                    <PosText text={full} runs={runs!} from={me} to={full.length} />
+                  ) : mk?.length ? (
+                    markSpans(r.right, lLen + mLen, mk, terms)
+                  ) : (
+                    markTerms(r.right, terms)
+                  )}
+                </div>
                 {!subRow && translations}
               </td>
               <td className="src" title={r.locator ? `${r.source} · ${r.locator}` : r.source}>
@@ -346,7 +371,7 @@ export function KwicTable({
                   </button>
                 )}
                 {extraActions?.(r)}
-                {r.evidence && <PinButton input={r.evidence} label={!compact} />}
+                {r.evidence && <PinButton input={r.evidence} label={!compact} off={r.actionsOff} />}
               </td>
             </tr>
             {subRow && (

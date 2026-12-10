@@ -14,6 +14,25 @@ const isXlsx = (f: File) => /\.xlsx$/i.test(f.name);
 export type ImportMapping = TableMapping & { sheet?: string | null };
 type ImportPreview = Omit<TablePreview, "defaults"> & { defaults: ImportMapping; sheets?: string[] };
 
+const fileKey = (f: File | undefined) => (f ? `${f.name}:${f.size}:${f.lastModified}` : "");
+
+/** Query options of a table's column preview (XLSX: of the given sheet), shared by the mapping and the Chinese segmentation sample. */
+export function tablePreviewQuery(file: File | undefined, sheet: string | null) {
+  return {
+    queryKey: ["table-preview", fileKey(file), sheet],
+    enabled: !!file,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: () => {
+      const f = file!;
+      const body = new FormData();
+      body.append("file", !isXlsx(f) && f.size > PREVIEW_BYTES ? f.slice(0, PREVIEW_BYTES) : f, f.name);
+      if (sheet) body.append("sheet", sheet);
+      return api.post<ImportPreview>("/imports/preview", body);
+    },
+  };
+}
+
 /**
  * Field mapping for the CSV/TSV/XLSX/JSONL files of one upload batch: preview of the first such file (XLSX: of
  * the chosen sheet) and the mapping state (reset to the detected defaults when the file or sheet changes).
@@ -23,20 +42,9 @@ export function useTableMapping(files: File[]) {
   const tables = files.filter(isTable);
   const first = tables[0];
   const [sheet, setSheet] = useState<string | null>(null);
-  const key = first ? `${first.name}:${first.size}:${first.lastModified}` : "";
+  const key = fileKey(first);
   useEffect(() => setSheet(null), [key]);
-  const preview = useQuery({
-    queryKey: ["table-preview", key, sheet],
-    enabled: !!first,
-    retry: false,
-    staleTime: Infinity,
-    queryFn: () => {
-      const body = new FormData();
-      body.append("file", !isXlsx(first) && first.size > PREVIEW_BYTES ? first.slice(0, PREVIEW_BYTES) : first, first.name);
-      if (sheet) body.append("sheet", sheet);
-      return api.post<ImportPreview>("/imports/preview", body);
-    },
-  });
+  const preview = useQuery(tablePreviewQuery(first, sheet));
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
   const defaults = preview.data?.defaults;
   useEffect(() => setMapping(defaults ?? null), [defaults]);
@@ -45,6 +53,7 @@ export function useTableMapping(files: File[]) {
     preview,
     mapping: first ? mapping : null,
     setMapping,
+    sheet,
     setSheet,
     ready: !first || (!!mapping && mapping.text.length > 0),
   };

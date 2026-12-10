@@ -5,6 +5,7 @@ import type { StatResult } from "../../api";
 import { baseOption, EChart, mixColor, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
 import { fmtValue } from "../../lib/format";
 import { posCat } from "../../lib/pos";
+import { effectLabel } from "./antconc";
 import { distColumns, distRows, fmtStat, measureKey, num, rowLabel, statProfile } from "./columns";
 
 // EChart registers bar / scatter / graph; the keyword scatter adds its legend and the dashed line at Log Ratio 0.
@@ -244,9 +245,12 @@ function boxPush(ax: number, ay: number, ahw: number, ahh: number, bx: number, b
 }
 
 export function networkOption(t: ChartTokens, stat: StatResult, measure: string, size?: ChartSize): EChartsOption {
-  const rows = stat.rows.slice(0, 12);
+  const profile = statProfile(stat);
+  const valKey = profile === "antconc" ? "effect" : measureKey(measure);
+  const baseRows = profile === "antconc" ? stat.rows.filter((r) => (num(r.values[valKey]) ?? 0) > 0) : stat.rows;
+  const rows = baseRows.slice(0, 12);
   const node = String((stat.params as { node?: string }).node ?? "节点");
-  const vals = rows.map((r) => num(r.values[measureKey(measure)]) ?? 0);
+  const vals = rows.map((r) => num(r.values[valKey]) ?? 0);
   const max = Math.max(...vals, 1);
   const min = Math.min(...vals, 0);
   const tagOf = (r: (typeof rows)[number]) => (typeof r.values.pos === "string" && r.values.pos ? r.values.pos : null);
@@ -386,6 +390,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, measure: string,
     const ring = hasPos ? t.palette[c] : mixColor(t.paletteBg[c], t.palette[c], 0.6 + 0.4 * n.s);
     return {
       id: `c${n.i}`,
+      rowKey: n.r.key,
       name: n.name,
       x: n.x,
       y: n.y,
@@ -417,10 +422,17 @@ export function networkOption(t: ChartTokens, stat: StatResult, measure: string,
     ...collocates,
     ...pads,
   ];
-  const mLabel = MEASURE_LABELS[measure] ?? measure;
+  const mLabel =
+    profile === "antconc"
+      ? effectLabel(stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect ?? measure)
+      : (MEASURE_LABELS[measure] ?? measure);
   return {
     ...baseOption(t),
-    tooltip: { ...(baseOption(t).tooltip as object), formatter: (p: { dataType: string; name: string; value?: number }) => (p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat(measureKey(measure), p.value)}` : p.name) },
+    tooltip: {
+      ...(baseOption(t).tooltip as object),
+      formatter: (p: { dataType: string; name: string; value?: number }) =>
+        p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat(valKey, p.value, profile)}` : p.name,
+    },
     series: [
       {
         type: "graph",
@@ -453,6 +465,21 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     return vbarOption(t, d.map((r) => r.label), d.map((r) => (usePm ? r.perMillion : r.tokens)), usePm ? "每百万词" : "词", key);
   }
   if (stat.method === "collocations") {
+    const profile = statProfile(stat);
+    if (profile === "antconc") {
+      const eff = String(stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect ?? measure ?? "mi");
+      if (view !== "bar") return networkOption(t, stat, eff, size);
+      const rows = stat.rows.slice(0, 10);
+      const vals = rows.map((r) => num(r.values.freq) ?? 0);
+      const effName = effectLabel(eff);
+      return hbarOption(
+        t,
+        rows.map((r) => rowLabel(stat, r)),
+        vals,
+        (i) => `${fmtStat("freq", vals[i], "antconc")} · ${effName} ${fmtStat("effect", rows[i].values.effect, "antconc")}`,
+        size,
+      );
+    }
     const m = measure ?? "logdice";
     if (view !== "bar") return networkOption(t, stat, m, size);
     const rows = stat.rows.slice(0, 10);
@@ -466,9 +493,17 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat(m, vals[i])} · ${fmtStat("cooc", rows[i].values.cooc)}`, size);
   }
   if (stat.method === "breakdown") {
+    const profile = statProfile(stat);
     const rows = stat.rows.slice(0, 10);
-    const vals = rows.map((r) => num(r.values.hits) ?? 0);
-    return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat("hits", vals[i])} · ${fmtStat("pct", rows[i].values.pct)}%`, size);
+    const hitKey = stat.columns.some((c) => c.key === "hits") ? "hits" : "freq";
+    const vals = rows.map((r) => num(r.values[hitKey]) ?? 0);
+    return hbarOption(
+      t,
+      rows.map((r) => rowLabel(stat, r)),
+      vals,
+      (i) => `${fmtStat(hitKey, vals[i], profile)} · ${fmtStat("pct", rows[i].values.pct, profile)}%`,
+      size,
+    );
   }
   const profile = statProfile(stat);
   const rows = stat.rows.slice(0, 10);

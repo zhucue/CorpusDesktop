@@ -1,23 +1,43 @@
 import { useNavigate } from "react-router";
-import type { AlignedCondition, EvidenceInput, SearchRequest, SearchScope, StatColumn, StatProfile, StatResult, StatRow } from "../../api";
+import type { AlignedCondition, CollocateCondition, EvidenceInput, SearchRequest, SearchScope, StatColumn, StatProfile, StatResult, StatRow } from "../../api";
 import { Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
+import { effectLabel } from "./antconc";
 import { columnTip, fmtStat, num, rowLabel, statProfile } from "./columns";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
 
 
 /**
- * URL of the search page for a stat row ("回到例句"): ?q=查询式&scope=<JSON>[&layers=<JSON>][&aligned=<JSON {op, query}>].
- * aligned is the translation condition of translations rows (contracts/p8.md §四); the search page applies it.
+ * URL of the search page for a stat row ("回到例句"):
+ * ?q=查询式&scope=<JSON>[&profile=antconc|platform][&layers=<JSON>][&aligned=<JSON>][&collocate=<JSON>].
  */
-export function rowSearchHref(projectId: string, query: string, scope: SearchScope, layers?: SearchRequest["layers"], aligned?: AlignedCondition | null): string {
+export function rowSearchHref(
+  projectId: string,
+  query: string,
+  scope: SearchScope,
+  layers?: SearchRequest["layers"],
+  aligned?: AlignedCondition | null,
+  profile?: StatProfile,
+  collocate?: CollocateCondition | null,
+): string {
   const p = new URLSearchParams({ q: query, scope: JSON.stringify(scope) });
+  if (profile) p.set("profile", profile);
   // rows counted on annotation layers ({pos=}, {dep=}, [标签]) must search the same layers
   if (layers && Object.keys(layers).length) p.set("layers", JSON.stringify(layers));
   if (aligned?.query) p.set("aligned", JSON.stringify({ op: aligned.op, query: aligned.query }));
+  if (collocate?.word) {
+    p.set(
+      "collocate",
+      JSON.stringify({
+        word: collocate.word,
+        window_left: collocate.window_left,
+        window_right: collocate.window_right,
+      }),
+    );
+  }
   return `/p/${projectId}/search?${p.toString()}`;
 }
 
@@ -61,18 +81,20 @@ export function shownColumns(stat: StatResult): StatColumn[] {
     if (c.key === "range" && docParts && stat.method === "frequency") return false;
     // AntConc keywords keep target_norm_range and ref_norm_range for export & check only (frontend-design.md 4.16.5).
     if (profile === "antconc" && stat.method === "keywords" && (c.key === "target_norm_range" || c.key === "ref_norm_range")) return false;
+    // AntConc collocations keep freq_scaled for export & check only (frontend-design.md 4.16.6).
+    if (profile === "antconc" && stat.method === "collocations" && c.key === "freq_scaled") return false;
     return stat.rows.length === 0 || stat.rows.some((r) => r.values[c.key] != null && r.values[c.key] !== "");
   });
 }
 
-/** A column's name on the page: AntConc LL / effect short labels (frontend-design.md 4.16.5), and the group / value
+/** A column's name on the page: AntConc LL / effect short labels (frontend-design.md 4.16.5, 4.16.6), and the group / value
  *  column of 文本指标 and 对比 by its metadata field's Chinese name. */
 export function columnLabel(stat: StatResult, c: StatColumn): string {
   if (statProfile(stat) === "antconc") {
     if (c.key === "likelihood") return "LL";
     if (c.key === "effect") {
-      const eff = stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect;
-      return eff === "log_ratio" ? "Log Ratio" : "Dice";
+      const eff = stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect ?? (stat.method === "collocations" ? "mi" : "dice");
+      return effectLabel(eff);
     }
   }
   if ((c.key === "group" && stat.method === "text_metrics") || (c.key === "value" && stat.method === "compare")) return fieldLabel(c.label);
@@ -111,14 +133,26 @@ export function StatTable({
   const profile = statProfile(stat);
   const link = linkColumn(stat);
   const barMax = cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1;
-  const go = (q: string | null | undefined, row: StatRow) => q && navigate(rowSearchHref(projectId, q, row.search_scope, row.search_layers ?? statLayers(stat), row.search_aligned));
+  const go = (q: string | null | undefined, row: StatRow) =>
+    q &&
+    navigate(
+      rowSearchHref(
+        projectId,
+        q,
+        row.search_scope,
+        row.search_layers ?? statLayers(stat),
+        row.search_aligned,
+        row.search_profile ?? profile,
+        row.search_collocate,
+      ),
+    );
   /** P10 compare rows with by: hits_{i} opens item i's search narrowed to the row's value. */
   const itemSearch = (key: string, row: StatRow) => {
     const m = /^hits_(\d+)$/.exec(key);
     const s = m ? row.searches?.[Number(m[1]) - 1] : undefined;
     return s?.search_query ? s : undefined;
   };
-  const coll = stat.method === "collocations";
+  const platformColl = stat.method === "collocations" && profile !== "antconc";
   const columns = shownColumns(stat);
   const firstStr = stat.columns.find((x) => x.type === "string");
   // a rank column (名次) numbers the rows already
@@ -144,7 +178,7 @@ export function StatTable({
               </th>
             );
           })}
-          <th style={{ width: coll ? 150 : 96 }} />
+          <th style={{ width: platformColl ? 150 : 96 }} />
         </tr>
       </thead>
       <tbody className="stagger">
@@ -176,7 +210,7 @@ export function StatTable({
                         type="button"
                         onClick={() => {
                           const s = itemSearch(c.key, row)!;
-                          navigate(rowSearchHref(projectId, s.search_query!, s.search_scope, row.search_layers ?? statLayers(stat)));
+                          navigate(rowSearchHref(projectId, s.search_query!, s.search_scope, row.search_layers ?? statLayers(stat), undefined, "platform"));
                         }}
                       >
                         <Cell col={c} value={v} profile={profile} />
@@ -206,7 +240,7 @@ export function StatTable({
               })}
               <td className="r">
                 <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                  {coll ? (
+                  {platformColl ? (
                     <>
                       <button className="back" type="button" disabled={!row.search_query} onClick={() => go(row.search_query, row)} title="节点词在左、搭配词在右">
                         右侧

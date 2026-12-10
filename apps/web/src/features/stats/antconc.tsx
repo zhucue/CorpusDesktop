@@ -3,6 +3,7 @@ import { Alert, App, Select } from "antd";
 import {
   api,
   errorText,
+  type CollocationEffect,
   type Corpus,
   type Job,
   type KeywordEffect,
@@ -26,8 +27,8 @@ import { fmt } from "../../lib/format";
 import { toScope } from "./formParts";
 import { languageName } from "./VocabLists";
 
-/** Methods whose parameter card shows the AntConc / 平台口径 segmented switch in slice 1. */
-export const PROFILE_METHODS: StatMethod[] = ["frequency", "keywords"];
+/** Methods whose parameter card shows the AntConc / 平台口径 segmented switch (frontend-design.md 4.16.1). */
+export const PROFILE_METHODS: StatMethod[] = ["frequency", "keywords", "ngrams", "collocations", "breakdown"];
 
 /** Methods that carry a profile concept and show the profile tag on saved results (frontend-design.md 4.16.1). */
 export const PROFILE_TAG_METHODS: StatMethod[] = ["frequency", "keywords", "ngrams", "collocations", "breakdown"];
@@ -55,6 +56,13 @@ export const EFFECT_OPTIONS: { value: KeywordEffect; label: string }[] = [
   { value: "log_ratio", label: "Log Ratio" },
 ];
 
+export const COLLOCATION_EFFECT_OPTIONS: { value: CollocationEffect; label: string }[] = [
+  { value: "mi", label: "MI" },
+  { value: "t", label: "T" },
+  { value: "dice", label: "Dice" },
+  { value: "logdice", label: "LogDice" },
+];
+
 export const THRESHOLD_OPTIONS: { value: StatThreshold; label: string; short: string }[] = [
   { value: "p05_bonf", label: "p < 0.05 + Bonferroni", short: "p < 0.05 + Bonferroni" },
   { value: "p01_bonf", label: "p < 0.01 + Bonferroni", short: "p < 0.01 + Bonferroni" },
@@ -68,8 +76,90 @@ export const THRESHOLD_OPTIONS: { value: StatThreshold; label: string; short: st
 ];
 
 export const likelihoodLabel = (v: unknown) => (v === "ll2" ? "二项式 LL" : "四项式 LL");
-export const effectLabel = (v: unknown) => (v === "log_ratio" ? "Log Ratio" : "Dice");
+export const effectLabel = (v: unknown) => {
+  if (v === "log_ratio") return "Log Ratio";
+  if (v === "mi") return "MI";
+  if (v === "t") return "T";
+  if (v === "logdice") return "LogDice";
+  return "Dice";
+};
 export const thresholdShortLabel = (v: unknown) => THRESHOLD_OPTIONS.find((o) => o.value === v)?.short ?? String(v ?? "");
+
+const ANTCONC_UNSUPPORTED_CHARS = new Set([..."/{}[]$+\\()#@~^"]);
+const ANTCONC_STOP_CHARS = new Set([..."|\"", ...ANTCONC_UNSUPPORTED_CHARS]);
+
+export type AntconcQueryCheck =
+  | { ok: true }
+  | { ok: false; code: "ANTCONC_QUERY_UNSUPPORTED" | "QUERY_INVALID"; message: string; position: number };
+
+/** Client-side check matching engine/query/antconc.py `parse` (contracts/p13.md §4.7). */
+export function checkAntconcQuery(raw: string): AntconcQueryCheck {
+  const text = raw ?? "";
+  const tokens: ("or" | "atom")[] = [];
+  const positions: number[] = [];
+  let i = 0;
+  const n = text.length;
+  let chunkStart = true;
+  while (i < n) {
+    const c = text[i];
+    if (/\s/.test(c)) {
+      i += 1;
+      chunkStart = true;
+      continue;
+    }
+    if (ANTCONC_UNSUPPORTED_CHARS.has(c) || (c === "-" && chunkStart)) {
+      return { ok: false, code: "ANTCONC_QUERY_UNSUPPORTED", message: "AntConc 口径不支持词性等条件", position: i };
+    }
+    const start = i;
+    chunkStart = false;
+    if (c === "|") {
+      tokens.push("or");
+      positions.push(i);
+      i += 1;
+      continue;
+    }
+    if (c === '"') {
+      const j = text.indexOf('"', i + 1);
+      if (j < 0) return { ok: false, code: "QUERY_INVALID", message: "引号未闭合", position: i };
+      if (j === i + 1) return { ok: false, code: "QUERY_INVALID", message: "引号内为空", position: i };
+      const inner = text.slice(i + 1, j);
+      const slash = inner.indexOf("\\");
+      if (slash >= 0) {
+        return { ok: false, code: "ANTCONC_QUERY_UNSUPPORTED", message: "AntConc 口径不支持词性等条件", position: i + 1 + slash };
+      }
+      i = j + 1;
+      if (i < n && ANTCONC_UNSUPPORTED_CHARS.has(text[i])) {
+        return { ok: false, code: "ANTCONC_QUERY_UNSUPPORTED", message: "AntConc 口径不支持词性等条件", position: i };
+      }
+      tokens.push("atom");
+      positions.push(start);
+      continue;
+    }
+    let j = i;
+    while (j < n && !/\s/.test(text[j]) && !ANTCONC_STOP_CHARS.has(text[j])) j += 1;
+    if (j < n && ANTCONC_UNSUPPORTED_CHARS.has(text[j])) {
+      return { ok: false, code: "ANTCONC_QUERY_UNSUPPORTED", message: "AntConc 口径不支持词性等条件", position: j };
+    }
+    i = j;
+    tokens.push("atom");
+    positions.push(start);
+  }
+  if (tokens.length === 0) return { ok: false, code: "QUERY_INVALID", message: "查询为空", position: 0 };
+  let slots = 0;
+  let pendingOr = false;
+  for (let k = 0; k < tokens.length; k++) {
+    if (tokens[k] === "or") {
+      if (pendingOr || slots === 0) return { ok: false, code: "QUERY_INVALID", message: "| 两侧须为词", position: positions[k] };
+      pendingOr = true;
+    } else if (pendingOr) {
+      pendingOr = false;
+    } else {
+      slots += 1;
+    }
+  }
+  if (pendingOr) return { ok: false, code: "QUERY_INVALID", message: "| 两侧须为词", position: positions[positions.length - 1] };
+  return { ok: true };
+}
 
 export function isWordlistRef(v: unknown): v is WordlistRef {
   return !!v && typeof v === "object" && "wordlist" in v && (v as { wordlist?: unknown }).wordlist === "be06";
@@ -278,6 +368,7 @@ export function AntconcIndexNotice({
   project,
   me,
   isDemo,
+  actionLabel = "计算",
 }: {
   profile: StatProfile;
   corpora: (Corpus | null | undefined)[];
@@ -285,6 +376,7 @@ export function AntconcIndexNotice({
   project?: Project;
   me?: User;
   isDemo: boolean;
+  actionLabel?: string;
 }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -315,7 +407,7 @@ export function AntconcIndexNotice({
         <div key={`${c.id}-building`} className="alert info" role="status">
           <Icon name="info" size={14} />
           <span className="grow">
-            「{c.name}」正在生成 AntConc 口径索引{prog}，完成后可计算
+            「{c.name}」正在生成 AntConc 口径索引{prog}，完成后可{actionLabel}
           </span>
         </div>,
       ];
@@ -356,10 +448,7 @@ const UNIT_NAMES: Record<string, string> = {
 
 /** Client-side check for "按 AntConc 口径重算" (contracts/p13.md §七, services/api/stats.py _convert); null = convertible. */
 export function recomputeOffReason(stat: StatResult): string | null {
-  if (stat.method === "ngrams" || stat.method === "collocations" || stat.method === "breakdown") {
-    return "该方法的 AntConc 口径尚未开放";
-  }
-  if (stat.method !== "frequency" && stat.method !== "keywords") {
+  if (!PROFILE_TAG_METHODS.includes(stat.method)) {
     return "该方法没有 AntConc 口径";
   }
   const p = stat.params as Record<string, unknown>;
@@ -367,9 +456,24 @@ export function recomputeOffReason(stat: StatResult): string | null {
   if (unit !== "word") return `该结果按${UNIT_NAMES[unit] ?? unit}统计，AntConc 口径只按词形统计`;
   if (p.case_sensitive === true) return "该结果区分大小写，AntConc 口径按小写合并";
   if (p.pos || (Array.isArray(p.pos_pattern) && p.pos_pattern.some(Boolean))) return "该结果用了词性条件";
+  if (p.layers && typeof p.layers === "object" && Object.values(p.layers as Record<string, unknown>).some(Boolean)) {
+    return "AntConc 口径不用标注层";
+  }
   if (stat.method === "keywords") {
     if (Array.isArray(p.items) && p.items.length > 0) return "该结果为指定词对比，AntConc 口径不提供指定词对比";
     if (p.direction === "both") return "AntConc 口径一次只列正或负关键词";
+  } else if (stat.method === "collocations") {
+    const node = typeof p.node === "string" ? p.node : "";
+    if (!checkAntconcQuery(node).ok) return "节点含 AntConc 口径不支持的词性或同句等条件";
+    const win = typeof p.window === "number" ? p.window : 5;
+    if (win > 10) return "窗口超过 10 词";
+  } else if (stat.method === "breakdown") {
+    const by = typeof p.by === "string" && p.by ? p.by : "word";
+    if (by === "lemma" || by === "pos" || !(by === "word" || by === "left1" || by === "right1" || by.startsWith("meta:"))) {
+      return `该结果按${UNIT_NAMES[by] ?? by}分解，AntConc 口径只按词形、左一词、右一词或元数据分解`;
+    }
+    const q = typeof p.query === "string" ? p.query : "";
+    if (!checkAntconcQuery(q).ok) return "查询式含 AntConc 口径不支持的词性或条件";
   }
   return null;
 }

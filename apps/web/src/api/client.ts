@@ -10,7 +10,7 @@ const codeLabels: Record<string, { label: string; detail?: boolean; server?: boo
   LANGUAGE_UNSUPPORTED: { label: "暂只支持中文与英文语料", server: true },
   RATE_LIMITED: { label: "请求过于频繁，请稍后再试", server: true },
   CORPUS_NOT_READY: { label: "语料库尚未就绪" },
-  SEARCH_EXPIRED: { label: "结果已过期，重新检索" },
+  SEARCH_EXPIRED: { label: "检索结果已失效" },
   JOB_IN_PROGRESS: { label: "任务仍在进行" },
   JOB_FINISHED: { label: "任务已结束" },
   LAST_OWNER: { label: "不能移除最后一位负责人" },

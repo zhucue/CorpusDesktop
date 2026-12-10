@@ -38,3 +38,10 @@
 .upload-source { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
 .upload-progress { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; }
 .upload-progress .ant-progress { flex: 1; margin: 0; }
+.zh-seg-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.zh-seg-alert { align-items: center; }
+.zh-seg-note { font-size: 13px; color: var(--text-2); }
+.zh-seg-preview { padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
+.tok-list { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tok-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--text); }
+.tok-more { font-size: 13px; color: var(--text-3); padding: 0 2px; }

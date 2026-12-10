@@ -109,6 +109,9 @@ export function columnTip(stat: Pick<StatResult, "method" | "params" | "totals">
   const profile = statProfile(stat);
   const p = stat.params as { likelihood?: string; effect?: string } | null;
   if (col.key === "range" && profile === "antconc") return undefined;
+  if (col.key === "per_million" && profile === "antconc" && stat.method === "ngrams") {
+    return "频次 / n-gram 总数 × 1,000,000，n-gram 总数 = Σ max(0, 文档词数 − n + 1)";
+  }
   if (col.key === "likelihood" || (col.key === "ll" && stat.method === "keywords" && p?.likelihood)) {
     const kind = stat.totals?.likelihood ?? p?.likelihood ?? (profile === "antconc" ? "ll4" : "ll2");
     return kind === "ll4"
@@ -116,7 +119,13 @@ export function columnTip(stat: Pick<StatResult, "method" | "params" | "totals">
       : "二项式对数似然 G² = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]";
   }
   if (col.key === "effect") {
-    const eff = stat.totals?.effect ?? p?.effect ?? "dice";
+    const eff = stat.totals?.effect ?? p?.effect ?? (stat.method === "collocations" ? "mi" : "dice");
+    if (stat.method === "collocations") {
+      if (eff === "mi") return "MI = log₂(O₁₁ / E₁₁)（按窗口比例 S = L + R 放大后的列联表）";
+      if (eff === "t") return "T = (O₁₁ − E₁₁) / √O₁₁（按窗口比例 S = L + R 放大后的列联表）";
+      if (eff === "logdice") return "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))";
+      return "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为共现频次，R₁ = 节点频次 × 窗口宽度，C₁ = 搭配词频次 × 窗口宽度（窗口宽度 = L + R）";
+    }
     return eff === "log_ratio"
       ? "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，参照频次为 0 时以 0.5 代入"
       : "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为目标频次，R₁ 为目标总词数，C₁ 为两侧频次之和";
@@ -140,6 +149,10 @@ export const TEXT_METRICS: { key: string; label: string }[] = [
 const COUNT_COLUMNS = new Set([
   "rank",
   "freq",
+  "freq_left",
+  "freq_right",
+  "freq_scaled",
+  "counted",
   "coll_freq",
   "doc_freq",
   "range",

@@ -85,20 +85,20 @@ describe("search page modes", () => {
   it("switches to 语义 and back to 查询式", async () => {
     mockApi();
     renderPage();
-    expect(screen.getByPlaceholderText("翻译/v +文化")).toBeTruthy();
+    expect(screen.getByLabelText("查询式")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "语义" }));
     expect(screen.getByPlaceholderText("我喜欢读书")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("翻译/v +文化")).toBeNull();
+    expect(screen.queryByLabelText("查询式")).toBeNull();
     expect(await screen.findByText("已建")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "查询式" }));
-    expect(screen.getByPlaceholderText("翻译/v +文化")).toBeTruthy();
+    expect(screen.getByLabelText("查询式")).toBeTruthy();
   });
 
   it("导出整洁数据 sends the current scope and query", async () => {
     const calls = mockApi();
     renderPage();
     await waitFor(() => expect(calls.some((c) => c.path === "/api/corpora")).toBe(true));
-    fireEvent.change(screen.getByPlaceholderText("翻译/v +文化"), { target: { value: "语言" } });
+    fireEvent.change(screen.getByLabelText("查询式"), { target: { value: "语言" } });
     await waitFor(() => expect((screen.getByRole("button", { name: /检索/ }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: /检索/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^导出/ }));
