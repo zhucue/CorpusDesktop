@@ -43,6 +43,8 @@ from engine.model import Document, Sentence, Token
 
 SUPPORTED = ("zh", "en", "ja", "fr", "de", "es", "ru")
 LANGUAGES = SUPPORTED
+SEGMENTATIONS = ("auto", "whitespace")
+ZH_SCRIPTS = ("auto", "hans", "hant")
 _FULL = "tokenize,mwt,pos,lemma,depparse"
 _NO_MWT = "tokenize,pos,lemma,depparse"
 STANZA_PROCESSORS = {
@@ -63,6 +65,12 @@ _CLOSE = "”’」』）》〉】〕］｝\"')]}"
 _SENT_END = re.compile(
     rf"(?:[。！？；!?;…]+|\.+(?=[{re.escape(_CLOSE)}]*(?:\s|$)))[{re.escape(_CLOSE)}]*"
 )
+_WS_TOKEN_END = re.compile(rf"(?:[。！？；!?;…]+|\.+)[{re.escape(_CLOSE)}]*$")
+# a token made only of sentence-final punctuation and closing quotes stays with the sentence before it
+_WS_TRAIL = re.compile(rf"[。！？；!?;….{re.escape(_CLOSE)}]+")
+# segmentation=whitespace: longest token imported (characters); a longer one means the text was not segmented
+WS_TOKEN_MAX = 1000
+_WS_OVERLONG = re.compile(rf"\S{{{WS_TOKEN_MAX + 1}}}")
 
 
 # ---------------------------------------------------------------- language detection
@@ -249,6 +257,19 @@ def detect_script(text: str) -> str | None:
     return "mixed"
 
 
+def zh_dict_for(text: str, zh_script: str | None = "auto") -> str:
+    """Dictionary key ('hans' or 'hant') for a Chinese document given zh_script ('auto' | 'hans' | 'hant')."""
+    if zh_script == "hans":
+        return "hans"
+    if zh_script == "hant":
+        return "hant"
+    hans = sum(text.count(c) for c in _HANS)
+    hant = sum(text.count(c) for c in _HANT)
+    if hans + hant > 0 and hant / (hans + hant) >= 0.85:
+        return "hant"
+    return "hans"
+
+
 def _lang(language: str) -> str:
     code = lang_code(language)
     if code not in LANGUAGES:
@@ -271,14 +292,111 @@ def _jieba():
 
 
 @functools.cache
-def jieba_fingerprint() -> str:
-    """jieba version and default-dictionary hash; part of the index version of jieba-tagged corpora."""
-    import jieba
-
+def _hans_digest() -> str:
     tk = _jieba().tokenizer
     with tk.get_dict_file() as f:
-        digest = hashlib.sha256(f.read()).hexdigest()[:16]
-    return f"jieba {jieba.__version__} dict {digest} hmm=off"
+        return hashlib.sha256(f.read()).hexdigest()[:16]
+
+
+@functools.cache
+def _jieba_hant_entries() -> tuple[dict[str, tuple[int, str]], str]:
+    """Traditional Chinese jieba dictionary derived from bundled dict.txt via OpenCC (s2t + TW/HK variants),
+    retaining simplified fallbacks for mixed text, together with its 16-hex content digest."""
+    import opencc
+
+    tk = _jieba().tokenizer
+    words: list[str] = []
+    rest: list[tuple[int, str]] = []
+    with tk.get_dict_file() as f:
+        for raw in f:
+            line = raw.decode("utf-8").strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) == 3:
+                words.append(parts[0])
+                rest.append((int(parts[1]), parts[2]))
+
+    trad_words = opencc.OpenCC("s2t").convert("\n".join(words)).split("\n")
+    cc_dir = Path(opencc.__file__).resolve().parent / "dictionary"
+    variant_maps = []
+    for fname in ("TWVariants.txt", "HKVariants.txt"):
+        vmap: dict[int, str] = {}
+        vpath = cc_dir / fname
+        if vpath.is_file():
+            for ln in vpath.read_text(encoding="utf-8").splitlines():
+                ps = ln.strip().split("\t")
+                if len(ps) >= 2 and len(ps[0]) == 1:
+                    vmap[ord(ps[0])] = ps[1].split()[0]
+        if vmap:
+            variant_maps.append(vmap)
+
+    entries: dict[str, tuple[int, str]] = {}
+    for tw, (freq, tag) in zip(trad_words, rest, strict=True):
+        cands = (tw, *(tw.translate(m) for m in variant_maps))
+        for cand in cands:
+            cur = entries.get(cand)
+            if cur is None or freq > cur[0]:
+                entries[cand] = (freq, tag)
+    for w, item in zip(words, rest, strict=True):
+        if w not in entries:
+            entries[w] = item
+
+    h = hashlib.sha256()
+    for w in sorted(entries):
+        freq, tag = entries[w]
+        h.update(f"{w} {freq} {tag}\n".encode())
+    return entries, h.hexdigest()[:16]
+
+
+@functools.cache
+def _jieba_hant():
+    import jieba
+    import jieba.posseg
+
+    jieba.setLogLevel(logging.WARNING)
+    entries, _ = _jieba_hant_entries()
+    tk = jieba.Tokenizer()
+    freq_map: dict[str, int] = {}
+    total = 0
+    word_tag_tab: dict[str, str] = {}
+    for w, (freq, tag) in entries.items():
+        freq_map[w] = freq
+        total += freq
+        word_tag_tab[w] = tag
+        for idx in range(len(w)):
+            pref = w[: idx + 1]
+            if pref not in freq_map:
+                freq_map[pref] = 0
+    tk.FREQ = freq_map
+    tk.total = total
+    tk.initialized = True
+    ptk = jieba.posseg.POSTokenizer(tk)
+    ptk.word_tag_tab = word_tag_tab
+    return ptk
+
+
+def _jieba_for(dict_kind: str = "hans"):
+    return _jieba_hant() if dict_kind == "hant" else _jieba()
+
+
+@functools.cache
+def jieba_fingerprint(
+    dicts: tuple[str, ...] = ("hans",),
+    segmentations: tuple[str, ...] = ("auto",),
+) -> str:
+    """jieba version, dictionary digest(s) and segmentation mode(s); part of the index version of Chinese corpora
+    (contracts/p13.md §3.4). The default (simplified dictionary, automatic segmentation) is the string used before
+    the traditional dictionary and whitespace segmentation existed, so corpora built that way keep their version."""
+    import jieba
+
+    parts = [f"jieba {jieba.__version__} dict {_hans_digest()}"]
+    if "hant" in dicts:
+        parts.append(f"hant {_jieba_hant_entries()[1]}")
+    if "whitespace" in segmentations:
+        parts.append("seg whitespace")
+    parts.append("hmm=off")
+    return " ".join(parts)
 
 
 def _zh_tag(word: str, flag: str) -> str:
@@ -287,6 +405,18 @@ def _zh_tag(word: str, flag: str) -> str:
     if word.isdigit():
         return "m"
     return flag
+
+
+# an integer or a valid thousands grouping, an optional decimal part and an optional trailing percent sign
+_ZH_NUMBER = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:[.．]\d+)?[%％]?")
+
+
+def zh_whitespace_tag(word: str, dict_kind: str = "hans") -> str:
+    """POS tag for a pre-segmented Chinese token (contracts/p13.md §3.4): punctuation/symbols → w, a whole number
+    (2026, 1,234, 3.14, 1,234.56%) → m, jieba dictionary entry → its tag, out-of-vocabulary → x."""
+    if _ZH_NUMBER.fullmatch(word):
+        return "m"
+    return _zh_tag(word, _jieba_for(dict_kind).word_tag_tab.get(word, "x"))
 
 
 def zh_sentences(text: str, base: int = 0) -> list[tuple[int, int]]:
@@ -306,10 +436,10 @@ def zh_sentences(text: str, base: int = 0) -> list[tuple[int, int]]:
     return out
 
 
-def zh_tokens(text: str, start: int, end: int) -> list[Token]:
+def zh_tokens(text: str, start: int, end: int, dict_kind: str = "hans") -> list[Token]:
     """jieba tokens of text[start:end] with document offsets; whitespace is never part of a token."""
     out, i = [], start
-    for word, flag in _jieba().cut(text[start:end], HMM=False):
+    for word, flag in _jieba_for(dict_kind).cut(text[start:end], HMM=False):
         a, i = i, i + len(word)
         stripped = word.strip()
         if not stripped:
@@ -324,10 +454,110 @@ def zh_tokens(text: str, start: int, end: int) -> list[Token]:
     return out
 
 
-def _annotate_zh(doc: Document, progress) -> None:
+def zh_whitespace_tokens(
+    text: str, start: int, end: int, dict_kind: str = "hans"
+) -> list[Token]:
+    """Whitespace-separated tokens of text[start:end] without re-segmenting, tagged by jieba dictionary (§3.4)."""
+    return [
+        Token(
+            start + m.start(),
+            start + m.end(),
+            m.group(),
+            zh_whitespace_tag(m.group(), dict_kind),
+            m.group(),
+        )
+        for m in re.finditer(r"\S+", text[start:end])
+    ]
+
+
+def zh_overlong_token(text: str) -> bool:
+    """A whitespace-separated token longer than WS_TOKEN_MAX characters (§3.6: the document fails)."""
+    return _WS_OVERLONG.search(text) is not None
+
+
+_HAN_GAP = re.compile(rf"(?<={_HAN.pattern})\s*(?={_HAN.pattern})")
+
+
+def han_gaps(text: str) -> tuple[int, int, int]:
+    """Han character pairs that are adjacent, separated only by spaces or tabs, and separated by whitespace with a
+    line break (§3.3 detection rule; §3.6 warnings)."""
+    adjacent = inline = newline = 0
+    for m in _HAN_GAP.finditer(text):
+        gap = m.group()
+        if not gap:
+            adjacent += 1
+        elif "\n" in gap or "\r" in gap:
+            newline += 1
+        else:
+            inline += 1
+    return adjacent, inline, newline
+
+
+def zh_whitespace_sentences(text: str, dict_kind: str = "hans") -> list[Sentence]:
+    """Split pre-segmented Chinese text into sentences only between whitespace-separated tokens (§3.4):
+    a sentence ends after a token ending with sentence-final punctuation (plus following tokens made only of such
+    punctuation or closing quotes, e.g. '？ 」'; '甲。 乙。' is two sentences),
+    never inside a token (e.g. '甲。乙'), and never across a newline (at least one sentence per non-empty line)."""
+    sents: list[Sentence] = []
+    pos = 0
+    for line in text.split("\n"):
+        toks = zh_whitespace_tokens(text, pos, pos + len(line), dict_kind)
+        pos += len(line) + 1
+        if not toks:
+            continue
+        start_idx = 0
+        k = 0
+        while k < len(toks):
+            if _WS_TOKEN_END.search(toks[k].form):
+                while k + 1 < len(toks) and _WS_TRAIL.fullmatch(toks[k + 1].form):
+                    k += 1
+                chunk = toks[start_idx : k + 1]
+                sents.append(Sentence(chunk[0].start, chunk[-1].end, chunk))
+                start_idx = k + 1
+            k += 1
+        if start_idx < len(toks):
+            chunk = toks[start_idx:]
+            sents.append(Sentence(chunk[0].start, chunk[-1].end, chunk))
+    return sents
+
+
+def _annotate_zh(
+    doc: Document,
+    progress,
+    *,
+    segmentation: str = "auto",
+    zh_script: str = "auto",
+) -> None:
+    settings = getattr(doc, "import_settings", None) or {}
+    seg = (
+        segmentation
+        if segmentation != "auto"
+        else (settings.get("segmentation") or "auto")
+    )
+    script = (
+        zh_script
+        if zh_script != "auto"
+        else (settings.get("zh_script") or "auto")
+    )
+    dict_kind = settings.get("zh_dict") or zh_dict_for(doc.text, script)
+    if seg == "whitespace":
+        if not doc.sentences:
+            for i, sent in enumerate(
+                zh_whitespace_sentences(doc.text, dict_kind), 1
+            ):
+                doc.sentences.append(sent)
+                if i % ZH_PROGRESS == 0:
+                    progress(sent.end)
+            return
+        for i, s in enumerate(doc.sentences, 1):
+            if not s.tokens:
+                s.tokens = zh_whitespace_tokens(doc.text, s.start, s.end, dict_kind)
+            if i % ZH_PROGRESS == 0:
+                progress(s.end)
+        return
     if not doc.sentences:
         for i, (a, b) in enumerate(zh_sentences(doc.text), 1):
-            toks = zh_tokens(doc.text, a, b)
+            toks = zh_tokens(doc.text, a, b, dict_kind)
             if toks:
                 doc.sentences.append(Sentence(toks[0].start, toks[-1].end, toks))
             if i % ZH_PROGRESS == 0:
@@ -335,7 +565,7 @@ def _annotate_zh(doc: Document, progress) -> None:
         return
     for i, s in enumerate(doc.sentences, 1):
         if not s.tokens:
-            s.tokens = zh_tokens(doc.text, s.start, s.end)
+            s.tokens = zh_tokens(doc.text, s.start, s.end, dict_kind)
         if i % ZH_PROGRESS == 0:
             progress(s.end)
 
@@ -630,7 +860,13 @@ def _ignore(_offset: int) -> None:
     pass
 
 
-def annotate_many(docs: list[Document], progress=None) -> None:
+def annotate_many(
+    docs: list[Document],
+    progress=None,
+    *,
+    segmentation: str = "auto",
+    zh_script: str = "auto",
+) -> None:
     """Annotate documents in order. Paragraphs of unsentenced Stanza-language documents are batched
     across documents: a 12,000-row CSV otherwise pays one pipeline call per row (about 50 words/s
     instead of several hundred). progress(offset): characters into the concatenated texts, may step
@@ -643,7 +879,12 @@ def annotate_many(docs: list[Document], progress=None) -> None:
             doc.language = detect_language(doc.text)
         lang = _lang(doc.language)
         if lang == "zh" or doc.sentences:
-            annotate(doc, lambda off, b=base: progress(b + off))
+            annotate(
+                doc,
+                lambda off, b=base: progress(b + off),
+                segmentation=segmentation,
+                zh_script=zh_script,
+            )
         else:
             pos = 0
             for line in doc.text.split("\n"):
@@ -664,11 +905,22 @@ def annotate_many(docs: list[Document], progress=None) -> None:
                 progress(doc_base + para + len(line))
 
 
-def annotate(doc: Document, progress=None) -> None:
+def annotate(
+    doc: Document,
+    progress=None,
+    *,
+    segmentation: str = "auto",
+    zh_script: str = "auto",
+) -> None:
     if not doc.language:
         doc.language = detect_language(doc.text)
     lang = _lang(doc.language)
     if lang == "zh":
-        _annotate_zh(doc, progress or _ignore)
+        _annotate_zh(
+            doc,
+            progress or _ignore,
+            segmentation=segmentation,
+            zh_script=zh_script,
+        )
     else:
         _annotate_stanza(doc, lang, progress or _ignore)

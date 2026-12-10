@@ -1,20 +1,24 @@
-"""AntConc profile acceptance through the statistics endpoints (contracts/p13.md §9.1): a benchmark corpus is
-imported through the upload API as the files are on disk (the production parser, real CWB and AntConc index;
-part-of-speech tagging faked, the AntConc profile of English does not read it), BE06 through the admin endpoint and the item's stop list as a project stop list;
-the result is read back page by page and compared with the AntConc carriers by the rules of
-tests/engine/test_antconc_acceptance.py. Runs only with ANTCONC_ACCEPTANCE=1; then missing CWB or local data
-fails."""
+"""AntConc profile acceptance through the statistics and search endpoints (contracts/p13.md §9.1, §9.2): a
+benchmark corpus is imported through the upload API as the files are on disk, with the import settings of §9.1:
+Chinese corpora, and the Chinese side of the part-of-speech coded pairs, with segmentation=whitespace (traditional
+ones with zh_script=hant), going through the production whitespace segmentation and dictionary tagging of §三;
+English with the default settings (production parser, real CWB and AntConc index; English part-of-speech tagging
+faked, the AntConc profile of English does not read it). BE06 comes through the admin endpoint and the item's stop
+list as a project stop list; the result is read back page by page and compared with the AntConc carriers by the
+rules of tests/engine/test_antconc_acceptance.py. Runs only with ANTCONC_ACCEPTANCE=1; then missing CWB or local
+data fails."""
 
 import csv
 import io
 import os
+import re
 import shutil
 from types import SimpleNamespace
 
 import pytest
 from openpyxl import load_workbook
 
-from engine import parsers
+from engine import nlp, parsers
 from tests.api.conftest import drain
 from tests.api.test_p13_antconc_api import (  # noqa: F401 (real: fixture)
     REAL_PARSE,
@@ -41,7 +45,31 @@ def real_parser(monkeypatch, fake_engine):
     monkeypatch.setattr(parsers, "parse", REAL_PARSE)
 
 
-pytestmark = pytest.mark.usefixtures("acceptance", "real", "real_parser")
+REAL_ANNOTATE = nlp.annotate  # engine.nlp as imported, before any fixture replaces it
+
+
+@pytest.fixture
+def real_chinese(monkeypatch, real):
+    """Chinese documents are annotated by engine.nlp as uploaded (§三: whitespace tokens, dictionary tags);
+    other languages keep `real`'s tagging stand-in."""
+    other = nlp.annotate
+
+    def annotate(doc, progress=None):
+        if nlp.lang_code(doc.language) == "zh":
+            REAL_ANNOTATE(doc)
+        else:
+            other(doc)
+
+    monkeypatch.setattr(nlp, "annotate", annotate)
+    monkeypatch.setattr(
+        nlp, "annotate_many", lambda docs, progress=None: [annotate(d) for d in docs]
+    )
+
+
+pytestmark = pytest.mark.usefixtures("acceptance", "real", "real_chinese", "real_parser")
+
+# §9.1 导入设置: traditional Chinese corpora are uploaded with zh_script=hant
+TRADITIONAL = {"eeb_zh_icu", "lcq_zh_seg", "eeb_pos_reviewed", "lcq_pos"}
 
 
 def _item(item_id):
@@ -52,22 +80,53 @@ def _item(item_id):
     return it
 
 
-def _corpus(client, project, key, language="en"):
+def _upload(client, corpus_id, files, data):
+    r = client.post(
+        f"/api/corpora/{corpus_id}/documents",
+        files=[("files", (p.name, p.read_bytes(), "text/plain")) for p in files],
+        data=data,
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def _corpus(client, project, key):
+    """Upload a benchmark corpus with the §9.1 import settings: English files with the defaults, Chinese files
+    (ZH-* of the part-of-speech coded pairs) with segmentation=whitespace, plus zh_script=hant when traditional."""
+    language = loader.manifest()["corpora"][key]["language"]  # en | zh | en+zh
     c = client.post(
         f"/api/projects/{project['id']}/corpora",
-        json={"name": key, "language": language},
+        json={"name": key, "language": "auto" if language == "en+zh" else language},
     ).json()
     assert parsers.parse is REAL_PARSE
     files = loader.corpus_files(key)
-    r = client.post(
-        f"/api/corpora/{c['id']}/documents",
-        files=[("files", (p.name, p.read_bytes(), "text/plain")) for p in files],
-    )
-    assert r.status_code == 200, r.text
+    zh = [p for p in files if language == "zh" or p.name.startswith("ZH-")]
+    en = [p for p in files if p not in zh]
+    jobs = []
+    if en:
+        jobs.append(_upload(client, c["id"], en, {"language": "en"} if zh else {}))
+    if zh:
+        data = {"language": "zh", "segmentation": "whitespace"}
+        if key in TRADITIONAL:
+            data["zh_script"] = "hant"
+        jobs.append(_upload(client, c["id"], zh, data))
     drain()
+    for jid in jobs:
+        job = client.get(f"/api/jobs/{jid}").json()
+        assert job["state"] == "succeeded", job
+        assert "warnings" not in job["result"], job["result"]
     c = client.get(f"/api/corpora/{c['id']}").json()
     assert c["status"] == "ready" and c["antconc_index"]["state"] == "ready", c
     assert c["stats"]["documents"] == len(files)
+    if zh:
+        # every whitespace-separated string is one platform token, tagged from the jieba dictionary
+        assert c["segmentation"] == {"mode": "whitespace", "auto": 0, "whitespace": len(zh)}
+        assert c["stats"]["tokens"] == sum(
+            len(re.findall(r"\S+", loader.read_text(p))) for p in files
+        )
+        assert c["meta"]["tagset"] == ("mixed" if en else "jieba"), c["meta"]
+    else:
+        assert c["segmentation"] is None
     return {"corpus_id": c["id"]}
 
 
@@ -117,6 +176,112 @@ def _result(client, method, body):
         page += 1
     assert len(rows) == view["totals"]["rows_total"]
     return SimpleNamespace(id=stat_id, rows=rows, totals=view["totals"])
+
+
+def _totals(client, method, body):
+    """Totals of a result (they are those of the whole result on every page)."""
+    job = job_of(client, submit(client, method, body))
+    assert job["state"] == "succeeded", job.get("error")
+    view = client.get(
+        f"/api/stats/{job['result']['stat_id']}", params={"page_size": 1}
+    ).json()
+    return view["totals"]
+
+
+LIKELIHOOD = {"Log-Likelihood (4-term)": "ll4", "Log-Likelihood (2-term)": "ll2"}
+THRESHOLD = {"p<0.05 (3.84 with Bonferroni)": "p05_bonf", "All values": "all"}
+
+
+def _request(it, scopes):
+    """(method, body) of an item for /api/stats/<method>: the settings test_antconc_acceptance.compute hands to
+    engine.antconc, as request parameters. scopes: {corpus key: scope}."""
+    kind = acc._kind(it)
+    info = it["settings"].get("tool_result_info") or {}
+    target = scopes[it["corpus"]["target"]]
+    base = {
+        "profile": "antconc",
+        "min_freq": int(acc._setting(it, "min_freq", 1)),
+        "min_range": int(acc._setting(it, "min_range", 1)),
+    }
+    if kind == "word":
+        return "frequency", {**base, "scope": target}
+    if kind == "ngram":
+        n = int(acc._setting(it, "ngram_size", 2))
+        return "ngrams", {**base, "scope": target, "n": n}
+    if kind == "breakdown":
+        query, by, _ = acc._breakdown_spec(it)
+        return "breakdown", {**base, "scope": target, "query": query, "by": by}
+    if kind == "collocate":
+        like = acc._setting(
+            it, "likelihood", info.get("likelihood_measure", "Log-Likelihood (4-term)")
+        )
+        threshold = acc._setting(
+            it,
+            "likelihood_threshold",
+            info.get("likelihood_measure_threshold", "p<0.05 (3.84 with Bonferroni)"),
+        )
+        effect = {"MI": "mi", "T-Score": "t", "Dice": "dice", "LogDice": "logdice"}
+        return "collocations", {
+            **base,
+            "scope": target,
+            "node": acc._setting(it, "search_query", ""),
+            "window_left": int(acc._setting(it, "span_left", 5)),
+            "window_right": int(acc._setting(it, "span_right", 5)),
+            "likelihood": LIKELIHOOD[like],
+            "threshold": THRESHOLD[threshold],
+            "effect": effect[info.get("effect_size_measure", "MI")],
+        }
+    assert kind == "keyword", it["id"]
+    assert info.get("keyword_measure", "Log-Likelihood (4-term)") == "Log-Likelihood (4-term)"
+    threshold = info.get("keyness_measure_threshold", "p<0.05 (3.84 with Bonferroni)")
+    return "keywords", {
+        **base,
+        "target": target,
+        "reference": scopes[it["corpus"]["reference"]],
+        "likelihood": "ll4",
+        "threshold": THRESHOLD[threshold],
+        "effect": {"Dice": "dice", "LogRatio": "log_ratio"}[
+            info.get("effect_size_measure", "Dice")
+        ],
+        "show_negative": bool(int(info.get("show_negative_keywords", 0))),
+    }
+
+
+def _check_breakdown_status(client, it, scope, entry):
+    """§9.1 status bar of a Word / N-Gram breakdown: the denominators from the same corpus without the query
+    (frequency types and tokens; n-gram types and n-gram tokens of the same n), through the API."""
+    types, tokens = acc.summary_counts(loader.read_expected(entry).meta["summary"])[:2]
+    if it["tool"].startswith("Word"):
+        t = _totals(client, "frequency", {"scope": scope, "profile": "antconc"})
+        assert (types[1], tokens[1]) == (t["types"], t["tokens"])
+    elif it["tool"].startswith("N-Gram"):
+        n = int(acc._setting(it, "ngram_size", 4))
+        t = _totals(client, "ngrams", {"scope": scope, "profile": "antconc", "n": n})
+        assert (types[1], tokens[1]) == (t["types"], t["ngram_tokens"])
+
+
+def _check_item(client, project, it, scopes):
+    """An item through the statistics API, compared with each of its carriers as tests/engine/
+    test_antconc_acceptance.test_item does; returns the result."""
+    kind = acc._kind(it)
+    method, body = _request(it, scopes)
+    if it.get("stoplist"):
+        body["stoplist_id"] = _stoplist(client, project, it)
+    table = _result(client, method, body)
+    for entry in it["expected"]:
+        if kind == "word":
+            acc.check_word(it, table, entry)
+        elif kind == "keyword":
+            acc.check_keyword(it, table, entry)
+        elif kind == "ngram":
+            acc.check_ngram(it, table, entry)
+        elif kind == "collocate":
+            acc.check_collocate(it, table, entry, "python", None)
+        else:
+            acc.check_breakdown(it, table, entry, "python", None)
+            if entry["format"] == "screen_json":
+                _check_breakdown_status(client, it, scopes[it["corpus"]["target"]], entry)
+    return table
 
 
 def _download_export(client, stat_id, fmt: str) -> bytes:
@@ -223,13 +388,92 @@ def test_breakdown_through_the_api(owner, project):
             acc.check_breakdown(it, tbl, entry, "python", None)
 
 
+def test_chinese_eeb_and_lcq_items_through_the_api(owner, project):
+    """§9.2 Chinese EEB and LCQ items, and the breakdowns of the part-of-speech coded pairs, on uploads with the
+    §9.1 settings (whitespace, traditional): eeb.t1.size (with eeb_en), eeb.t2.wordlist_zh, eeb.t3.ngram3_zh,
+    eeb.t6.left_of_nengyuan, eeb.t11.adv_adj, lcq.02_zh_word, lcq.03b_zh_trigram, lcq.06a/b/c, lcq.09/10/11."""
+    keys = ("eeb_en", "eeb_zh_icu", "lcq_zh_seg", "eeb_pos_reviewed", "lcq_pos")
+    scopes = {k: _corpus(owner, project, k) for k in keys}
+
+    # eeb.t1.size: documents, tokens, types and TTR (two-place percentage) of both EEB corpora
+    it = _item("eeb.t1.size")
+    sheet = loader.read_expected(it["expected"][0])
+    values = it["expected"][1]["values"]
+    assert len(sheet.rows) == 2
+    for row, key in zip(sheet.rows, ("eeb_en", "eeb_zh_icu")):
+        t = _totals(owner, "frequency", {"scope": scopes[key], "profile": "antconc"})
+        assert t["docs"] == int(row[1])
+        assert (t["tokens"], t["types"]) == (
+            int(acc.number(row[2])),
+            int(acc.number(row[3])),
+        )
+        assert (t["tokens"], t["types"]) == (
+            values[key]["tokens"],
+            values[key]["types"],
+        )
+        assert f"{t['ttr'] * 100:.2f}%" == row[4]
+
+    words = _check_item(owner, project, _item("eeb.t2.wordlist_zh"), scopes)
+    # eeb.t6 answer sheet: 電動, the left neighbour of 能源 twice, occurs 59 times in the corpus
+    assert acc.by_key(words.rows)["電動"]["values"]["freq"] == 59
+    for item_id in (
+        "eeb.t3.ngram3_zh",
+        "eeb.t6.left_of_nengyuan",
+        "eeb.t11.adv_adj",
+        "lcq.02_zh_word",
+        "lcq.03b_zh_trigram",
+        "lcq.06a_zh_energy",
+        "lcq.06b_zh_new",
+        "lcq.06c_zh_energyword",
+        "lcq.09_en_adj_noun",
+        "lcq.10_zh_adj_noun",
+        "lcq.11_zh_adv_adj",
+    ):
+        _check_item(owner, project, _item(item_id), scopes)
+
+
+def test_luxun_word_lists_and_keywords_through_the_api(owner, project):
+    """§9.2 Lu Xun Word (8) and Keyword (13) items on whitespace uploads of the Lu Xun corpora, including the
+    unsegmented originals, with the min_range counterexample 伊 (reference 25 times in 4 files, so 0 at
+    minimum range 7) and m / rows of the three minimum-range items."""
+    manifest_items = loader.manifest()["items"]
+    word_ids = [i["id"] for i in manifest_items if i["id"].startswith("luxun.word_")]
+    keyword_ids = [
+        i["id"]
+        for i in manifest_items
+        if acc._kind(i) == "keyword" and i["id"].startswith(("luxun.", "luxun442."))
+    ]
+    assert (len(word_ids), len(keyword_ids)) == (8, 13)
+    items = [_item(i) for i in word_ids + keyword_ids]
+    keys = sorted(
+        {k for it in items for k in (it["corpus"]["target"], it["corpus"].get("reference")) if k}
+    )
+    scopes = {k: _corpus(owner, project, k) for k in keys}
+    tables = {it["id"]: _check_item(owner, project, it, scopes) for it in items}
+
+    it7 = _item("luxun.kw_orig_vs_trans_v1_minrange7")
+    ref = _result(
+        owner, "frequency", {"scope": scopes[it7["corpus"]["reference"]], "profile": "antconc"}
+    )
+    yi_ref = acc.by_key(ref.rows)["伊"]["values"]
+    assert (yi_ref["freq"], yi_ref["range"]) == (25, 4)
+    yi = acc.by_key(tables[it7["id"]].rows)["伊"]["values"]
+    assert (yi["ref_freq"], yi["ref_range"]) == (0, 0)
+    for item_id, m, rows in (
+        ("luxun.kw_orig_vs_trans_v1_minrange7", 760, 268),
+        ("luxun.kw_orig_vs_trans_v1_minrange9", 555, 227),
+        ("luxun.kw_orig_vs_trans_v1_minrange11", 408, 184),
+    ):
+        t = tables[item_id].totals
+        assert (t["m"], t["rows_total"]) == (m, rows)
+
+
 def test_collocations_effects_dispatch_through_the_api(owner, project):
     """§9.2 luxun442.coll_ta_all_measures API dispatch: same node ("他"), 5L/5R window and "all" threshold run
-    separately through /api/stats/collocations with effect = T, Dice, LogDice (plus MI + UI first page).
-    Note: `real` uses whitespace tokenisation on Chinese text as a stand-in for §三 segmentation='whitespace'
-    until the whitespace-preserving upload slice lands."""
+    separately through /api/stats/collocations with effect = T, Dice, LogDice (plus MI + UI first page); then
+    luxun442.coll_ta_bonf_MI, coll_duiyu_all_MI and coll_duiyu_bonf_MI on the same upload."""
     it = _item("luxun442.coll_ta_all_measures")
-    target = _corpus(owner, project, it["corpus"]["target"], language="zh")
+    target = _corpus(owner, project, it["corpus"]["target"])
     entry = it["expected"][0]
     expected = loader.read_expected(entry)
     h = expected.headers
@@ -268,6 +512,14 @@ def test_collocations_effects_dispatch_through_the_api(owner, project):
                 r[cidx],
                 (r[k_idx], effect_param),
             )
+    acc._check_collocate_m_and_critical(it, mi_table.totals)
+
+    for item_id in (
+        "luxun442.coll_ta_bonf_MI",
+        "luxun442.coll_duiyu_all_MI",
+        "luxun442.coll_duiyu_bonf_MI",
+    ):
+        _check_item(owner, project, _item(item_id), {it["corpus"]["target"]: target})
 
 
 def _parse_csv_table(raw: bytes, header_first: str = "名次") -> tuple[list[str], dict[str, list[str]]]:
@@ -307,7 +559,7 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
     row-by-row by row key directly against AntConc's exported strings/floats (no test-side formatting helper),
     covering both an N-Gram benchmark item (luxun.ngram3_trans, 2,000 rows) and Collocate benchmark items
     (luxun.coll_duiyu_trans all 10 rows + luxun442.coll_ta_all_measures UI 100 rows & 6,213 rows)."""
-    trans = _corpus(owner, project, "luxun_trans", language="zh")
+    trans = _corpus(owner, project, "luxun_trans")
 
     # 1. N-Gram export check: luxun.ngram3_trans (2,000-row AntConc .txt export with NormFreq & NormRange strings)
     it_ng = _item("luxun.ngram3_trans")
@@ -322,6 +574,7 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
         h_ng.index("NormRange"),
     )
     stat_ng = _result(owner, "ngrams", {"scope": trans, "profile": "antconc", "n": 3})
+    acc.check_ngram(it_ng, stat_ng, it_ng["expected"][0])
     csv_h, csv_ng = _parse_csv_table(_download_export(owner, stat_ng.id, "csv"))
     xlsx_h, xlsx_ng = _parse_xlsx_table(_download_export(owner, stat_ng.id, "xlsx"))
     assert csv_h == ["名次", "n-gram", "频次", "文档数", "每百万", "NormRange"]
@@ -362,6 +615,7 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
         h_co.index("Effect"),
     )
     stat_co = _result(owner, "collocations", {"scope": trans, "profile": "antconc", "node": "对于"})
+    acc.check_collocate(it_co, stat_co, it_co["expected"][0], "python", None)
     csv_ch, csv_co = _parse_csv_table(_download_export(owner, stat_co.id, "csv"))
     xlsx_ch, xlsx_co = _parse_xlsx_table(_download_export(owner, stat_co.id, "xlsx"))
     assert len(csv_co) == len(xlsx_co) == len(exp_co.rows) == 10
@@ -469,14 +723,12 @@ def _exported_kwic_result(header: list[str], data_rows: list[list]):
 def test_kwic_benchmarks_through_the_api(owner, project):
     """§9.2 all 17 KWIC benchmark items end-to-end through POST /api/search (and /api/search/export):
     eeb.t12.must_should, lcq.12a_en_must, lcq.12b_en_should, luxun.kwic_duiyu_trans,
-    luxun.kwic_qi_qi_kefu_trans, luxun.kwic_yi_others, luxun.kwic_qiqikefu_trans_nohit, and all 10 luxun442.kwic_* items.
-    Note: `real` uses whitespace tokenisation on Chinese text as a stand-in for §三 segmentation='whitespace'."""
+    luxun.kwic_qi_qi_kefu_trans, luxun.kwic_yi_others, luxun.kwic_qiqikefu_trans_nohit, and all 10 luxun442.kwic_* items."""
     corpora: dict[str, dict] = {}
 
     def get_scope(ckey: str) -> dict:
         if ckey not in corpora:
-            lang = "en" if ckey.endswith("_en") else "zh"
-            corpora[ckey] = _corpus(owner, project, ckey, language=lang)
+            corpora[ckey] = _corpus(owner, project, ckey)
         return corpora[ckey]
 
     # 1. eeb.t12.must_should (English must=1, should=5 TSV + answer sheet; Chinese 必須=3 TSV)

@@ -6,6 +6,7 @@ import csv
 import itertools
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -90,19 +91,36 @@ def _corpus(db, corpus_id):
 
 # ---- import ----
 
+SEGMENTATION_UNSUPPORTED_MSG = "保留原分词只用于中文的 TXT、DOCX、PDF 与表格文件"
+DUPLICATE_SKIPPED_MSG = "正文已存在，已跳过；要改分词方式，先删除该文档再上传"
+NO_SPACE_WARNING = "未检测到空格，整段汉字按一个词计"
+LINE_WORDS_WARNING = "词与词之间只有换行，每行按一个词、一句计"
+TOKEN_TOO_LONG_MSG = "有超过 1,000 字的词，文本可能未分词，请改用自动分词"
+SEGMENTED_RATIO_MIN = 0.3  # §3.3: share of Han pairs separated by whitespace above which a text is segmented
+_INLINE_SPACE = re.compile(r"[^\S\r\n]")  # a space or tab, full-width spaces included
+
 
 def _parse_batch(run):
+    from engine.parsers import tatoeba as tatoeba_parser
+
     params = run.params
     folder = Path(params["dir"])
     names = params["files"]
+    seg = params.get("segmentation") or "auto"
+    is_links = any("links" in n.lower() for n in names)
+    if seg == "whitespace" and is_links:
+        raise JobFailed("SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG)
     # Tatoeba sentences + links files are parsed together as one directory.
-    targets = (
-        [folder]
-        if any("links" in n.lower() for n in names)
-        else [folder / n for n in names]
-    )
+    targets = [folder] if is_links else [folder / n for n in names]
     documents, alignments = [], []
     for i, path in enumerate(targets):
+        if seg == "whitespace" and (
+            path.is_dir()
+            or path.suffix.lower() in (".conllu", ".tmx")
+            or path.name.lower().endswith(".tsv.bz2")
+            or tatoeba_parser.is_tatoeba_file(path)
+        ):
+            raise JobFailed("SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG)
         run.progress(i, len(targets), f"解析 {path.name}", "个文件")
         try:
             docs, links = parsers.parse(
@@ -125,6 +143,8 @@ def _parse_batch(run):
                 raise JobFailed(
                     "LANGUAGE_UNSUPPORTED", f"TMX 含暂不支持的语言：{'、'.join(other)}"
                 )
+        for d in docs:
+            d._upload_file = path.name
         documents += docs
         alignments += links
     if not documents:
@@ -222,18 +242,24 @@ def _skip_duplicates(db, corpus_id, documents, alignments):
     """Leave out documents whose normalized text (engine.parsers.content_hash) is already in the corpus or
     earlier in this batch. Aligned documents (the sides of a TMX or Tatoeba import) are skipped only when
     every side is a duplicate; otherwise all sides are imported, so no alignment is lost. Returns (kept
-    documents, sources of the skipped ones: file or "file #row")."""
+    documents, sources of the skipped ones: file or "file #row", count skipped because already in corpus)."""
     hashes = [parsers.content_hash(d.text) for d in documents]
-    seen = _stored_hashes(db, corpus_id, hashes)
+    stored = _stored_hashes(db, corpus_id, hashes)
+    seen = set(stored)
     keep = [False] * len(documents)
+    in_stored = [False] * len(documents)
     for group in _aligned_groups(documents, alignments):
-        if not all(hashes[i] in seen for i in group):
+        if all(hashes[i] in seen for i in group):
+            if all(hashes[i] in stored for i in group):
+                for i in group:
+                    in_stored[i] = True
+        else:
             for i in group:
                 keep[i] = True
         seen.update(hashes[i] for i in group)
     kept = [d for d, k in zip(documents, keep) if k]
     skipped = [parsers.source_of(d) for d, k in zip(documents, keep) if not k]
-    return kept, skipped
+    return kept, skipped, sum(in_stored)
 
 
 def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
@@ -246,6 +272,11 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(doc.text, encoding="utf-8", newline="")
         written.append(path)
+        settings = (
+            antconc_tasks.CONLLU
+            if id(doc) in conllu
+            else (getattr(doc, "import_settings", None) or {})
+        )
         db.execute(
             insert(Document),
             {
@@ -257,7 +288,7 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
                 "external_id": doc.external_id,
                 "text_path": str(path),
                 "content_hash": parsers.content_hash(doc.text),
-                "import_settings": antconc_tasks.CONLLU if id(doc) in conllu else {},
+                "import_settings": settings,
                 "char_count": len(doc.text),
                 "sentence_count": len(doc.sentences),
                 "token_count": sum(len(s.tokens) for s in doc.sentences),
@@ -301,14 +332,53 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
     return by_external
 
 
+def _upload_name(d) -> str:
+    return getattr(d, "_upload_file", None) or parsers.source_of(d)
+
+
+def _segmentation_warnings(documents) -> list[str]:
+    """contracts/p13.md §3.6: files imported with segmentation=whitespace without a single space or tab (full-width
+    spaces included): words one per line (line breaks between 30% or more of the Han pairs, §3.3), or no word
+    boundaries at all."""
+    by_file: dict[str, list] = {}
+    for d in documents:
+        by_file.setdefault(_upload_name(d), []).append(d)
+    warnings = []
+    for fname, docs in by_file.items():
+        if any(_INLINE_SPACE.search(d.text) for d in docs):
+            continue
+        adjacent = newline = 0
+        for d in docs:
+            a, _, n = nlp.han_gaps(d.text)
+            adjacent, newline = adjacent + a, newline + n
+        if newline and newline / (adjacent + newline) >= SEGMENTED_RATIO_MIN:
+            warnings.append(f"{fname}：{LINE_WORDS_WARNING}")
+        else:
+            warnings.append(f"{fname}：{NO_SPACE_WARNING}")
+    return warnings
+
+
 def run_import(run):
     corpus_id = uuid.UUID(run.params["corpus_id"])
+    segmentation = run.params.get("segmentation") or "auto"
+    zh_script = run.params.get("zh_script") or "auto"
     _check_upload_language(run.params)
     documents, alignments = _parse_batch(run)
+    if segmentation == "whitespace" or zh_script != "auto":
+        for d in documents:
+            lang = d.language or nlp.detect_language(d.text)
+            if _tokenized(d) or nlp.lang_code(lang) != "zh":
+                raise JobFailed(
+                    "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
+                )
+            if segmentation == "whitespace" and nlp.zh_overlong_token(d.text):
+                raise JobFailed("TOKEN_TOO_LONG", f"{_upload_name(d)}：{TOKEN_TOO_LONG_MSG}")
     # the same text twice (already in the corpus, or twice in this batch) is imported once; checked here so
     # duplicates are not annotated, and again under the corpus lock before writing (concurrent imports)
     with session() as db:
-        documents, skipped = _skip_duplicates(db, corpus_id, documents, alignments)
+        documents, skipped, stored_early = _skip_duplicates(
+            db, corpus_id, documents, alignments
+        )
     _check_languages(documents)
     # progress in characters so one large document (Tatoeba: one per language) still advances
     chars = sum(len(d.text) for d in documents)
@@ -332,6 +402,13 @@ def run_import(run):
     # CoNLL-U arrives tokenized and is stored as is, whatever its language
     todo = [d for d in documents if not _tokenized(d)]
     conllu = {id(d) for d in documents if _tokenized(d)}
+    for d in todo:
+        if nlp.lang_code(d.language) == "zh":
+            d.import_settings = {
+                "segmentation": segmentation,
+                "zh_script": zh_script,
+                "zh_dict": nlp.zh_dict_for(d.text, zh_script),
+            }
     done = chars - sum(len(d.text) for d in todo)
     report(0)
     try:  # Stanza batches paragraphs across documents (many short CSV rows)
@@ -351,8 +428,11 @@ def run_import(run):
             corpus = db.get(Corpus, corpus_id, with_for_update=True)
             if not corpus:
                 raise JobFailed("CORPUS_DELETED", "语料库已删除")
-            documents, late = _skip_duplicates(db, corpus_id, documents, alignments)
+            documents, late, stored_late = _skip_duplicates(
+                db, corpus_id, documents, alignments
+            )
             skipped += late
+            stored_skipped = stored_early + stored_late
             total = len(documents)
             by_external = _write_documents(db, corpus_id, documents, written, conllu)
             pairs = {
@@ -395,19 +475,26 @@ def run_import(run):
             if not live_index(corpus):
                 corpus.status = "indexing"
             corpus.error = None
-            run.succeed(
-                db,
-                {
-                    "documents": total,
-                    "sentences": sum(len(d.sentences) for d in documents),
-                    "tokens": sum(
-                        len(s.tokens) for d in documents for s in d.sentences
-                    ),
-                    "alignments": len(pairs),
-                    "skipped_duplicates": len(skipped),
-                    "duplicates": skipped[:DUPLICATES_LISTED],
-                },
+            warnings = (
+                _segmentation_warnings(documents)
+                if segmentation == "whitespace"
+                else []
             )
+            result = {
+                "documents": total,
+                "sentences": sum(len(d.sentences) for d in documents),
+                "tokens": sum(
+                    len(s.tokens) for d in documents for s in d.sentences
+                ),
+                "alignments": len(pairs),
+                "skipped_duplicates": len(skipped),
+                "duplicates": skipped[:DUPLICATES_LISTED],
+            }
+            if stored_skipped:
+                result["duplicate_message"] = DUPLICATE_SKIPPED_MSG
+            if warnings:
+                result["warnings"] = warnings
+            run.succeed(db, result)
     except BaseException:
         for path in written:
             path.unlink(missing_ok=True)

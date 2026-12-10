@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import object_session
 
 
@@ -82,6 +82,44 @@ def antconc_state(c) -> dict:
     return {"state": "missing"}
 
 
+def _corpus_segmentation(c) -> dict | None:
+    """Chinese segmentation summary over non-CoNLL-U Chinese documents (contracts/p13.md §3.2):
+    {mode: auto | whitespace | mixed, auto: int, whitespace: int}, or None when the corpus has none."""
+    from engine.nlp import lang_code
+    from services.api.models import Document
+
+    db = object_session(c)
+    if db is None:
+        return None
+    rows = db.execute(
+        select(
+            Document.language,
+            Document.import_settings,
+            func.count(),
+        )
+        .where(Document.corpus_id == c.id)
+        .group_by(Document.language, Document.import_settings)
+    ).all()
+    auto = whitespace = 0
+    for lang, settings, n in rows:
+        settings = settings or {}
+        if settings.get("format") == "conllu" or lang_code(lang) != "zh":
+            continue
+        if settings.get("segmentation") == "whitespace":
+            whitespace += int(n)
+        else:
+            auto += int(n)
+    if not auto and not whitespace:
+        return None
+    if auto and whitespace:
+        mode = "mixed"
+    elif whitespace:
+        mode = "whitespace"
+    else:
+        mode = "auto"
+    return {"mode": mode, "auto": auto, "whitespace": whitespace}
+
+
 def corpus_view(c):
     """meta: source/license fields plus, after indexing, tagset (upos | jieba | mixed), script
     (simplified | traditional | mixed, Chinese text only), languages (by text share) and indexed_at."""
@@ -97,6 +135,7 @@ def corpus_view(c):
         "stats": c.stats,
         "index_version": c.index_version,
         "meta": c.meta or {},
+        "segmentation": _corpus_segmentation(c),
         "updating": _corpus_updating(c),
         "index_pending": _index_pending(c),
         "antconc_index": antconc_state(c),

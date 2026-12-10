@@ -9,7 +9,13 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import Text, and_, cast, func, or_, select, update
 
-from engine.nlp import SUPPORTED, lang_code, unsupported_message
+from engine.nlp import (
+    SEGMENTATIONS,
+    SUPPORTED,
+    ZH_SCRIPTS,
+    lang_code,
+    unsupported_message,
+)
 from services.api.access import (
     WRITE,
     Paging,
@@ -62,6 +68,8 @@ FORMATS = {
     ".tmx",
 }
 TABLES = {".csv", ".tsv", ".xlsx", ".jsonl"}  # files with a field mapping
+WHITESPACE_FORMATS = {".txt", ".docx", ".pdf", *TABLES}
+SEGMENTATION_UNSUPPORTED_MSG = "保留原分词只用于中文的 TXT、DOCX、PDF 与表格文件"
 MAX_UPLOAD = 500 * 1024 * 1024
 # the web client sends at most this much of a CSV / TSV / JSONL for preview; an XLSX (zip) is sent whole
 PREVIEW_BYTES = 256 * 1024
@@ -328,7 +336,17 @@ def delete_corpus(corpus_id: UUID, request: Request, user: CurrentUser, db: Db):
     shutil.rmtree(corpus_dir(corpus_id), ignore_errors=True)
 
 
-def _save_upload(db, corpus, user, files, language, metadata, mapping):
+def _save_upload(
+    db,
+    corpus,
+    user,
+    files,
+    language,
+    metadata,
+    mapping,
+    segmentation="auto",
+    zh_script="auto",
+):
     job_id = uuid.uuid4()
     target = upload_dir(job_id)
     target.mkdir(parents=True)
@@ -353,6 +371,8 @@ def _save_upload(db, corpus, user, files, language, metadata, mapping):
             "language": None if language == AUTO else language,
             "metadata": metadata,
             "bytes": size,  # short-lane rule, services.api.jobs.small_heavy
+            "segmentation": segmentation,
+            "zh_script": zh_script,
             **({"mapping": mapping} if mapping else {}),
         },
         user.id,
@@ -377,6 +397,8 @@ def upload_documents(
     metadata: Annotated[str | None, Form()] = None,
     mapping: Annotated[str | None, Form()] = None,
     source: Annotated[str | None, Form(max_length=4000)] = None,
+    segmentation: Annotated[str | None, Form(max_length=20)] = None,
+    zh_script: Annotated[str | None, Form(max_length=20)] = None,
 ):
     """source: optional JSON {license, attribution, source_url, version} for the corpus (shown on the corpus
     page and written into the source line of exports): a given non-empty field is set, a given empty one
@@ -385,6 +407,12 @@ def upload_documents(
     corpus = load_corpus(db, corpus_id, user, write=True)
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD:
         raise ApiError(413, "TOO_LARGE", "单次上传不超过 500 MB")
+    seg = (segmentation or "").strip() or "auto"
+    if seg not in SEGMENTATIONS:
+        raise ApiError(422, "VALIDATION_ERROR", "segmentation 须为 auto 或 whitespace")
+    script = (zh_script or "").strip() or "auto"
+    if script not in ZH_SCRIPTS:
+        raise ApiError(422, "VALIDATION_ERROR", "zh_script 须为 auto、hans 或 hant")
     files = [f for f in files if f.filename]
     if not files:
         raise ApiError(422, "NO_FILES", "请选择文件")
@@ -399,6 +427,16 @@ def upload_documents(
         and not all(f.filename.lower().endswith(".conllu") for f in files)
     ):  # CoNLL-U brings its own tokens and tags: no NLP runs on it
         raise ApiError(422, "LANGUAGE_UNSUPPORTED", unsupported_message([given]))
+    if seg == "whitespace" or script != "auto":
+        if (given != AUTO and lang_code(given) != "zh") or any(
+            PurePath(f.filename.lower()).suffix not in WHITESPACE_FORMATS
+            or f.filename.lower().endswith(".tsv.bz2")
+            or "links" in PurePath(f.filename.lower()).name
+            for f in files
+        ):
+            raise ApiError(
+                422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
+            )
     try:
         meta = json.loads(metadata or "{}")
     except json.JSONDecodeError:
@@ -417,7 +455,7 @@ def upload_documents(
             ) from e
     if source:
         try:
-            given = CorpusMeta.model_validate_json(source).model_dump(
+            given_src = CorpusMeta.model_validate_json(source).model_dump(
                 exclude_unset=True
             )
         except ValidationError as e:
@@ -427,14 +465,22 @@ def upload_documents(
                 "source 须为 {license, attribution, source_url, version}，各项有长度上限",
             ) from e
         merged = dict(corpus.meta or {})
-        for key, value in given.items():
+        for key, value in given_src.items():
             if (value or "").strip():
                 merged[key] = value.strip()
             else:
                 merged.pop(key, None)
         corpus.meta = merged
     return _save_upload(
-        db, corpus, user, files, (language or "").strip() or None, meta, table_mapping
+        db,
+        corpus,
+        user,
+        files,
+        (language or "").strip() or None,
+        meta,
+        table_mapping,
+        seg,
+        script,
     )
 
 

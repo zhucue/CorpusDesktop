@@ -166,6 +166,7 @@ def build(
     try:
         digest = hashlib.sha256(f"{FORMAT} cwb {cwb_version()}\n".encode())
         docs, metas, n_tokens, n_sents, tags = [], set(), 0, 0, set()
+        zh_dicts, zh_segs = set(), set()
         with (
             open(tmp / "corpus.vrt", "w", encoding="utf-8", newline="\n") as vrt,
             open(tmp / "text.bin", "wb") as text_f,
@@ -235,6 +236,20 @@ def build(
                     block = head + "\n" + "\n".join(lines) + "\n</doc>\n"
                     vrt.write(block)
                     digest.update(block.encode("utf-8"))
+                settings = getattr(doc, "import_settings", None) or {}
+                if settings.get("format") != "conllu":
+                    from engine.nlp import lang_code
+
+                    if lang_code(doc.language) == "zh":
+                        # Chinese dictionary and segmentation (contracts/p13.md §3.4). Documents stored before
+                        # the dictionary was recorded were cut with the simplified one; the default adds
+                        # nothing, so their index version is unchanged.
+                        seg = settings.get("segmentation") or "auto"
+                        zdict = settings.get("zh_dict") or "hans"
+                        if (seg, zdict) != ("auto", "hans"):
+                            zh_segs.add(seg)
+                            zh_dicts.add(zdict)
+                            digest.update(f"\x1dzh:{seg}:{zdict}\n".encode())
                 digest.update(raw)
                 digest.update(spans.tobytes())
         (tmp / "docs.json").write_text(
@@ -242,11 +257,12 @@ def build(
         )
         tagset = query.infer_tagset(tags)
         if (
-            tagset != "upos"
-        ):  # jieba output depends on the jieba release and its dictionary
+            tagset != "upos" or zh_dicts
+        ):  # jieba output depends on the release, dictionary and segmentation mode
             from engine.nlp import jieba_fingerprint
 
-            digest.update(f"\n{jieba_fingerprint()}\n".encode())
+            fp = jieba_fingerprint(tuple(sorted(zh_dicts)), tuple(sorted(zh_segs)))
+            digest.update(f"\n{fp}\n".encode())
         info = IndexInfo(
             tokens=n_tokens,
             sentences=n_sents,
