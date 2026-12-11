@@ -49,6 +49,9 @@ export function canPin(p?: Project): boolean {
   return p?.role === "owner" || p?.role === "editor" || p?.role === "annotator";
 }
 
+/** Term write access such as adding a term example (services/api/kb.py EDIT): the same roles as canPin. */
+export const canWriteTerms = canPin;
+
 const busy = (c: Corpus) =>
   c.status === "importing" ||
   c.status === "indexing" ||

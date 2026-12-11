@@ -31,7 +31,7 @@ import { cpLength, labelColor } from "../../components/annot/spans";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
-import { describeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
+import { canWriteTerms, describeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { useExportJob } from "../../lib/exportJob";
 import { JobWait } from "../../lib/jobWait";
@@ -180,7 +180,8 @@ export function ParseLine({
 }) {
   if (!query) return <span className="muted">输入查询式</span>;
   if (error) return <span className="bad">{errorText(error)}</span>;
-  if (!parse) return null;
+  // the parse of the query and range on screen has not returned yet
+  if (!parse) return <span className="muted">解析中…</span>;
   if (!parse.ok && parse.error) {
     if (parse.error.code === "ANTCONC_QUERY_UNSUPPORTED") {
       return (
@@ -806,25 +807,37 @@ export default function Search() {
     meta: { background: true },
   });
   const facts = corpusFacts.data?.corpus;
-  const debounced = useDebounced(query.trim(), 300);
+  // The query, profile, match and range are parsed together once all of them have settled: a replay that changes them
+  // at once (saved query, history, link) never asks about the new match with the old query, and the line and 检索
+  // show only the parse of what is on screen, never the previous query's or range's while the new one is pending.
+  const parseInput = JSON.stringify({
+    query: query.trim(),
+    profile,
+    match: effectiveMatch,
+    scope: scope && corpusReady ? scope : null,
+  });
+  const settledInput = useDebounced(parseInput, 300);
+  const parseCurrent = settledInput === parseInput;
+  const parseArgs = useMemo(
+    () => JSON.parse(settledInput) as { query: string; profile: StatProfile; match: "word" | "substring"; scope: SearchScope | null },
+    [settledInput],
+  );
   const parse = useQuery({
-    queryKey: ["parse", profile, effectiveMatch, debounced, scopeStr],
+    queryKey: ["parse", parseArgs.profile, parseArgs.match, parseArgs.query, parseArgs.scope ? JSON.stringify(parseArgs.scope) : ""],
     queryFn: () =>
-      isAntconc
-        ? api.post<ParseResult>("/search/parse", {
-            profile: "antconc",
-            query: debounced,
-            match: effectiveMatch,
-            ...(scope && corpusReady ? { scope } : {}),
-          })
-        : api.post<ParseResult>("/search/parse", scope && corpusReady ? { query: debounced, scope } : { query: debounced }),
-    enabled: debounced.length > 0,
-    placeholderData: keepPreviousData,
+      api.post<ParseResult>(
+        "/search/parse",
+        parseArgs.profile === "antconc"
+          ? { profile: "antconc", query: parseArgs.query, match: parseArgs.match, ...(parseArgs.scope ? { scope: parseArgs.scope } : {}) }
+          : { query: parseArgs.query, ...(parseArgs.scope ? { scope: parseArgs.scope } : {}) },
+      ),
+    enabled: parseArgs.query.length > 0,
     staleTime: Infinity,
     meta: { background: true },
   });
   const localAntconcCheck = isAntconc && query.trim() ? checkAntconcQuery(query.trim()) : null;
-  const serverParseShown = debounced && debounced === query.trim() ? parse.data : undefined;
+  const serverParseShown = parseCurrent ? parse.data : undefined;
+  const parseError = parseCurrent ? parse.error : null;
   const parseShown: ParseResult | undefined =
     localAntconcCheck && !localAntconcCheck.ok
       ? serverParseShown && !serverParseShown.ok
@@ -1258,6 +1271,8 @@ export default function Search() {
 
   // Demo visitors land on the project's latest saved query; without one the page stays empty (contracts/p12.md §7.3).
   const isDemo = useIsDemo();
+  // 术语 on a hit row follows 钉住 (EvidenceProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
+  const allowTerm = isDemo || !project.data?.role || canWriteTerms(project.data);
   const bare = !params.get("q") && !params.get("scope");
   const landing = useDemoLanding(projectId, isDemo && bare && !req);
   useEffect(() => {
@@ -1797,7 +1812,7 @@ export default function Search() {
               <ParseLine
                 query={query.trim()}
                 parse={parseShown}
-                error={parse.error}
+                error={parseError}
                 onSwitchToPlatform={isAntconc ? () => switchProfile("platform") : undefined}
               />
             </div>
@@ -2172,25 +2187,29 @@ export default function Search() {
                       expanded={expanded}
                       onExpand={setExpanded}
                       marks={!reqAntconc && markLayer ? rowMarks : undefined}
-                      extraActions={(r) => {
-                        const hit = rows.find((x) => x.id === r.id)?.hit;
-                        if (!hit) return null;
-                        return (
-                          <span className="act-term">
-                            {r.actionsOff ? (
-                              <Tip title={r.actionsOff}>
-                                <span className="tip-host">
-                                  <button className="pin-btn" type="button" aria-label="加入术语例句" disabled>
-                                    <Icon name="term" size={14} />
-                                  </button>
+                      extraActions={
+                        allowTerm
+                          ? (r) => {
+                              const hit = rows.find((x) => x.id === r.id)?.hit;
+                              if (!hit) return null;
+                              return (
+                                <span className="act-term">
+                                  {r.actionsOff ? (
+                                    <Tip title={r.actionsOff}>
+                                      <span className="tip-host">
+                                        <button className="pin-btn" type="button" aria-label="加入术语例句" disabled>
+                                          <Icon name="term" size={14} />
+                                        </button>
+                                      </span>
+                                    </Tip>
+                                  ) : (
+                                    <TermExampleButton projectId={projectId} hit={hit} source={r.evidence?.source ?? hit.document_title} />
+                                  )}
                                 </span>
-                              </Tip>
-                            ) : (
-                              <TermExampleButton projectId={projectId} hit={hit} source={r.evidence?.source ?? hit.document_title} />
-                            )}
-                          </span>
-                        );
-                      }}
+                              );
+                            }
+                          : undefined
+                      }
                       renderExpanded={
                         treeLayer || nativeTree
                           ? (r) => {

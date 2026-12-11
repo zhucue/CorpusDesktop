@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { App } from "antd";
 import * as echarts from "echarts/core";
 import { useSyncExternalStore } from "react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Corpus, MetadataField, Project, SavedQuery, Scope, StatResult, StoplistSummary, User } from "../src/api";
 
@@ -152,6 +152,16 @@ function commonGet(path: string, opts: { corpora?: Corpus[]; queries?: SavedQuer
   return json({});
 }
 
+/** In-app navigation as the command palette does it: the page stays mounted, only the address changes. */
+let navigateTo: (to: string) => void = () => {
+  throw new Error("no router mounted");
+};
+function NavProbe() {
+  const nav = useNavigate();
+  navigateTo = (to) => void nav(to);
+  return null;
+}
+
 function renderWorkspace(initialEntry: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -159,6 +169,7 @@ function renderWorkspace(initialEntry: string) {
       <App>
         <EvidenceProvider projectId="p1">
           <MemoryRouter initialEntries={[initialEntry]}>
+            <NavProbe />
             <Routes>
               <Route path="/p/:projectId/stats" element={<Stats />} />
               <Route path="/p/:projectId/search" element={<Search />} />
@@ -1695,5 +1706,103 @@ describe("P13 UI B — results bound to the search they came from", () => {
     fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".ant-popover button")].find((b) => b.textContent?.trim() === "加入")!);
     await waitFor(() => expect(examples).toHaveLength(1), WAIT);
     expect(examples[0]).toMatchObject({ document_id: "d1", source: "环保报告 · 句 1 · EEB 英文" });
+  }, SLOW);
+});
+
+/* ------------------------------------------------------------------ browser test B41, B42 */
+
+const CHARACTER_MATCH_ONLY = "按字符匹配只用于单个、不带通配符、含汉字的查询串";
+
+describe("P13 UI B — fixes after the browser test", () => {
+  it("hides 术语 on hit rows from a viewer, as it hides 钉住; an editor keeps both (B41)", async () => {
+    const items = [
+      { ...KWIC_ITEM, hit_id: "h-one", cross_sentence: false },
+      { ...KWIC_ITEM, hit_id: "h-cross", left: "Reduce ", match: "waste. Food ", right: "matters.", start_cp: 7, end_cp: 18, sentence_index: 1, cross_sentence: true },
+    ];
+    const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!;
+    const termBtn = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]');
+    const pinBtn = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]');
+    async function open(role: Project["role"]) {
+      const bodies: Record<string, unknown>[] = [];
+      const spy = mockWorkspace(
+        [],
+        bodies,
+        () =>
+          json({
+            search_id: "sid-role",
+            profile: "antconc",
+            parse: { ok: true, error: null, anchor: "waste", conditions: [], tokens: [] },
+            counts: { hits: 2, documents: 1, complete: true },
+            sort_applied: true,
+            items,
+            page: 1,
+            page_size: 50,
+          }),
+        (path) => (path === "/api/projects/p1" ? json({ id: "p1", name: "测试项目", role, stat_profile: "antconc", created_at: "2026-12-01T00:00:00Z" }) : undefined),
+      );
+      const v = renderWorkspace(EN_URL);
+      await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+      await settled();
+      return { v, spy };
+    }
+
+    const viewer = await open("viewer");
+    // the role has arrived once 钉住 is gone (the evidence basket reads the same project)
+    await waitFor(() => expect(pinBtn("h-one")).toBeNull(), WAIT);
+    expect(termBtn("h-one")).toBeNull();
+    // nor the greyed copy on a hit across a sentence end
+    expect(termBtn("h-cross")).toBeNull();
+    expect(document.querySelector(".kwic .act-term")).toBeNull();
+    viewer.v.unmount();
+    viewer.spy.mockRestore();
+
+    await open("editor");
+    await waitFor(() => expect(pinBtn("h-one")?.disabled).toBe(false), WAIT);
+    expect(termBtn("h-one")?.disabled).toBe(false);
+    expect(termBtn("h-cross")?.disabled).toBe(true);
+  }, SLOW);
+
+  it("replays a saved character query of another range without a parse error while its parse is pending (B42)", async () => {
+    shellStore.scope = { corpus_id: "c-en" };
+    const bodies: Record<string, unknown>[] = [];
+    const parses: Record<string, unknown>[] = [];
+    const held: { release?: () => void } = {};
+    mockWorkspace([], bodies, zeroOrPage(bodies, { on: false }), (path, init) => {
+      if (path !== "/api/search/parse") return undefined;
+      const b = JSON.parse(String(init?.body));
+      parses.push(b);
+      // as the server: character matching takes one plain string with Han characters only
+      if (b.match === "substring" && !/\p{Script=Han}/u.test(String(b.query))) {
+        return json({ ok: false, anchor: "", conditions: [], tokens: [], error: { position: 0, message: CHARACTER_MATCH_ONLY, code: "VALIDATION_ERROR" } });
+      }
+      const ok = json({ ok: true, error: null, anchor: b.query ?? "", conditions: [], tokens: [] });
+      // the saved query's parse is held until the test lets it answer
+      if (b.query === "佛得") return new Promise<Response>((resolve) => (held.release = () => resolve(ok)));
+      return ok;
+    });
+    renderWorkspace("/p/p1/search?q=water&scope=%7B%22corpus_id%22%3A%22c-en%22%7D&profile=antconc");
+    await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
+    await settled();
+    const line = () => document.querySelector(".q-tools .parse")?.textContent ?? "";
+    await waitFor(() => expect(line()).toContain("可检索"), WAIT);
+
+    // the command palette opens the saved Chinese query on this English search
+    act(() => navigateTo(searchHref("p1", "佛得", { corpus_id: "c-zh" }, { profile: "antconc", match: "substring", sort: "random", seed: 830232689 })));
+    await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
+    expect(bodies[1]).toMatchObject({ profile: "antconc", query: "佛得", match: "substring", sort: "random", seed: 830232689, scope: { corpus_id: "c-zh" } });
+    await waitFor(() => expect(parses.some((b) => b.query === "佛得")).toBe(true), WAIT);
+    expect(held.release).toBeTypeOf("function");
+    // pending: the line says so, 检索 stays usable, nothing from the previous query or range shows
+    expect(line()).toContain("解析中");
+    expect(document.body.textContent).not.toContain(CHARACTER_MATCH_ONLY);
+    await waitFor(() => expect((screen.getByRole("button", { name: /^检索$/ }) as HTMLButtonElement).disabled).toBe(false), WAIT);
+    expect(queryInput().className).not.toContain("bad");
+    expect(document.body.textContent).not.toContain(CHARACTER_MATCH_ONLY);
+    // the character check only ever saw the query with its own range
+    expect(parses.filter((b) => b.match === "substring")).toEqual([{ profile: "antconc", query: "佛得", match: "substring", scope: { corpus_id: "c-zh" } }]);
+
+    await act(async () => held.release!());
+    await waitFor(() => expect(line()).toContain("可检索"), WAIT);
+    expect(document.body.textContent).not.toContain(CHARACTER_MATCH_ONLY);
   }, SLOW);
 });
