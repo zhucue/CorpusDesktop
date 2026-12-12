@@ -801,6 +801,19 @@ def _tokens(sent, base: int) -> list[Token]:
     return out
 
 
+def _joined(sents, base: int) -> list[Token]:
+    """Tokens of the Stanza sentences found in one supplied sentence. Stanza numbers heads within each of its
+    sentences: those of the later ones move by the tokens before them; every part keeps its root (0)."""
+    out = []
+    for sent in sents:
+        tokens = _tokens(sent, base)
+        for t in tokens:
+            if t.head:
+                t.head += len(out)
+        out += tokens
+    return out
+
+
 def _words(lang: str, text: str) -> int:
     """Rough word count for batching: whitespace-separated words; Japanese (no spaces) characters / 2."""
     return len(text) // 2 if lang == "ja" else len(text.split())
@@ -854,7 +867,7 @@ def _annotate_stanza(doc: Document, lang: str, progress) -> None:
     for i, (s, sd) in enumerate(
         zip(todo, _process(lang, [doc.text[s.start : s.end] for s in todo])), 1
     ):
-        s.tokens = [t for sent in sd.sentences for t in _tokens(sent, s.start)]
+        s.tokens = _joined(sd.sentences, s.start)
         if i % BATCH == 0:
             progress(s.end)
 

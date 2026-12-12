@@ -1,9 +1,10 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from engine import nlp
-from engine.model import Document
+from engine.model import Document, Sentence, Token
 from engine.parsers import parse
 from engine.query import JIEBA_TAGS
 
@@ -144,6 +145,66 @@ def test_english_paragraphs():
         doc.text[doc.sentences[2].start : doc.sentences[2].end]
         == "Second paragraph here"
     )
+
+
+def stanza_sentence(*words):
+    """A Stanza sentence of one-word tokens: (text, start, head, deprel)."""
+    tokens = []
+    for text, start, head, deprel in words:
+        word = SimpleNamespace(
+            text=text, upos="X", lemma=text, head=head, deprel=deprel
+        )
+        tokens.append(
+            SimpleNamespace(
+                text=text, start_char=start, end_char=start + len(text), words=[word]
+            )
+        )
+    return SimpleNamespace(tokens=tokens)
+
+
+def test_heads_of_a_sentence_that_stanza_splits(monkeypatch):
+    """A supplied sentence keeps its tokens together when Stanza finds several sentences in it: the heads of the
+    later ones move by the tokens before them, their roots stay 0."""
+    parts = [
+        stanza_sentence(("Stop", 0, 0, "root"), (".", 4, 1, "punct")),
+        stanza_sentence(
+            ("He", 6, 2, "nsubj"), ("left", 9, 0, "root"), (".", 13, 2, "punct")
+        ),
+        stanza_sentence(("Why", 15, 0, "root"), ("?", 18, 1, "punct")),
+    ]
+    monkeypatch.setattr(
+        nlp, "_process", lambda lang, texts: [SimpleNamespace(sentences=parts)]
+    )
+    text = "One. Stop. He left. Why?"
+    done = Token(0, 4, "One.", "X", "one", 0, "root")
+    doc = Document("t", "en", text, {}, [Sentence(0, 4, [done]), Sentence(5, 24, [])])
+    nlp.annotate(doc)
+    assert doc.sentences[0].tokens == [done]
+    assert [
+        (text[t.start : t.end], t.head, t.deprel) for t in doc.sentences[1].tokens
+    ] == [
+        ("Stop", 0, "root"),
+        (".", 1, "punct"),
+        ("He", 4, "nsubj"),
+        ("left", 0, "root"),
+        (".", 4, "punct"),
+        ("Why", 0, "root"),
+        ("?", 6, "punct"),
+    ]
+
+
+@pytest.mark.nlp
+def test_real_stanza_split_of_a_supplied_sentence():
+    text = "Stop talking now. He left the house early. Why did she cry?"
+    doc = Document("t", "en", text, {}, [Sentence(0, len(text), [])])
+    nlp.annotate(doc)
+    toks = doc.sentences[0].tokens
+    roots = [i for i, t in enumerate(toks, 1) if t.head == 0]
+    assert len(doc.sentences) == 1 and len(roots) > 1
+    ends = [i for i, t in enumerate(toks, 1) if t.form in ".?"]
+    for i, t in enumerate(toks, 1):  # every head lies in the token's own part
+        part = sum(e < i for e in ends)
+        assert t.head == 0 or sum(e < t.head for e in ends) == part
 
 
 @pytest.mark.nlp
