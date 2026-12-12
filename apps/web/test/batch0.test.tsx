@@ -737,6 +737,47 @@ describe("stats results and the project range", () => {
     await waitFor(() => expect(item.querySelector(".ant-select-selection-item")?.textContent).toContain("环保中文"), WAIT);
   }, SLOW);
 
+  it("切换到此范围 on keywords whose target is a filtered part of its reference: the card has no reference, never an earlier one", async () => {
+    shellStore.scope = { corpus_id: "c-zh" };
+    const kw = (id: string, target: Record<string, unknown>, reference: Record<string, unknown>) =>
+      ({
+        ...NGRAM,
+        id,
+        method: "keywords",
+        params: { profile: "antconc", target, reference, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", show_negative: false, min_freq: 1, min_range: 1, ...OLD },
+        totals: { target_docs: 7, target_tokens: 1000, ref_docs: 50, ref_tokens: 40000, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 10, critical: 18.8, rows_total: 0, hidden: 0, rows_visible: 0 },
+        columns: [],
+        rows: [],
+        row_count: 0,
+      }) as unknown as StatResult;
+    const be06 = kw("kw-be06", { corpus_id: "c-en" }, { wordlist: "be06", name: "BE06" });
+    const part = kw("kw-part", { corpus_id: "c-en", filter: { year: [2022] } }, { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" });
+    const posts: Post[] = [];
+    mockStats([be06, part], posts);
+    renderWorkspace("/p/p1/stats?stat=kw-be06");
+    // the range notice has its own line, off the title row with 方法说明 and 导出
+    expect((await screen.findByText("切换到此范围", {}, WAIT)).closest(".res-head")).toBeNull();
+    fireEvent.click(screen.getByText("切换到此范围"));
+    await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
+    shell.setScope({ corpus_id: "c-zh" });
+    navigateTo("/p/p1/stats?stat=kw-part");
+    await screen.findByText(/目标 EEB 英文（年份 = 2022）/, {}, WAIT);
+    fireEvent.click(await screen.findByText("调整参数", {}, WAIT));
+    const item = () => [...document.querySelectorAll(".ant-form-item")].find((el) => el.querySelector("label")?.textContent === "参照")!;
+    // opened on 环保中文: the card's reference is this result's, not the BE06 of the result before
+    await waitFor(() => expect(item().querySelector(".ant-select-selection-item")?.textContent).toBe("EEB 英文"), WAIT);
+    fireEvent.click(await screen.findByText("切换到此范围", {}, WAIT));
+    await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
+    await waitFor(() => expect(item().textContent).toContain("原结果的目标是该语料的筛选部分，参数卡不带筛选，请另选参照"), WAIT);
+    expect(item().querySelector(".ant-select-selection-item")).toBeNull();
+    expect(item().textContent).not.toContain("BE06");
+    expect(item().textContent).toContain("选择参照");
+    // 重算 still sends the stored input
+    const sent = await rerun(posts);
+    expect(sent.target).toMatchObject({ corpus_id: "c-en", filter: { year: [2022] } });
+    expect(sent.reference).toEqual({ corpus_id: "c-en" });
+  }, SLOW);
+
   it("with no project range the parameter card has no range and asks for one", async () => {
     shellStore.scope = null;
     const posts: Record<string, unknown>[] = [];
@@ -787,19 +828,13 @@ describe("search state kept for a return", () => {
       expect(b?.disabled).toBe(true);
       fireEvent.click(b!);
     }
-    // 导出 opens on entries that are all off, saying why
-    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("导出"))!);
-    const entries = await waitFor(() => {
-      const found = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")];
-      expect(found).toHaveLength(4);
-      return found;
-    }, WAIT);
-    for (const e of entries) {
-      expect(e.getAttribute("aria-disabled")).toBe("true");
-      expect(within(e).getByTitle("检索结果已失效，请重新检索")).toBeTruthy();
-      fireEvent.click(e);
-    }
-    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("导出"))!);
+    // 导出 itself is off and says why on hover
+    const exp = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("导出"))!;
+    expect(exp.disabled).toBe(true);
+    fireEvent.click(exp);
+    expect(document.querySelector(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")).toBeNull();
+    fireEvent.mouseEnter(exp.closest(".tip-host")!);
+    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("检索结果已失效，请重新检索");
     // a row's pin (not clicked: in the test DOM the click would reach the row and open its context)
     expect(document.querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(true);
     await new Promise((r) => setTimeout(r, 300));

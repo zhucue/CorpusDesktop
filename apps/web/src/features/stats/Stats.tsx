@@ -395,6 +395,7 @@ function MethodForm({
   onScope,
   reference,
   onReference,
+  referenceNote,
   running,
   onRun,
   fold,
@@ -409,6 +410,7 @@ function MethodForm({
   onScope: (s: Scope) => void;
   reference: KeywordReference | null;
   onReference: (s: KeywordReference | null) => void;
+  referenceNote?: string;
   running: boolean;
   onRun: (body: Body) => void;
   fold?: ParamsFold;
@@ -562,9 +564,9 @@ function MethodForm({
     // no project range: the card has none either (no fallback to the range of an opened result); 范围 is required
     vals[scopeKey] = scope ?? undefined;
     draft.values = cloneFormValues(vals);
-    form.setFieldsValue(vals);
-    const clearFields = Object.keys(vals).map((name) => ({ name, errors: [] as string[] }));
-    if (clearFields.length) form.setFields(clearFields);
+    // Each field whole: setFieldsValue merges objects, so a corpus reference would keep an earlier `wordlist` key.
+    const fields = Object.keys(vals).map((name) => ({ name, value: vals[name], errors: [] as string[] }));
+    if (fields.length) form.setFields(fields);
   }, [form, draft, draft.rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -963,6 +965,7 @@ function MethodForm({
             <Form.Item
               name="reference"
               label="参照"
+              help={referenceNote}
               rules={[
                 ...scopeRule("请选择参照"),
                 {
@@ -1588,7 +1591,8 @@ function ResultView({
     : (t.rows_visible ?? stat.row_count);
   const isNegativeKw = isAntconc && stat.method === "keywords" && !!(t.negative || p.show_negative === true);
 
-  // head: one row (method, profile tag, rows count, 方法说明, 导出 ▾), then the meta line
+  // head: one row (method, profile tag, rows count, 方法说明, 导出 ▾), then the meta line and, for a result of
+  // another range, its own line with 切换到此范围
   const head = (
     <>
       <div className="card-head res-head">
@@ -1625,14 +1629,6 @@ function ResultView({
             </button>
           </DemoGuard>
         )}
-        {otherRange && (
-          <>
-            <span className="tag t-warn">{otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围"}</span>
-            <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
-              切换到此范围
-            </button>
-          </>
-        )}
         <div className="grow" />
         <span className="head-btns">
           <DemoGuard action="methods">
@@ -1661,6 +1657,14 @@ function ResultView({
         {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
       </div>
       {meta}
+      {otherRange && (
+        <div className="res-meta-row res-range">
+          <span className="tag t-warn">{otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围"}</span>
+          <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
+            切换到此范围
+          </button>
+        </div>
+      )}
       {notes.length > 0 && (
         <div className="res-note" role="note">
           <Icon name="info" size={14} />
@@ -2285,6 +2289,8 @@ export default function Stats() {
   const [reference, setReference] = useState<KeywordReference | null>(
     () => (ensureMethodView(qc, projectId, "keywords", createDraft).draft.values.reference as KeywordReference | undefined) ?? null,
   );
+  // 切换到此范围 left the reference empty on this range (see switchToResultScope).
+  const [refNoteFor, setRefNoteFor] = useState<SearchScope | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [viewChartOff, setViewChartOff] = useState<string | null>(null);
@@ -2317,24 +2323,28 @@ export default function Stats() {
     });
     if (s.method === "keywords") setReference((nextView.draft.values.reference as KeywordReference | undefined) ?? null);
     setActiveProfile(nextView.draft.profile);
+    setRefNoteFor(null);
     if (handledToken ?? linkToken) setDismissedLinkToken((handledToken ?? linkToken)!);
     setTab(s.method);
   };
 
   /** 切换到此范围 on a result of another range: the project range becomes the result's corpus or subcorpus (not its
-   * filter) and, for keywords, its reference comes back (cleared on opening while it equalled the then target). */
+   * filter) and, for keywords, the card's reference is this result's. A target that was a filtered part of its
+   * reference would now equal it: the reference is left empty with a note, never an earlier result's. */
   const switchToResultScope = (s: StatResult) => {
     const base = baseScope(resultSearchScope(s));
     if (!base) return;
     shell.setScope(base);
     if (s.method !== "keywords") return;
-    const ref = toKeywordRef((s.params as Body).reference) ?? null;
+    const stored = toKeywordRef((s.params as Body).reference) ?? null;
+    const ref = stored && !isWordlistRef(stored) && sameNormalizedScope(stored, base) ? null : stored;
     updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
       prev.draft.values = cloneFormValues({ ...prev.draft.values, target: base, reference: ref ?? undefined });
       prev.draft.rev += 1;
       return { ...prev };
     });
     setReference(ref);
+    setRefNoteFor(ref === stored ? null : base);
   };
   useEffect(() => {
     if (linkPending && linked.data && linked.data.id === linkPending) {
@@ -2668,6 +2678,11 @@ export default function Stats() {
               onScope={shell.setScope}
               reference={reference}
               onReference={setReference}
+              referenceNote={
+                !reference && refNoteFor && sameNormalizedScope(refNoteFor, projectScope)
+                  ? "原结果的目标是该语料的筛选部分，参数卡不带筛选，请另选参照"
+                  : undefined
+              }
               running={running}
               onRun={(b) => run(b)}
               fold={fold}

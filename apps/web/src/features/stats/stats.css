@@ -59,8 +59,8 @@
 .res-ngram .stat-tbl th:nth-child(2) { width: 100%; }
 .res-ngram .stat-tbl .cell-bar { min-width: 120px; }
 .res-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
-/* result card head: one row, then the meta line (it wraps only when the facts do not fit one line) */
-.card-head.res-head { flex-wrap: nowrap; }
+/* result card head: one row, then the meta line; either wraps only when it does not fit, so 方法说明 and 导出 stay in the card */
+.card-head.res-head { flex-wrap: wrap; row-gap: 6px; }
 .res-head h2 { white-space: nowrap; }
 .res-count { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .res-meta-row { padding: 7px 18px; border-bottom: 1px solid var(--line-soft); line-height: 18px; }
@@ -72,7 +72,9 @@
 .res-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); font-size: 12.5px; line-height: 18px; color: var(--text-2); }
 .res-note .icon, .res-note svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
 .card > .res-meta-row:last-child { border-bottom: 0; }
-.head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+/* a result of another range: the notice and 切换到此范围 on a line of their own */
+.res-range { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; margin-left: auto; }
 .stat-scroll { max-height: 640px; overflow: auto; }
 .stat-tbl td, .stat-tbl th { padding: 9px 12px; white-space: nowrap; }
 .stat-tbl thead th { position: sticky; top: 0; z-index: 1; }

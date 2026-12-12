@@ -994,6 +994,12 @@ async function exportItem(): Promise<HTMLElement> {
   }, WAIT);
   return item!;
 }
+/** An expired search: 导出 itself is off and says why on hover (contracts/p14.md 0.4). */
+async function expectExportExpired() {
+  await waitFor(() => expect(exportBtn().disabled).toBe(true), WAIT);
+  fireEvent.mouseEnter(exportBtn().closest(".tip-host")!);
+  expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("检索结果已失效，请重新检索");
+}
 const EN_URL = "/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D&profile=antconc";
 const profileSeg = () => within(document.querySelector<HTMLElement>(".q-profile-tools")!);
 
@@ -1215,7 +1221,7 @@ describe("P13 UI B — history and saved queries", () => {
 });
 
 describe("P13 UI B — results bound to the search on screen", () => {
-  it("turns the hits export off when paging finds the AntConc search expired; 重新检索 exports the new search", async () => {
+  it("turns 导出 off when paging finds the AntConc search expired; 重新检索 exports the new search", async () => {
     const bodies: Record<string, unknown>[] = [];
     const exports: Record<string, unknown>[] = [];
     const queued = { id: "j-exp", project_id: "p1", kind: "export", state: "queued", progress: { done: 0, total: null, message: "" }, result: null, error: null, created_at: "", finished_at: null };
@@ -1233,13 +1239,10 @@ describe("P13 UI B — results bound to the search on screen", () => {
     // paging finds the search expired: the hits export is off, only 重新检索 is offered
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(await screen.findByText("检索结果已失效", {}, WAIT)).toBeTruthy();
-    const off = await exportItem();
-    expect(off.getAttribute("aria-disabled")).toBe("true");
-    expect(within(off).getByTitle("检索结果已失效，请重新检索")).toBeTruthy();
-    fireEvent.click(off);
-    expect(exports).toHaveLength(0);
-    // a disabled entry keeps the menu open: close it
+    await expectExportExpired();
     fireEvent.click(exportBtn());
+    expect(document.querySelector(".ant-dropdown:not(.ant-dropdown-hidden)")).toBeNull();
+    expect(exports).toHaveLength(0);
 
     fireEvent.click(retryBtn()!);
     await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
@@ -1269,8 +1272,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     await waitFor(() => expect(exports).toHaveLength(1), WAIT);
     expect(exports[0]).toMatchObject({ profile: "antconc", search_id: "sid-1" });
     await waitFor(() => expect(retryBtn()).toBeTruthy(), WAIT);
-    expect((await exportItem()).getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(exportBtn());
+    await expectExportExpired();
 
     exportExpired = false;
     fireEvent.click(retryBtn()!);

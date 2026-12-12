@@ -14,7 +14,7 @@ import {
   type SearchRequest,
   type SearchScope,
 } from "../../api";
-import { ErrorAlert, exportTip } from "../../components/common";
+import { ErrorAlert, exportTip, Tip } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
 
 type MenuItem = NonNullable<MenuProps["items"]>[number];
@@ -280,6 +280,7 @@ export function AnalyzeMenu({
 export function ExportMenu({
   busy,
   off,
+  offTip,
   hitsOff,
   tidyOff,
   tidyTip,
@@ -289,7 +290,9 @@ export function ExportMenu({
   busy: boolean;
   /** no search yet */
   off: boolean;
-  /** why the hits export is off (the search on screen is still loading or has expired), else null */
+  /** why the whole button is off (the search on screen has expired), shown on hover; else null */
+  offTip?: string | null;
+  /** why the hits export is off (the search on screen is still loading), else null */
   hitsOff?: string | null;
   /** why the tidy export is off, else null */
   tidyOff: string | null;
@@ -305,11 +308,12 @@ export function ExportMenu({
     entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? tidyTip),
     entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? tidyTip),
   ];
-  return (
+  const disabled = off || busy || !!offTip;
+  const menu = (
     <Dropdown
       trigger={["click"]}
       placement="bottomRight"
-      disabled={off || busy}
+      disabled={disabled}
       menu={{
         items,
         onClick: ({ key }) => {
@@ -318,12 +322,19 @@ export function ExportMenu({
         },
       }}
     >
-      <button className="btn s" type="button" aria-haspopup="menu" disabled={off || busy}>
+      <button className="btn s" type="button" aria-haspopup="menu" disabled={disabled}>
         {busy ? <span className="spin" /> : <Icon name="download" size={14} />}
         导出
         <Icon name="down" size={14} />
       </button>
     </Dropdown>
+  );
+  return offTip ? (
+    <Tip title={offTip}>
+      <span className="tip-host">{menu}</span>
+    </Tip>
+  ) : (
+    menu
   );
 }
 

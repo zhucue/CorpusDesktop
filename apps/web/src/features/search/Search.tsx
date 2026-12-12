@@ -1733,7 +1733,7 @@ export default function Search() {
   const distOff = hasPosition(distBase?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : undefined;
   const tidyOff = hasPosition(req?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : null;
   // the hits export is bound to the page on screen (an AntConc export carries its search_id)
-  const exportOff = expired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
+  const exportOff = !resultFresh ? PENDING_OFF : null;
   const sampleDisabled = !req || !counts?.complete || !counts.hits || hasPosition(req.scope) || !!req.collocate;
   const sampleTitle = hasPosition(req?.scope)
     ? POSITION_OFF
@@ -2172,8 +2172,9 @@ export default function Search() {
                   <ExportMenu
                     busy={exporter.busy}
                     off={!req}
+                    offTip={expired ? EXPIRED_OFF : null}
                     hitsOff={exportOff}
-                    tidyOff={expired ? EXPIRED_OFF : (tidyOff ?? (req && !resultFresh ? PENDING_OFF : null))}
+                    tidyOff={tidyOff ?? (req && !resultFresh ? PENDING_OFF : null)}
                     tidyTip={reqAntconc ? PLATFORM_PROFILE_TIP : undefined}
                     onHits={exportAs}
                     onTidy={tidyExport}
