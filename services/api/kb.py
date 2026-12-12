@@ -164,7 +164,8 @@ class TextInput(BaseModel):
 
 class DocumentPatch(BaseModel):
     """base_updated_at: the updated_at the editor started from; when the document changed since, 409
-    NOTE_CONFLICT and nothing is written (omitted: no check, e.g. the assistant appending to a note)."""
+    NOTE_CONFLICT (guidelines: GUIDELINE_CONFLICT) and nothing is written (omitted: no check, e.g. the
+    assistant appending to a note)."""
 
     model_config = ConfigDict(extra="forbid")
     base_updated_at: datetime | None = None
@@ -429,6 +430,10 @@ def patch_document(document_id: UUID, body: DocumentPatch, user: CurrentUser, db
     if base is not None and base.tzinfo is None:
         base = base.replace(tzinfo=UTC)
     if base is not None and base != doc.updated_at:
+        if doc.kind == "guideline":
+            raise ApiError(
+                409, "GUIDELINE_CONFLICT", "规范已被他人更新，请载入最新版本后合并"
+            )
         raise ApiError(
             409,
             "NOTE_CONFLICT",

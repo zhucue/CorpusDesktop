@@ -58,6 +58,8 @@ import {
 } from "./antconc";
 import { measureKey, num, statProfile } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { queryExample } from "../search/examples";
+import { filterText, rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { notesOf, P10Result } from "./P10Results";
 import { StoplistSelect, useStoplists } from "./stoplists";
@@ -170,6 +172,13 @@ function resultSearchScope(stat: StatResult): SearchScope | undefined {
   return (toScope(stat.method === "keywords" ? p.target : (first ?? p.scope)) ?? toScope(stat.scope)) as SearchScope | undefined;
 }
 
+/** The range a result was computed on, as named in its summary: with its metadata filter, when it had one. */
+function resultScopeName(stat: StatResult): string {
+  const raw = resultSearchScope(stat);
+  const filter = raw && "filter" in raw ? raw.filter : null;
+  return filter && Object.keys(filter).length > 0 ? `${stat.scope.name}（${filterText(filter)}）` : stat.scope.name;
+}
+
 /** The plain corpus / subcorpus base of a scope (without metadata filter), for the top shared scope store. */
 function baseScope(s: SearchScope | null | undefined): Scope | undefined {
   if (!s) return undefined;
@@ -183,6 +192,22 @@ function sameBaseScope(a: SearchScope | null | undefined, b: SearchScope | null 
   const bb = baseScope(b);
   if (!ba || !bb) return false;
   return JSON.stringify(ba) === JSON.stringify(bb);
+}
+
+/** What a stored result's params hold besides its request: the job's records (input snapshots, the stop list read,
+ * the word list and item names, the result it was recomputed from) and the method. */
+const STORED_ONLY = new Set(["method", "snapshot", "stoplist", "recompute", "recomputed_from", "vocab_list", "item_scopes", "query_layers"]);
+
+/** 重算 of a result on an older index: its request exactly as stored (parameters, annotation layers and other fields
+ * the card does not show, range with its filter, reference), not the parameter card. */
+function storedRequest(stat: StatResult, projectId: string): Body {
+  const p = stat.params as Body;
+  const body: Body = Object.fromEntries(Object.entries(p).filter(([k]) => !STORED_ONLY.has(k)));
+  const stoplist = (p.stoplist as StoplistSnapshot | null | undefined)?.id;
+  if (stoplist) body.stoplist_id = stoplist;
+  // a stored reference carries its name (and both ids for a subcorpus)
+  if (p.reference) body.reference = toKeywordRef(p.reference);
+  return { ...body, project_id: projectId };
 }
 
 /** Form values that reproduce a stored result's request (its method tab is chosen by the caller). */
@@ -373,14 +398,13 @@ function MethodForm({
   running,
   onRun,
   fold,
-  submitRef,
 }: {
   method: StatMethod;
   projectId: string;
   draft: MethodDraft;
   defaultProfile: StatProfile;
   onProfileChange?: (p: StatProfile) => void;
-  /** Authoritative effective scope (top shared scope plus any active historical temporary filter). */
+  /** The project range: the card always computes on it. */
   scope: SearchScope | null;
   onScope: (s: Scope) => void;
   reference: KeywordReference | null;
@@ -388,7 +412,6 @@ function MethodForm({
   running: boolean;
   onRun: (body: Body) => void;
   fold?: ParamsFold;
-  submitRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [form] = Form.useForm();
   const qc = useQueryClient();
@@ -422,7 +445,7 @@ function MethodForm({
     queryFn: () => api.get<MetadataField[]>(`/corpora/${corpusId}/metadata-fields`),
     enabled: FIELD_METHODS.includes(method) && (!isAntconc || method === "breakdown") && !!corpusId,
   });
-  const fieldOptions = (fields.data ?? []).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
+  const fieldOptions = (fields.data ?? []).filter((f) => !rowIndexField(f.field)).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const languages = (fields.data ?? []).find((f) => f.field === "language")?.values ?? [];
   const field = Form.useWatch("field", form);
   const unit = Form.useWatch("unit", form) as string | undefined;
@@ -536,8 +559,8 @@ function MethodForm({
     setProfile(nextProf);
     onProfileChange?.(nextProf);
     const vals: Body = { ...profileDefaults(method, nextProf), ...draft.values };
-    if (scope) vals[scopeKey] = scope;
-    else if (method === "keywords") vals.target = undefined;
+    // no project range: the card has none either (no fallback to the range of an opened result); 范围 is required
+    vals[scopeKey] = scope ?? undefined;
     draft.values = cloneFormValues(vals);
     form.setFieldsValue(vals);
     const clearFields = Object.keys(vals).map((name) => ({ name, errors: [] as string[] }));
@@ -554,13 +577,9 @@ function MethodForm({
     if (defaultProfile !== profile) applyProfileSwitch(defaultProfile, false);
   }, [defaultProfile]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Authoritative effective scope (top shared scope + any active historical temporary filter) drives scope / target.
+  // The project range drives scope / target.
   useEffect(() => {
-    if (scope) {
-      form.setFieldValue(scopeKey, scope);
-    } else if (method === "keywords") {
-      form.setFieldValue("target", undefined);
-    }
+    form.setFieldValue(scopeKey, scope ?? undefined);
     syncFromForm();
   }, [scope, scopeKey, method, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -891,7 +910,6 @@ function MethodForm({
         blocked={!!blockedReason}
         blockedReason={blockedReason}
         fold={fold}
-        submitRef={submitRef}
         onValuesChange={(changed) => {
           for (const k of Object.keys(changed)) {
             if (k === "scope" || k === "target") continue;
@@ -988,7 +1006,7 @@ function MethodForm({
             <Input className="mono" style={{ width: 150 }} placeholder={isAntconc ? "waste / st*e" : "翻译/v"} />
           </Form.Item>
         )}
-        {method === "distribution" && queryField("翻译/v +文化")}
+        {method === "distribution" && queryField(queryExample(scopeCorpus, effectiveProfile))}
         {method === "breakdown" &&
           queryField(
             isAntconc ? "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram，如 st*e、* * * waste" : "翻译/v",
@@ -1226,6 +1244,7 @@ function ResultView({
   onRerun,
   onRecompute,
   onRelaxThreshold,
+  otherRange,
 }: {
   stat: StatResult;
   projectId: string;
@@ -1235,6 +1254,8 @@ function ResultView({
   onRerun?: () => void;
   onRecompute?: (s: StatResult) => void;
   onRelaxThreshold?: (s: StatResult) => void;
+  /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it. */
+  otherRange?: { current: string | null; onSwitch: () => void } | null;
 }) {
   const [view, setView] = useState<"network" | "bar">("network");
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -1285,7 +1306,7 @@ function ResultView({
 
   const parts: React.ReactNode[] = [];
   if (isAntconc && stat.method === "frequency") {
-    parts.push(stat.scope.name);
+    parts.push(resultScopeName(stat));
     parts.push(<>{n(t.tokens ?? 0)} 词次</>);
     parts.push(<>{n(t.types ?? 0)} 词种</>);
     parts.push(
@@ -1304,7 +1325,7 @@ function ResultView({
     const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
     parts.push(
       <>
-        目标 {n(t.target_docs ?? 0)} 篇 {n(t.target_tokens ?? 0)} 词次
+        目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {n(t.target_tokens ?? 0)} 词次
       </>,
     );
     parts.push(
@@ -1344,12 +1365,13 @@ function ResultView({
     parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
   } else if (isAntconc && stat.method === "ngrams") {
     if ((t.tokens ?? 0) === 0) {
+      parts.push(resultScopeName(stat));
       parts.push(<>0 词次</>);
       parts.push(<>0 词种</>);
       parts.push(<>TTR —</>);
     } else {
       const ng = Number(p.n ?? 2);
-      parts.push(stat.scope.name);
+      parts.push(resultScopeName(stat));
       parts.push(
         <>
           <span className="num">{ng}</span>-gram {n(t.ngram_tokens ?? 0)} 个
@@ -1364,6 +1386,7 @@ function ResultView({
     const wl = Number(t.window_left ?? p.window_left ?? 5);
     const wr = Number(t.window_right ?? p.window_right ?? 5);
     const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
+    parts.push(resultScopeName(stat));
     parts.push(
       <>
         节点「{String(p.node ?? "")}」{n(t.node_hits ?? 0)} 次
@@ -1416,6 +1439,7 @@ function ResultView({
             : byVal.startsWith("meta:")
               ? `按 ${fieldText(byVal.slice(5))}`
               : byVal;
+    parts.push(resultScopeName(stat));
     parts.push(
       <>
         「{String(p.query ?? "")}」{byDesc}
@@ -1430,7 +1454,7 @@ function ResultView({
     parts.push(<>{n(t.rows_total ?? stat.row_count)} 种</>);
     parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
   } else {
-    parts.push(stat.scope.name);
+    parts.push(resultScopeName(stat));
     if (t.tokens != null)
       parts.push(
         <span title={`${fmt(t.tokens)} 词（含标点）`}>
@@ -1593,12 +1617,21 @@ function ResultView({
             基于旧版索引
           </span>
         )}
+        {/* 重算: the result's own parameters and range, whatever the current range */}
         {oldIndex && onRerun && (
           <DemoGuard action="statsCompute">
             <button className="btn xs ghost" type="button" onClick={onRerun}>
               重算
             </button>
           </DemoGuard>
+        )}
+        {otherRange && (
+          <>
+            <span className="tag t-warn">{otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围"}</span>
+            <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
+              切换到此范围
+            </button>
+          </>
         )}
         <div className="grow" />
         <span className="head-btns">
@@ -2166,8 +2199,6 @@ export default function Stats() {
   const [pageState, setPageState] = useProjectStatsState(projectId);
   const tab = pageState.tab;
   const setTab = (m: StatMethod) => setPageState((p) => (p.tab === m ? p : { ...p, tab: m }));
-  const tempScope = pageState.tempScope;
-  const setTempScope = (s: SearchScope | null) => setPageState((p) => (p.tempScope === s ? p : { ...p, tempScope: s }));
 
   const createDraft = (m: StatMethod): MethodDraft => {
     const initProf: StatProfile = PROFILE_METHODS.includes(m) ? defaultProfile : "platform";
@@ -2238,26 +2269,15 @@ export default function Stats() {
     PROFILE_METHODS.includes(tab) ? view.draft.profile : defaultProfile,
   );
 
-  const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
-  const lastShellScopeRef = useRef(shellScopeKey);
-  useEffect(() => {
-    if (lastShellScopeRef.current === shellScopeKey) return;
-    lastShellScopeRef.current = shellScopeKey;
-    setTempScope(null);
-  }, [shellScopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const handleScopeChange = (s: Scope) => {
-    setTempScope(null);
-    shell.setScope(s);
-  };
-  const effectiveScope: SearchScope | null = tempScope && sameBaseScope(tempScope, shell.scope) ? tempScope : shell.scope;
+  // The parameter card computes on the project range; an opened result's own range (and filter) is only shown.
+  const projectScope: SearchScope | null = shell.scope;
 
-  const submitRef = useRef<(() => void) | null>(null);
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
   const allCorpora = corpora.data?.items ?? [];
   const allSubs = subs.data?.items ?? [];
   // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
-  const scopeCorpus = describeScope(effectiveScope, allCorpora, allSubs).corpus;
+  const scopeCorpus = describeScope(projectScope, allCorpora, allSubs).corpus;
   const noParallel = !!scopeCorpus && !scopeCorpus.parallel;
   const disabledTab = (m: StatMethod) => m === "translations" && noParallel && tab !== "translations";
   const onTabRow = (m: StatMethod) => COMMON_METHODS.includes(m) || (m === "translations" && !!scopeCorpus?.parallel);
@@ -2287,24 +2307,34 @@ export default function Stats() {
     if (s.method === tab) setActiveProfile(next.draft.profile);
   };
 
-  /** Rule 3 — Explicit open (drawer, link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`. */
+  /** Rule 3 — Explicit open (drawer, link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`.
+   * Opening only shows the result: the project range stays and the card stays on it; a result of another range says
+   * so and offers 切换到此范围 (switchToResultScope). */
   const openResult = (s: StatResult, handledToken?: string | null) => {
-    const raw = resultSearchScope(s);
-    const base = baseScope(raw);
-    const hasFilter = !!(raw && "filter" in raw && raw.filter && Object.keys(raw.filter).length > 0);
-    if (base) {
-      lastShellScopeRef.current = `${JSON.stringify(base)}#${shell.scopePicks ?? 0}`;
-      shell.setScope(base);
-    }
-    const nextEffScope = hasFilter ? raw! : (base ?? effectiveScope);
     const nextView = updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
-      writeResultIntoDraft(prev.draft, s, nextEffScope);
+      writeResultIntoDraft(prev.draft, s, shell.scope);
       return { shownStatId: s.id, unfolded: false, draft: prev.draft, pending: null };
     });
     if (s.method === "keywords") setReference((nextView.draft.values.reference as KeywordReference | undefined) ?? null);
     setActiveProfile(nextView.draft.profile);
     if (handledToken ?? linkToken) setDismissedLinkToken((handledToken ?? linkToken)!);
-    setPageState((p) => ({ ...p, tab: s.method, tempScope: hasFilter ? raw! : null }));
+    setTab(s.method);
+  };
+
+  /** 切换到此范围 on a result of another range: the project range becomes the result's corpus or subcorpus (not its
+   * filter) and, for keywords, its reference comes back (cleared on opening while it equalled the then target). */
+  const switchToResultScope = (s: StatResult) => {
+    const base = baseScope(resultSearchScope(s));
+    if (!base) return;
+    shell.setScope(base);
+    if (s.method !== "keywords") return;
+    const ref = toKeywordRef((s.params as Body).reference) ?? null;
+    updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
+      prev.draft.values = cloneFormValues({ ...prev.draft.values, target: base, reference: ref ?? undefined });
+      prev.draft.rev += 1;
+      return { ...prev };
+    });
+    setReference(ref);
   };
   useEffect(() => {
     if (linkPending && linked.data && linked.data.id === linkPending) {
@@ -2332,6 +2362,10 @@ export default function Stats() {
   const shown = useStatResult(linkPending ? undefined : view.shownStatId);
   const running = !linkPending && live.running;
   const stat = !linkPending && !running ? shown.data : undefined;
+  // a result computed on another range than the project's current one (compare sets its own ranges)
+  const statBase = stat && stat.method !== "compare" ? baseScope(resultSearchScope(stat)) : undefined;
+  const otherRange = !!statBase && !sameBaseScope(statBase, shell.scope);
+  const currentRangeName = describeScope(shell.scope, allCorpora, allSubs).name;
   const landingError = landing ? demoList.error : null;
   const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
 
@@ -2417,7 +2451,7 @@ export default function Stats() {
     const sc =
       (toScope(targetMethod === "keywords" ? src.target : src.scope) as SearchScope | undefined) ??
       (sourceStat ? (toScope(sourceStat.scope) as SearchScope | undefined) : undefined) ??
-      effectiveScope;
+      projectScope;
     const ref = targetMethod === "keywords" ? (toKeywordRef(src.reference) ?? reference) : null;
     return { profile: prof, scope: sc, reference: ref };
   };
@@ -2451,7 +2485,7 @@ export default function Stats() {
     const stopId = ((s.params as Body).stoplist as StoplistSnapshot | null | undefined)?.id;
     const overrides: Body = { threshold: "p05" };
     if (stopId && existingIds && !existingIds.has(stopId)) overrides.stoplist_id = undefined;
-    applyResultToDraft(s, effectiveScope, overrides);
+    applyResultToDraft(s, projectScope, overrides);
     run(body, { method: s.method, kind: "relax", sourceStat: s });
   };
 
@@ -2617,12 +2651,11 @@ export default function Stats() {
               method={tab}
               projectId={projectId}
               draft={view.draft}
-              scope={effectiveScope}
-              onScope={handleScopeChange}
+              scope={projectScope}
+              onScope={shell.setScope}
               running={running}
               onRun={(b) => run(b)}
               fold={fold}
-              submitRef={submitRef}
             />
           ) : (
             <MethodForm
@@ -2631,14 +2664,13 @@ export default function Stats() {
               draft={view.draft}
               defaultProfile={defaultProfile}
               onProfileChange={setActiveProfile}
-              scope={effectiveScope}
-              onScope={handleScopeChange}
+              scope={projectScope}
+              onScope={shell.setScope}
               reference={reference}
               onReference={setReference}
               running={running}
               onRun={(b) => run(b)}
               fold={fold}
-              submitRef={submitRef}
             />
           )}
           {recomputeCtx && recomputeNoticeCorpora.length > 0 && (
@@ -2701,9 +2733,10 @@ export default function Stats() {
               chartRef={chartRef}
               recomputeBlockedReason={recomputeBlockedReason}
               onChartStateChange={setViewChartOff}
-              onRerun={() => submitRef.current?.()}
+              onRerun={() => run(storedRequest(stat, projectId), { method: stat.method, sourceStat: stat })}
               onRecompute={handleRecompute}
               onRelaxThreshold={handleRelaxThreshold}
+              otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, onSwitch: () => switchToResultScope(stat) } : null}
             />
           )}
           {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text={emptyPrompt} />)}

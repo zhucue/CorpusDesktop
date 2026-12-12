@@ -1,5 +1,4 @@
 import { Form } from "antd";
-import { useEffect } from "react";
 import type { Scope, StatProfile, StoplistSnapshot } from "../../api";
 import { Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
@@ -88,7 +87,6 @@ export function ParamsCard({
   blockedReason,
   form,
   fold,
-  submitRef,
   onValuesChange,
 }: {
   children: React.ReactNode;
@@ -101,17 +99,8 @@ export function ParamsCard({
   blockedReason?: string | null;
   form: ReturnType<typeof Form.useForm>[0];
   fold?: ParamsFold;
-  /** set to submit the form from outside (重算 of a result on an older index) */
-  submitRef?: React.MutableRefObject<(() => void) | null>;
   onValuesChange?: (changed: Body, all: Body) => void;
 }) {
-  useEffect(() => {
-    if (!submitRef) return;
-    submitRef.current = () => form.submit();
-    return () => {
-      submitRef.current = null;
-    };
-  }, [submitRef, form]);
   const collapsed = !!fold?.collapsed;
   const collapse = fold?.onCollapse && !collapsed && (
     <button className="btn" type="button" onClick={fold.onCollapse}>

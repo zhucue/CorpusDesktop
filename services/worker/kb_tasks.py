@@ -7,8 +7,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePath
 
-from docx import Document as DocxDocument
-from docx.oxml.ns import qn
 from docx.shared import Pt
 from lxml import etree
 from sqlalchemy import delete, func, insert, literal_column, select
@@ -16,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
 from engine import stats
+from engine.docx_markdown import add_markdown, clean, new_document
 from engine.kb import chunk as kbchunk
 from engine.kb import embed
 from engine.kb import parse as kbparse
@@ -761,13 +760,6 @@ def run_export_terms(run):
     _finish(run, path, f"术语表-{_stamp()}.{fmt}", {"rows": len(terms)})
 
 
-_LIST = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
-
-
-def _plain(s):
-    return s.replace("**", "").replace("__", "").replace("`", "")
-
-
 def _ref_lines(kind, ref):
     label = {
         "search": "检索",
@@ -804,42 +796,17 @@ def _ref_lines(kind, ref):
 
 
 def _write_note_docx(path, title, body, refs):
-    doc = DocxDocument()
-    normal = doc.styles["Normal"]
-    normal.font.name = "宋体"
-    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-
-    def heading(text, size):
-        run_ = doc.add_paragraph().add_run(text)
-        run_.bold, run_.font.size = True, Pt(size)
-
-    heading(title, 16)
-    fence = False
-    for line in body.split("\n"):
-        if line.strip().startswith("```"):
-            fence = not fence
-            continue
-        m = None if fence else re.match(r"^(#{1,6})\s+(.*)$", line)
-        if m:
-            heading(_plain(m.group(2)), max(11, 16 - len(m.group(1))))
-        elif not line.strip():
-            continue
-        elif line.lstrip().startswith(">") and not fence:
-            if not line.lstrip()[1:].strip():
-                continue
-            p = doc.add_paragraph(_plain(line.lstrip()[1:].strip()))
-            p.paragraph_format.left_indent = Pt(21)
-        elif _LIST.match(line) and not fence:
-            doc.add_paragraph("• " + _plain(_LIST.sub("", line, count=1)))
-        else:
-            doc.add_paragraph(line if fence else _plain(line))
+    """Title, the Markdown body as the preview shows it (headings, emphasis, lists, quotes, tables), then the refs."""
+    doc = new_document()
+    doc.add_heading(clean(title), level=1)
+    add_markdown(doc, body)
     if refs:
-        heading("引用", 14)
+        doc.add_heading("引用", level=2)
         for i, r in enumerate(refs, 1):
             label, lines = _ref_lines(r.kind, r.ref)
-            doc.add_paragraph(f"{i}. [{label}] " + (lines[0] if lines else ""))
+            doc.add_paragraph(clean(f"{i}. [{label}] " + (lines[0] if lines else "")))
             for line in lines[1:]:
-                doc.add_paragraph(line).paragraph_format.left_indent = Pt(21)
+                doc.add_paragraph(clean(line)).paragraph_format.left_indent = Pt(21)
     doc.save(path)
 
 

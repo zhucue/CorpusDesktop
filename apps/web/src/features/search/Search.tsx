@@ -16,7 +16,6 @@ import {
   type Project,
   type SavedQuery,
   type Scope,
-  type ScopePosition,
   type SearchRequest as BaseSearchRequest,
   type SearchResult,
   type SearchScope,
@@ -50,7 +49,9 @@ import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
 import { loadHistory, pushHistory, sameHistoryEntry, type HistoryEntry } from "./history";
-import { distributionFields, fieldLabel } from "./fields";
+import { savedSearchView, saveSearchView } from "./lastSearch";
+import { queryExample } from "./examples";
+import { distributionFields, fieldLabel, filterText } from "./fields";
 import { posGroups } from "./posTags";
 import { convertScript, guessScript, scriptLabel } from "./script";
 import { sortNote, useCountPoll, type SearchCounts, type SearchPage } from "./countPoll";
@@ -408,23 +409,6 @@ function FoldTag({ label, title, onOpen }: { label: string; title?: string; onOp
   );
 }
 
-/** Temporary filter chip text: field names in Chinese, plain values (no JSON quotes); a distribution row's document-position part. */
-function filterText(filter: Record<string, unknown>, position?: ScopePosition): string {
-  const parts = Object.entries(filter).map(([k, v]) => {
-    if (Array.isArray(v)) return `${fieldLabel(k)} = ${v.join("、")}`;
-    if (v && typeof v === "object") {
-      const r = v as { gte?: number; lte?: number };
-      return `${fieldLabel(k)} ${r.gte ?? ""}–${r.lte ?? ""}`;
-    }
-    return `${fieldLabel(k)} = ${String(v)}`;
-  });
-  if (position) {
-    const pct = (k: number) => Number(((100 * k) / position.bins).toPrecision(6));
-    parts.push(`文档位置 ${pct(position.bin)}–${pct(position.bin + 1)}%`);
-  }
-  return parts.join("，");
-}
-
 /** 分布 [字段 ▾] [计算] at the right of the summary bar; the distribution is computed only when asked
  * (stats.distribution job) and opens under the bar. */
 function DistributionPick({
@@ -488,6 +472,7 @@ function DistributionRow({
   error,
   picked,
   onPick,
+  disabled,
 }: {
   field: string;
   rows: DistRow[] | undefined;
@@ -495,6 +480,7 @@ function DistributionRow({
   error: unknown;
   picked: number | null;
   onPick: (i: number | null) => void;
+  disabled?: boolean;
 }) {
   const total = rows?.reduce((s, r) => s + (r.hits ?? 0), 0) ?? 0;
   if (error)
@@ -532,7 +518,7 @@ function DistributionRow({
         {picked != null && rows[picked] && (
           <span className="filter-chip">
             {fieldLabel(field)} = {rows[picked].label}
-            <button type="button" aria-label="清除筛选" onClick={() => onPick(null)}>
+            <button type="button" aria-label="清除筛选" disabled={disabled} onClick={() => onPick(null)}>
               <Icon name="x" size={14} />
             </button>
           </span>
@@ -549,6 +535,7 @@ function DistributionRow({
                 style={{ ["--w" as string]: r.hits ?? 0, ["--i" as string]: i }}
                 aria-pressed={picked === i}
                 aria-label={`${r.label} ${r.hits} 次`}
+                disabled={disabled}
                 onClick={() => onPick(picked === i ? null : i)}
               />
             </Tip>
@@ -559,7 +546,7 @@ function DistributionRow({
   );
 }
 
-function Pager({ page, pages, onChange }: { page: number; pages: number; onChange: (p: number) => void }) {
+function Pager({ page, pages, onChange, disabled }: { page: number; pages: number; onChange: (p: number) => void; disabled?: boolean }) {
   const list: (number | "…")[] = [];
   for (let p = 1; p <= pages; p++) {
     if (p === 1 || p === pages || Math.abs(p - page) <= 1) list.push(p);
@@ -567,7 +554,7 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
   }
   return (
     <div className="pager" role="navigation" aria-label="分页">
-      <button type="button" aria-label="上一页" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+      <button type="button" aria-label="上一页" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}>
         <Icon name="left" size={14} />
       </button>
       {list.map((p, i) =>
@@ -576,12 +563,12 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
             …
           </button>
         ) : (
-          <button key={p} type="button" aria-current={p === page ? "page" : undefined} onClick={() => onChange(p)}>
+          <button key={p} type="button" aria-current={p === page ? "page" : undefined} disabled={disabled} onClick={() => onChange(p)}>
             {p}
           </button>
         ),
       )}
-      <button type="button" aria-label="下一页" disabled={page >= pages} onClick={() => onChange(page + 1)}>
+      <button type="button" aria-label="下一页" disabled={disabled || page >= pages} onClick={() => onChange(page + 1)}>
         <Icon name="right" size={14} />
       </button>
     </div>
@@ -680,6 +667,46 @@ function parseScopeParam(s: string | null): SearchScope | null {
   }
 }
 
+type DistBase = { query: string; scope: SearchScope; aligned?: SearchRequest["aligned"] };
+type LayerPick = { corpus: string | null; pos?: string | null; dep?: string | null; span?: string | null };
+
+/** The page state kept between visits (lastSearch.ts). */
+interface SearchView {
+  /** the link of the search on screen */
+  params: string;
+  /** the shell range when left */
+  shellScopeKey: string;
+  /** the AntConc search on screen was found expired: restored read-only, with nothing requested until 重新检索 */
+  expired: unknown;
+  profile: StatProfile;
+  match: "word" | "substring";
+  query: string;
+  mode: "query" | "semantic";
+  tempScope: SearchScope | null;
+  collocate: CollocateCondition | null;
+  ctxMode: CtxMode;
+  sort: SearchRequest["sort"];
+  sortMode: "freq" | "alpha";
+  req: SearchRequest | null;
+  runId: number;
+  within: string;
+  withinOp: "+" | "-";
+  withinBase: string | null;
+  variantsPick: { corpus: string | undefined; on: boolean } | null;
+  posOn: boolean;
+  distBase: DistBase | null;
+  picked: number | null;
+  distPick: string | null;
+  distRuns: Record<string, string>;
+  alignedOp: "+" | "-";
+  alignedQuery: string;
+  layerPick: LayerPick;
+  layersOpen: boolean;
+  alignedOpen: boolean;
+  distOrigin: SearchRequest | null;
+  baseSearched: { key: string; query: string } | null;
+}
+
 export default function Search() {
   const projectId = useProjectId();
   const qc = useQueryClient();
@@ -695,49 +722,59 @@ export default function Search() {
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
   const [params, setParams] = useSearchParams();
+  const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
+  // Back on 检索 without a link (nav, palette): the search as it was left in this project. A range switched elsewhere
+  // since clears its temporary filter and collocate, as a switch on this page does.
+  const [restored] = useState<SearchView | undefined>(() => {
+    const v = params.toString() ? undefined : savedSearchView<SearchView>(qc, projectId);
+    return v && v.shellScopeKey !== shellScopeKey ? { ...v, tempScope: null, collocate: null } : v;
+  });
 
-  const initialProfile = resolveUrlProfile(params, defaultProfile);
+  const initialProfile = restored?.profile ?? resolveUrlProfile(params, defaultProfile);
   const [profile, setProfile] = useState<StatProfile>(initialProfile);
-  const profileFixedRef = useRef<boolean>(Boolean(params.get("profile") || params.get("q")));
-  const [match, setMatch] = useState<"word" | "substring">(() => (params.get("match") === "substring" ? "substring" : "word"));
-  const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"query" | "semantic">("query");
-  const [tempScope, setTempScope] = useState<SearchScope | null>(null); // filtered scope from stats links
-  const [collocate, setCollocate] = useState<CollocateCondition | null>(() => parseCollocateParam(params.get("collocate")));
-  const [ctxMode, setCtxMode] = useState<CtxMode>(() => (initialProfile === "antconc" ? "word" : "char"));
-  const [sort, setSort] = useState<SearchRequest["sort"]>(() => parseUrlSort(params.get("sort"), initialProfile));
-  const [sortMode, setSortMode] = useState<"freq" | "alpha">(() => (params.get("sort_mode") === "alpha" ? "alpha" : "freq"));
-  const [req, setReq] = useState<SearchRequest | null>(null);
-  const [runId, setRunId] = useState(0);
-  const [exportExpiredError, setExportExpiredError] = useState<unknown>(null);
+  const profileFixedRef = useRef<boolean>(Boolean(restored || params.get("profile") || params.get("q")));
+  const [match, setMatch] = useState<"word" | "substring">(() => restored?.match ?? (params.get("match") === "substring" ? "substring" : "word"));
+  const [query, setQuery] = useState(restored?.query ?? "");
+  const [mode, setMode] = useState<"query" | "semantic">(restored?.mode ?? "query");
+  const [tempScope, setTempScope] = useState<SearchScope | null>(restored?.tempScope ?? null); // filtered scope from stats links
+  const [collocate, setCollocate] = useState<CollocateCondition | null>(() => (restored ? restored.collocate : parseCollocateParam(params.get("collocate"))));
+  const [ctxMode, setCtxMode] = useState<CtxMode>(() => restored?.ctxMode ?? (initialProfile === "antconc" ? "word" : "char"));
+  const [sort, setSort] = useState<SearchRequest["sort"]>(() => restored?.sort ?? parseUrlSort(params.get("sort"), initialProfile));
+  const [sortMode, setSortMode] = useState<"freq" | "alpha">(() => restored?.sortMode ?? (params.get("sort_mode") === "alpha" ? "alpha" : "freq"));
+  const [req, setReq] = useState<SearchRequest | null>(restored?.req ?? null);
+  // part of the results' cache key: a restored search shows the page it left without searching again
+  const [runId, setRunId] = useState(restored?.runId ?? 0);
+  // An AntConc search found expired (its export, a page or its count answered 409, here or before leaving the page):
+  // its rows stay on screen read-only, and nothing is requested, until 重新检索 runs a new search.
+  const [expired, setExpired] = useState<unknown>(restored?.expired ?? null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [within, setWithin] = useState("");
-  const [withinOp, setWithinOp] = useState<"+" | "-">("+");
+  const [within, setWithin] = useState(restored?.within ?? "");
+  const [withinOp, setWithinOp] = useState<"+" | "-">(restored?.withinOp ?? "+");
   // the query before 结果内筛选 added its condition; restored when the filter is cleared
-  const [withinBase, setWithinBase] = useState<string | null>(null);
-  const [variantsPick, setVariantsPick] = useState<{ corpus: string | undefined; on: boolean } | null>(null);
-  const [posOn, setPosOn] = useState(false);
+  const [withinBase, setWithinBase] = useState<string | null>(restored?.withinBase ?? null);
+  const [variantsPick, setVariantsPick] = useState<{ corpus: string | undefined; on: boolean } | null>(restored?.variantsPick ?? null);
+  const [posOn, setPosOn] = useState(restored?.posOn ?? false);
   const [histOpen, setHistOpen] = useState(false);
   // history per account and project (contracts/p12.md §7.1)
   const me = useMe().data;
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(me, projectId));
   const [saving, setSaving] = useState(false);
-  const [distBase, setDistBase] = useState<{ query: string; scope: SearchScope; aligned?: SearchRequest["aligned"] } | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [distPick, setDistPick] = useState<string | null>(null); // field chosen in the select
-  const [distRuns, setDistRuns] = useState<Record<string, string>>({}); // search (query + scope) → computed field
+  const [distBase, setDistBase] = useState<DistBase | null>(restored?.distBase ?? null);
+  const [picked, setPicked] = useState<number | null>(restored?.picked ?? null);
+  const [distPick, setDistPick] = useState<string | null>(restored?.distPick ?? null); // field chosen in the select
+  const [distRuns, setDistRuns] = useState<Record<string, string>>(restored?.distRuns ?? {}); // search (query + scope) → computed field
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [alignedOp, setAlignedOp] = useState<"+" | "-">("+");
-  const [alignedQuery, setAlignedQuery] = useState("");
+  const [alignedOp, setAlignedOp] = useState<"+" | "-">(restored?.alignedOp ?? "+");
+  const [alignedQuery, setAlignedQuery] = useState(restored?.alignedQuery ?? "");
   const [sampling, setSampling] = useState(false);
-  const [layerPick, setLayerPick] = useState<{ corpus: string | null; pos?: string | null; dep?: string | null; span?: string | null }>({ corpus: null });
+  const [layerPick, setLayerPick] = useState<LayerPick>(restored?.layerPick ?? { corpus: null });
   // 标注层 / 译文条件 rows of the query card: a light tag until opened, open while they hold a value
-  const [layersOpen, setLayersOpen] = useState(false);
-  const [alignedOpen, setAlignedOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(restored?.layersOpen ?? false);
+  const [alignedOpen, setAlignedOpen] = useState(restored?.alignedOpen ?? false);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastParams = useRef<string>("");
   // the AntConc search a distribution part's (platform) examples replaced; restored when the pick is cleared
-  const distOrigin = useRef<SearchRequest | null>(null);
+  const distOrigin = useRef<SearchRequest | null>(restored?.distOrigin ?? null);
   // shell range set by a replay (link, history, saved query): keeps the conditions restored with it
   const replayScope = useRef<string | null>(null);
 
@@ -870,9 +907,11 @@ export default function Search() {
         return api.post<SearchPage>("/search", withoutSearchId(req));
       }
     },
-    enabled: !!req,
+    enabled: !!req && !expired,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
+    // kept while the user works on other pages, so returning to 检索 shows the page without searching again
+    gcTime: 30 * 60 * 1000,
     retry: false,
   });
   // No request (cleared by a profile switch): no result on screen, even while the query cache keeps the last page.
@@ -909,8 +948,7 @@ export default function Search() {
   const toolReq = req && searched ? { ...req, query: searched } : req;
 
   // Poll the background count; once done, the page on screen is fetched again when it was unsorted or short.
-  const [pollExpiredError, setPollExpiredError] = useState<unknown>(null);
-  const { counts, error: rawPollError } = useCountPoll({
+  const { counts, error: pollError } = useCountPoll({
     req,
     result,
     placeholder: search.isPlaceholderData,
@@ -921,15 +959,25 @@ export default function Search() {
     },
     expired: (r) => {
       if (r.profile === "antconc") {
-        setPollExpiredError(new ApiError(409, "SEARCH_EXPIRED", "检索结果已失效"));
+        setExpired(new ApiError(409, "SEARCH_EXPIRED", "检索结果已失效"));
         return;
       }
       setRunId((k) => k + 1);
       setReq(withoutSearchId(r));
     },
+    // the final count joins the cached pages of its search, so a return to 检索 shows it without counting again
+    settled: (id, final) =>
+      qc.setQueriesData<SearchPage>({ queryKey: ["search"] }, (old) => (old && old.search_id === id ? { ...old, counts: final } : old)),
     isExpired,
+    paused: !!expired,
   });
-  const pollError = rawPollError ?? pollExpiredError;
+  // an AntConc page of an expired search: the search is expired and the page shown before stays
+  useEffect(() => {
+    if (req?.profile !== "antconc" || !isExpired(search.error)) return;
+    setExpired(search.error);
+    if (shownReqRef.current) setReq(shownReqRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.error]);
 
   // History keeps the final hit count and criteria.
   useEffect(() => {
@@ -969,7 +1017,7 @@ export default function Search() {
   // The query the distribution counts: the base search's query as searched (简繁通查 expanded), read from the base
   // search's own returned page. A distribution part's examples on screen never change it, so opening them does not
   // recompute the distribution.
-  const baseSearched = useRef<{ key: string; query: string } | null>(null);
+  const baseSearched = useRef<{ key: string; query: string } | null>(restored?.baseSearched ?? null);
   if (resultFresh && picked == null && req && distBase && req.query === distBase.query) {
     baseSearched.current = { key: distKey, query: searched ?? req.query };
   }
@@ -1079,8 +1127,7 @@ export default function Search() {
     }
     if (effSort === "random") next.seed = opts?.seed ?? Math.floor(Math.random() * 1e9);
 
-    setExportExpiredError(null);
-    setPollExpiredError(null);
+    setExpired(null);
     setRunId((n) => n + 1);
     setReq(next);
     setSelected(null);
@@ -1126,8 +1173,7 @@ export default function Search() {
     if (next === profile) return;
     profileFixedRef.current = true;
     setProfile(next);
-    setExportExpiredError(null);
-    setPollExpiredError(null);
+    setExpired(null);
     setReq(null);
     setRunId((n) => n + 1);
     setSelected(null);
@@ -1269,6 +1315,49 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
+  // A restored search puts its link back (reload, share) without replaying it.
+  useEffect(() => {
+    if (!restored?.params) return;
+    lastParams.current = restored.params;
+    setParams(new URLSearchParams(restored.params), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Everything above, saved as the user leaves it (read back by the next visit without a link).
+  const view: SearchView = {
+    params: lastParams.current,
+    shellScopeKey,
+    expired,
+    profile,
+    match,
+    query,
+    mode,
+    tempScope,
+    collocate,
+    ctxMode,
+    sort,
+    sortMode,
+    req,
+    runId,
+    within,
+    withinOp,
+    withinBase,
+    variantsPick,
+    posOn,
+    distBase,
+    picked,
+    distPick,
+    distRuns,
+    alignedOp,
+    alignedQuery,
+    layerPick,
+    layersOpen,
+    alignedOpen,
+    distOrigin: distOrigin.current,
+    baseSearched: baseSearched.current,
+  };
+  useEffect(() => saveSearchView(qc, projectId, view));
+
   // Demo visitors land on the project's latest saved query; without one the page stays empty (contracts/p12.md §7.3).
   const isDemo = useIsDemo();
   // 术语 on a hit row follows 钉住 (EvidenceProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
@@ -1295,7 +1384,6 @@ export default function Search() {
 
   // The project scope changed elsewhere, or was picked again in the breadcrumb or palette: a temporary filter no longer applies.
   // Only the user's own range switch clears them; a replay sets the range together with its conditions.
-  const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
   const lastShellScope = useRef(shellScopeKey);
   useEffect(() => {
     if (lastShellScope.current === shellScopeKey) return;
@@ -1318,7 +1406,8 @@ export default function Search() {
       req.sort === sort &&
       (reqProf !== "antconc" || (sort !== "right3" && sort !== "left3") || (req.sort_mode ?? "freq") === sortMode);
     const wantLayers = reqProf === "antconc" ? undefined : layersFor(req.scope);
-    const sameLayers = JSON.stringify(req.layers ?? null) === JSON.stringify(wantLayers ?? null);
+    // layers not loaded yet (a restored search on return): nothing to compare until they arrive
+    const sameLayers = !layersQ.data || JSON.stringify(req.layers ?? null) === JSON.stringify(wantLayers ?? null);
     if (sameCtx && sameSort && sameLayers) return;
     const next = run({
       profile: reqProf,
@@ -1449,7 +1538,6 @@ export default function Search() {
   // AntConc: the export is bound to the search on screen (its search_id and seed, contracts/p13.md §4.7).
   const exportAs = (format: "csv" | "xlsx") => {
     if (!req || !result || !resultFresh) return;
-    setExportExpiredError(null);
     const sid = result.search_id;
     const activeSeed = result.seed ?? req.seed;
     exporter.start(
@@ -1467,7 +1555,7 @@ export default function Search() {
       {
         // the hook already shows the error; only the search the export was started from is marked expired
         onError: (e) => {
-          if (isExpired(e) && liveSearchId.current === sid) setExportExpiredError(e);
+          if (isExpired(e) && liveSearchId.current === sid) setExpired(e);
         },
       },
     );
@@ -1550,8 +1638,7 @@ export default function Search() {
   const showAligned = !isAntconc && parallel && (alignedOpen || !!alignedQuery.trim());
   const alignedError = !isAntconc && isAlignedError(search.error) ? search.error : null;
   // Row actions stay off while the rows are the previous search's page or the search has expired.
-  const resultExpired = isExpired(pollError) || !!exportExpiredError;
-  const rowsOff = resultExpired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
+  const rowsOff = expired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
   const rows: (KwicRow & { hit: Hit })[] = (result?.items ?? []).map((h) => ({
       id: h.hit_id,
       left: h.left,
@@ -1629,7 +1716,10 @@ export default function Search() {
     allLayers
       .filter((l) => l.kind === "alignment" && l.level === "word" && l.status === "ready" && (l.src_corpus_id ?? l.corpus_id) === hitCorpusId)
       .sort((a, b) => (b.updated_at ?? b.created_at).localeCompare(a.updated_at ?? a.created_at))[0] ?? null;
-  const total = counts?.complete ? counts.hits : null;
+  // the summary and the page footer read the same count: a finished count stays (it counts the rows shown); one
+  // stopped by the search expiring is 未完成
+  const shownCounts = expired && counts && !counts.complete ? { ...counts, failed: true } : counts;
+  const total = shownCounts?.complete ? shownCounts.hits : null;
   const pages = result ? (total != null ? Math.max(1, Math.ceil(total / result.page_size)) : result.page + (result.items.length === result.page_size ? 1 : 0)) : 1;
   const from = result ? (result.page - 1) * result.page_size + 1 : 0;
   const posShown = !isAntconc && posOn && posAvailable;
@@ -1638,12 +1728,12 @@ export default function Search() {
   const variantsShown = picked != null && req?.profile === "platform" ? !!req.script_variants : variants;
   const substringHits =
     reqAntconc && (req?.match ?? "word") === "word" && !!counts?.complete && counts.hits === 0 ? (counts.substring_hits ?? 0) : 0;
-  const shownSearchError = parseBad || alignedError || isSearchIndexErr ? null : search.error;
+  // an expired search is told once, by its own notice with 重新检索
+  const shownSearchError = parseBad || alignedError || isSearchIndexErr || isExpired(search.error) ? null : search.error;
   const distOff = hasPosition(distBase?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : undefined;
   const tidyOff = hasPosition(req?.scope) ? POSITION_OFF : req?.collocate ? COLLOCATE_OFF : null;
-  // the hits export is bound to the page on screen: an AntConc export carries its search_id, so an expired search
-  // only offers 重新检索
-  const exportOff = isExpired(search.error) || resultExpired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
+  // the hits export is bound to the page on screen (an AntConc export carries its search_id)
+  const exportOff = expired ? EXPIRED_OFF : !resultFresh ? PENDING_OFF : null;
   const sampleDisabled = !req || !counts?.complete || !counts.hits || hasPosition(req.scope) || !!req.collocate;
   const sampleTitle = hasPosition(req?.scope)
     ? POSITION_OFF
@@ -1754,7 +1844,7 @@ export default function Search() {
               onChange={(e) => setQuery(e.target.value)}
               autoComplete="off"
               spellCheck={false}
-              placeholder={isAntconc ? (zh ? "能源 | 环保" : "waste | st*e") : "翻译/v +文化"}
+              placeholder={queryExample(info.corpus, profile)}
               data-slash
             />
             <Tip title={indexBlockReason || undefined}>
@@ -1949,14 +2039,14 @@ export default function Search() {
           </ErrorAlert>
         )}
 
-        {(result || shownSearchError || exportExpiredError || search.isFetching) && (
+        {(result || shownSearchError || expired || search.isFetching) && (
           // a query with a syntax error greys out the previous results (QA Q23)
           <section className="results-row insp-host" style={parseBad ? { opacity: 0.45 } : undefined}>
             <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
               {(result || search.isFetching) && (
                 <div className="res-sum">
                   <SummaryCounts
-                    counts={counts}
+                    counts={shownCounts}
                     searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
                     note={req?.aligned ? `译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : undefined}
                     parallel={parallel}
@@ -1976,29 +2066,31 @@ export default function Search() {
                       running={dist.running}
                       job={dist.job}
                       error={dist.error}
-                      off={distOff}
+                      off={expired ? EXPIRED_OFF : distOff}
                       tip={reqAntconc ? PLATFORM_PROFILE_TIP : undefined}
                     />
                   )}
                 </div>
               )}
               {distField && (result || picked != null) && (
-                <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} />
+                <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} disabled={!!expired} />
               )}
               <div className="card-head kwic-head">
-                <SegmentedCtx value={ctxMode} onChange={setCtxMode} antconc={isAntconc} />
+                <SegmentedCtx value={ctxMode} onChange={setCtxMode} antconc={isAntconc} disabled={!!expired} />
                 {isAntconc ? (
                   <AntconcSortMenu
                     value={sort === "left3" || sort === "position" || sort === "random" ? sort : "right3"}
                     sortMode={sortMode}
                     onChange={setSort}
                     onSortModeChange={setSortMode}
+                    disabled={!!expired}
                   />
                 ) : (
                   <Select
                     size="small"
                     value={sort}
                     onChange={setSort}
+                    disabled={!!expired}
                     style={{ width: 116 }}
                     aria-label="排序"
                     options={[
@@ -2016,6 +2108,7 @@ export default function Search() {
                         size="small"
                         value={withinOp}
                         onChange={setWithinOp}
+                        disabled={!!expired}
                         style={{ width: 72 }}
                         aria-label="筛选方式"
                         options={[
@@ -2034,6 +2127,7 @@ export default function Search() {
                           }}
                           onPressEnter={() => applyWithin(within)}
                           style={{ width: 128 }}
+                          disabled={!!expired}
                           allowClear
                         />
                       </Tip>
@@ -2046,7 +2140,7 @@ export default function Search() {
                           role="switch"
                           aria-checked={posShown}
                           aria-label="词性着色"
-                          disabled={!posAvailable}
+                          disabled={!posAvailable || !!expired}
                           onClick={() => setPosOn((o) => !o)}
                         />
                       </Tip>
@@ -2062,6 +2156,7 @@ export default function Search() {
                 )}
                 <DemoGuard action="analyze">
                   <AnalyzeMenu
+                    off={!!expired}
                     projectId={projectId}
                     req={toolReq}
                     fields={distFields}
@@ -2078,7 +2173,7 @@ export default function Search() {
                     busy={exporter.busy}
                     off={!req}
                     hitsOff={exportOff}
-                    tidyOff={tidyOff ?? (req && !resultFresh ? PENDING_OFF : null)}
+                    tidyOff={expired ? EXPIRED_OFF : (tidyOff ?? (req && !resultFresh ? PENDING_OFF : null))}
                     tidyTip={reqAntconc ? PLATFORM_PROFILE_TIP : undefined}
                     onHits={exportAs}
                     onTidy={tidyExport}
@@ -2095,26 +2190,10 @@ export default function Search() {
                   ))}
                 </div>
               )}
-              {shownSearchError ? (
-                <ErrorAlert error={shownSearchError} style={{ margin: 16 }}>
-                  {isExpired(shownSearchError) && (
-                    <button className="btn xs" type="button" onClick={() => run()}>
-                      重新检索
-                    </button>
-                  )}
-                </ErrorAlert>
-              ) : null}
-              {pollError ? (
-                <ErrorAlert error={pollError} style={{ margin: 16 }}>
-                  {isExpired(pollError) && (
-                    <button className="btn xs" type="button" onClick={() => run()}>
-                      重新检索
-                    </button>
-                  )}
-                </ErrorAlert>
-              ) : null}
-              {exportExpiredError ? (
-                <ErrorAlert error={exportExpiredError} style={{ margin: 16 }}>
+              {shownSearchError ? <ErrorAlert error={shownSearchError} style={{ margin: 16 }} /> : null}
+              {pollError ? <ErrorAlert error={pollError} style={{ margin: 16 }} /> : null}
+              {expired ? (
+                <ErrorAlert error={expired} style={{ margin: 16 }}>
                   <button className="btn xs" type="button" onClick={() => run()}>
                     重新检索
                   </button>
@@ -2225,10 +2304,10 @@ export default function Search() {
               {result && result.items.length > 0 && (
                 <div className="card-foot" style={{ marginTop: "auto" }}>
                   <span className="num">
-                    {fmt(from)}–{fmt(from + result.items.length - 1)} / {total != null ? fmt(total) : <span className="unit">{counts?.failed ? "未完成" : "计算中"}</span>}
+                    {fmt(from)}–{fmt(from + result.items.length - 1)} / {total != null ? fmt(total) : <span className="unit">{shownCounts?.failed ? "未完成" : "计算中"}</span>}
                   </span>
                   <div className="grow" />
-                  <Pager page={result.page} pages={pages} onChange={changePage} />
+                  <Pager page={result.page} pages={pages} onChange={changePage} disabled={!!expired} />
                 </div>
               )}
             </div>
@@ -2303,7 +2382,7 @@ function SearchMode({ value, onChange, semanticOff }: { value: "query" | "semant
   );
 }
 
-function SegmentedCtx({ value, onChange, antconc }: { value: CtxMode; onChange: (v: CtxMode) => void; antconc?: boolean }) {
+function SegmentedCtx({ value, onChange, antconc, disabled }: { value: CtxMode; onChange: (v: CtxMode) => void; antconc?: boolean; disabled?: boolean }) {
   const opts: [CtxMode, string, string?][] = antconc
     ? [
         ["word", "10 词", "左 10 词、右为 10 减命中词数"],
@@ -2319,7 +2398,7 @@ function SegmentedCtx({ value, onChange, antconc }: { value: CtxMode; onChange: 
   return (
     <div className="seg-mini" role="tablist" aria-label="语境长度">
       {opts.map(([v, l, tip]) => (
-        <button key={v} type="button" role="tab" aria-selected={value === v} title={tip} onClick={() => onChange(v)}>
+        <button key={v} type="button" role="tab" aria-selected={value === v} title={tip} disabled={disabled} onClick={() => onChange(v)}>
           {l}
         </button>
       ))}
@@ -2332,11 +2411,13 @@ function AntconcSortMenu({
   sortMode,
   onChange,
   onSortModeChange,
+  disabled,
 }: {
   value: "right3" | "left3" | "position" | "random";
   sortMode: "freq" | "alpha";
   onChange: (v: "right3" | "left3" | "position" | "random") => void;
   onSortModeChange: (m: "freq" | "alpha") => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const currentLabel = ANTCONC_SORTS.find(([k]) => k === value)?.[1] ?? "右 1 › 右 2 › 右 3";
@@ -2380,7 +2461,7 @@ function AntconcSortMenu({
         </div>
       }
     >
-      <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open}>
+      <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open} disabled={disabled}>
         <span>
           排序：{currentLabel}
           {suffix}

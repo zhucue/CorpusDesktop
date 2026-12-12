@@ -934,7 +934,7 @@ function sampleStateView(item: SampleItem, labels: LabelDef[] | undefined): { te
   return { text: item.span.label ? `${labelName(labels, item.span.label)}?` : "未编码", cls: "t-gray" };
 }
 
-/** Sample layer: hits one by one in sampling order (hit sentence only), label keys, summary with 95% Wilson intervals. */
+/** Sample layer: hits one by one in sampling order (hit sentence and its translation), label keys, summary with 95% Wilson intervals. */
 function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看者只读", leftTop }: WorkspaceProps) {
   const isDemo = useIsDemo();
   const sample = sampleOf(layer) as SampleMeta;
@@ -1124,6 +1124,12 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 <mark>{cur.span.text}</mark>
               )}
             </p>
+            {cur.aligned?.map((al, k) => (
+              <p key={k} className="sample-al">
+                {al.language && <b>{al.language.toUpperCase()} · </b>}
+                {al.text}
+              </p>
+            ))}
             {/* one row: 确认 / 拒绝 share the width, 上一条 / 下一条 stay compact on the right */}
             <div className="act sample">
               <DemoGuard action="annotate">

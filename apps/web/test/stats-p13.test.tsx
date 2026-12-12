@@ -649,7 +649,7 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
     expect(posts[1]).toMatchObject({ profile: "antconc", threshold: "p05", show_negative: true, reference: { wordlist: "be06" } });
   }, SLOW);
 
-  it("renders 目标 read-only on 关键词, allows full corpus A as reference when target is a filtered subset of A, and submits threshold all for platform items", async () => {
+  it("renders 目标 read-only on 关键词 on the project range (an opened result's filter stays off the card), and submits threshold all for platform items", async () => {
     const subKw: StatResult = {
       id: "kw-sub",
       project_id: "p1",
@@ -733,16 +733,16 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
     await screen.findByText(/下没有关键词/, {}, WAIT);
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
 
-    // 目标 is read-only (no Select) and shows the filtered subset
+    // 目标 is read-only (no Select) and shows the project range: the result's year filter is not carried in
     const targetBox = await screen.findByRole("textbox", { name: "目标" }, WAIT);
     expect(targetBox.getAttribute("aria-readonly")).toBe("true");
-    expect(targetBox.textContent).toContain("EEB 英文 · 临时筛选");
+    expect(targetBox.textContent).toBe("EEB 英文");
     expect(targetBox.closest(".ant-form-item")!.querySelector(".ant-select")).toBeNull();
 
-    // Full corpus "EEB 英文" IS selectable as reference because target has a non-empty filter
+    // the target corpus itself is not offered as reference
     const dd = await openSelect("参照");
-    const fullCorpusOpt = (await within(dd).findByText(/^EEB 英文/, {}, WAIT)).closest(".ant-select-item-option")!;
-    expect(fullCorpusOpt.classList.contains("ant-select-item-option-disabled")).toBe(false);
+    await within(dd).findByText(/维基百科英文/, {}, WAIT);
+    expect(within(dd).queryByText(/^EEB 英文/)).toBeNull();
 
     // Switch to platform profile, pick threshold p < 0.05, then fill 指定词对比 -> submits threshold: "all" and subtitle omits threshold
     fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
@@ -1382,12 +1382,12 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
     expect(kwPosts[0].target).toEqual({ corpus_id: "c-zh" });
     view.unmount();
 
-    // 2) Re-open kw-sub-2 (target has filter on c-en), then re-pick the SAME corpus c-en in top breadcrumb -> clears filter
+    // 2) Re-open kw-sub-2 (target has a filter on c-en): the card keeps the project range, also after re-picking c-en
     shellStore.scope = { corpus_id: "c-en" };
     renderPage("/p/p1/stats?stat=kw-sub-2", <Stats />);
     await screen.findByText(/下没有关键词/, {}, WAIT);
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
-    expect((await screen.findByRole("textbox", { name: "目标" }, WAIT)).textContent).toBe("EEB 英文 · 临时筛选");
+    expect((await screen.findByRole("textbox", { name: "目标" }, WAIT)).textContent).toBe("EEB 英文");
 
     act(() => {
       shell.pickScope({ corpus_id: "c-en" });

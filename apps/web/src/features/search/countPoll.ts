@@ -37,7 +37,11 @@ export function useCountPoll(o: {
   refetch: (req: SearchRequest) => void;
   /** the search_id expired: run this request again without it */
   expired: (req: SearchRequest) => void;
+  /** the count of this search finished (complete or failed): kept with its cached pages */
+  settled?: (searchId: string, counts: SearchCounts) => void;
   isExpired: (e: unknown) => boolean;
+  /** no polling (the search is known to have expired) */
+  paused?: boolean;
   intervalMs?: number;
 }): { counts: SearchCounts | null; error: unknown } {
   const { req, result } = o;
@@ -51,7 +55,7 @@ export function useCountPoll(o: {
   const [polled, setPolled] = useState<{ id: string; counts: SearchCounts } | null>(null);
   const [error, setError] = useState<{ id: string; error: unknown } | null>(null);
   useEffect(() => {
-    if (!req || !result || result.counts.complete || result.counts.failed) return;
+    if (!req || !result || o.paused || result.counts.complete || result.counts.failed) return;
     const id = result.search_id;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -62,6 +66,7 @@ export function useCountPoll(o: {
         const r = await cb.current.post({ ...body, search_id: id });
         if (stopped) return;
         setPolled({ id, counts: r.counts });
+        if (r.counts.complete || r.counts.failed) cb.current.settled?.(id, r.counts);
         if (r.counts.complete) {
           if (s && s.result.search_id === id && latest.current === s.req && refetchOnComplete(s.result, r.counts)) {
             cb.current.refetch({ ...s.req, search_id: id });
@@ -83,7 +88,7 @@ export function useCountPoll(o: {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result?.search_id, result?.counts.complete, result?.counts.failed]);
+  }, [result?.search_id, result?.counts.complete, result?.counts.failed, o.paused]);
 
   const counts = result && !result.counts.complete && polled?.id === result.search_id ? polled.counts : (result?.counts ?? null);
   return { counts, error: error && error.id === result?.search_id ? error.error : null };

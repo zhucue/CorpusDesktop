@@ -150,7 +150,7 @@ export default function NewLayerDialog({
   const mode = Form.useWatch("mode", form) ?? "single";
   const tgtId = Form.useWatch("tgt_corpus_id", form);
   const level = Form.useWatch("level", form) ?? "sentence";
-  const preannotateMulti = !!Form.useWatch("preannotate", form);
+  const preannotate = !!Form.useWatch("preannotate", form);
   const labelSetId = Form.useWatch("label_set_id", form);
   const scope = Form.useWatch("scope", form) ?? "all";
   const subcorpusId = Form.useWatch("subcorpus_id", form);
@@ -161,8 +161,11 @@ export default function NewLayerDialog({
   const tgt = usable.find((c) => c.id === tgtId);
   const tokenKind = kind === "pos" || kind === "dep";
   const usesLabels = kind !== "alignment";
-  // the chat model preannotates span / relation layers and word alignments (sentence pairs use the local vector model)
-  const usesModel = (kind === "span" || kind === "relation" || (kind === "alignment" && level === "word")) && (mode !== "multi" || preannotateMulti);
+  // the chat model preannotates span / relation layers and word alignments (sentence pairs use the local vector model);
+  // it runs only when asked: a layer for manual annotation sends nothing to the model
+  const chatKind = kind === "span" || kind === "relation" || (kind === "alignment" && level === "word");
+  const askPreannotate = !tokenKind && (mode === "multi" || chatKind);
+  const usesModel = chatKind && preannotate;
   const modelHost = useModelHost(open);
 
   // relation layers cover the documents of their span layer's corpus
@@ -266,11 +269,10 @@ export default function NewLayerDialog({
       if (v.kind !== "alignment") body.label_set_id = v.label_set_id;
       if (!tokenKind) {
         body.mode = v.mode ?? "single";
-        if (v.mode === "multi") {
-          body.annotators = v.annotators ?? [];
-          // multi layers start without suggestions unless asked: shared suggestions bias independent annotation
-          body.preannotate = !!v.preannotate;
-        }
+        if (v.mode === "multi") body.annotators = v.annotators ?? [];
+        // chat-model and multi-annotator layers start without suggestions unless asked (model calls send text out;
+        // shared suggestions bias independent annotation); single sentence alignment always runs the local model
+        body.preannotate = v.mode === "multi" || chatKind ? !!v.preannotate : true;
         // only span / relation layers take a guideline (api: 422 INVALID_GUIDELINE otherwise)
         if (v.guideline_document_id && v.kind !== "alignment") body.guideline_document_id = v.guideline_document_id;
       }
@@ -406,9 +408,9 @@ export default function NewLayerDialog({
             )}
           </div>
         )}
-        {!tokenKind && mode === "multi" && (
+        {askPreannotate && (
           <Form.Item name="preannotate" valuePropName="checked" style={{ marginTop: -8 }}>
-            <Checkbox>预标（每位标注者得到同一份模型建议，会影响独立标注和一致性）</Checkbox>
+            <Checkbox>{mode === "multi" ? "预标（每位标注者得到同一份模型建议，会影响独立标注和一致性）" : "模型预标"}</Checkbox>
           </Form.Item>
         )}
         <Form.Item name="scope" hidden>
@@ -459,7 +461,7 @@ export default function NewLayerDialog({
           </button>
           <button className="btn p" type="submit" disabled={create.isPending}>
             {create.isPending && <span className="spin" />}
-            {!tokenKind && mode === "multi" && !preannotateMulti ? "新建" : "新建并预标"}
+            {askPreannotate && !preannotate ? "新建" : "新建并预标"}
           </button>
         </div>
       </Form>

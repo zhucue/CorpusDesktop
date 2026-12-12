@@ -390,6 +390,8 @@ export interface SampleItem {
   span: Span & { document_id: string; sentence_index: number | null };
   document_title: string;
   sentence: { start_cp: number; end_cp: number; text: string } | null;
+  /** Parallel corpora: the sentences aligned to the hit's sentence (as in search hits). */
+  aligned: { language: string; text: string }[];
 }
 
 export interface SampleSummaryRow {

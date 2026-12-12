@@ -75,13 +75,15 @@ export function ShellProvider({
 }) {
   // One scope per project for every page (lib/scope): stats tabs, search, breadcrumb and palette share it.
   const [scope, setScope] = useProjectScope(projectId);
-  const [scopePicks, setScopePicks] = useState(0);
+  // range picks counted per project: a pick in another project leaves this one's temporary search conditions alone
+  const [picks, setPicks] = useState<Record<string, number>>({});
+  const scopePicks = picks[projectId] ?? 0;
   const pickScope = useCallback(
     (s: Scope) => {
       setScope(s);
-      setScopePicks((n) => n + 1);
+      setPicks((m) => ({ ...m, [projectId]: (m[projectId] ?? 0) + 1 }));
     },
-    [setScope],
+    [setScope, projectId],
   );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantContext, setAssistantContext] = useState<AssistantContext | null>(null);

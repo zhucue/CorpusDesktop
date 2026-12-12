@@ -102,7 +102,6 @@ export interface MethodViewState {
 
 export interface ProjectStatsState {
   tab: StatMethod;
-  tempScope: SearchScope | null;
   demoLanded: boolean;
 }
 
@@ -367,7 +366,7 @@ export function useMethodView(
   );
 }
 
-const DEFAULT_PAGE_STATE: ProjectStatsState = { tab: "frequency", tempScope: null, demoLanded: false };
+const DEFAULT_PAGE_STATE: ProjectStatsState = { tab: "frequency", demoLanded: false };
 
 export function ensureProjectStatsState(qc: QueryClient, projectId: string): ProjectStatsState {
   const s = getStatsStore(qc);

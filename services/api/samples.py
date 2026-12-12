@@ -326,14 +326,16 @@ def sample_summary(layer_id: UUID, user: CurrentUser, db: Db):
 
 @router.get("/layers/{layer_id}/sample-items")
 def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
-    """The sampled spans in sampling order with the sentence holding each hit."""
+    """The sampled spans in sampling order with the sentence holding each hit and, in parallel corpora, the
+    sentences aligned to it (as in search hits)."""
     layer, _ = _sample_layer(db, layer_id, user)
     spans = _spans(db, layer)
     keys = {(s.document_id, s.sentence_index) for s in spans}
-    sentences = {}
+    sentences, ids = {}, {}
     if keys:
-        for doc, idx, a, b, text in db.execute(
+        for sid, doc, idx, a, b, text in db.execute(
             select(
+                Sentence.id,
                 Sentence.document_id,
                 Sentence.idx,
                 Sentence.start_cp,
@@ -342,6 +344,8 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
             ).where(tuple_(Sentence.document_id, Sentence.idx).in_(keys))
         ):
             sentences[(doc, idx)] = {"start_cp": a, "end_cp": b, "text": text}
+            ids[(doc, idx)] = sid
+    aligned = search_api.aligned_texts(db, list(ids.values()))
     titles = dict(
         db.execute(
             select(Document.id, Document.title).where(
@@ -362,6 +366,7 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
                 "span": view,
                 "document_title": titles.get(s.document_id, ""),
                 "sentence": sent,
+                "aligned": aligned.get(ids.get((s.document_id, s.sentence_index)), []),
             }
         )
     return {"items": items}

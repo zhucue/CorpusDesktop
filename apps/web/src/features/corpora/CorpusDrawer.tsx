@@ -6,6 +6,7 @@ import { api, errorText, type Doc, type DocSentence, type Job, type MetadataFiel
 import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { canEdit, useCorpus, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
+import { rowIndexField } from "../search/fields";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
 import { fmt, fmtRelative, fmtTime, fmtVersion, metadataText } from "../../lib/format";
 import { CorpusMetaList, corpusProfile } from "./CorpusMeta";
@@ -115,10 +116,14 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
   );
 }
 
-/** Row numbers and ids a table export carries along (idx, id, pandas index): left out of the preview column, kept in the document view. */
-const INTERNAL_FIELD = /^(idx|id|index|__index_level_\d+__|unnamed: ?\d+)$/i;
-export function researchFields(m: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !INTERNAL_FIELD.test(k)));
+/** Metadata without the row numbers a table export carries along (shown nowhere); `withoutId` also drops `id` (preview column). */
+export function researchFields(m: Record<string, unknown> | null | undefined, withoutId = false): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !rowIndexField(k) && !(withoutId && /^id$/i.test(k))));
+}
+
+/** The row-number fields of a document's metadata, kept as they are when the shown fields are edited. */
+function rowIndexFields(m: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => rowIndexField(k)));
 }
 
 function Documents({ corpusId, editable }: { corpusId: string; editable: boolean }) {
@@ -190,7 +195,7 @@ function Documents({ corpusId, editable }: { corpusId: string; editable: boolean
           { title: "标题", dataIndex: "title", ellipsis: true },
           { title: "句", width: 80, align: "right", className: "num-col", render: (_, d) => fmt(d.sentences) },
           { title: "词", width: 90, align: "right", className: "num-col", render: (_, d) => fmt(d.tokens) },
-          { title: "元数据", ellipsis: true, render: (_, d) => <span className="small muted">{metadataText(researchFields(d.metadata)) || "—"}</span> },
+          { title: "元数据", ellipsis: true, render: (_, d) => <span className="small muted">{metadataText(researchFields(d.metadata, true)) || "—"}</span> },
           {
             title: "",
             width: 76,
@@ -239,7 +244,7 @@ function DocumentView({ doc }: { doc: Doc }) {
     queryFn: () => api.get<Page<DocSentence>>(`/corpora/${doc.corpus_id}/documents/${doc.id}/sentences`, { page, page_size: SENTENCE_PAGE }),
     placeholderData: keepPreviousData,
   });
-  const meta = Object.entries(doc.metadata ?? {});
+  const meta = Object.entries(researchFields(doc.metadata));
   const total = sentences.data?.total ?? 0;
   return (
     <div className="col gap-12">
@@ -297,17 +302,36 @@ function DocumentView({ doc }: { doc: Doc }) {
 }
 
 function EditDocument({ doc, onDone }: { doc: Doc; onDone: () => void }) {
+  const hidden = rowIndexFields(doc.metadata);
+  // a field named like a row number would vanish from view (or replace the hidden one): asked to rename instead
+  const rowNameRule = {
+    validator: (_: unknown, v: MetaDraft | undefined) => {
+      let keys: string[];
+      try {
+        keys = Object.keys(metadataFromDraft(v));
+      } catch {
+        return Promise.resolve(); // metaDraftRule reports it
+      }
+      const k = keys.find(rowIndexField);
+      if (!k) return Promise.resolve();
+      return Promise.reject(new Error(k in hidden ? `「${k}」与文档已有的行号字段重名，请换一个名称` : `「${k}」是行号字段名，保存后不显示，请换一个名称`));
+    },
+  };
   const save = useMutation({
     mutationFn: (v: { title: string; metadata?: MetaDraft }) =>
-      api.patch<Doc>(`/corpora/${doc.corpus_id}/documents/${doc.id}`, { title: v.title.trim(), metadata: metadataFromDraft(v.metadata) }),
+      api.patch<Doc>(`/corpora/${doc.corpus_id}/documents/${doc.id}`, {
+        title: v.title.trim(),
+        // the hidden row numbers keep their stored values
+        metadata: { ...metadataFromDraft(v.metadata), ...hidden },
+      }),
     onSuccess: onDone,
   });
   return (
-    <Form layout="vertical" onFinish={save.mutate} initialValues={{ title: doc.title, metadata: draftFrom(doc.metadata) }} requiredMark={false}>
+    <Form layout="vertical" onFinish={save.mutate} initialValues={{ title: doc.title, metadata: draftFrom(researchFields(doc.metadata)) }} requiredMark={false}>
       <Form.Item name="title" label="标题" rules={[{ required: true, whitespace: true, message: "请输入标题" }]}>
         <Input />
       </Form.Item>
-      <Form.Item name="metadata" label="元数据" rules={[metaDraftRule]}>
+      <Form.Item name="metadata" label="元数据" rules={[metaDraftRule, rowNameRule]}>
         <MetadataInput />
       </Form.Item>
       <ErrorAlert error={save.error} style={{ marginBottom: 12 }} />
@@ -384,7 +408,8 @@ function MetadataFields({ corpusId }: { corpusId: string }) {
   });
   if (fields.isPending) return <Skeleton rows={3} />;
   if (fields.error) return <ErrorAlert error={fields.error} />;
-  if (!fields.data.length) return <div className="empty sm">没有元数据字段</div>;
+  const shown = fields.data.filter((f) => !rowIndexField(f.field));
+  if (!shown.length) return <div className="empty sm">没有元数据字段</div>;
   return (
     <table className="tbl mid">
       <thead>
@@ -395,7 +420,7 @@ function MetadataFields({ corpusId }: { corpusId: string }) {
         </tr>
       </thead>
       <tbody>
-        {fields.data.map((f) => (
+        {shown.map((f) => (
           <tr key={f.field}>
             <td className="mono">{f.field}</td>
             <td>

@@ -8,6 +8,7 @@ import { useShell } from "../../components/shell/shell";
 import { useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
+import { rowIndexField } from "../search/fields";
 
 export function filterText(filter: Filter): string {
   return Object.entries(filter)
@@ -186,7 +187,7 @@ function CreateSubcorpus({ open, onClose, corpora, onDone }: { open: boolean; on
       {fields.isFetching && <Spin />}
       <ErrorAlert error={fields.error} style={{ marginBottom: 12 }} />
       {fields.data && fields.data.length === 0 && <div className="alert info" style={{ marginBottom: 12 }}>该语料库没有元数据字段</div>}
-      {fields.data?.map((f) =>
+      {fields.data?.filter((f) => !rowIndexField(f.field)).map((f) =>
         f.type === "number" ? (
           <Form.Item key={f.field} label={f.field}>
             <Space>

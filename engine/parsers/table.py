@@ -7,8 +7,10 @@ Columns are the header row of CSV / TSV / XLSX and the keys of the JSONL objects
 appearance; nested objects give dotted keys such as meta.year, arrays become JSON text). XLSX reads `sheet`, else the first sheet;
 cells are read as values (formulas as their cached result), whole numbers as integers, dates as ISO text.
 Two text columns are joined by a blank line ("headline\n\nabstract"). `metadata` None = every column
-not used as text/title/language; text values that look like plain numbers become numbers (JSON / XLSX
-numbers stay numbers). Without a mapping `detect()` supplies the defaults: text = first column named
+not used as text/title/language, found in each file as it is read (a JSONL key on its last line
+counts), except a pandas row index carried along by an export (__index_level_0__, Unnamed: 0); a listed
+column is imported even when it is such an index. Text values that look like plain numbers become numbers
+(JSON / XLSX numbers stay numbers). Without a mapping `detect()` supplies the defaults: text = first column named
 text/content/body/sentence/abstract/正文/内容/句子 (case-insensitive), else the column with the longest
 average value in the first rows; title = title/headline/标题; language = language/lang/语言. Rows with
 empty text are skipped. Row n (1-based, header and blank rows not counted) is titled "<file stem> #n"
@@ -30,6 +32,8 @@ _NUMBER = re.compile(r"(0|[1-9]\d*)(\.\d+)?")
 TEXT_NAMES = ("text", "content", "body", "sentence", "abstract", "正文", "内容", "句子")
 TITLE_NAMES = ("title", "headline", "标题")
 LANGUAGE_NAMES = ("language", "lang", "语言")
+# the row index pandas writes along with a table (parquet / to_json: __index_level_0__; a re-saved CSV: Unnamed: 0)
+ROW_INDEX = re.compile(r"__index_level_\d+__|unnamed: ?\d+", re.IGNORECASE)
 SAMPLE_ROWS = 200
 PREVIEW_ROWS = 5
 KINDS = {".csv": "csv", ".tsv": "tsv", ".xlsx": "xlsx", ".jsonl": "jsonl"}
@@ -225,6 +229,7 @@ def detect(columns: list[str], sample: list[dict]) -> dict:
             return sum(len(_text(r.get(c))) for r in sample) / max(len(sample), 1)
 
         text = max(rest, key=avg)
+    # None: every other column of each file as it is read (parse), a pandas row index left out
     return {"text": [text], "title": title, "language": language, "metadata": None}
 
 
@@ -301,7 +306,7 @@ def parse(
         rows = _chain(buffered, rows)
     special = {*m["text"], m["title"], m["language"]}
     meta_cols = (
-        [c for c in columns if c not in special]
+        [c for c in columns if c not in special and not ROW_INDEX.fullmatch(c)]
         if m["metadata"] is None
         else [c for c in m["metadata"] if c not in special]
     )

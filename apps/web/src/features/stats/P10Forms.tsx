@@ -9,6 +9,7 @@ import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from ".
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { rowIndexField } from "../search/fields";
 import { useVocabLists, VocabListsDialog, vocabListLabel } from "./VocabLists";
 
 /** Methods added in P10 (contracts/p10.md §一、§二、§四、§五); their forms and results live in P10Forms / P10Results. */
@@ -72,7 +73,6 @@ export function P10MethodForm({
   running,
   onRun,
   fold,
-  submitRef,
 }: {
   method: StatMethod;
   projectId: string;
@@ -82,7 +82,6 @@ export function P10MethodForm({
   running: boolean;
   onRun: (body: Body) => void;
   fold?: ParamsFold;
-  submitRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [form] = Form.useForm();
   const corpora = useCorpora(projectId);
@@ -96,7 +95,7 @@ export function P10MethodForm({
   const fieldScope = isCompare ? (items[0]?.scope ?? null) : (formScope ?? null);
   const corpus = describeScope(fieldScope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
   const fields = useFields(method === "text_metrics" || method === "vocab_profile" || isCompare ? corpus?.id : undefined);
-  const fieldOptions = (fields.data ?? []).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
+  const fieldOptions = (fields.data ?? []).filter((f) => !rowIndexField(f.field)).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const lists = useVocabLists(projectId);
   // A saved result can name a list the project no longer has. Its id never shows: the field shows the name the result
   // saved (else 已删除的词表), the menu offers only existing lists, and 计算 asks for one of them.
@@ -125,7 +124,8 @@ export function P10MethodForm({
 
   useLayoutEffect(() => {
     const vals: Body = { ...p10Defaults(method), ...draft.values };
-    if (scope && !isCompare) vals.scope = scope;
+    // no project range: none on the card either (范围 is required); compare keeps its items' ranges
+    if (!isCompare) vals.scope = scope ?? undefined;
     draft.values = cloneFormValues(vals);
     form.setFieldsValue(vals);
     const clearFields = Object.keys(vals).map((name) => ({ name, errors: [] as string[] }));
@@ -133,8 +133,8 @@ export function P10MethodForm({
   }, [form, draft, draft.rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (scope && !isCompare) {
-      form.setFieldValue("scope", scope);
+    if (!isCompare) {
+      form.setFieldValue("scope", scope ?? undefined);
       syncFromForm();
     }
   }, [scope, isCompare, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -224,7 +224,6 @@ export function P10MethodForm({
         onSubmit={submit}
         running={running}
         fold={fold}
-        submitRef={submitRef}
         onValuesChange={(changed) => {
           for (const k of Object.keys(changed)) {
             if (k === "scope") continue;

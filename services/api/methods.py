@@ -1,9 +1,7 @@
 """Method appendix (contracts/p8.md §六): collect statistics results, searches, annotation layers and evidence of a
 project, then write the appendix with engine.methods. JSON {markdown, citations}, or ?format=docx (synchronous)."""
 
-import io
 import os
-import re
 from datetime import UTC, datetime
 from importlib import metadata as pkg
 from types import SimpleNamespace
@@ -11,14 +9,12 @@ from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from docx import Document as DocxDocument
-from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from engine import methods as em
+from engine.docx_markdown import to_docx
 from engine.nlp import lang_code
 from services.api import agreement as agreement_api
 from services.api import search as search_api
@@ -372,79 +368,6 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
         "stats": stats,
         "layers": layers,
     }
-
-
-# ---- DOCX ----
-
-_INLINE = re.compile(r"\*\*(.+?)\*\*|`([^`]+)`")
-
-
-def _runs(paragraph, text):
-    pos = 0
-    for m in _INLINE.finditer(text):
-        if m.start() > pos:
-            paragraph.add_run(text[pos : m.start()])
-        run = paragraph.add_run(m.group(1) or m.group(2))
-        run.bold = m.group(1) is not None
-        pos = m.end()
-    if pos < len(text):
-        paragraph.add_run(text[pos:])
-
-
-def _songti(style):
-    style.font.name = "宋体"
-    fonts = style.element.rPr.rFonts
-    for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
-        fonts.attrib.pop(qn(attr), None)
-    fonts.set(qn("w:eastAsia"), "宋体")
-
-
-def to_docx(markdown: str) -> bytes:
-    """Headings, bullet lists, tables and paragraphs of engine.methods Markdown. 宋体 throughout, no fills."""
-    doc = DocxDocument()
-    _songti(doc.styles["Normal"])
-    for level in (1, 2, 3):
-        style = doc.styles[f"Heading {level}"]
-        _songti(style)
-        style.font.color.rgb = RGBColor(0, 0, 0)
-        style.font.size = Pt({1: 16, 2: 14, 3: 12}[level])
-    lines = markdown.splitlines()
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        if not line.strip():
-            i += 1
-            continue
-        if line.startswith("#"):
-            level = len(line) - len(line.lstrip("#"))
-            doc.add_heading(line[level:].strip(), level=min(level, 3))
-        elif line.startswith("|"):
-            block = []
-            while i < len(lines) and lines[i].startswith("|"):
-                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
-                if not all(set(c) <= set("-: ") for c in cells):
-                    block.append(cells)
-                i += 1
-            table = doc.add_table(rows=len(block), cols=len(block[0]))
-            table.style = "Table Grid"
-            for r, cells in enumerate(block):
-                for c, text in enumerate(cells):
-                    cell = table.cell(r, c)
-                    _runs(cell.paragraphs[0], text)
-                    if r == 0:
-                        for run in cell.paragraphs[0].runs:
-                            run.bold = True
-            continue
-        elif line.lstrip().startswith("- "):
-            nested = line.startswith("  ")
-            p = doc.add_paragraph(style="List Bullet 2" if nested else "List Bullet")
-            _runs(p, line.lstrip()[2:])
-        else:
-            _runs(doc.add_paragraph(), line)
-        i += 1
-    out = io.BytesIO()
-    doc.save(out)
-    return out.getvalue()
 
 
 @router.post("/projects/{project_id}/method-appendix")

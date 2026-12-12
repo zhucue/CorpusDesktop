@@ -110,6 +110,8 @@
 .act .btn .kbd { font-size: 10px; }
 /* 抽样编码: 确认 / 拒绝 grow, 上一条 / 下一条 keep the 30 px row button form */
 .act.sample { display: flex; align-items: center; }
+.sample-al { margin: -4px 0 0; font-size: 15px; line-height: 1.7; color: var(--text-2); }
+.sample-al b { color: var(--text-3); font-weight: 600; }
 .act.sample > .btn:not(.s) { flex: 1 1 0; min-width: 0; }
 .act.sample > .btn.s { flex-direction: row; height: 30px; gap: 6px; }
 .btn.ok { color: var(--success); }

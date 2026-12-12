@@ -207,6 +207,7 @@ const entry = (key: string, text: string, icon: IconName, disabled: boolean, tit
  * ranges or with a translation condition) and 抽样编码. The statistics open on the stats page when done.
  */
 export function AnalyzeMenu({
+  off,
   projectId,
   req,
   fields,
@@ -214,6 +215,8 @@ export function AnalyzeMenu({
   sample,
   onSample,
 }: {
+  /** the search on screen has expired */
+  off?: boolean;
   projectId: string;
   req: SearchRequest | null;
   fields: string[];
@@ -263,8 +266,8 @@ export function AnalyzeMenu({
     }
   };
   return (
-    <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items, onClick: ({ key }) => pick(key) }}>
-      <button className="btn s" type="button" aria-haspopup="menu">
+    <Dropdown trigger={["click"]} placement="bottomRight" disabled={off} menu={{ items, onClick: ({ key }) => pick(key) }}>
+      <button className="btn s" type="button" aria-haspopup="menu" disabled={off}>
         {launch.busy ? <span className="spin" /> : <Icon name="sigma" size={14} />}
         分析
         <Icon name="down" size={14} />

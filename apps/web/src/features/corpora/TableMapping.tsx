@@ -36,8 +36,11 @@ export function tablePreviewQuery(file: File | undefined, sheet: string | null) 
 /**
  * Field mapping for the CSV/TSV/XLSX/JSONL files of one upload batch: preview of the first such file (XLSX: of
  * the chosen sheet) and the mapping state (reset to the detected defaults when the file or sheet changes).
- * `ready` is false while the preview loads or no text column is chosen. Batches without tables return mapping null.
+ * `ready` is false while the preview loads, no text column is chosen, or 指定列 has no column yet. Batches without
+ * tables return mapping null.
  */
+type MetaMode = "auto" | "pick" | "none";
+
 export function useTableMapping(files: File[]) {
   const tables = files.filter(isTable);
   const first = tables[0];
@@ -46,21 +49,29 @@ export function useTableMapping(files: File[]) {
   useEffect(() => setSheet(null), [key]);
   const preview = useQuery(tablePreviewQuery(first, sheet));
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
+  // metadata: automatic (null: every other column of each file, pandas row index left out), 指定列 (the columns
+  // picked, none at first) or 不导入元数据 ([])
+  const [metaMode, setMetaMode] = useState<MetaMode>("auto");
   const defaults = preview.data?.defaults;
-  useEffect(() => setMapping(defaults ?? null), [defaults]);
+  useEffect(() => {
+    setMapping(defaults ?? null);
+    setMetaMode(defaults?.metadata == null ? "auto" : defaults.metadata.length ? "pick" : "none");
+  }, [defaults]);
   return {
     tables,
     preview,
     mapping: first ? mapping : null,
     setMapping,
+    metaMode,
+    setMetaMode,
     sheet,
     setSheet,
-    ready: !first || (!!mapping && mapping.text.length > 0),
+    ready: !first || (!!mapping && mapping.text.length > 0 && (metaMode !== "pick" || !!mapping.metadata?.length)),
   };
 }
 
 export function TableMappingFields({ state }: { state: ReturnType<typeof useTableMapping> }) {
-  const { tables, preview, mapping, setMapping, setSheet } = state;
+  const { tables, preview, mapping, setMapping, metaMode, setMetaMode, setSheet } = state;
   if (tables.length === 0) return null;
   if (preview.error) return <ErrorAlert error={preview.error} style={{ marginBottom: 12 }} />;
   if (!preview.data || !mapping) return <div className="small muted" style={{ marginBottom: 12 }}>读取 {tables[0].name} 的列…</div>;
@@ -68,8 +79,13 @@ export function TableMappingFields({ state }: { state: ReturnType<typeof useTabl
   const options = columns.map((c) => ({ value: c, label: c }));
   const used = new Set([...mapping.text, mapping.title, mapping.language]);
   const rest = columns.filter((c) => !used.has(c));
-  const meta = mapping.metadata === null ? rest : mapping.metadata.filter((c) => !used.has(c));
-  const set = (patch: Partial<ImportMapping>) => setMapping({ ...mapping, ...patch });
+  // one selection for display, upload check and import: a column taken as text, title or language leaves the
+  // metadata columns picked
+  const set = (patch: Partial<ImportMapping>) => {
+    const next = { ...mapping, ...patch };
+    const taken = new Set([...next.text, next.title, next.language]);
+    setMapping(next.metadata ? { ...next, metadata: next.metadata.filter((c) => !taken.has(c)) } : next);
+  };
   return (
     <div className="table-map">
       <div className="table-map-head">
@@ -102,15 +118,35 @@ export function TableMappingFields({ state }: { state: ReturnType<typeof useTabl
         <label>语言列</label>
         <Select size="small" allowClear value={mapping.language} options={options} placeholder="使用上方语言" onChange={(language) => set({ language: language ?? null })} />
         <label>元数据列</label>
-        <Select
-          mode="multiple"
-          size="small"
-          value={meta}
-          options={rest.map((c) => ({ value: c, label: c }))}
-          maxTagCount="responsive"
-          placeholder="不导入元数据"
-          onChange={(metadata: string[]) => set({ metadata })}
-        />
+        <div className="col" style={{ gap: 6, minWidth: 0 }}>
+          <Select
+            size="small"
+            value={metaMode}
+            aria-label="元数据导入方式"
+            options={[
+              { value: "auto", label: "自动导入其余列（按每个文件）" },
+              { value: "pick", label: "指定列", disabled: rest.length === 0 },
+              { value: "none", label: "不导入元数据" },
+            ]}
+            onChange={(m: MetaMode) => {
+              setMetaMode(m);
+              set({ metadata: m === "auto" ? null : [] });
+            }}
+          />
+          {metaMode === "pick" && (
+            <Select
+              mode="multiple"
+              size="small"
+              value={mapping.metadata ?? []}
+              options={rest.map((c) => ({ value: c, label: c }))}
+              maxTagCount="responsive"
+              status={mapping.metadata?.length ? undefined : "error"}
+              placeholder="选择列，或改选导入方式"
+              aria-label="元数据列"
+              onChange={(metadata: string[]) => set({ metadata })}
+            />
+          )}
+        </div>
       </div>
       <Table<{ key: number; cells: string[] }>
         size="small"

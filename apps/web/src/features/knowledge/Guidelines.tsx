@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal, Popconfirm, Select } from "antd";
-import { useState } from "react";
-import { api, errorText, type KbDocument } from "../../api";
+import { useRef, useState } from "react";
+import { api, errorCode, errorText, type KbDocument } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
 import { Markdown, withoutTitleHeading } from "../../components/common/Markdown";
 import { Icon } from "../../components/Icon";
@@ -9,6 +9,9 @@ import { fmtShortTime } from "../../lib/format";
 import { useLabelSets } from "../annotate/data";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useKbDocument } from "./data";
+
+/** What the editor holds: title, body and linked label set. */
+type GuideDraft = { title: string; body: string; labelSet: string | undefined };
 
 function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) {
   const isDemo = useIsDemo();
@@ -19,34 +22,90 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
   const [body, setBody] = useState(doc.body ?? "");
   const [labelSet, setLabelSet] = useState<string | undefined>(doc.meta?.label_set_id || undefined);
   const [editing, setEditing] = useState(false);
+  // the updated_at the editor's content is based on (409 GUIDELINE_CONFLICT when someone saved since)
+  const version = useRef(doc.updated_at);
+  // the editor's own draft once a save met a newer version; kept to merge from after loading the latest
+  const [conflict, setConflict] = useState<(GuideDraft & { loaded: boolean }) | null>(null);
+  // editing is locked while the latest version loads; the draft is read when it arrives
+  const [loadingLatest, setLoadingLatest] = useState(false);
+  const draft = useRef<GuideDraft>({ title, body, labelSet });
+  draft.current = { title, body, labelSet };
   const dirty = title !== doc.title || body !== (doc.body ?? "") || (labelSet ?? "") !== (doc.meta?.label_set_id ?? "");
+  function startEdit() {
+    version.current = doc.updated_at;
+    setTitle(doc.title);
+    setBody(doc.body ?? "");
+    setLabelSet(doc.meta?.label_set_id || undefined);
+    setConflict(null);
+    setEditing(true);
+  }
   const save = useMutation({
     mutationFn: () =>
       api.patch<KbDocument>(`/kb/documents/${doc.id}`, {
         title: title.trim() || "未命名规范",
         body,
         meta: { ...doc.meta, label_set_id: labelSet ?? null },
+        base_updated_at: version.current,
       }),
     onSuccess: (d) => {
-      qc.setQueryData<KbDocument>(["kb-doc", doc.id], (old) => ({ ...(old ?? doc), ...d, body }));
+      version.current = d.updated_at;
+      // what the server stored (the editor is locked while the request runs)
+      qc.setQueryData<KbDocument>(["kb-doc", doc.id], (old) => ({ ...(old ?? doc), ...d }));
       void qc.invalidateQueries({ queryKey: ["kb-docs", doc.project_id] });
       message.success("已保存");
+      setConflict(null);
       setEditing(false);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => {
+      if (errorCode(e) === "GUIDELINE_CONFLICT") setConflict({ ...draft.current, loaded: false });
+      else message.error(errorText(e));
+    },
   });
+  /** The latest version replaces the editor's content; the user's draft (title, body, label set) stays in the conflict box. */
+  async function loadLatest() {
+    setLoadingLatest(true);
+    try {
+      const latest = await api.get<KbDocument>(`/kb/documents/${doc.id}`);
+      const mine = draft.current;
+      version.current = latest.updated_at;
+      setTitle(latest.title);
+      setBody(latest.body ?? "");
+      setLabelSet(latest.meta?.label_set_id || undefined);
+      qc.setQueryData<KbDocument>(["kb-doc", doc.id], latest);
+      setConflict({ ...mine, loaded: true });
+    } catch (e) {
+      message.error(errorText(e));
+    } finally {
+      setLoadingLatest(false);
+    }
+  }
+  // nothing typed while the latest version loads or a save runs is lost or reported saved without being sent
+  const locked = loadingLatest || save.isPending;
+  async function copyLocal() {
+    if (!conflict) return;
+    try {
+      await navigator.clipboard.writeText(conflict.loaded ? conflict.body : body);
+      message.success("已复制本地内容");
+    } catch (e) {
+      message.error(errorText(e));
+    }
+  }
   const del = useMutation({
     mutationFn: () => api.del(`/kb/documents/${doc.id}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["kb-docs", doc.project_id] }),
     onError: (e) => message.error(errorText(e)),
   });
-  const ls = (labelSets.data ?? []).find((l) => l.id === labelSet);
+  const ls = (labelSets.data ?? []).find((l) => l.id === (editing ? labelSet : doc.meta?.label_set_id));
+  const setName = (id: string | undefined) => {
+    const l = (labelSets.data ?? []).find((x) => x.id === id);
+    return l ? `「${l.name}」` : "未关联";
+  };
 
   return (
     <article className="card">
       <div className="card-head">
         {editing ? (
-          <input className="note-title" value={title} aria-label="规范标题" onChange={(e) => setTitle(e.target.value)} />
+          <input className="note-title" value={title} aria-label="规范标题" readOnly={locked} onChange={(e) => setTitle(e.target.value)} />
         ) : (
           <h2 className="grow" style={{ textTransform: "none", letterSpacing: 0, fontSize: 14, color: "var(--text)" }}>
             {doc.title}
@@ -54,7 +113,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
         )}
         {(editable || isDemo) && !editing && (
           <DemoGuard action="knowledge">
-            <button className="btn xs" type="button" onClick={() => setEditing(true)}>
+            <button className="btn xs" type="button" onClick={startEdit}>
               <Icon name="edit" size={14} />
               编辑
             </button>
@@ -68,6 +127,52 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
           </Popconfirm>
         )}
       </div>
+      {editing && conflict && (
+        <div className="card-pad col" style={{ gap: 8, paddingBottom: 0 }}>
+          <div className="alert err" role="alert">
+            <span className="grow">{conflict.loaded ? "已载入最新版本，你的内容在下方，合并后再保存" : "规范已被他人更新，请载入最新版本后合并"}</span>
+            <button className="btn xs" type="button" onClick={() => void copyLocal()}>
+              <Icon name="copy" size={14} />
+              复制本地内容
+            </button>
+            {conflict.loaded ? (
+              <button className="btn xs" type="button" onClick={() => setConflict(null)}>
+                关闭
+              </button>
+            ) : (
+              <button className="btn xs" type="button" disabled={loadingLatest} onClick={() => void loadLatest()}>
+                {loadingLatest && <span className="spin" />}
+                载入最新版本
+              </button>
+            )}
+          </div>
+          {conflict.loaded && (
+            <>
+              <div className="row" style={{ gap: 8 }}>
+                <span className="label">你的标题</span>
+                <span className="grow sm">{conflict.title.trim() || "未命名规范"}</span>
+                <button className="btn xs" type="button" aria-label="使用你的标题" disabled={locked || conflict.title === title} onClick={() => setTitle(conflict.title)}>
+                  使用
+                </button>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <span className="label">你的标签集</span>
+                <span className="grow sm">{setName(conflict.labelSet)}</span>
+                <button
+                  className="btn xs"
+                  type="button"
+                  aria-label="使用你的标签集"
+                  disabled={locked || (conflict.labelSet ?? "") === (labelSet ?? "")}
+                  onClick={() => setLabelSet(conflict.labelSet)}
+                >
+                  使用
+                </button>
+              </div>
+              <textarea className="md-input" aria-label="你的正文" readOnly rows={8} value={conflict.body} />
+            </>
+          )}
+        </div>
+      )}
       <div className="card-pad col gap-12">
         <div className="row">
           <span className="label">标签集</span>
@@ -79,6 +184,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
               placeholder="不关联"
               value={labelSet}
               onChange={setLabelSet}
+              disabled={locked}
               loading={labelSets.isPending}
               options={(labelSets.data ?? []).map((l) => ({ value: l.id, label: `${l.name}（${l.labels.length} 个标签）` }))}
               aria-label="关联标签集"
@@ -89,11 +195,11 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
         </div>
         {editing ? (
           <div className="md-split">
-            <textarea className="md-input" aria-label="规范正文" value={body} placeholder="Markdown" onChange={(e) => setBody(e.target.value)} />
+            <textarea className="md-input" aria-label="规范正文" value={body} placeholder="Markdown" readOnly={locked} onChange={(e) => setBody(e.target.value)} />
             <div className="md-preview">{body.trim() ? <Markdown text={body} /> : <span className="muted sm">预览</span>}</div>
           </div>
-        ) : body.trim() ? (
-          <Markdown text={withoutTitleHeading(body, doc.title)} />
+        ) : doc.body?.trim() ? (
+          <Markdown text={withoutTitleHeading(doc.body, doc.title)} />
         ) : (
           <span className="muted sm">空规范</span>
         )}
@@ -106,15 +212,13 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
             className="btn s"
             type="button"
             onClick={() => {
-              setTitle(doc.title);
-              setBody(doc.body ?? "");
-              setLabelSet(doc.meta?.label_set_id || undefined);
+              setConflict(null);
               setEditing(false);
             }}
           >
             取消
           </button>
-          <button className="btn s p" type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+          <button className="btn s p" type="button" disabled={!dirty || save.isPending || (!!conflict && !conflict.loaded)} onClick={() => save.mutate()}>
             保存
           </button>
         </div>

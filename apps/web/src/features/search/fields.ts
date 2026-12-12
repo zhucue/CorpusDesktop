@@ -1,4 +1,4 @@
-import type { MetadataField } from "../../api";
+import type { MetadataField, ScopePosition } from "../../api";
 
 /** Chinese names of common document metadata fields (QA Q26 / Q34); other fields keep their own name. */
 const LABELS: Record<string, string> = {
@@ -35,9 +35,14 @@ const LABELS: Record<string, string> = {
 
 export const fieldLabel = (field: string) => LABELS[field] ?? field;
 
-/** Bookkeeping fields with no research value: ids, keys, hashes, import parts, dump names. */
+/** Row numbers a table export carries along (dataset idx, pandas index): not shown wherever metadata is listed. */
+export function rowIndexField(field: string): boolean {
+  return /^(idx|index|__index_level_\d+__|unnamed: ?\d+)$/i.test(field);
+}
+
+/** Bookkeeping fields with no research value: row numbers, ids, keys, hashes, import parts, dump names. */
 export function internalField(field: string): boolean {
-  return /(^|_)(id|ids|key|hash|uuid)$/i.test(field) || ["part", "dump", "tatoeba_lang", "record_key"].includes(field);
+  return rowIndexField(field) || /(^|_)(id|ids|key|hash|uuid)$/i.test(field) || ["part", "dump", "tatoeba_lang", "record_key"].includes(field);
 }
 
 /** Time-like fields first, then genre-like, then the rest. */
@@ -56,4 +61,21 @@ export function distributionFields(fields: MetadataField[]): string[] {
     return f.type === "number";
   });
   return [...usable.map((f) => f.field).sort((a, b) => rank(a) - rank(b)), "position"];
+}
+
+/** Temporary filter chip text: field names in Chinese, plain values (no JSON quotes); a distribution row's document-position part. */
+export function filterText(filter: Record<string, unknown>, position?: ScopePosition): string {
+  const parts = Object.entries(filter).map(([k, v]) => {
+    if (Array.isArray(v)) return `${fieldLabel(k)} = ${v.join("、")}`;
+    if (v && typeof v === "object") {
+      const r = v as { gte?: number; lte?: number };
+      return `${fieldLabel(k)} ${r.gte ?? ""}–${r.lte ?? ""}`;
+    }
+    return `${fieldLabel(k)} = ${String(v)}`;
+  });
+  if (position) {
+    const pct = (k: number) => Number(((100 * k) / position.bins).toPrecision(6));
+    parts.push(`文档位置 ${pct(position.bin)}–${pct(position.bin + 1)}%`);
+  }
+  return parts.join("，");
 }
