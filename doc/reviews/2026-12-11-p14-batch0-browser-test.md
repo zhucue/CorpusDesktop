@@ -42,3 +42,17 @@
 
 - 删除本轮新建的 5 个语料库、5 个标注层、1 篇笔记、1 份规范和 1 条保存查询。再次读取列表确认临时数据已移除。 [语料库](../../tmp/batch0/sol/cleanup-corpora.png) · [标注层](../../tmp/batch0/sol/cleanup-layers.png) · [知识库](../../tmp/batch0/sol/cleanup-knowledge.png)
 - 关闭负责人、编辑者和查看者的无头浏览器。截图、样本及 Word 导出留在实测目录。两份 Word 的作者字段均由应用写为 `python-docx`。 [实测目录](../../tmp/batch0/sol/)
+
+## 复测
+
+2026-12-12（UTC+8），部署提交 `6631e38`。开测前请求 `http://127.0.0.1:8088/index.html` 返回 200，入口为 `/assets/index-DgiIjCMx.js`。浏览器为 headless agent-browser 0.33.0。B43、B45、B46 和两条回归均通过。
+
+| 用例 | 结论与证据 |
+| --- | --- |
+| B43 失效后禁用导出 | 通过。编辑者对自建语料检索 `stone`，得到 64 次命中。负责人删除其中一篇并完成索引更新后，编辑者翻页收到 `/api/search` 的 409。「导出」按钮禁用，悬停显示「检索结果已失效，请重新检索」，在按钮处实际点击未展开菜单。 [悬停提示](../../tmp/batch0/sol/retest-B43-disabled-tooltip.png) · [点击后](../../tmp/batch0/sol/retest-B43-click.png) |
+| B45 关键词参照与重算 | 通过。从以 BE06 为参照的结果切到 S-HF 导出（年份 = 2022）对完整 S-HF 导出的结果，参数卡显示 S-HF 导出，BE06 已清除。点「切换到此范围」后参照为空，出现「请另选参照」提示，结果摘要仍显示原目标和参照。原 S-HF 的索引未变，旧索引重算用等价的自建语料验证。将自建语料按年份筛选的子集与全库比较，重建索引后清空参数卡参照，再点「重算」。浏览器捕获的 `/api/stats/keywords` 请求保留了原目标的 2022 年筛选、完整语料参照和统计参数，返回 200。结果目标由 32 篇更新为 31 篇，参照由 64 篇更新为 63 篇。 [BE06](../../tmp/batch0/sol/retest-B45-BE06.png) · [原参照](../../tmp/batch0/sol/retest-B45-saved-reference.png) · [切换后参照为空](../../tmp/batch0/sol/retest-B45-empty-reference.png) · [旧索引](../../tmp/batch0/sol/retest-B45-stale-keywords.png) · [重算结果](../../tmp/batch0/sol/retest-B45-keywords-rerun.png) |
+| B46 跨范围提示与操作栏 | 通过。中文维基为当前范围时打开 S-HF 导出、体裁为 news 的 `the` 命中分解。1280 × 720 和 1440 × 900 下，范围提示与「切换到此范围」同在摘要下方独立一行，「方法说明」与「导出」完整可见。两种尺寸均实际点击，分别打开方法说明和含 CSV、XLSX 的导出菜单。 [1280 布局](../../tmp/batch0/sol/retest-B46-1280.png) · [1280 方法说明](../../tmp/batch0/sol/retest-B46-1280-method.png) · [1280 导出](../../tmp/batch0/sol/retest-B46-1280-export.png) · [1440 布局](../../tmp/batch0/sol/retest-B46-1440.png) · [1440 方法说明](../../tmp/batch0/sol/retest-B46-1440-method.png) · [1440 导出](../../tmp/batch0/sol/retest-B46-1440-export.png) |
+| B0-05 失效后只读回归 | 通过。语境切换、排序、翻页、分析、分布计算、钉住与术语均禁用。保留原第 1 页的全部 50 行，摘要和页脚均保留 64 次。从统计返回时旧行及计数一致，没有新检索或计数请求。点「重新检索」仅发出一次 `/api/search`，得到 63 次。返回时仍有一次查询解析，按变更记录列为 B44 不修项。 [返回时](../../tmp/batch0/sol/retest-B0-05-restored.png) · [重新检索](../../tmp/batch0/sol/retest-B0-05-researched.png) |
+| B0-06 切换范围与重算回归 | 通过。打开保存的结果时，项目保持中文维基，结果摘要显示 S-HF 导出与其 news 筛选。点「切换到此范围」后项目语料切换为 S-HF 导出，摘要仍显示原筛选及 515 次命中。另在中文范围重算自建语料的旧索引命中分解，`/api/stats/breakdown` 请求和保存的输入一致，包括 2022 年筛选、`stone`、平台口径、按词形、最低频次 1 和前 200 项。命中从 32 降为 31，仍为每百万词 76,923.08。 [切换后](../../tmp/batch0/sol/retest-B0-06-switched.png) · [旧结果](../../tmp/batch0/sol/retest-B0-06-stale-breakdown.png) · [重算结果](../../tmp/batch0/sol/retest-B0-06-breakdown-rerun.png) |
+
+删除本轮的 1 个自建语料库和 4 份统计结果，复核确认已移除。三个测试浏览器会话均已关闭。 [清理后语料库](../../tmp/batch0/sol/retest-cleanup.png)
