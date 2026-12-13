@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import FileResponse
 from sqlalchemy import and_, case, exists, func, not_, or_, select
 
@@ -16,7 +16,6 @@ from services.api.access import (
     require_project,
     token_project,
 )
-from services.api.audit import record
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.models import (
@@ -32,7 +31,7 @@ from services.api.models import (
 )
 from services.api.storage import corpus_key, export_path, index_dir, index_stage
 from services.api.usage import check_quota
-from services.api.views import job_summary, job_view
+from services.api.views import job_view
 
 router = APIRouter(prefix="/api")
 
@@ -309,17 +308,10 @@ def layer_uses_llm(layer) -> bool:
     )
 
 
-def is_admin_session(user) -> bool:
-    return user.is_admin and token_project(user) is None
-
-
-def _load(db, job_id, user, manage=False, admin=False) -> Job:
-    """admin: platform admins (browser session) reach any job, also of projects they are not in."""
+def _load(db, job_id, user, manage=False) -> Job:
     job = db.get(Job, job_id)
     if not job:
         raise not_found("任务")
-    if admin and is_admin_session(user):
-        return job
     check_token_project(user, job.project_id)
     role = project_role(db, job.project_id, user) if job.project_id else None
     if job.project_id is not None and role is None:
@@ -489,43 +481,19 @@ def get_job(job_id: UUID, user: CurrentUser, db: Db):
     return job_view(_load(db, job_id, user))
 
 
-def _may_manage(db, job, user) -> bool:
-    """The creator, or an owner / editor of the job's project (built-in corpora: admins)."""
-    try:
-        _load(db, job.id, user, manage=True)
-    except ApiError:
-        return False
-    return True
-
-
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: UUID, request: Request, user: CurrentUser, db: Db):
-    """Creator, project owner / editor, or any platform admin (browser session; audited when only the admin
-    right allows it)."""
-    job = _load(db, job_id, user, manage=True, admin=True)
-    by_admin = not _may_manage(db, job, user)
+def cancel_job(job_id: UUID, user: CurrentUser, db: Db):
+    job = _load(db, job_id, user, manage=True)
+    cancel_active(db, job)
+    db.commit()
+    return job_view(job)
+
+
+def cancel_active(db, job):
     db.refresh(job, with_for_update=True)
     if job.state not in ACTIVE:
         raise ApiError(409, "JOB_FINISHED", "任务已结束")
-    if by_admin:
-        record(
-            db,
-            user,
-            "job_cancel_admin",
-            "job",
-            job.id,
-            job_summary(db, job),
-            job.project_id,
-            {
-                "kind": job.kind,
-                "state": job.state,
-                "owner_id": str(job.owner_id) if job.owner_id else None,
-            },
-            request,
-        )
     stop(db, job)
-    db.commit()
-    return job_view(job)
 
 
 def stop(db, job):

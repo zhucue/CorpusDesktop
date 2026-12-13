@@ -87,7 +87,7 @@ def _active(request: Request, user: User | None, missing: str) -> User:
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
         raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "请先修改密码")
     if user.is_demo and _demo_refused(request.method, request.url.path):
-        raise ApiError(403, "DEMO_READ_ONLY", "示例项目只能浏览和检索")
+        raise ApiError(403, "DEMO_READ_ONLY", "示例课题只能浏览和检索")
     return user
 
 

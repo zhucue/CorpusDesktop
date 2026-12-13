@@ -953,7 +953,7 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
         "project_id": project["id"],
     }
     r = submit(owner, "keywords", body)
-    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
+    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一课题内")
     r = submit(owner, "keywords", {**body, "project_id": other["id"]})
     assert r.status_code == 200 and r.json()["project_id"] == other["id"]
     # a named subcorpus is its project's, also on a built-in corpus
@@ -963,7 +963,7 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
         json={"name": "他组", "corpus_id": cb["id"], "filter": {}},
     ).json()
     r = submit(owner, "keywords", {**body, "reference": {"subcorpus_id": sub["id"]}})
-    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
+    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一课题内")
     # compare: the first scope fixes the project, the others must be in it
     item = {"query": "cat", "label": "甲"}
     r = submit(
@@ -977,7 +977,7 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
             "project_id": project["id"],
         },
     )
-    error(r, 422, "VALIDATION_ERROR", "对比的范围须在同一项目内")
+    error(r, 422, "VALIDATION_ERROR", "对比的范围须在同一课题内")
 
 
 def test_claims_of_one_corpus_take_turns(project):

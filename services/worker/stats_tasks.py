@@ -779,7 +779,9 @@ def run_stats(run):
     run.progress(0, None, "计算")
 
     def compute(reader):
-        params = {k: v for k, v in p.items() if k not in {"method", "index_version"}}
+        params = {
+            k: v for k, v in p.items() if k not in {"method", "index_version", "origin"}
+        }
         if method == "compare":
             scope = p["items"][0]["search"]["definition"]["scope"]
         elif "search" in p:
@@ -819,6 +821,7 @@ def run_stats(run):
                     id=stat_id,
                     project_id=run.project_id,
                     method=method,
+                    origin=p.get("origin"),
                     **read_from,
                     totals=table.totals,
                     columns=table.columns,

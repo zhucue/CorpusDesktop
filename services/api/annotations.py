@@ -354,7 +354,7 @@ def _subcorpus_documents(db, project_id, corpus, subcorpus_id, user):
     """(subcorpus, its documents as str ids in corpus order): the subcorpus filter expanded once."""
     sub = load_subcorpus(db, subcorpus_id, user)
     if sub.project_id != project_id or sub.corpus_id != corpus.id:
-        raise ApiError(422, "INVALID_SUBCORPUS", "子库不属于该项目的这个语料库")
+        raise ApiError(422, "INVALID_SUBCORPUS", "子库不属于该课题的这个语料库")
     stmt = select(Document.id).where(Document.corpus_id == corpus.id)
     if sub.filter:
         try:
@@ -720,7 +720,7 @@ def _check_annotators(db, project_id, body, user):
     for uid in ids:
         if roles.get(uid) not in ANNOTATE:
             raise ApiError(
-                422, "INVALID_ANNOTATORS", "标注者须为项目的所有者、编辑或标注员"
+                422, "INVALID_ANNOTATORS", "标注者须为课题的负责人、编辑者或标注者"
             )
     return ids
 
@@ -746,7 +746,7 @@ def _check_guideline(db, project_id, document_id):
         return None
     doc = db.get(KbDocument, document_id)
     if not doc or doc.project_id != project_id or doc.kind != "guideline":
-        raise ApiError(422, "INVALID_GUIDELINE", "请选择本项目的标注规范")
+        raise ApiError(422, "INVALID_GUIDELINE", "请选择本课题的标注规范")
     return doc.id
 
 
@@ -759,7 +759,7 @@ def create_layer(project_id: UUID, body: LayerInput, user: CurrentUser, db: Db):
             db.get(AnnotationLayer, body.base_layer_id) if body.base_layer_id else None
         )
         if not base or base.project_id != project_id or base.kind != "span":
-            raise ApiError(422, "INVALID_LAYER", "请选择本项目的片段层")
+            raise ApiError(422, "INVALID_LAYER", "请选择本课题的片段层")
         if body.corpus_id not in (None, base.corpus_id):
             raise ApiError(422, "INVALID_LAYER", "所选语料库与片段层的语料库不一致")
         corpus = _ready_corpus(db, project_id, base.corpus_id)
@@ -858,7 +858,7 @@ def estimate_layer(project_id: UUID, body: EstimateInput, user: CurrentUser, db:
             db.get(AnnotationLayer, body.base_layer_id) if body.base_layer_id else None
         )
         if not base or base.project_id != project_id or base.kind != "span":
-            raise ApiError(422, "INVALID_LAYER", "请选择本项目的片段层")
+            raise ApiError(422, "INVALID_LAYER", "请选择本课题的片段层")
         corpus_id = base.corpus_id
     else:
         corpus_id = body.corpus_id

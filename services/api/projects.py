@@ -191,7 +191,7 @@ def my_deleted_projects(user: CurrentUser, db: Db, paging: Paging):
 
 
 def _purged():
-    return ApiError(410, "PURGED", "项目已超过恢复期限，无法恢复")
+    return ApiError(410, "PURGED", "课题已超过恢复期限，无法恢复")
 
 
 @router.post("/{project_id}/restore")
@@ -208,14 +208,14 @@ def restore_project(project_id: UUID, request: Request, user: CurrentUser, db: D
                 )
             )
         )
-        raise _purged() if purged else not_found("项目")
+        raise _purged() if purged else not_found("课题")
     role = member_role(db, project_id, user.id)
     if role is None and not user.is_admin:
-        raise not_found("项目")
+        raise not_found("课题")
     if role != "owner" and not user.is_admin:
         raise forbidden()
     if project.deleted_at is None:
-        raise ApiError(409, "NOT_DELETED", "项目未被删除")
+        raise ApiError(409, "NOT_DELETED", "课题未被删除")
     if project.deleted_at <= purge_cutoff():
         raise _purged()
     project.deleted_at = None
@@ -311,7 +311,7 @@ def _check_last_owner(db, project_id, user_id):
         .with_for_update()
     ).all()
     if owners == [user_id]:
-        raise ApiError(409, "LAST_OWNER", "项目至少保留一名所有者")
+        raise ApiError(409, "LAST_OWNER", "课题至少保留一名负责人")
 
 
 @router.put("/{project_id}/members/{user_id}")

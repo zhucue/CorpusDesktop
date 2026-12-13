@@ -15,7 +15,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import and_, literal, select, union_all
 
 from engine import query
 from engine.methods import OUTDATED
@@ -32,9 +32,10 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.metadata import field_types
-from services.api.models import Document, StatResult, Subcorpus
+from services.api.models import Document, SavedQuery, StatResult, Subcorpus, User
 from services.api.search import (
     LayersInput,
+    ResultName,
     Scope,
     SearchDefinition,
     StrictInput,
@@ -44,7 +45,16 @@ from services.api.search import (
     plan_request,
     resolve_scope,
 )
-from services.api.views import SCHEMA, job_view, stat_outdated, stat_view
+from services.api.views import (
+    SCHEMA,
+    job_view,
+    query_scope,
+    query_summary,
+    stat_actions,
+    stat_outdated,
+    stat_summary,
+    stat_view,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -77,6 +87,7 @@ _BY = re.compile(r"^(word|lemma|pos|left1|right1|meta:.+)$")
 
 
 class StatsInput(StrictInput):
+    origin: Literal["stats", "search"] = "stats"
     project_id: UUID | None = None  # needed only for a built-in corpus scope
 
 
@@ -318,7 +329,7 @@ def _scope_project_for(db, user, scope, project_id):
         return corpus.project_id
     project_id = project_id or token_project(user)
     if project_id is None:
-        raise ApiError(422, "PROJECT_REQUIRED", "统计内置语料时，请先选择项目")
+        raise ApiError(422, "PROJECT_REQUIRED", "统计内置语料时，请先选择课题")
     require_project(db, project_id, user)
     return project_id
 
@@ -336,6 +347,8 @@ def _submit(
             item.model_dump(mode="json", exclude_none=True) for item in body.items
         ]
     params = {"schema": SCHEMA, "method": method, **dump}
+    if token_project(user):
+        params["origin"] = "agent"
     if isinstance(body, (ListInput, TranslationsInput)):
         params["stoplist"] = body.stoplist_id and stoplists.snapshot(
             db, body.stoplist_id, project_id, user
@@ -413,7 +426,7 @@ def keywords(body: KeywordsInput, user: CurrentUser, db: Db):
         if _same_scope(body.reference, body.target):
             raise ApiError(422, "VALIDATION_ERROR", "参照与目标相同，请选择另一个参照")
         others = [body.reference]
-    message = "目标与参照范围须在同一项目内"
+    message = "目标与参照范围须在同一课题内"
     return _submit(
         db, user, "keywords", body, body.target, others=others, message=message
     )
@@ -612,7 +625,7 @@ def compare(body: CompareInput, user: CurrentUser, db: Db):
                     422, "VALIDATION_ERROR", f"Spearman 检验需要数值字段：{body.by}"
                 )
     first, *others = (item.search.definition.scope for item in body.items)
-    message = "对比的范围须在同一项目内"
+    message = "对比的范围须在同一课题内"
     return _submit(db, user, "compare", body, first, others=others, message=message)
 
 
@@ -683,14 +696,14 @@ def check_current(stat) -> None:
         raise ApiError(409, "RESULT_OUTDATED", OUTDATED)
 
 
-def _load(db, stat_id, user, write=False) -> StatResult:
+def _load(db, stat_id, user, write=False) -> tuple[StatResult, str]:
     stat = db.get(StatResult, stat_id)
     if not stat:
         raise not_found("统计结果")
     role = require_project(db, stat.project_id, user)
     if write and role not in WRITE and stat.created_by != user.id:
         raise forbidden()
-    return stat
+    return stat, role
 
 
 _IDX_MAGIC = b"ACIX"
@@ -919,7 +932,8 @@ def row_search(stat, key):
 
 @router.get("/stats/{stat_id}/rows/search")
 def get_row_search(stat_id: UUID, key: str, user: CurrentUser, db: Db):
-    return row_search(_load(db, stat_id, user), key)
+    stat, _ = _load(db, stat_id, user)
+    return row_search(stat, key)
 
 
 @router.get("/stats/{stat_id}")
@@ -934,9 +948,9 @@ def get_stat(
     """The methods of PAGED come a page at a time (contracts/p13.md §4.1): visible rows, or every stored row with
     show_hidden; totals and parameters are those of the whole result. The others: every stored row, page parameters
     unused. An outdated result gives no rows."""
-    stat = _load(db, stat_id, user)
+    stat, role = _load(db, stat_id, user)
     if stat_outdated(stat):
-        return stat_view(stat, [])
+        return stat_view(stat, [], user=user, role=role)
     path = Path(stat.rows_path)
     try:
         if stat.method not in PAGED:
@@ -946,11 +960,15 @@ def get_stat(
                     expand_row(stat, row)
                     for row in json.loads(path.read_text(encoding="utf-8"))["rows"]
                 ],
+                user=user,
+                role=role,
             )
         rows, total = read_page(path, page, page_size, show_hidden)
     except FileNotFoundError:
         raise not_found("统计结果文件") from None
-    view = stat_view(stat, [expand_row(stat, row) for row in rows])
+    view = stat_view(
+        stat, [expand_row(stat, row) for row in rows], user=user, role=role
+    )
     view["paging"] = {
         "page": page,
         "page_size": page_size,
@@ -961,19 +979,118 @@ def get_stat(
 
 
 @router.get("/projects/{project_id}/stats")
-def list_stats(project_id: UUID, user: CurrentUser, db: Db, paging: Paging):
-    require_project(db, project_id, user)
+def list_stats(
+    project_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    paging: Paging,
+    mine: bool = False,
+    saved: bool = False,
+    method: str | None = None,
+):
+    role = require_project(db, project_id, user)
     stmt = (
-        select(StatResult)
+        select(StatResult, User.display_name)
+        .join(User, User.id == StatResult.created_by)
         .where(StatResult.project_id == project_id)
         .order_by(StatResult.created_at.desc(), StatResult.id)
     )
-    return paging.run(db, stmt, stat_view)
+    if mine:
+        stmt = stmt.where(StatResult.created_by == user.id)
+    if saved:
+        stmt = stmt.where(StatResult.saved_at.is_not(None))
+    if method:
+        stmt = stmt.where(StatResult.method == method)
+    return paging.run(
+        db, stmt, lambda stat, name: stat_view(stat, user=user, role=role, creator=name)
+    )
+
+
+class StatName(StrictInput):
+    name: ResultName
+
+
+@router.patch("/stats/{stat_id}")
+def save_stat(stat_id: UUID, body: StatName, user: CurrentUser, db: Db):
+    from datetime import UTC, datetime
+
+    stat, role = _load(db, stat_id, user, write=True)
+    check_current(stat)
+    stat.name = body.name
+    if stat.saved_at is None:
+        stat.saved_by = user.id
+        stat.saved_at = datetime.now(UTC)
+    db.commit()
+    return stat_view(stat, user=user, role=role)
+
+
+@router.get("/projects/{project_id}/saved")
+def list_saved(
+    project_id: UUID,
+    current: CurrentUser,
+    db: Db,
+    paging: Paging,
+    kind: Literal["query", "stat"] | None = None,
+    user: UUID | None = None,
+):
+    role = require_project(db, project_id, current)
+    # Page the two kinds together so a user's newest items always take the first slots.
+    saved = union_all(
+        select(
+            literal("query").label("kind"),
+            SavedQuery.id,
+            SavedQuery.created_by.label("saved_by"),
+            SavedQuery.created_at.label("saved_at"),
+        ).where(SavedQuery.project_id == project_id),
+        select(
+            literal("stat"), StatResult.id, StatResult.saved_by, StatResult.saved_at
+        ).where(StatResult.project_id == project_id, StatResult.saved_at.is_not(None)),
+    ).subquery()
+    s = saved.c
+    stmt = (
+        select(SavedQuery, StatResult, User.display_name)
+        .select_from(saved)
+        .join(User, User.id == s.saved_by)
+        .outerjoin(SavedQuery, and_(s.kind == "query", SavedQuery.id == s.id))
+        .outerjoin(StatResult, and_(s.kind == "stat", StatResult.id == s.id))
+        .order_by((s.saved_by == current.id).desc(), s.saved_at.desc(), s.id)
+    )
+    if kind:
+        stmt = stmt.where(s.kind == kind)
+    if user:
+        stmt = stmt.where(s.saved_by == user)
+
+    def view(q, stat, name):
+        if q:
+            scope, corpus = query_scope(db, q)
+            summary = query_summary(q.params.get("record"), corpus)
+            actions = (
+                ["save", "delete"]
+                if role in WRITE and not current.is_demo and not token_project(current)
+                else []
+            )
+        else:
+            scope, summary = stat.scope, stat_summary(stat)
+            actions = stat_actions(stat, current, role)
+        return {
+            "kind": "query" if q else "stat",
+            "id": (q or stat).id,
+            "name": (q or stat).name,
+            "method": None if q else stat.method,
+            "scope": scope,
+            "summary": summary,
+            "saved_by": q.created_by if q else stat.saved_by,
+            "saved_by_name": name,
+            "saved_at": q.created_at if q else stat.saved_at,
+            "actions": actions,
+        }
+
+    return paging.run(db, stmt, view)
 
 
 @router.post("/stats/{stat_id}/export")
 def export_stat(stat_id: UUID, body: ExportInput, user: CurrentUser, db: Db):
-    stat = _load(db, stat_id, user)
+    stat, _ = _load(db, stat_id, user)
     check_current(stat)
     params = {"source": "stats", "stat_id": str(stat.id), "format": body.format}
     job = enqueue(db, "export", params, user.id, stat.project_id)
@@ -984,7 +1101,7 @@ def export_stat(stat_id: UUID, body: ExportInput, user: CurrentUser, db: Db):
 @router.delete("/stats/{stat_id}", status_code=204)
 def delete_stat(stat_id: UUID, user: CurrentUser, db: Db):
     human_only(user)
-    stat = _load(db, stat_id, user, write=True)
+    stat, _ = _load(db, stat_id, user, write=True)
     path = Path(stat.rows_path)
     db.delete(stat)
     db.commit()

@@ -1399,7 +1399,7 @@ def build_cases(w: World):
         C(
             "任务",
             "POST /jobs/{id}/cancel",
-            {**WRITE, "admin": OK},  # P9: admins cancel any job (409: already finished)
+            WRITE,
             lambda c, x, r: c.post(f"/api/jobs/{i['export_job']}/cancel"),
         ),
         C(
@@ -1411,7 +1411,7 @@ def build_cases(w: World):
         C(
             "任务",
             "POST cancel (viewer's job)",
-            {**JOB_OWN, "admin": OK},
+            JOB_OWN,
             lambda c, x, r: c.post(f"/api/jobs/{i['viewer_job']}/cancel"),
         ),
         C(
@@ -1975,6 +1975,12 @@ def build_cases(w: World):
                 f"/api/admin/projects/{x['id']}/owner", json={"user_id": o.id}
             ),
             fresh_project,
+        ),
+        C(
+            "运营",
+            "POST /admin/jobs/{id}/cancel",
+            ADMIN,
+            lambda c, x, r: c.post(f"/api/admin/jobs/{i['export_job']}/cancel"),
         ),
         C(
             "运营",

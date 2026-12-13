@@ -65,7 +65,7 @@ def require_project(db, project_id, user, roles=READ):
     check_token_project(user, project_id)
     role = project_role(db, project_id, user)
     if role is None:
-        raise not_found("项目")
+        raise not_found("课题")
     if role not in roles:
         raise forbidden()
     return role

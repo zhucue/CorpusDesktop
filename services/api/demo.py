@@ -161,7 +161,7 @@ def demo_session(request: Request, response: Response, db: Db):
     # or this request waits for stop() and sees the demo closed
     cfg = db.get(DemoConfig, 1, with_for_update={"read": True})
     if demo_project(db, cfg) is None:
-        raise ApiError(404, "DEMO_CLOSED", "示例项目暂未开放")
+        raise ApiError(404, "DEMO_CLOSED", "示例课题暂未开放")
     visitor = demo_user(db)
     if held is not None:  # an expired or earlier demo session of this browser
         db.delete(held)
@@ -229,7 +229,7 @@ def set_demo(body: DemoProjectInput, request: Request, user: CurrentUser, db: Db
         raise ApiError(
             409,
             "DEMO_PROJECT_INVALID",
-            "只能把你担任负责人的使用中项目设为示例",
+            "只能把你担任负责人的使用中课题设为示例",
         )
     cfg = _locked_config(db)
     visitor = demo_user(db)
@@ -291,7 +291,7 @@ def patch_demo(body: DemoPatch, user: CurrentUser, db: Db):
             raise ApiError(
                 422,
                 "DEMO_CONVERSATION_INVALID",
-                f"演示对话须是你在示例项目中的助手对话，最多 {MAX_CONVERSATIONS} 段",
+                f"演示对话须是你在示例课题中的助手对话，最多 {MAX_CONVERSATIONS} 段",
             )
         cfg.conversation_ids = ids
     if body.signup_hint is not None:

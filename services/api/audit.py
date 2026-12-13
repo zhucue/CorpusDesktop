@@ -96,6 +96,7 @@ def record(
 
 
 def audit_view(a: AuditLog):
+    admin_cancel = a.action == "job_cancel_admin"
     return {
         "id": a.id,
         "at": a.at,
@@ -104,9 +105,9 @@ def audit_view(a: AuditLog):
         "action": a.action,
         "target_type": a.target_type,
         "target_id": a.target_id,
-        "target_name": a.target_name,
+        "target_name": f"任务 #{a.target_id}" if admin_cancel else a.target_name,
         "project_id": a.project_id,
-        "detail": a.detail,
+        "detail": {} if admin_cancel else a.detail,
         "ip": a.ip,
     }
 

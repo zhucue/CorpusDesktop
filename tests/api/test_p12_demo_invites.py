@@ -181,7 +181,7 @@ def test_demo_writes_refused_except_read_posts(admin, demo_project):
     for method, path, body in refused:
         r = c.request(method.upper(), path, json=body)
         msg = error(r, 403, "DEMO_READ_ONLY")
-        assert msg == "示例项目只能浏览和检索", path
+        assert msg == "示例课题只能浏览和检索", path
     assert c.get(f"/api/corpora/{corpus['id']}/documents").status_code == 200
 
     assert c.post("/api/auth/logout").status_code == 204
@@ -205,7 +205,7 @@ def test_demo_visitor_cannot_download_exports(admin, demo_project):
     listed = c.get(f"/api/projects/{pid}/jobs").json()["items"]
     assert job["id"] in [j["id"] for j in listed]
     r = c.get(f"/api/jobs/{job['id']}/download")
-    assert error(r, 403, "DEMO_READ_ONLY") == "示例项目只能浏览和检索"
+    assert error(r, 403, "DEMO_READ_ONLY") == "示例课题只能浏览和检索"
 
 
 # ---- admin settings ----

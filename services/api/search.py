@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import (
     Integer,
     Text,
@@ -255,9 +255,27 @@ class ParseInput(StrictInput):
     aligned: AlignedInput | None = None
 
 
+ResultName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+SearchId = Annotated[str, Field(min_length=1, max_length=64)]
+
+
 class SavedQueryInput(Order):
     definition: SearchDefinition
-    name: str = Field(min_length=1, max_length=200)
+    name: ResultName
+    search_id: SearchId | None = None
+
+
+class QueryUpdate(StrictInput):
+    name: ResultName | None = None
+    search_id: SearchId | None = None
+
+    @model_validator(mode="after")
+    def one_change(self):
+        if (self.name is None) == (self.search_id is None):
+            raise ValueError("请选择改名或更新检索计数")
+        return self
 
 
 # ---- a checked query and its hits (API and worker) ----
@@ -1757,7 +1775,14 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
     else:
         project_corpus(db, project_id, scope.corpus_id)
     try:
-        _, plan = plan_request(db, user, body.definition)
+        record = None
+        if body.search_id:
+            ref = SearchRef(definition=body.definition, search_id=body.search_id)
+            record = search_hits(db, user, ref, project_id)[3]
+            definition = record["definition"]
+        else:
+            _, plan = plan_request(db, user, body.definition)
+            definition = plan.definition()
     except ApiError as e:
         if e.status == 422:
             details = e.details or {}
@@ -1766,7 +1791,6 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
                 "field": "definition." + details.get("field", "query"),
             }
         raise
-    definition = plan.definition()
     saved = SavedQuery(
         project_id=project_id,
         name=body.name.strip(),
@@ -1774,6 +1798,7 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
         scope=definition["scope"],
         params={
             "schema": SCHEMA,
+            **({"record": record} if record else {}),
             "definition": definition,
             "sort": body.sort,
             "sort_mode": body.sort_mode,
@@ -1786,12 +1811,37 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
     return saved_query_view(saved)
 
 
-@router.delete("/queries/{query_id}", status_code=204)
-def delete_query(query_id: UUID, user: CurrentUser, db: Db):
+def _editable_query(db, query_id, user):
     human_only(user)
     saved = db.get(SavedQuery, query_id)
     if not saved:
         raise not_found("查询")
     require_project(db, saved.project_id, user, WRITE)
+    return saved
+
+
+@router.patch("/queries/{query_id}")
+def update_query(query_id: UUID, body: QueryUpdate, user: CurrentUser, db: Db):
+    saved = _editable_query(db, query_id, user)
+    if body.name is not None:
+        saved.name = body.name
+    else:
+        definition = saved_query_view(saved)["definition"]
+        ref = SearchRef(definition=definition, search_id=body.search_id)
+        record = search_hits(db, user, ref, saved.project_id)[3]
+        if record["counts"]["complete"] or not saved.params.get("record"):
+            saved.params = {
+                **saved.params,
+                "schema": SCHEMA,
+                "definition": record["definition"],
+                "record": record,
+            }
+    db.commit()
+    return saved_query_view(saved)
+
+
+@router.delete("/queries/{query_id}", status_code=204)
+def delete_query(query_id: UUID, user: CurrentUser, db: Db):
+    saved = _editable_query(db, query_id, user)
     db.delete(saved)
     db.commit()

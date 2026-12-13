@@ -34,7 +34,7 @@ BE06 = {
 }
 LISTS = {"be06": BE06}
 MAX_FILE = 8 * 1024 * 1024
-NOT_READY = "内置 BE06 参照词表尚未导入，请联系管理员，或先选择本项目其他语料作参照"
+NOT_READY = "内置 BE06 参照词表尚未导入，请联系管理员，或先选择本课题其他语料作参照"
 
 
 def wordlist_view(spec: dict, row: ReferenceWordlist | None) -> dict:

@@ -165,7 +165,46 @@ def list_corpora(
         .where(scope)
         .order_by(Corpus.project_id.is_not(None), Corpus.created_at, Corpus.id)
     )
-    return paging.run(db, stmt, corpus_view)
+    page = paging.run(db, stmt, corpus_view)
+    if project_id:
+        ids = [
+            str(c["id"])
+            for c in page["items"]
+            if c["project_id"] or (user.is_admin and not token_project(user))
+        ]
+        cid = Job.params["corpus_id"].astext
+        ranked = (
+            select(
+                cid.label("cid"),
+                Job.id,
+                Job.result,
+                func.row_number()
+                .over(partition_by=cid, order_by=(Job.finished_at.desc(), Job.id))
+                .label("rank"),
+            )
+            .where(
+                Job.kind == "import",
+                Job.state == "succeeded",
+                cid.in_(ids),
+                or_(Job.project_id == project_id, Job.project_id.is_(None)),
+            )
+            .subquery()
+        )
+        latest = db.execute(
+            select(ranked.c.cid, ranked.c.id, ranked.c.result).where(ranked.c.rank == 1)
+        )
+        imports = {
+            key: {
+                "job_id": jid,
+                "skipped": result.get("skipped_duplicates", 0),
+                "warnings": len(result.get("warnings") or []),
+            }
+            for key, jid, result in latest
+            if result
+        }
+        for item in page["items"]:
+            item["last_import"] = imports.get(str(item["id"]))
+    return page
 
 
 @router.post("/projects/{project_id}/corpora")

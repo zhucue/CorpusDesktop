@@ -567,9 +567,9 @@ def test_admin_projects_owner_and_jobs(
     assert (
         admin.get(f"/api/jobs/{job['id']}").status_code == 404
     )  # not a member: job pages stay private
-    r = admin.post(f"/api/jobs/{job['id']}/cancel")
+    r = admin.post(f"/api/admin/jobs/{job['id']}/cancel")
     assert r.status_code == 200 and r.json()["state"] == "cancelled"
-    assert admin.post(f"/api/jobs/{job['id']}/cancel").status_code == 409
+    assert admin.post(f"/api/admin/jobs/{job['id']}/cancel").status_code == 409
     assert audit_actions(action="job_cancel_admin")[0][2] == "root@example.edu"
     job2 = upload(owner, corpus["id"], {"d.txt": TEXT}).json()
     assert agent.post(f"/api/jobs/{job2['id']}/cancel").status_code in (403, 404)

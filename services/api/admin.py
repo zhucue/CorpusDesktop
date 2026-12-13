@@ -18,6 +18,7 @@ from services.api.access import Paging, member_role, require_admin
 from services.api.audit import record
 from services.api.auth import HASHER, CurrentUser, Db, normalize_email, revoke
 from services.api.errors import ApiError, not_found
+from services.api.jobs import cancel_active
 from services.api.models import (
     AnnotationLayer,
     Corpus,
@@ -28,7 +29,7 @@ from services.api.models import (
     User,
 )
 from services.api.storage import corpus_dir, data_dir, dir_bytes, kb_dir, upload_dir
-from services.api.views import job_view, user_view
+from services.api.views import user_view
 
 router = APIRouter(prefix="/api/admin/users")
 # no look-alikes (0/O, 1/l/I) so a password read off the screen types correctly
@@ -348,7 +349,7 @@ def set_owner(
     require_admin(user)
     project = db.get(Project, project_id, with_for_update=True)
     if not project:
-        raise not_found("项目")
+        raise not_found("课题")
     target = _target(db, body.user_id)
     if target.disabled_at is not None:
         raise ApiError(409, "USER_DISABLED", "该用户已停用，不能设为负责人")
@@ -398,8 +399,54 @@ def set_owner(
     return admin_project_view(db, project, owned, *counts)
 
 
-def admin_job_view(j, project_name):
-    return {**job_view(j), "project_name": project_name}
+def admin_job_view(j, project_name, owner_email):
+    duration = None
+    if j.started_at:
+        duration = int(
+            ((j.finished_at or datetime.now(UTC)) - j.started_at).total_seconds()
+        )
+    return {
+        "id": j.id,
+        "project_id": j.project_id,
+        "project_name": project_name,
+        "kind": j.kind,
+        "state": j.state,
+        "owner_email": owner_email,
+        "created_at": j.created_at,
+        "duration_s": duration,
+        "done": j.progress.get("done"),
+        "total": j.progress.get("total"),
+    }
+
+
+def _admin_jobs():
+    return (
+        select(Job, Project.name, User.email)
+        .outerjoin(Project, Project.id == Job.project_id)
+        .outerjoin(User, User.id == Job.owner_id)
+    )
+
+
+@ops_router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: UUID, request: Request, user: CurrentUser, db: Db):
+    require_admin(user)
+    row = db.execute(_admin_jobs().where(Job.id == job_id)).first()
+    if not row:
+        raise not_found("任务")
+    job, project_name, owner_email = row
+    cancel_active(db, job)
+    record(
+        db,
+        user,
+        "job_cancel_admin",
+        "job",
+        job.id,
+        f"任务 #{job.id}",
+        job.project_id,
+        request=request,
+    )
+    db.commit()
+    return admin_job_view(job, project_name, owner_email)
 
 
 @ops_router.get("/jobs")
@@ -413,11 +460,7 @@ def list_jobs(
     """Jobs of every project and of built-in corpora (project_name null), newest first; state / kind: one
     value or comma-separated."""
     require_admin(user)
-    stmt = (
-        select(Job, Project.name)
-        .outerjoin(Project, Project.id == Job.project_id)
-        .order_by(Job.created_at.desc(), Job.id)
-    )
+    stmt = _admin_jobs().order_by(Job.created_at.desc(), Job.id)
     if state:
         stmt = stmt.where(Job.state.in_([s for s in state.split(",") if s]))
     if kind:

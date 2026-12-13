@@ -296,6 +296,10 @@ class Job(Base):
 
 class StatResult(Base):
     __tablename__ = "stat_results"
+    name: Mapped[str | None] = mapped_column(Text)
+    saved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    origin: Mapped[str | None] = mapped_column(Text)
     id: Mapped[uuid.UUID] = _id()
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True

@@ -259,11 +259,48 @@ def job_view(j):
     }
 
 
+def query_scope(db, q):
+    from services.api.models import Corpus, Subcorpus
+
+    scope = q.scope
+    sub_id = scope.get("subcorpus_id")
+    sub = db.get(Subcorpus, UUID(sub_id)) if sub_id else None
+    cid = sub.corpus_id if sub else scope.get("corpus_id")
+    corpus = db.get(Corpus, cid) if cid else None
+    info = {
+        **scope,
+        "corpus_id": str(cid) if cid else None,
+        "subcorpus_id": sub_id,
+        "name": sub.name if sub else corpus.name if corpus else "已删除",
+    }
+    return info, corpus
+
+
+def query_summary(record, corpus):
+    if not record or not record["counts"]["complete"]:
+        return "未计数"
+    if not corpus or corpus.index_version != record["index_version"]:
+        return "语料已更新"
+    counts = record["counts"]
+    detail = (
+        f"{counts['sentences']:,} 句"
+        if corpus.parallel
+        else f"{counts['documents']:,} 篇"
+    )
+    return f"{counts['hits']:,} 次 · {detail}"
+
+
 def saved_query_view(q):
     """An outdated one gives its query and scope only, the rest as by default."""
     outdated = is_outdated(q.params) or "definition" not in q.params
     params = {} if outdated else q.params
+    record = params.get("record")
+    corpus = query_scope(object_session(q), q)[1] if record else None
     return {
+        "summary": query_summary(record, corpus),
+        "index_version": record["index_version"]
+        if record and record["counts"]["complete"]
+        else None,
         "id": q.id,
         "project_id": q.project_id,
         "name": q.name,
@@ -303,8 +340,62 @@ def stat_outdated(stat):
     return is_outdated(p)
 
 
-def stat_view(s, rows=None):
+def stat_summary(s):
+    n = s.row_count
+    if s.method == "frequency":
+        unit = {
+            "word": "词",
+            "lemma": "词元",
+            "pos": "词性",
+            "deprel": "依存关系",
+            "span_label": "片段标签",
+            "relation_label": "关系标签",
+        }
+        return f"{n:,} 个{unit.get(s.params.get('unit'), '词')}"
+    if s.method in {"ngrams", "collocations", "keywords"}:
+        unit = {
+            "ngrams": "个 n-gram",
+            "collocations": "个搭配词",
+            "keywords": "个关键词",
+        }[s.method]
+        return f"{n:,} {unit}"
+    if s.method in {"distribution", "breakdown", "translations"} and "hits" in s.totals:
+        hits = s.totals["hits"]
+        if s.method == "distribution":
+            by = s.params.get("by")
+            if by == "document":
+                return f"命中 {hits:,} · {s.totals.get('documents_hit', n):,} 篇有命中"
+            suffix = "段" if by == "position" else "组"
+        else:
+            suffix = "项" if s.method == "breakdown" else "个译词"
+        return f"命中 {hits:,} · {n:,} {suffix}"
+    return f"{n:,} 项"
+
+
+def stat_actions(s, user, role):
+    from services.api.access import WRITE, token_project
+
+    if user.is_demo or (role not in WRITE and s.created_by != user.id):
+        return []
+    actions = [] if stat_outdated(s) else ["save"]
+    if not token_project(user):
+        actions.append("delete")
+    return actions
+
+
+def stat_view(s, rows=None, *, user, role, creator=None):
+    from services.api.models import User
+
+    if creator is None:
+        creator = object_session(s).get(User, s.created_by).display_name
     view = {
+        "name": s.name,
+        "saved_by": s.saved_by,
+        "saved_at": s.saved_at,
+        "origin": s.origin,
+        "created_by_name": creator,
+        "summary": stat_summary(s),
+        "actions": stat_actions(s, user, role),
         "id": s.id,
         "project_id": s.project_id,
         "method": s.method,
