@@ -17,7 +17,7 @@ const CELLS = 200;
 
 /** Where in the document the hits are: one line for each, the start of the document on the left. The whole document fits
  * the width of the column. */
-function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
+export function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
   const text = `十段各 ${(segments as number[]).join("、")} 次`;
   return (
     <Tip title={text}>

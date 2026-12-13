@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { roleLabels, type Corpus, type Job, type Layer, type SavedItem } from "../../api";
 import { ErrorAlert, Skeleton, Tip } from "../../components/common";
 import { JobLine } from "../../components/global/TaskTray";
@@ -18,6 +18,7 @@ import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useSaved } from "../results/data";
 import { queryExample } from "../search/examples";
 import { useOpenSearch } from "../search/links";
+import { isOneWord, ONE_WORD } from "../word/oneWord";
 import "./overview.css";
 
 const UploadDialog = lazy(() => import("../corpora/UploadDialog"));
@@ -218,13 +219,15 @@ function LayerRows({ projectId, layers }: { projectId: string; layers: Layer[] }
   );
 }
 
-/** 检索 with the scope on screen; what is wrong with the query is said on the search page. */
+/** 检索 and 一词概览 with the scope on screen; what is wrong with the query is said on the search page. */
 function SearchBar({ projectId }: { projectId: string }) {
   const { scope, scopeInfo } = useShell();
   const open = useOpenSearch(projectId);
+  const navigate = useNavigate();
   const [q, setQ] = useState("");
   const query = q.trim();
   const reason = !scope ? "请先选择语料" : !query ? "请输入查询式" : null;
+  const wordReason = !scope ? "请先选择语料" : !query ? "请输入一个词" : !isOneWord(query) ? `一词概览${ONE_WORD}` : null;
   return (
     <form
       className="ov-search"
@@ -239,6 +242,13 @@ function SearchBar({ projectId }: { projectId: string }) {
         <Icon name="search" />
         <input value={q} aria-label="查询式" data-slash placeholder={scopeInfo.corpus ? queryExample(scopeInfo.corpus) : "输入词或查询式"} autoComplete="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
       </label>
+      <Tip title={wordReason}>
+        <span className="tip-host">
+          <button className="btn" type="button" disabled={!!wordReason} onClick={() => navigate(routes.word(projectId, query, scope!))}>
+            一词概览
+          </button>
+        </span>
+      </Tip>
       <Tip title={reason}>
         <span className="tip-host">
           <button className="btn p" type="submit" disabled={!!reason}>

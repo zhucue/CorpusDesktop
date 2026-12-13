@@ -15,6 +15,7 @@ const Corpora = lazy(() => import("./features/corpora/Corpora"));
 const CorpusPage = lazy(() => import("./features/corpora/documents/CorpusPage"));
 const FindDocument = lazy(() => import("./features/corpora/reading/FindDocument"));
 const ReadingPage = lazy(() => import("./features/corpora/reading/ReadingPage"));
+const Word = lazy(() => import("./features/word/Word"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
@@ -200,6 +201,7 @@ function AppRoutes() {
         <Route path="corpora/:corpusId" element={<CorpusPage />} />
         <Route path="corpora/documents/:documentId" element={<FindDocument />} />
         <Route path="corpora/:corpusId/documents/:documentId" element={<ReadingPage />} />
+        <Route path="word" element={<Word />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
         <Route path="results" element={<Results />} />

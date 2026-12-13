@@ -9,6 +9,7 @@ export const pageIcon = {
   /** 检索与统计 */
   work: "barchart",
   search: "search",
+  word: "textsearch",
   stats: "chart",
   annotate: "highlighter",
   knowledge: "bookopen",

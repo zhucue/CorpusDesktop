@@ -57,7 +57,7 @@ export function useSections(): Section[] {
   const terms = useTerms(projectId, { page: 1, page_size: 1 });
   const excerpts = useExcerpts();
 
-  const inWork = page === "search" || page === "stats";
+  const inWork = page === "word" || page === "search" || page === "stats";
   const shown = inWork ? (params.get("stat") ?? params.get("saved") ?? openSaved) : null;
   const savedTotal = saved.data?.total ?? 0;
   const work: SubItem[] = [

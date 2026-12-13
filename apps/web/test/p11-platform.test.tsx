@@ -47,7 +47,7 @@ describe("help page", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input) => json(String(input).startsWith("/api/corpora") ? { items: [], total: 0 } : { style: "gbt7714", items: keys.map(metric) }));
     renderHelp();
-    for (const name of ["查询语法", "计数规则", "导入格式", "标注导出", "统计指标", "角色与权限", "数据与隐私", "常见错误"]) expect(screen.getByRole("heading", { name })).toBeTruthy();
+    for (const name of ["查询语法", "计数规则", "一词概览", "导入格式", "标注导出", "统计指标", "角色与权限", "数据与隐私", "常见错误"]) expect(screen.getByRole("heading", { name })).toBeTruthy();
     expect(await screen.findByText("dp = …")).toBeTruthy();
     expect(screen.getByText("REF dp.")).toBeTruthy();
     expect(fetch.mock.calls.map(([url]) => String(url))).toContain("/api/help/metrics?style=gbt7714");

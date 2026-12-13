@@ -417,7 +417,7 @@ export interface SavedItem {
 }
 
 /** Where a statistic was run: 统计, the search page's 分析, the assistant; null for older results. */
-export type StatOrigin = "stats" | "search" | "agent";
+export type StatOrigin = "stats" | "search" | "overview" | "agent";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type JobKind =
@@ -829,6 +829,8 @@ export interface StatResult {
     documents?: number;
     /** 分布: documents with a hit. */
     documents_hit?: number;
+    /** 分布 by document: all hits per million words of the range. */
+    per_million?: number;
     node_hits?: number;
     window_tokens?: number;
     hits?: number | null;

@@ -6,7 +6,7 @@ import { routes } from "./routes";
  * tool was left in (page, scroll, chosen row). 退出 empties both.
  */
 
-export type WorkspaceTool = "search" | StatMethod;
+export type WorkspaceTool = "word" | "search" | StatMethod;
 
 const TOOL = "workspace-tool:";
 
@@ -29,6 +29,7 @@ export function workspaceHref(projectId: string): string {
   } catch {
     /* storage unavailable */
   }
+  if (tool === "word") return routes.word(projectId);
   return tool && tool !== "search" ? routes.stats(projectId, tool as StatMethod) : routes.search(projectId);
 }
 

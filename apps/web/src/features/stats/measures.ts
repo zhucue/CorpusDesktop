@@ -1,4 +1,5 @@
 import type { CollocationEffect, KeywordEffect, StatLikelihood, StatResult, StatThreshold } from "../../api";
+import { fmt } from "../../lib/format";
 import { fieldLabel } from "../search/fields";
 
 export const LIKELIHOOD_OPTIONS: { value: StatLikelihood; label: string }[] = [
@@ -66,6 +67,11 @@ export const sketchExamples = (stat: Pick<StatResult, "totals"> | null | undefin
 
 /** 共现 of a collocation table: its number opens a search, which counts in another way. */
 export const COOC_TIP = "按搭配词计次；同一处命中在例句里只列一次，所以点开的条数可能较少";
+
+/** An empty collocation table, and an empty list of words or n-grams. */
+export const noCollocates = ({ totals, params }: Pick<StatResult, "totals" | "params">) =>
+  `在当前门槛与窗口（左 ${totals.window_left ?? params.window_left ?? 5} — 右 ${totals.window_right ?? params.window_right ?? 5}）下没有搭配词`;
+export const emptyList = ({ totals }: Pick<StatResult, "totals">) => `当前条件下无结果（共 ${fmt(totals.tokens ?? totals.target_tokens ?? 0)} 词）`;
 
 /** Above a table of 候选译法: its words are counted in aligned sentences, not matched to the word they translate. */
 export const TRANSLATIONS_NOTE = "按对齐句内共现排序，需核对例句";

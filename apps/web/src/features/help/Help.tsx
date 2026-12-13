@@ -20,6 +20,7 @@ import {
   METRIC_GROUPS,
   METRIC_NAMES,
   METRIC_NOTES,
+  OVERVIEW_RULES,
   POS_HEAD,
   POS_NOTES,
   POS_ROWS,
@@ -437,6 +438,7 @@ function HelpBody({ projectId }: { projectId?: string }) {
   const body: Record<string, React.ReactNode> = {
     query: <QuerySection />,
     counting: <CountingSection />,
+    word: <RuleList rules={OVERVIEW_RULES} />,
     import: <ImportSection />,
     annotate: <AnnotateSection />,
     export: <ExportSection />,

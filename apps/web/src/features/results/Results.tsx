@@ -23,7 +23,7 @@ import "./results.css";
 
 const PAGE_SIZE = 50;
 const DAY = 86_400_000;
-const ORIGINS: Record<StatOrigin, string> = { stats: "统计页", search: "检索页分析", agent: "助手" };
+const ORIGINS: Record<StatOrigin, string> = { stats: "统计页", search: "检索页分析", overview: "一词概览", agent: "助手" };
 
 /** One line of either list. */
 interface Row {

@@ -71,6 +71,7 @@ export default function CommandPalette({ open, initial, onClose }: { open: boole
     section("概览", pageIcon.overview, go(routes.overview(projectId))),
     section("语料", pageIcon.corpora, go(routes.corpora(projectId))),
     section("检索", pageIcon.search, go(routes.search(projectId))),
+    section("一词概览", pageIcon.word, go(routes.word(projectId))),
     ...methods.map((m) => section(methodLabels[m], statIcon[m] ?? pageIcon.stats, go(routes.stats(projectId, m)), "统计")),
     section("标注", pageIcon.annotate, go(routes.annotate(projectId))),
     section("资料", pageIcon.knowledge, go(routes.knowledge(projectId))),

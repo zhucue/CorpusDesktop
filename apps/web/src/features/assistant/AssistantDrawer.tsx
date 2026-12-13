@@ -14,7 +14,7 @@ import "./assistant.css";
 import AssistantPanel from "./AssistantPanel";
 import { useSessions, type AgentPageContext } from "./useAgentChat";
 
-const CONTEXT_PAGES: AgentPageContext["page"][] = ["overview", "corpora", "search", "stats", "annotate", "knowledge", "results", "jobs", "settings", "help"];
+const CONTEXT_PAGES: AgentPageContext["page"][] = ["overview", "word", "corpora", "search", "stats", "annotate", "knowledge", "results", "jobs", "settings", "help"];
 const MAX_HITS = 20;
 /** Conversations under 历史. */
 const RECENT = 10;
@@ -85,7 +85,7 @@ function DemoDrawer({ onClose }: { onClose: () => void }) {
 
 /**
  * Each question runs on the page's range at that moment (contracts/p16.md 4.7) and carries the page context: the page
- * and its label; on the search page the search on screen and the selected hits.
+ * and its label; on 一词概览 the word, on the search page the search on screen and the selected hits.
  */
 function MemberDrawer({ onClose }: { onClose: () => void }) {
   const shell = useShell();
@@ -107,6 +107,7 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
   const context = useMemo<AgentPageContext | null>(() => {
     if (!page) return null;
     const base: AgentPageContext = { page, label: label || "未选择范围", scope };
+    if (page === "word" && ctx?.word) return { ...base, scope: ctx.scope, word: ctx.word };
     if (page !== "search" || !ctx) return base;
     return {
       ...base,

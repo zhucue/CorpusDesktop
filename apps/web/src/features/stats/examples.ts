@@ -37,16 +37,17 @@ export function rowExamples(stat: StatResult, row: StatRow): RowExamples {
 /** The examples shown beside a result: as many as fit without turning pages. */
 const SHOWN = 10;
 
-/** The first examples of a search, as the search page lists them in that order. Not kept among the recent searches. */
-export function useExamples(search: SearchDefinition | null, order: SearchOrder) {
+/** The first examples of a search, as the search page lists them in that order. Not kept among the recent searches.
+ * Another `run` searches again. */
+export function useExamples(search: SearchDefinition | null, order: SearchOrder, run = 0) {
   const first: SearchRequest | null = search && { ...search, context: { unit: "word", size: 10 }, ...orderBody(order), page: 1, page_size: SHOWN };
-  const key = JSON.stringify(first);
+  const key = `${run} ${JSON.stringify(first)}`;
   // once counted, the page is read again in its order
   const [counted, setCounted] = useState<{ key: string; req: SearchRequest } | null>(null);
   const [expired, setExpired] = useState<{ key: string; error: unknown } | null>(null);
   const req = counted?.key === key ? counted.req : first;
   const page = useQuery({
-    queryKey: ["examples", req],
+    queryKey: ["examples", req, run],
     queryFn: () => api.post<SearchPage>("/search", req),
     enabled: !!req,
     placeholderData: (prev) => (counted?.key === key ? prev : undefined),

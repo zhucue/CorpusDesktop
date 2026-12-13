@@ -26,6 +26,8 @@ export const useMainNarrow = () => useContext(MainNarrowContext);
 /** What the assistant drawer should know about the page it was opened from. */
 export interface AssistantContext {
   label: string; // e.g. "当前检索 · 1,284 命中"
+  /** 一词概览: the word on screen. */
+  word?: string;
   /** The range searched, with its temporary filter. */
   scope: SearchScope | null;
   /** Search page: the search on screen and the selected hits (sent to the agent as page context). */

@@ -45,10 +45,10 @@ import { filterText } from "../../lib/conditions";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, sameNormalizedScope, useCorpora, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
-import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
+import { fmt, fmtFixed, fmtPct, fmtShortTime, fmtTime, shortAge } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
-import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, NO_DOCUMENT_CHART, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
+import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, emptyList, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, NO_DOCUMENT_CHART, noCollocates, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
 import { num, PAGED_METHODS, RANGE_METHODS, SKETCHES } from "./columns";
 import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
@@ -109,6 +109,7 @@ import { plainQuery } from "../search/script";
 import { HelpButton } from "../help/HelpButton";
 import { refreshSaved } from "../results/data";
 import { resultName } from "../results/name";
+import { isOneWord } from "../word/oneWord";
 
 /** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 候选译法 have
  * it in their search. */
@@ -335,7 +336,7 @@ function ReadonlyScopeField({
 }
 
 /** Default parameter values of a method (contracts/p15.md §6.2), with undefined for the fields that start empty. */
-function methodDefaults(method: StatMethod): Body {
+export function methodDefaults(method: StatMethod): Body {
   return {
     scope: undefined,
     target: undefined,
@@ -367,8 +368,6 @@ function methodDefaults(method: StatMethod): Body {
   };
 }
 
-/** One word of letters or Chinese characters: what 包含词 and 指定词 take. */
-const isOneWord = (x: string) => /^\p{L}+$/u.test(x.trim());
 const BE06_TIP = "BE06 只有词形";
 const ITEMS_TIP = "指定词时不适用";
 
@@ -914,17 +913,6 @@ function MethodForm({
   );
 }
 
-/** Meta-line dates, short (the exact time is on hover). Index age: 3 天前 within 30 days, then the day; computed at:
- *  the time today, else the day. The day is 10-28, or 2025-10-28 in another year. */
-function shortAge(s: string, clock = false): string {
-  const d = new Date(s);
-  const pad = (x: number) => String(x).padStart(2, "0");
-  if (clock && d.toDateString() === new Date().toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (!clock && Date.now() - d.getTime() < 30 * 86_400_000) return fmtRelative(s);
-  const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
-}
-
 /** A result saved before counting was unified: its method, range and time. Its numbers are not shown; 填入参数 puts
  * the parameters that still exist into the card. */
 function OutdatedResult({ stat, gone, onRefill }: { stat: StatResult; gone: string | null; onRefill: () => void }) {
@@ -1169,6 +1157,12 @@ function ResultView({
         <>
           {n(t.documents_hit ?? 0)} 篇有命中（共 {n(t.documents ?? 0)} 篇）
         </>,
+        // not in a result counted before there was 一词概览
+        t.per_million != null && (
+          <>
+            每百万词 <span className="num">{fmtFixed(t.per_million, 2)}</span>
+          </>
+        ),
       );
   } else {
     // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
@@ -1348,7 +1342,7 @@ function ResultView({
     } else if (stat.method === "collocations" && (t.node_hits ?? 0) === 0) {
       emptyNode = <Empty icon="barchart" text={`范围内没有「${search?.query ?? ""}」`} />;
     } else if (stat.method === "collocations") {
-      emptyNode = <Empty icon="barchart" text={`在当前门槛与窗口（左 ${t.window_left ?? p.window_left ?? 5} — 右 ${t.window_right ?? p.window_right ?? 5}）下没有搭配词`} />;
+      emptyNode = <Empty icon="barchart" text={noCollocates(stat)} />;
     } else if (noHits) {
       emptyNode = <Empty icon="barchart" text={`范围内没有「${search?.query ?? ""}」`} />;
     } else if (neighbour && rowsTotal === 0 && Number(p.min_freq ?? 1) <= 1 && Number(p.min_range ?? 1) <= 1) {
@@ -1370,7 +1364,7 @@ function ResultView({
         </Empty>
       );
     } else if (inPages && stat.method !== "translations") {
-      emptyNode = <Empty icon="barchart" text={`当前条件下无结果（共 ${fmt(t.tokens ?? t.target_tokens ?? 0)} 词）`} />;
+      emptyNode = <Empty icon="barchart" text={emptyList(stat)} />;
     } else {
       emptyNode = <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />;
     }

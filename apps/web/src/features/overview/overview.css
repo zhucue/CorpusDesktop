@@ -17,7 +17,7 @@
 .ov-q .ic { color: var(--text-4); }
 .ov-q input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
 .ov-q input::placeholder { color: var(--text-4); }
-.ov-search .btn.p { height: 36px; padding: 0 14px; font-size: 13.5px; }
+.ov-search .btn { height: 36px; padding: 0 14px; font-size: 13.5px; }
 
 .ov-grid { flex: 1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; }
 .ov-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

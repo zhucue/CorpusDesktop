@@ -14,6 +14,7 @@ export interface HelpSection {
 export const SECTIONS: HelpSection[] = [
   { id: "query", title: "查询语法" },
   { id: "counting", title: "计数规则" },
+  { id: "word", title: "一词概览" },
   { id: "import", title: "导入格式" },
   { id: "annotate", title: "标注" },
   { id: "export", title: "标注导出" },
@@ -84,6 +85,13 @@ export const HIT_RULES = [
   "中文默认查完整的词；选“按字符匹配”查连续的字，`语言` 能查到“语言学”。",
   "`语言` 查不到“語言”，打开“简繁通查”一起查。",
   "用 AntConc 核对中文时，两边要用同一份分词。",
+];
+
+export const OVERVIEW_RULES = [
+  "填一个词，按当前范围一次算出命中、每百万词、分布、搭配、n-gram 和例句。查整词，不分大小写；词组、通配符和别的条件在“检索”里查。",
+  "参数是各工具的初始值。要换参数，点卡片右上角的“在…中打开”，到那里修改。",
+  "点数字看对应的例句。搭配的命中可能少于共现：同一处窗口里出现两次，共现计 2，命中只列一次。",
+  "同一个词在同一范围不重复计算，语料更新后点“重算”。算过的结果也列在“最近结果”里。",
 ];
 
 export interface SyntaxRow {

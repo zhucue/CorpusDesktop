@@ -7,10 +7,12 @@ import { readSse } from "./sse";
 
 /** `context` of POST /agent/sessions/{id}/messages (contracts/p15-a.md §七): seen by the model, not shown. */
 export interface AgentPageContext {
-  page: "overview" | "corpora" | "search" | "stats" | "annotate" | "knowledge" | "results" | "jobs" | "assistant" | "settings" | "help";
+  page: "overview" | "word" | "corpora" | "search" | "stats" | "annotate" | "knowledge" | "results" | "jobs" | "assistant" | "settings" | "help";
   label: string;
   /** The range on the page; on the search page the one searched, with its temporary filter. */
   scope: SearchScope | null;
+  /** The word of 一词概览. */
+  word?: string;
   /** The search on screen, as it was returned. */
   search?: SearchRef;
   /** At most 20. */

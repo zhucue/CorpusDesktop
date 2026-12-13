@@ -29,7 +29,7 @@ export const METHODS: StatMethod[] = [
 const MORE: StatMethod[] = ["text_metrics", "vocab_profile", "compare", "word_sketch", "sketch_diff"];
 
 /**
- * The tools of 检索与统计 under the topbar (contracts/p16.md 4.3): 检索, then the statistics; 候选译法 only on a parallel
+ * The tools of 检索与统计 under the topbar (contracts/p16.md 4.3): 一词概览, 检索, then the statistics; 候选译法 only on a parallel
  * range. `onMethod`: the statistics page switches itself; from the search page a tab is a link like any other.
  */
 export function ToolTabs({ projectId, tool, onMethod }: { projectId: string; tool: WorkspaceTool; onMethod?: (m: StatMethod) => void }) {
@@ -58,6 +58,10 @@ export function ToolTabs({ projectId, tool, onMethod }: { projectId: string; too
   return (
     <div className="tools">
       <div className="tools-row" role="tablist" aria-label="工具">
+        <Link role="tab" aria-selected={tool === "word"} to={routes.word(projectId)}>
+          一词概览
+        </Link>
+        <span className="tools-gap" aria-hidden />
         <Link role="tab" aria-selected={tool === "search"} to={routes.search(projectId)}>
           检索
         </Link>

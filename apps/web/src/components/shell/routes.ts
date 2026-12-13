@@ -1,4 +1,4 @@
-import type { SavedItem, StatMethod } from "../../api";
+import type { SavedItem, Scope, StatMethod } from "../../api";
 
 /*
  * The addresses of the web pages (contracts/p16.md 第七节), written here only. A search with its conditions is opened
@@ -52,6 +52,11 @@ export const routes = {
    * not known either. */
   findDocument: (projectId: string, documentId: string, { at, ...rest }: Place & { at?: [start: number, end: number] } = {}) =>
     page(projectId, `corpora/documents/${documentId}`, { ...place(rest), at: at?.join("-") }),
+  /** 一词概览; with a word and a range it computes them. */
+  word: (projectId: string, word?: string, scope?: Scope) => {
+    const { corpus_id: corpus, subcorpus_id: sub } = { ...scope } as { corpus_id?: string; subcorpus_id?: string };
+    return page(projectId, "word", { q: word, corpus, sub });
+  },
   search: (projectId: string) => page(projectId, "search"),
   savedQuery: (projectId: string, queryId: string) => page(projectId, "search", { saved: queryId }),
   stats: (projectId: string, tool?: StatMethod) => page(projectId, "stats", { tool }),

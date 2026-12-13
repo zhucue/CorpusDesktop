@@ -67,6 +67,16 @@ export function fmtRelative(s: string | null | undefined, now = Date.now()): str
   return fmtDate(t);
 }
 
+/** Dates in a line of facts, short (the exact time is on hover): within 30 days 3 天前, then the day, 10-28 or
+ *  2025-10-28 in another year; with `clock` the time today, else the day. */
+export function shortAge(s: string, clock = false): string {
+  const d = new Date(s);
+  if (clock && d.toDateString() === new Date().toDateString()) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (!clock && Date.now() - d.getTime() < 30 * 86_400_000) return fmtRelative(s);
+  const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
+}
+
 /** 16:41 today; 11-07 16:41 this year; 2025/11/07 for an earlier year. */
 export function fmtShortTime(s: string | null | undefined): string {
   if (!s) return "";
