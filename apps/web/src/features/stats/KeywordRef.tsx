@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Select } from "antd";
 import { api, type Corpus, type KeywordReference, type ReferenceWordlist, type SearchScope, type Subcorpus, type WordlistRef } from "../../api";
-import { OptionState } from "../../components/common/ScopeSelect";
+import { goneLabel, OptionState } from "../../components/common/ScopeSelect";
 import { corpusState } from "../../lib/corpusReady";
 import { describeScope, sameNormalizedScope, scopeFromKey, scopeKey, useCorpora, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
@@ -118,6 +118,7 @@ export function KeywordRefSelect({
       showSearch
       optionFilterProp="searchText"
       options={groups}
+      labelRender={goneLabel(corpora.isSuccess && subs.isSuccess)}
       optionRender={(o) => {
         const state = (o.data as { state?: string | null }).state;
         return state ? <OptionState label={o.label} state={state} /> : o.label;

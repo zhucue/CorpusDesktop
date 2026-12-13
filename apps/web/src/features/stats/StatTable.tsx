@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
 import type { AlignedCondition, EvidenceInput, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
-import { Tip } from "../../components/common";
+import { ClipText, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
@@ -89,6 +89,7 @@ export function StatTable({
   selected,
   selectedKey,
   cellBar,
+  cellBarMax,
 }: {
   stat: StatResult;
   projectId: string;
@@ -96,10 +97,12 @@ export function StatTable({
   selected?: number | null;
   selectedKey?: string | null;
   cellBar?: string;
+  /** the largest value of cellBar in the whole result, where the table shows one page of it */
+  cellBarMax?: number;
 }) {
   const navigate = useNavigate();
   const link = linkColumn(stat);
-  const barMax = cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1;
+  const barMax = cellBarMax ?? (cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1);
   const go = (row: RowSearch) => {
     const href = rowHref(projectId, stat, row);
     if (href) navigate(href);
@@ -111,6 +114,7 @@ export function StatTable({
     return s?.search_query ? s : undefined;
   };
   const columns = shownColumns(stat);
+  // what a row is about (word, document, value): it stays at the left edge while the numbers scroll
   const firstStr = stat.columns.find((x) => x.type === "string");
   // results of these methods have a search per row, except the odd row that cannot be put into one
   const linked = LINKED.has(stat.method);
@@ -125,7 +129,7 @@ export function StatTable({
           {columns.map((c) => {
             const tip = columnTip(stat, c);
             return (
-              <th key={c.key} className={c.type === "number" ? "r" : undefined}>
+              <th key={c.key} className={c.type === "number" ? "r" : c === firstStr ? "stat-lead" : undefined}>
                 {tip ? (
                   <Tip title={tip}>
                     <span className="col-tip">{columnLabel(stat, c)}</span>
@@ -154,7 +158,7 @@ export function StatTable({
                 return (
                   <td
                     key={c.key}
-                    className={isNum ? "r num" : undefined}
+                    className={isNum ? "r num" : isPrimaryLabel ? "stat-lead" : undefined}
                     style={
                       c.key === highlight
                         ? { color: "var(--accent)", fontWeight: 600 }
@@ -178,12 +182,12 @@ export function StatTable({
                       <button className="numlink" type="button" onClick={() => go(row)}>
                         <Cell col={c} value={v} stat={stat} />
                       </button>
-                    ) : isPrimaryLabel && row.hidden ? (
+                    ) : isPrimaryLabel ? (
                       <span className="row" style={{ gap: 6 }}>
-                        <span>
+                        <ClipText>
                           <Cell col={c} value={v} stat={stat} />
-                        </span>
-                        <span className="tag t-gray stop-tag">停用词</span>
+                        </ClipText>
+                        {row.hidden && <span className="tag t-gray stop-tag">停用词</span>}
                       </span>
                     ) : (
                       <Cell col={c} value={v} stat={stat} />

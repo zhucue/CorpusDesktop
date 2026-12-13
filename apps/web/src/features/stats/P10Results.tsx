@@ -2,7 +2,7 @@ import { Select } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
-import { Empty, Tip } from "../../components/common";
+import { ClipText, Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { rowSearch, searchHref } from "../search/links";
@@ -132,7 +132,7 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
               <table className="tbl mid stat-tbl" aria-label="分组汇总">
                 <thead>
                   <tr>
-                    <th>{fieldLabel(field ?? "")}</th>
+                    <th className="stat-lead">{fieldLabel(field ?? "")}</th>
                     <th className="r">文档数</th>
                     {metricsInGroups.map((c) => (
                       <th key={c.key} className="r">
@@ -145,7 +145,9 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
                 <tbody>
                   {groups.map((g) => (
                     <tr key={g.value}>
-                      <td style={{ fontWeight: 500 }}>{g.value}</td>
+                      <td className="stat-lead" style={{ fontWeight: 500 }}>
+                        <ClipText>{g.value}</ClipText>
+                      </td>
                       <td className="r num">{colText("documents", g.documents)}</td>
                       {metricsInGroups.map((c) => (
                         <td key={c.key} className="r num">

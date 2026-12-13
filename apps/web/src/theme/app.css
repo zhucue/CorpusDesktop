@@ -36,6 +36,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .ic { width: 16px; height: 16px; flex-shrink: 0; display: inline-block; vertical-align: -3px; }
 .ic-18 { width: 18px; height: 18px; } .ic-14 { width: 14px; height: 14px; } .ic-20 { width: 20px; height: 20px; } .ic-12 { width: 12px; height: 12px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-text { display: block; min-width: 0; }
 .nowrap { white-space: nowrap; }
 /* password box with the show / hide eye inside its right edge */
 .pw-wrap { position: relative; }

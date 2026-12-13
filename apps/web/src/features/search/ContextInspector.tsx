@@ -10,7 +10,6 @@ import { markTerms } from "../../components/results/Kwic";
 import { useAlignPair } from "../annotate/spanData";
 import { tokenForms } from "../annotate/spanModel";
 import { metadataText } from "../../lib/format";
-import { type LaterSentence, sentenceNumbers } from "./crossSentences";
 import { fieldLabel, internalField } from "./fields";
 
 function Sentence({ text, highlight, terms }: { text: string; highlight: [number, number] | null; terms: string[] }) {
@@ -47,12 +46,15 @@ export function hitEvidence(hit: Hit, search: SearchRef | null, corpusName: stri
   };
 }
 
-/** 双语对照 with word links from a word alignment layer of the hit's corpus; plain aligned text without one, and for the
- * sentences the hit runs on into. */
-function Bilingual({ hit, later, layer, projectId }: { hit: Hit; later: LaterSentence[]; layer: Layer | null; projectId?: string }) {
+/** 句 17, or 句 17–18 of a hit that runs on. */
+export const sentenceNumbers = ({ sentence_index: first, sentence_end_index: last = first }: Hit) => (last > first ? `${first + 1}–${last + 1}` : `${first + 1}`);
+
+/** 双语对照 with word links from a word alignment layer of the hit's corpus; plain text for the translations without
+ * links, those of the sentences the hit runs on into among them. */
+function Bilingual({ hit, layer, projectId }: { hit: Hit; layer: Layer | null; projectId?: string }) {
   const pairs = useAlignPair(layer?.id ?? "", hit.document_id, hit.sentence_index, !!layer);
   const linked = (pairs.data ?? []).filter((p) => p.tgt && p.alignments.some((a) => a.level !== "sentence" && a.status !== "rejected"));
-  const plain = [...(linked.length ? [] : hit.aligned), ...later.flatMap((s) => s.aligned)];
+  const plain = hit.aligned.filter((a) => !linked.some((p) => p.tgt!.text === a.text));
   if (!plain.length && !linked.length) return null;
   return (
     <div className="insp-body">
@@ -89,7 +91,6 @@ function Bilingual({ hit, later, layer, projectId }: { hit: Hit; later: LaterSen
 /** 360 px context inspector: neighbouring sentences, aligned text, document metadata, index version, pin. */
 export default function ContextInspector({
   hit,
-  later = [],
   terms,
   evidence,
   alignLayer = null,
@@ -98,8 +99,6 @@ export default function ContextInspector({
   onClose,
 }: {
   hit: Hit | null;
-  /** The sentences the hit runs on into: always shown. */
-  later?: LaterSentence[];
   terms: string[];
   evidence: EvidenceInput | null;
   /** Ready word alignment layer whose source is the hit's corpus. */
@@ -117,7 +116,7 @@ export default function ContextInspector({
     setAfter(around);
   }, [hit?.hit_id, around]);
   // 后 n 句 counts from the last sentence of the hit
-  const through = Math.min(20, after + later.length);
+  const through = Math.min(20, after + (hit?.sentence_end_index ?? hit?.sentence_index ?? 0) - (hit?.sentence_index ?? 0));
   const ctx = useQuery({
     queryKey: ["context", hit?.hit_id, before, through],
     queryFn: () =>
@@ -135,14 +134,13 @@ export default function ContextInspector({
 
   const fit = useFitViewport(!!hit);
   const shown = [before > 0 && `前 ${before} 句`, after > 0 && `后 ${after} 句`].filter(Boolean).join(" · ");
-  const highlightOf = (s: ContextResult["sentences"][number]) => (s.index === hit?.sentence_index ? s.highlight : (later.find((x) => x.index === s.index)?.highlight ?? null));
 
   return (
     <aside ref={fit} className={`inspector ctx ${hit ? "" : "no-hit"}`} aria-label="上下文">
       <div className="card-head">
         <h2 className="sec-title grow">上下文</h2>
         {hit && (
-          <span className="small muted">句 {sentenceNumbers(hit, later)}</span>
+          <span className="small muted">句 {sentenceNumbers(hit)}</span>
         )}
         {hit && onClose && (
           <button className="btn ghost icon xs" type="button" aria-label="关闭上下文" onClick={onClose}>
@@ -171,18 +169,18 @@ export default function ContextInspector({
             <ErrorAlert error={ctx.error} />
             {ctx.isPending && <Skeleton rows={3} />}
             {ctx.data?.sentences.map((s) => (
-              <p key={s.index} className={highlightOf(s) ? "cur" : "side-s"}>
-                <Sentence text={s.text} highlight={highlightOf(s)} terms={terms} />
+              <p key={s.index} className={s.highlight ? "cur" : "side-s"}>
+                <Sentence text={s.text} highlight={s.highlight} terms={terms} />
               </p>
             ))}
           </div>
-          <Bilingual hit={hit} later={later} layer={alignLayer} projectId={projectId} />
+          <Bilingual hit={hit} layer={alignLayer} projectId={projectId} />
           <div className="insp-body">
             <dl className="kv">
               <dt>文档</dt>
               <dd>{hit.document_title}</dd>
               <dt>句序号</dt>
-              <dd className="mono">{sentenceNumbers(hit, later)}</dd>
+              <dd className="mono">{sentenceNumbers(hit)}</dd>
               {/* research metadata only: ids, keys and import bookkeeping stay out (QA Q34) */}
               {Object.entries(ctx.data?.document.metadata ?? hit.metadata)
                 .filter(([k, v]) => !internalField(k) && v !== null && v !== "")

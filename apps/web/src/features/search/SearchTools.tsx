@@ -408,6 +408,8 @@ export function SampleDialog({
   projectId,
   search,
   hits,
+  madeSet,
+  onSetMade,
   onExpired,
   onSearchAgain,
 }: {
@@ -416,6 +418,9 @@ export function SampleDialog({
   projectId: string;
   search: SearchRef | null;
   hits: number | null;
+  /** The label set made for a sample that was then refused: the next try takes it. */
+  madeSet?: string;
+  onSetMade: (id: string) => void;
   onExpired: (e: unknown, searchId: string | undefined) => void;
   onSearchAgain: () => void;
 }) {
@@ -432,8 +437,12 @@ export function SampleDialog({
       if (newSet) {
         const labels = labelsFromText(v.new_labels ?? "");
         const s = await api.post<LabelSet>(`/projects/${projectId}/label-sets`, { name: (v.new_set_name ?? "").trim(), kind: "span", labels });
+        qc.setQueryData<LabelSet[]>(["label-sets", projectId], (old) => old && [...old, s]);
         qc.invalidateQueries({ queryKey: ["label-sets", projectId] });
         setId = s.id;
+        onSetMade(s.id);
+        setNewSet(false);
+        form.setFieldValue("label_set_id", s.id);
       }
       return api.post<SampleResult>(`/projects/${projectId}/samples`, {
         search,
@@ -481,7 +490,7 @@ export function SampleDialog({
           form={form}
           layout="vertical"
           requiredMark={false}
-          initialValues={{ n: Math.min(100, hits ?? 100), name: `抽样 · ${search.definition.query}`.slice(0, 200) }}
+          initialValues={{ n: Math.min(100, hits ?? 100), label_set_id: madeSet, name: `抽样 · ${search.definition.query}`.slice(0, 200) }}
           onFinish={(v) => create.mutate(v)}
         >
           <div className="sample-of">

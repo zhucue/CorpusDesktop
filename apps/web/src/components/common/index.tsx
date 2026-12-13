@@ -38,6 +38,21 @@ export function Tip({ title, children }: { title: ReactNode; children: React.Rea
   );
 }
 
+/** Text on one line, with … where it is cut off; a text that is cut off shows in full on hover. */
+export function ClipText({ children }: { children: ReactNode }) {
+  return (
+    <span
+      className="ellipsis clip-text"
+      onMouseEnter={(e) => {
+        const el = e.currentTarget;
+        el.title = el.scrollWidth > el.clientWidth ? (el.textContent ?? "") : "";
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
 /** Tooltip for export buttons: corpora with a license or attribution get a source line (contracts/p6.md §四). */
 export const exportTip = (what: string) => `${what}；语料带许可或署名时，文件开头附来源行`;
 
@@ -243,11 +258,11 @@ export function Skeleton({ rows = 5 }: { rows?: number }) {
 export const INDEX_PENDING_TEXT = "索引更新中，完成前结果可能包含已删除或修改前的文档";
 /** Results from before words were counted this way: they are not converted, only run again (contracts/p15.md §7.2). */
 export const OUTDATED_TEXT = "旧版本结果，请重新检索或重算";
-export function OutdatedNote({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
+export function OutdatedNote({ text = OUTDATED_TEXT, children, style }: { text?: string; children?: React.ReactNode; style?: React.CSSProperties }) {
   return (
     <div className="alert info" role="status" style={style}>
       <Icon name="info" size={14} />
-      <span className="grow">{OUTDATED_TEXT}</span>
+      <span className="grow">{text}</span>
       {children}
     </div>
   );

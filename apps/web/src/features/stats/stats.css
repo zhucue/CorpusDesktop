@@ -64,6 +64,7 @@
 /* n-gram: a list of phrases; the phrase column takes the spare width, the numbers stay together on the right */
 .card.res-ngram { max-width: 960px; }
 .res-ngram .stat-tbl th:nth-child(2) { width: 100%; }
+.res-ngram .stat-tbl .stat-lead .clip-text { max-width: none; }
 .res-ngram .stat-tbl .cell-bar { min-width: 120px; }
 .res-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
 /* result card head: one row, then the meta line; either wraps only when it does not fit, so 方法说明 and 导出 stay in the card */
@@ -75,6 +76,10 @@
 .meta-clip { overflow: hidden; }
 .res-meta.meta-line { display: flex; flex-wrap: wrap; gap: 2px 0; margin-left: -14px; }
 .meta-line > span { position: relative; padding-left: 14px; white-space: nowrap; }
+.meta-line > span, .meta-line .meta-q { min-width: 0; max-width: 100%; }
+/* a long query gives way to what is said about it */
+.meta-line .meta-q { display: flex; }
+.meta-line .meta-q > :not(.clip-text) { flex-shrink: 0; }
 .meta-line .sep { position: absolute; left: 0; width: 14px; text-align: center; font-style: normal; color: var(--text-4); }
 .res-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); font-size: 12.5px; line-height: 18px; color: var(--text-2); }
 .res-note .icon, .res-note svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
@@ -83,14 +88,20 @@
 .res-range { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .head-btns { display: inline-flex; gap: 6px; flex-shrink: 0; white-space: nowrap; margin-left: auto; }
 .stat-scroll { max-height: 640px; overflow: auto; }
+/* the cells that stay in place have a ground of their own: cut to the card's corners */
+.card > .stat-scroll:last-child { border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
 .stat-tbl td, .stat-tbl th { padding: 9px 12px; white-space: nowrap; }
-.stat-tbl thead th { position: sticky; top: 0; z-index: 1; }
-/* 回到例句 and 钉住 stay at the right edge while the columns scroll under them, faded out over the last pixels */
+.stat-tbl thead th { position: sticky; top: 0; z-index: 2; }
+/* the word or document stays at the left edge, 回到例句 and 钉住 at the right, while the columns scroll under them,
+   faded out over the last pixels */
 .stat-tbl { --row-bg: var(--surface); }
 .stat-tbl tbody tr:is(:hover, .row-hidden) { --row-bg: var(--surface-2); }
 .stat-tbl tbody tr.sel { --row-bg: var(--accent-fill); }
 .stat-tbl .stat-acts { position: sticky; right: 0; background: var(--row-bg); }
-.stat-tbl thead .stat-acts { z-index: 2; }
+.stat-tbl .stat-lead { position: sticky; left: 0; z-index: 1; background: var(--row-bg); }
+.stat-tbl thead :is(.stat-lead, .stat-acts) { z-index: 3; }
+.stat-tbl .stat-lead .clip-text { max-width: 260px; }
+.stat-tbl .stat-lead::after { content: ""; position: absolute; left: 100%; top: 0; bottom: 0; width: 12px; background: linear-gradient(to right, var(--row-bg), transparent); pointer-events: none; }
 .stat-tbl .stat-acts::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 12px; background: linear-gradient(to left, var(--row-bg), transparent); pointer-events: none; }
 .back[disabled] { opacity: .4; cursor: not-allowed; }
 .stat-tabs .ant-tabs-nav { margin-bottom: 0; }
@@ -164,10 +175,10 @@
 .stoplist-pop-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .stoplist-pop-btn:hover { background: var(--fill-hover); color: var(--text); }
 .stat-tbl tr.row-hidden td { color: var(--text-3); opacity: 0.65; background: var(--surface-2); }
-.stat-tbl tr.row-hidden .stat-acts { opacity: 1; }
-.stat-tbl tr.row-hidden .stat-acts > * { opacity: .65; }
+.stat-tbl tr.row-hidden :is(.stat-lead, .stat-acts) { opacity: 1; }
+.stat-tbl tr.row-hidden :is(.stat-lead, .stat-acts) > * { opacity: .65; }
 .stat-tbl tr.row-hidden :is(.numlink, .back) { color: var(--text-3); }
-.stop-tag { height: 18px; padding: 0 6px; font-size: 11px; font-weight: 500; flex-shrink: 0; }
+.stop-tag, .saved-old { height: 18px; padding: 0 6px; font-size: 11px; font-weight: 500; flex-shrink: 0; }
 .meta-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-2); user-select: none; }
 .res-pager { display: flex; align-items: center; justify-content: flex-end; padding: 10px 18px; border-top: 1px solid var(--line-soft); }
 .scope-readonly { height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 14px; display: flex; align-items: center; min-width: 0; cursor: default; user-select: text; }

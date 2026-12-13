@@ -3,7 +3,7 @@ import type { Counts, SearchRequest, SearchResult } from "../../api";
 
 /** POST /search fields of contracts/p7.md §1: the background count can fail; the order applies
  *  only once the count is complete (sort_applied). */
-export type SearchCounts = Counts & { failed?: boolean; message?: string; pairs?: number | null };
+export type SearchCounts = Counts & { failed?: boolean; message?: string };
 export type SearchPage = Omit<SearchResult, "counts"> & { counts: SearchCounts };
 
 export const COUNT_POLL_MS = 3000;

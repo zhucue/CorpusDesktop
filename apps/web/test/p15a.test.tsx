@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "antd";
 import { useSyncExternalStore } from "react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Scope, SearchDefinition } from "../src/api";
 
@@ -24,6 +24,7 @@ const shell = {
   assistantContext: null as { search?: unknown; scope: unknown } | null,
   setAssistantContext: (c: { search?: unknown; scope: unknown } | null) => {
     shell.assistantContext = c;
+    listeners.forEach((l) => l());
   },
   openPalette: () => {},
   openKeys: () => {},
@@ -34,7 +35,7 @@ function useMockShell() {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => JSON.stringify(shell.scope),
+    () => JSON.stringify([shell.scope, shell.assistantContext]),
   );
   return shell;
 }
@@ -53,9 +54,11 @@ import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { CollocationTableCard, FreqChartCard, KeywordTableCard, KwicTableCard, ResultContext } from "../src/components/results/cards";
+import { markSpans } from "../src/components/results/Kwic";
 import { conditionText } from "../src/features/search/definition";
 import { searchHref } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
+import AssistantDrawer from "../src/features/assistant/AssistantDrawer";
 import { library } from "../src/openui/library";
 import { ran } from "./searchMock";
 
@@ -83,7 +86,7 @@ const LAYERS = Object.entries(fixture.layers).map(([kind, l]) => ({ id: kind, pr
 type Call = { path: string; body: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** The server for one search: `hits` of it, and SEARCH_EXPIRED from the paths in `gone`. */
-function mockApi(crossDefault: boolean, hits: number, gone: string[] = []) {
+function mockApi(crossDefault: boolean, hits: number, gone: string[] = [], role = "owner") {
   const calls: Call[] = [];
   let n = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -92,7 +95,7 @@ function mockApi(crossDefault: boolean, hits: number, gone: string[] = []) {
     if (body) calls.push({ path, body });
     if (body && gone.includes(path)) return json({ error: { code: "SEARCH_EXPIRED", message: EXPIRED } }, 409);
     if (path === "/corpora") return json({ items: CORPORA, total: CORPORA.length });
-    if (path === "/projects/p1") return json({ id: "p1", name: "联调", role: "owner" });
+    if (path === "/projects/p1") return json({ id: "p1", name: "联调", role });
     if (path === "/projects/p1/layers") return json({ items: LAYERS, total: LAYERS.length });
     if (path === "/label-sets") return json({ items: [{ id: "ls1", project_id: "p1", name: "用法", kind: "span", language: null, labels: [{ id: "a", name: "甲" }] }], total: 1 });
     if (path.endsWith("/metadata-fields")) return json([]);
@@ -289,6 +292,40 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
   }, SLOW);
 });
 
+describe("actions of the search page that write to the project (B82)", () => {
+  it.each([
+    ["viewer", true],
+    ["annotator", true],
+    ["editor", false],
+  ])("%s: 保存查询 and 抽样编码 off is %s", async (role, off) => {
+    mockApi(false, 3, [], role);
+    page(searchHref("p1", { scope: { corpus_id: "en" }, query: "the" }));
+    await screen.findByText("命中", { selector: ".hit, .hit *" }, WAIT);
+    await waitFor(() => expect(button("保存查询").disabled).toBe(off), WAIT);
+    if (off) expect(await tipOf(button("保存查询"))).toBe("编辑者和负责人可用");
+    fireEvent.click(button("分析"));
+    await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
+    expect(entry("抽样编码")).toEqual([off, off ? "编辑者和负责人可用" : "从全部命中中抽样并逐条编码"]);
+  }, SLOW);
+});
+
+describe("annotations in the examples (B78)", () => {
+  it("one that waits for a decision is dashed and says so; a confirmed one is not", () => {
+    const { container } = render(
+      <p>
+        {markSpans("go to school", 0, [
+          { start: 0, end: 2, label: "时态" },
+          { start: 3, end: 5, label: "介词", suggested: true },
+        ], [])}
+      </p>,
+    );
+    expect([...container.querySelectorAll("mark")].map((m) => [m.className, m.title])).toEqual([
+      ["kspan", "时态"],
+      ["kspan suggested", "介词（待确认）"],
+    ]);
+  });
+});
+
 describe("the index changed since the search (contracts/p15-a.md §2.2)", () => {
   const open = async (path: string) => {
     const calls = mockApi(false, 3, [path]);
@@ -354,6 +391,210 @@ describe("the index changed since the search (contracts/p15-a.md §2.2)", () => 
     await waitFor(() => expect(button("分析").disabled).toBe(false), WAIT);
     await menuPick("分析", "抽样编码");
     await waitFor(() => expect([field("n"), field("name")]).toEqual(["3", "抽样 · cat"]), WAIT);
+  }, SLOW);
+});
+
+/** Answers of a test before those of mockApi; undefined leaves the call to it. */
+function answer(of: (path: string, body: any) => unknown) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const rest = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const own = of(new URL(String(input), "http://x").pathname.replace(/^\/api/, ""), init?.body ? JSON.parse(String(init.body)) : undefined);
+    return own === undefined ? rest(input, init) : own instanceof Response ? own : json(own);
+  });
+}
+
+describe("a part of the distribution", () => {
+  const YEAR = { corpus_id: "en", filter: { year: [2020] } };
+  const HEAD = { corpus_id: "en", filter: {}, position: { bin: 0, bins: 10 } };
+  /** `cat`: 7 hits in the range, 5 of them in the part. */
+  function distribution(field: string, label: string, part: Record<string, unknown>, version = () => "v1") {
+    const done = { id: "jd", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "sd" } };
+    const stat = {
+      id: "sd",
+      project_id: "p1",
+      method: "distribution",
+      params: { scope: { corpus_id: "en" }, query: "cat", field, bins: 10 },
+      scope: { corpus_id: "en", subcorpus_id: null, name: "范围" },
+      index_version: "v1",
+      totals: { tokens: 20, hits: 7 },
+      columns: [{ key: "bin", label: "区间", type: "string" }, { key: "hits", label: "命中", type: "number" }],
+      rows: [{ key: "0", values: { bin: label, hits: 5 }, search_query: "cat", search_scope: part }, { key: "1", values: { bin: "其余", hits: 2 }, search_query: "cat", search_scope: { corpus_id: "en" } }],
+      row_count: 2,
+      created_at: "2026-12-13T00:00:00Z",
+    };
+    const calls = mockApi(false, 7);
+    answer((path, body) => {
+      if (path === "/projects/p1/subcorpora") return { items: [{ id: "sub1", project_id: "p1", corpus_id: "en", name: "近年", filter: { year: { gte: 2019 } } }], total: 1 };
+      if (path.endsWith("/metadata-fields") && field !== "position") return [{ field, type: "number", values: [2019, 2020] }];
+      if (path === "/stats/distribution" || path === "/jobs/jd") return done;
+      if (path === "/stats/sd") return stat;
+      if (path === "/agent/health") return { ok: true, model_id: "m" };
+      if (path === "/search" && JSON.stringify(body.scope) === JSON.stringify(part)) {
+        calls.push({ path, body });
+        const hit = { hit_id: "d1:4-7", document_id: "d1", document_title: "样例", sentence_index: 0, left: "", match: "猫", right: "", start_cp: 4, end_cp: 7, metadata: {}, aligned: [] };
+        return { search_id: "s-part", ...ran(body), index_version: version(), parse: { ok: true, error: null, anchor: "cat", conditions: [], tokens: [], no_cross_default: false }, counts: { hits: 5, sentences: 5, documents: 1, complete: true }, sort_applied: true, items: [hit], page: 1, page_size: 50 };
+      }
+      return undefined;
+    });
+    return calls;
+  }
+  const openPart = async (label: string) => {
+    await waitFor(() => expect(button("计算")?.disabled).toBe(false), WAIT);
+    fireEvent.click(button("计算"));
+    const part = await waitFor(() => {
+      const b = document.querySelector<HTMLButtonElement>(`.distbar button[aria-label^="${label} "]`);
+      expect(b).toBeTruthy();
+      return b!;
+    }, WAIT);
+    fireEvent.click(part);
+  };
+
+  it.each([
+    ["year", "2020", YEAR],
+    ["position", "0–10%", HEAD],
+  ])("by %s in a subcorpus: the assistant gets its search with its own count", async (field, label, part) => {
+    distribution(field, label, part);
+    renderIn(
+      <Routes>
+        <Route
+          path="/p/:projectId/search"
+          element={
+            <>
+              <Search />
+              <AssistantDrawer onClose={() => {}} />
+            </>
+          }
+        />
+      </Routes>,
+      searchHref("p1", { scope: { subcorpus_id: "sub1" }, query: "cat" }),
+    );
+    const drawer = document.querySelector<HTMLElement>(".asst-drawer")!;
+    expect(await within(drawer).findByText("当前检索 · 7 命中", {}, WAIT)).toBeTruthy();
+    await openPart(label);
+    expect(await within(drawer).findByText("当前检索 · 5 命中", {}, WAIT)).toBeTruthy();
+    expect(within(drawer).getByPlaceholderText("针对当前结果提问")).toBeTruthy();
+    expect(shell.assistantContext).toMatchObject({ scope: part, search: { search_id: "s-part" } });
+  }, SLOW);
+
+  it("opened after the index changed: the page is the one of an expired search", async () => {
+    distribution("year", "2020", YEAR, () => "v2");
+    page(searchHref("p1", { scope: { corpus_id: "en" }, query: "cat" }));
+    await openPart("2020");
+    await screen.findByText("猫", {}, WAIT);
+    expect(await screen.findByText(EXPIRED, {}, WAIT)).toBeTruthy();
+    expect([button("分析").disabled, button("导出").disabled]).toEqual([true, true]);
+    fireEvent.click(button("重新检索"));
+    await waitFor(() => expect(document.querySelector(".sum-counts")!.textContent).toContain("7"), WAIT);
+    expect(screen.queryByText(EXPIRED)).toBeNull();
+  }, SLOW);
+});
+
+describe("查询历史", () => {
+  it("searches opened by their links one after another are entered once each, with their own counts", async () => {
+    mockApi(false, 5);
+    // a translation condition keeps to the sentence by default
+    answer((path, body) =>
+      path === "/auth/me"
+        ? { id: "u1", email: "a@example.edu", display_name: "甲", is_admin: false }
+        : path === "/search" && body.aligned
+          ? { search_id: "s-al", ...ran(body, true), parse: { ok: true, error: null, anchor: body.query, conditions: [], tokens: [], no_cross_default: true }, counts: { hits: 4, sentences: 4, documents: 1, complete: true }, sort_applied: true, items: [], page: 1, page_size: 50 }
+          : undefined,
+    );
+    let go: (to: string) => void = () => {};
+    const Go = () => {
+      go = useNavigate();
+      return null;
+    };
+    const scope = { corpus_id: "parallel" };
+    const links = [
+      searchHref("p1", { scope, query: "the", no_cross: false }),
+      searchHref("p1", { scope, query: "policy", no_cross: true, aligned: { op: "+", query: "政策" } }),
+      searchHref("p1", { scope, query: "policy", no_cross: false }),
+    ];
+    renderIn(
+      <>
+        <Go />
+        <Routes>
+          <Route path="/p/:projectId/search" element={<Search />} />
+        </Routes>
+      </>,
+      links[0],
+    );
+    const count = () => document.querySelector(".sum-counts")?.textContent?.replace(/\s/g, "");
+    await waitFor(() => expect(count()).toContain("命中5次"), WAIT);
+    act(() => go(links[1]));
+    await waitFor(() => expect(count()).toContain("命中4次"), WAIT);
+    act(() => go(links[2]));
+    await waitFor(() => expect(count()).toContain("命中5次"), WAIT);
+    const entries = JSON.parse(localStorage.getItem("search-history:u1:p1")!) as { query: string; aligned: unknown; hits: number }[];
+    expect(entries.map((h) => [h.query, !!h.aligned, h.hits]).reverse()).toEqual([["the", false, 5], ["policy", true, 4], ["policy", false, 5]]);
+  }, SLOW);
+});
+
+describe("the second line of the query card", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    [592, false],
+    [952, true],
+  ])("%i px wide with every switch: one line is %s", async (width, oneLine) => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal("innerWidth", 1280);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    mockApi(false, 1);
+    answer((path) =>
+      path === "/corpora" ? { items: [{ ...CORPORA[0], meta: { languages: ["zh", "en"] } }], total: 1 } : undefined,
+    );
+    page(searchHref("p1", { scope: { corpus_id: "zh" }, query: "the" }));
+    expect(await screen.findByRole("button", { name: "标注层" }, WAIT)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "简繁通查" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "区分大小写" })).toBeTruthy();
+    expect(document.querySelector(".q-tools")!.classList.contains("tight")).toBe(oneLine);
+  }, SLOW);
+});
+
+describe("抽样编码 with a new label set", () => {
+  it("refused as expired and tried again, it takes the set made the first time", async () => {
+    const calls = mockApi(false, 3);
+    let refuse = true;
+    const sets: { id: string; name: string; kind: string; labels: unknown[] }[] = [];
+    answer((path, body) => {
+      if (path === "/projects/p1/label-sets") {
+        const made = { id: `new${sets.length + 1}`, project_id: "p1", language: null, ...body };
+        sets.push(made);
+        return made;
+      }
+      if (path === "/label-sets") return { items: sets, total: sets.length };
+      if (path === "/projects/p1/samples" && refuse) {
+        calls.push({ path, body });
+        return json({ error: { code: "SEARCH_EXPIRED", message: EXPIRED } }, 409);
+      }
+      return undefined;
+    });
+    page(searchHref("p1", { query: "the", scope: { corpus_id: "en" } }));
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    const openDialog = async () => {
+      await waitFor(() => expect(button("分析").disabled).toBe(false), WAIT);
+      fireEvent.click(button("分析"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT));
+      return screen.findByRole("dialog", undefined, WAIT);
+    };
+    let dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "新建" }));
+    fireEvent.change(await within(dialog).findByLabelText("新标签集名称", {}, WAIT), { target: { value: "隐喻" } });
+    fireEvent.change(within(dialog).getByLabelText(/标签（每行一个/), { target: { value: "字面\n比喻" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /抽样并开始编码/ }));
+    expect(await within(dialog).findByText(EXPIRED, {}, WAIT)).toBeTruthy();
+    refuse = false;
+    fireEvent.click(within(dialog).getByRole("button", { name: "重新检索" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/search")).toHaveLength(2), WAIT);
+
+    dialog = await openDialog();
+    // the set made is the one chosen
+    await waitFor(() => expect(dialog.querySelector(".ant-select-selection-item")?.textContent).toBe("隐喻"), WAIT);
+    fireEvent.click(within(dialog).getByRole("button", { name: /抽样并开始编码/ }));
+    expect(await screen.findByTestId("coding", {}, WAIT)).toBeTruthy();
+    expect(sets).toHaveLength(1);
+    expect(calls.filter((c) => c.path === "/projects/p1/samples").map((c) => c.body.layer.label_set_id)).toEqual(["new1", "new1"]);
   }, SLOW);
 });
 

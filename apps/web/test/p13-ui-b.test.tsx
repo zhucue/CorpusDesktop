@@ -2190,7 +2190,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     expect(posts[1]).toMatchObject({ query: "go[用词]", layers: { span: "L-err" } });
   }, SLOW);
 
-  it("a hit across a sentence end names its sentences and lists all their translations (B56)", async () => {
+  it("a hit across a sentence end names its sentences and lists all their translations, from the search alone (B56)", async () => {
     const bodies: Record<string, unknown>[] = [];
     const cross = {
       ...KWIC_ITEM,
@@ -2202,25 +2202,23 @@ describe("P15 — the search on screen and the conditions typed", () => {
       start_cp: 27,
       end_cp: 39,
       text_map: [[0, 0]],
-      aligned: [{ language: "zh", text: "气候变化是全球问题。" }],
+      aligned: [{ language: "zh", text: "气候变化是全球问题。" }, { language: "zh", text: "计划在2019年改变了。" }],
       cross_sentence: true,
+      sentence_end_index: 17,
     };
-    const docs = "/api/corpora/c-par/documents/d1/sentences";
     const asked: string[] = [];
     mockWorkspace(
       [],
       bodies,
       (b) => json({ search_id: "s1", ...ran(b), no_cross: false, parse: parsed(b.query), counts: { hits: 2, sentences: 2, documents: 1, complete: true }, sort_applied: true, items: [cross, { ...KWIC_ITEM, aligned: [{ language: "zh", text: "减少厨余。" }] }], page: 1, page_size: 50 }),
       withLayers([], (path, init) => {
-        if (path.startsWith(docs)) asked.push(path.slice(docs.length));
-        if (path === `${docs}/17`) return json({ document_id: "d1", sentence_index: 17, text: "The plan changed in 2019.", start_cp: 36, end_cp: 61, tokens: [] });
-        if (path === docs) return json({ items: [{ id: 18, idx: 17, text: "The plan changed in 2019.", aligned: [{ language: "zh", text: "计划在2019年改变了。" }] }], total: 24 });
+        if (path.startsWith("/api/corpora/c-par/documents/")) asked.push(path);
         if (path === "/api/search/context")
           return json({
             document: { id: "d1", metadata: {} },
             sentences: [
               { index: 16, text: "Climate change is a global problem.", highlight: [27, 35] },
-              { index: 17, text: "The plan changed in 2019.", highlight: null },
+              { index: 17, text: "The plan changed in 2019.", highlight: [0, 3] },
             ],
           });
         return parse(path, init);
@@ -2231,14 +2229,13 @@ describe("P15 — the search on screen and the conditions typed", () => {
     await waitFor(() => expect(locs()).toEqual(["句 17–18", "句 1"]), WAIT);
     const al = () => [...document.querySelectorAll(".kwic .al")].map((e) => e.textContent);
     expect(al()).toEqual(["ZH · 气候变化是全球问题。", "ZH · 计划在2019年改变了。", "ZH · 减少厨余。"]);
-    // only the hit that runs on asks for the sentences after it
-    expect(asked).toEqual(["/17", ""]);
 
     fireEvent.click(document.querySelector<HTMLElement>('tr[data-row="d1:27-39"]')!);
     const side = document.querySelector<HTMLElement>(".inspector.ctx")!;
     await waitFor(() => expect([...side.querySelectorAll(".cur .hit")].map((e) => e.textContent)).toEqual(["problem.", "The"]), WAIT);
     expect(side.querySelector(".card-head")!.textContent).toContain("句 17–18");
     expect(side.textContent).toContain("计划在2019年改变了。");
+    expect(asked).toEqual([]);
   }, SLOW);
 
   it("语义 is off with the reason while the corpus has no index (B53)", async () => {

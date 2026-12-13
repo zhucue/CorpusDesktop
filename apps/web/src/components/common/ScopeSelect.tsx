@@ -13,6 +13,10 @@ export function OptionState({ label, state }: { label: React.ReactNode; state: s
   );
 }
 
+/** A chosen range that is no longer in the list is named as gone, not by its id. */
+export const goneLabel = (loaded: boolean) => ({ label, value }: { label?: React.ReactNode; value?: unknown }) =>
+  label ?? (loaded ? `已删除的${String(value).startsWith("subcorpus:") ? "子库" : "语料"}` : "");
+
 /** Corpus / subcorpus picker. A corpus without an index can be chosen too, with its state beside the name: the page
  * that uses the range says why it cannot run yet. */
 export function ScopeSelect({
@@ -63,6 +67,7 @@ export function ScopeSelect({
       showSearch
       optionFilterProp="label"
       options={groups}
+      labelRender={goneLabel(corpora.isSuccess && subs.isSuccess)}
       optionRender={(o) => {
         const state = (o.data as { state?: string | null }).state;
         return state ? <OptionState label={o.label} state={state} /> : o.label;

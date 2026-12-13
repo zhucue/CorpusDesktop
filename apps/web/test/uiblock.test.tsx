@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResultContext } from "../src/components/results/cards";
 import UiBlock, { parseJsonBlock } from "../src/openui/UiBlock";
 
@@ -15,6 +16,8 @@ function wrap(node: React.ReactNode) {
     </QueryClientProvider>,
   );
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("UiBlock", () => {
   it("detects the JSON fallback only for {component, props}", () => {
@@ -49,6 +52,52 @@ describe("UiBlock", () => {
   it("reports unknown components", () => {
     wrap(<UiBlock lang='{"component":"Nope","props":{}}' />);
     expect(screen.getByText("未注册的组件：Nope")).toBeTruthy();
+  });
+
+  it.each([
+    ["one window, as the collocation card had", 'root = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}])'],
+    ["one window and a total", 'root = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}], 37)'],
+    ["rows with other fields", 'root = KeywordTable("s", "甲", "乙", "ll4", [{word: "waste", freq: 3, keyness: 9.1}])'],
+    ["inside a layout", 'root = Stack([card])\ncard = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}], 37)'],
+    ["no card at all", "root = "],
+    ["a JSON card without what it needs", '{"component":"CollocationTable","props":{"stat_id":"s","node":"waste","window":5,"measure":"logdice","rows":[]}}'],
+    ["a JSON card that cannot be drawn", '{"component":"CollocationTable","props":{"stat_id":"s","node":"waste","window_left":5,"window_right":5,"measure":"ll4","rows":37}}'],
+    ["JSON cut short", '{"component":"CollocationTable","props":{'],
+  ])("a card that does not fit today's says so in one line: %s", async (_, lang) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container } = wrap(<UiBlock lang={lang} />);
+    expect(await screen.findByText("旧版本结果，请重新检索或重算")).toBeTruthy();
+    expect(container.textContent!.trim()).toBe("旧版本结果，请重新检索或重算");
+  });
+
+  it("a card with a slip in an optional field or one row stays; while it is written, nothing is said", async () => {
+    const card = 'root = CollocationTable("s", "waste", 5, 5, "ll4", [{collocate: "reduce", freq: 12, score: 9.1}, {collocate: "food"}], "37")';
+    const { unmount } = wrap(<UiBlock lang={card} />);
+    expect(await screen.findByText("reduce")).toBeTruthy();
+    expect(screen.queryByText("旧版本结果，请重新检索或重算")).toBeNull();
+    unmount();
+    wrap(<UiBlock lang={'root = CollocationTable("s", "wa'} streaming />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("旧版本结果，请重新检索或重算")).toBeNull();
+  });
+
+  it("a card written to its end is judged once it is finished; another one after it is drawn", async () => {
+    const old = 'root = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}], 37)';
+    const now = 'root = CollocationTable("s", "waste", 5, 5, "ll4", [{collocate: "reduce", freq: 12, score: 9.1}], 37)';
+    let show: (v: { lang: string; streaming: boolean }) => void = () => {};
+    const Live = () => {
+      const [v, setV] = useState({ lang: old, streaming: true });
+      show = setV;
+      return <UiBlock {...v} />;
+    };
+    wrap(<Live />);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText("旧版本结果，请重新检索或重算")).toBeNull();
+    act(() => show({ lang: old, streaming: false }));
+    expect(await screen.findByText("旧版本结果，请重新检索或重算")).toBeTruthy();
+    act(() => show({ lang: now, streaming: false }));
+    expect(await screen.findByText("reduce")).toBeTruthy();
+    expect(screen.queryByText("旧版本结果，请重新检索或重算")).toBeNull();
   });
 
   it("renders OpenUI Lang through the official renderer", async () => {

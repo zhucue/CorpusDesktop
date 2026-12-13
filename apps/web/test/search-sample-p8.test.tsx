@@ -222,8 +222,8 @@ describe("the summary of a sample (contracts/p15-a.md §2.5)", () => {
   });
 
   it("a layer of before: says so, and gives only what was coded", async () => {
-    const s = await summaryOf({ ...DRAWN, total_hits: null, reviewed: 100, valid: 50, rejected: 50, estimate_valid: null, outdated: true, labels: [label("比喻", 25, { pct: 0.5 })] });
-    expect(s.card.textContent).toContain("旧版本结果，请重新检索或重算");
+    const s = await summaryOf({ ...DRAWN, total_hits: null, reviewed: 100, valid: 50, rejected: 50, estimate_valid: null, outdated: true, notice: "旧版本结果，请重新检索并抽样", labels: [label("比喻", 25, { pct: 0.5 })] });
+    expect(s.card.textContent).toContain("旧版本结果，请重新检索并抽样");
     expect(s.line).toBe("抽样 100 · 已审阅 100（有效 50，排除 50）");
     expect(s.heads).toEqual(["标签", "条数", "占有效例句（共 50 条）"]);
     expect(s.rows).toEqual([["比喻", "25", "50.0%"]]);

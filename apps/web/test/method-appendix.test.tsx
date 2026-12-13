@@ -58,6 +58,16 @@ describe("bare URLs", () => {
 });
 
 describe("method appendix dialog", () => {
+  it("a viewer cannot write notes: 保存为笔记 is off and says who can", async () => {
+    mockFetch((c) => (c.path === "/api/projects/p1" ? { id: "p1", name: "P", role: "viewer" } : {}));
+    renderIt(<MethodAppendix projectId="p1" statIds={["s1"]} onClose={() => {}} />);
+    await screen.findByRole("heading", { name: "1 语料" }, WAIT);
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: /保存为笔记/ });
+    await waitFor(() => expect(save.disabled).toBe(true), WAIT);
+    fireEvent.mouseEnter(save.closest(".tip-host")!);
+    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("标注者、编辑者和负责人可用");
+  }, SLOW);
+
   it(
     "previews the appendix, switches citation style, downloads DOCX and opens the note picker",
     async () => {

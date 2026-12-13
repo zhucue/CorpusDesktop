@@ -93,10 +93,9 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
   const corpora = useCorpora(shell.projectId);
   const subs = useSubcorpora(shell.projectId);
   const sessions = useSessions(shell.projectId);
-  // The page context counts only while it is about the scope the page shows: after the breadcrumb switches
-  // corpus with no new search, the old search is not sent and the session mismatch shows (B16).
-  const on = shell.assistantContext;
-  const ctx = on?.scope && scopeKey(on.scope) === scopeKey(shell.scope) ? on : null;
+  // The search page gives its search only while it is on the search's range (B16). The search of a distribution part
+  // has a range of its own, so it is not compared with the shell's here.
+  const ctx = shell.assistantContext;
   const scope = shell.scope;
   const label = ctx?.label ?? shell.scopeInfo.name;
   const nameOf = (s: Scope | null) => describeScope(s, corpora.data?.items ?? [], subs.data?.items ?? []).name || "未选择范围";
@@ -108,7 +107,7 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
     if (page !== "search" || !ctx) return base;
     return {
       ...base,
-      scope: ctx.scope,
+      scope: ctx.scope ?? scope,
       ...(ctx.search ? { search: ctx.search } : {}),
       ...(ctx.hit_ids?.length ? { hit_ids: ctx.hit_ids.slice(0, MAX_HITS) } : {}),
     };

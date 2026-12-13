@@ -21,7 +21,7 @@ import {
   type StoplistSummary,
   type Subcorpus,
 } from "../../api";
-import { Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton } from "../../components/common";
+import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton, Tip } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
@@ -634,6 +634,7 @@ function MethodForm({
   const sides: KeywordSides = fold?.collapsed && shownSides ? shownSides : { target: effectiveRange, reference: ref };
   const missingTarget = method === "keywords" && !effectiveRange;
   const missingRef = method === "keywords" && !ref;
+  const goneRef = !!ref && !isWordlistRef(ref) && method === "keywords" && corpora.isSuccess && subs.isSuccess && !refCorpus;
   const sameRef = method === "keywords" && !!effectiveRange && !!ref && !isWordlistRef(ref) && sameNormalizedScope(effectiveRange, ref);
   const ranges = method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus];
   const notReady = useNotReady(ranges, error, onErrorSeen);
@@ -643,9 +644,11 @@ function MethodForm({
       ? "先在顶部选择目标范围"
       : missingRef
         ? "先选择参照"
-        : sameRef
-          ? "参照与目标相同"
-          : notReady;
+        : goneRef
+          ? "原参照已删除，请另选参照"
+          : sameRef
+            ? "参照与目标相同"
+            : notReady;
 
   return (
     <>
@@ -926,7 +929,7 @@ function shortAge(s: string, clock = false): string {
 
 /** A result saved before counting was unified: its method, range and time. Its numbers are not shown; 填入参数 puts
  * the parameters that still exist into the card. */
-function OutdatedResult({ stat, onRefill }: { stat: StatResult; onRefill: () => void }) {
+function OutdatedResult({ stat, gone, onRefill }: { stat: StatResult; gone: string | null; onRefill: () => void }) {
   return (
     <div className="card">
       <div className="card-head res-head">
@@ -935,6 +938,7 @@ function OutdatedResult({ stat, onRefill }: { stat: StatResult; onRefill: () => 
       <div className="res-meta-row">
         <div className="res-meta">
           {resultScopeName(stat)} · <span title={`计算于 ${fmtTime(stat.created_at)}`}>{fmtShortTime(stat.created_at)}</span>
+          {gone && <span className="tag t-warn">{gone}</span>}
         </div>
       </div>
       <div className="card-pad">
@@ -967,8 +971,9 @@ function ResultView({
   onChartStateChange?: (offReason: string | null) => void;
   onRerun?: () => void;
   onRelaxThreshold?: (s: StatResult) => void;
-  /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it. */
-  otherRange?: { current: string | null; onSwitch: () => void } | null;
+  /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it, unless
+   *  it is gone. */
+  otherRange?: { current: string | null; gone: string | null; onSwitch: () => void } | null;
 }) {
   const [view, setView] = useState<"network" | "bar">("network");
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -992,6 +997,9 @@ function ResultView({
   const noHits = (stat.method === "breakdown" || stat.method === "distribution") && stat.totals?.hits === 0;
   const tableStat = noHits ? { ...stat, rows: [], row_count: 0 } : isDefaultSlice ? stat : (paged.data ?? stat);
   const paging = isDefaultSlice ? stat.paging : paged.data?.paging;
+  // an n-gram list runs from the most frequent down: the bars of every page are drawn against its first row
+  const firstHidden = useStatPage(stat.id, 1, true, stat.method === "ngrams" && showHidden);
+  const topFreq = num((showHidden ? firstHidden.data : stat)?.rows[0]?.values.freq);
 
   const corpus = corpora.data?.items.find((c) => c.id === stat.scope.corpus_id);
   const measure = stat.method === "translations" ? String(p.measure ?? "dice") : undefined;
@@ -1005,6 +1013,14 @@ function ResultView({
   const hasItems = stat.method === "keywords" && Array.isArray(p.items) && p.items.length > 0;
   const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
 
+  /** A query between the words about it, cut short where it does not fit: 节点「energy」51 次. */
+  const quoted = (before: string, query: unknown, after: React.ReactNode) => (
+    <span className="meta-q">
+      {before && <span>{before}</span>}
+      <ClipText>「{String(query ?? "")}」</ClipText>
+      <span>{after}</span>
+    </span>
+  );
   const parts: React.ReactNode[] = [];
   const pushIndexAge = () => {
     if (!oldIndex && corpus?.meta?.indexed_at) {
@@ -1056,7 +1072,7 @@ function ResultView({
     );
     pushMeasures("候选");
   } else {
-    parts.push(resultScopeName(stat));
+    parts.push(<ClipText>{resultScopeName(stat)}</ClipText>);
     if (t.tokens != null) parts.push(words(t.tokens));
   }
   if (stat.method === "frequency") {
@@ -1086,11 +1102,7 @@ function ResultView({
     parts.push(plain ? "文档内跨句、跨标点" : "不跨句、不跨标点");
     if (typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
   } else if (stat.method === "collocations") {
-    parts.push(
-      <>
-        节点「{String(p.node ?? "")}」{n(t.node_hits ?? 0)} 次
-      </>,
-    );
+    parts.push(quoted("节点", p.node, <>{n(t.node_hits ?? 0)} 次</>));
     parts.push(
       <>
         窗口 左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}
@@ -1099,11 +1111,7 @@ function ResultView({
     parts.push("文档内跨句");
     pushMeasures("搭配词");
   } else if (stat.method === "breakdown") {
-    parts.push(
-      <>
-        「{String(p.query ?? "")}」{breakdownByText(String(p.by ?? "word"))}
-      </>,
-    );
+    parts.push(quoted("", p.query, breakdownByText(String(p.by ?? "word"))));
     parts.push(<>命中 {n(t.hits ?? 0)} 次</>);
     const side = NEIGHBOUR[String(p.by)];
     parts.push(
@@ -1128,7 +1136,7 @@ function ResultView({
   }
   const dependencies = p.dependencies as { source?: string; name?: string } | undefined;
   // a result that says where its dependencies come from names the layer there
-  parts.push(...conditionTags(statConditions(stat), allLayers.data).filter((c) => c.key !== "dep" || !dependencies).map((c) => c.text));
+  parts.push(...conditionTags(statConditions(stat), allLayers.data).filter((c) => c.key !== "dep" || !dependencies).map((c) => <ClipText key={c.key}>{c.text}</ClipText>));
   if (dependencies) parts.push(`依存来源 ${dependencies.source === "layer" ? `标注层「${dependencies.name ?? ""}」` : "语料自带标注"}`);
   if (p.case_sensitive === true) parts.push("区分大小写");
   // the time goes with the fact before it, so it is never alone on a line
@@ -1260,10 +1268,12 @@ function ResultView({
       {meta}
       {otherRange && (
         <div className="res-meta-row res-range">
-          <span className="tag t-warn">{otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围"}</span>
-          <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
-            切换到此范围
-          </button>
+          <span className="tag t-warn">{otherRange.gone ?? (otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围")}</span>
+          {!otherRange.gone && (
+            <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
+              切换到此范围
+            </button>
+          )}
         </div>
       )}
       {notes.length > 0 && (
@@ -1379,6 +1389,7 @@ function ResultView({
               highlight={highlightCol}
               selectedKey={pickedKey}
               cellBar={stat.method === "ngrams" ? "freq" : undefined}
+              cellBarMax={topFreq ?? undefined}
             />
           </div>
           {pagerNode}
@@ -1583,9 +1594,12 @@ function SavedResults({
             <div className="grow col" style={{ gap: 2, minWidth: 0 }}>
               <span className="li-title ellipsis">{summary(s) || paramLine(s)}</span>
               <span className="saved-meta small muted tnum">
-                <span className="ellipsis">
-                  {s.scope.name} · {s.outdated ? OUTDATED_TEXT : `${fmt(s.row_count)} 项`}
-                </span>
+                <ClipText>{s.outdated ? s.scope.name : `${s.scope.name} · ${fmt(s.row_count)} 项`}</ClipText>
+                {s.outdated && (
+                  <Tip title={OUTDATED_TEXT}>
+                    <span className="tag t-gray saved-old">旧版本</span>
+                  </Tip>
+                )}
                 <span className="saved-time">{fmtShortTime(s.created_at)}</span>
               </span>
             </div>
@@ -1722,6 +1736,7 @@ export default function Stats() {
     d.savedStoplist = params?.stoplist ?? null;
     d.savedVocabList = params?.vocab_list ?? null;
     d.editedOnVisit = true;
+    d.askRange = null;
     d.rev += 1;
   };
 
@@ -1729,11 +1744,33 @@ export default function Stats() {
 
   // The parameter card computes on the project range; an opened result's own range (and filter) is only shown.
   const projectScope: SearchScope | null = shell.scope;
+  const rangeNow = JSON.stringify([shell.scope, shell.scopePicks ?? 0]);
+  const askRange = view.draft.askRange === rangeNow;
+  const cardScope = askRange ? null : projectScope;
+  const pickRange = (s: Scope) => {
+    updateMethodView(qc, projectId, tab, createDraft, (prev) => {
+      prev.draft.askRange = null;
+      return { ...prev };
+    });
+    shell.setScope(s);
+  };
 
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
   const allCorpora = corpora.data?.items ?? [];
   const allSubs = subs.data?.items ?? [];
+  /** Why a stored range cannot be chosen any more; null also while the lists load. */
+  const goneText = (s: SearchScope | undefined): string | null => {
+    const base = baseScope(s);
+    if (!base || !corpora.isSuccess || !subs.isSuccess || describeScope(base, allCorpora, allSubs).corpus) return null;
+    return "subcorpus_id" in base ? "原子库已删除" : "原语料已删除";
+  };
+  /** The same for a result: a comparison has a range per item. */
+  const resultGone = (s: StatResult): string | null => {
+    const items = s.method === "compare" ? (s.params as Body).items : undefined;
+    const ranges = Array.isArray(items) ? (items as Body[]).map((it) => toScope(it.scope) as SearchScope | undefined) : [resultSearchScope(s)];
+    return ranges.map(goneText).find(Boolean) ?? null;
+  };
   // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
   const scopeCorpus = describeScope(projectScope, allCorpora, allSubs).corpus;
   const noParallel = !!scopeCorpus && !scopeCorpus.parallel;
@@ -1803,10 +1840,19 @@ export default function Stats() {
    * the user's. */
   const refillFrom = (s: StatResult) => {
     applyResultToDraft(s, projectScope);
+    const gone = !!resultGone(s);
+    // a range that is gone is left for the user to choose: the current one would count another corpus unasked
+    updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
+      const { draft } = prev;
+      if (gone && s.method === "compare") draft.values.items = (draft.values.items as Body[]).map((it) => (goneText(it.scope as SearchScope) ? { ...it, scope: undefined } : it));
+      else if (gone) draft.askRange = rangeNow;
+      return { ...prev };
+    });
     const base = baseScope(resultSearchScope(s));
     if (s.method !== "compare" && base && !sameBaseScope(base, projectScope) && describeScope(base, allCorpora, allSubs).corpus) switchToResultScope(s);
     requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(".params-run");
+      const empty = gone && [...document.querySelectorAll(".params .scope-select")].find((x) => !x.querySelector(".ant-select-selection-item"));
+      const el = empty ? empty.querySelector("input") : document.querySelector<HTMLElement>(".params-run");
       if (!el) return;
       // after a click of the mouse the browser draws no ring on an element the page focuses
       el.dataset.next = "";
@@ -2042,8 +2088,8 @@ export default function Stats() {
               method={tab}
               projectId={projectId}
               draft={view.draft}
-              scope={projectScope}
-              onScope={shell.setScope}
+              scope={cardScope}
+              onScope={pickRange}
               running={running}
               onRun={(b) => run(b)}
               error={live.error}
@@ -2055,8 +2101,8 @@ export default function Stats() {
               method={tab}
               projectId={projectId}
               draft={view.draft}
-              scope={projectScope}
-              onScope={shell.setScope}
+              scope={cardScope}
+              onScope={pickRange}
               reference={reference}
               onReference={setReference}
               referenceNote={
@@ -2114,7 +2160,7 @@ export default function Stats() {
               <Skeleton rows={6} />
             </div>
           )}
-          {!running && stat?.outdated && <OutdatedResult stat={stat} onRefill={() => refillFrom(stat)} />}
+          {!running && stat?.outdated && <OutdatedResult stat={stat} gone={resultGone(stat)} onRefill={() => refillFrom(stat)} />}
           {!running && stat && !stat.outdated && (
             <ResultView
               key={stat.id}
@@ -2124,7 +2170,7 @@ export default function Stats() {
               onChartStateChange={setViewChartOff}
               onRerun={() => run(storedRequest(stat, projectId), stat.method)}
               onRelaxThreshold={handleRelaxThreshold}
-              otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, onSwitch: () => switchToResultScope(stat) } : null}
+              otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, gone: goneText(statBase), onSwitch: () => switchToResultScope(stat) } : null}
             />
           )}
           {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="选择参数后点击计算" />)}

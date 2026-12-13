@@ -203,6 +203,13 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(JSON.parse(url.searchParams.get("collocate")!)).toEqual({ word: "reduce", window_left: 5, window_right: 5 });
   });
 
+  it("CollocationTable: the likelihood as measure heads its column LL", async () => {
+    wrap(<UiBlock lang={'root = CollocationTable("stat-ll", "waste", 5, 5, "ll4", [{collocate: "reduce", freq: 12, score: 88.1234}])'} />);
+    expect(await screen.findByText("waste · 左 5 — 右 5 · LL")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "LL" })).toBeTruthy();
+    expect(screen.getByText("88.123")).toBeTruthy();
+  });
+
   it("KeywordTable: target and reference in the head; ranked by the chosen effect size", async () => {
     const lang = [
       'root = KeywordTable("stat-kw", "EEB 英文", "BE06", "dice", rows)',

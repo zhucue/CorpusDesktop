@@ -91,6 +91,8 @@
 .kwic mark.kspan:not([data-c]) { --pc: var(--accent); --pbg: var(--accent-tint); --pfg: var(--accent-text); }
 .kwic mark.kspan { background: var(--pbg); color: inherit; border-bottom: 2px solid var(--pc); border-radius: 2px; padding: 0 1px; }
 .kwic .kspan-lab { margin-left: 3px; padding: 0 4px; border-radius: 4px; font-family: var(--mono); font-size: 10px; font-weight: 600; background: var(--pbg); color: var(--pfg); box-shadow: inset 0 0 0 1px var(--pc); vertical-align: 1px; }
+.kwic mark.kspan.suggested { background: none; border-bottom-style: dashed; }
+.kwic .kspan.suggested .kspan-lab { background: var(--surface); box-shadow: none; outline: 1.2px dashed var(--pc); outline-offset: -1.2px; }
 
 /* KWIC keeps readable columns when the assistant drawer narrows the page: the table scrolls inside its card. */
 .kwic-scroll { overflow-x: auto; }

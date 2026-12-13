@@ -44,10 +44,16 @@ export function canEdit(p?: Project): boolean {
   return p?.role === "owner" || p?.role === "editor";
 }
 
+/** Why an action is off for the roles canEdit leaves out. */
+export const EDITORS_ONLY = "编辑者和负责人可用";
+
 /** Evidence basket write access (services/api/evidence.py PIN): owner, editor, annotator. */
 export function canPin(p?: Project): boolean {
   return p?.role === "owner" || p?.role === "editor" || p?.role === "annotator";
 }
+
+/** Why an action is off for a viewer, whom canPin and canWriteTerms leave out. */
+export const MEMBERS_ONLY = "标注者、编辑者和负责人可用";
 
 /** Term write access such as adding a term example (services/api/kb.py EDIT): the same roles as canPin. */
 export const canWriteTerms = canPin;

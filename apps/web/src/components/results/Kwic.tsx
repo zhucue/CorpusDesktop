@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { EvidenceInput, HitToken } from "../../api";
 import { isPunctPos, posCat } from "../../lib/pos";
 import { cpLength, cpSlice } from "../annot/spans";
@@ -173,6 +173,8 @@ export interface KwicMark {
   end: number;
   label: string;
   color?: number;
+  /** not confirmed yet: dashed, as on the annotation page */
+  suggested?: boolean;
 }
 
 /** Text of one row part with span marks (offset = code point of the part's start in the row); other text keeps term marks. */
@@ -190,7 +192,7 @@ export function markSpans(text: string, offset: number, marks: KwicMark[], terms
     if (start > at) out.push(<Fragment key={`p${i}`}>{markTerms(cpSlice(text, at, start), terms, leaf)}</Fragment>);
     if (m.end > start)
       out.push(
-        <mark key={`m${i}`} className="kspan" data-c={m.color} title={m.label || undefined}>
+        <mark key={`m${i}`} className={m.suggested ? "kspan suggested" : "kspan"} data-c={m.color} title={m.label ? `${m.label}${m.suggested ? "（待确认）" : ""}` : undefined}>
           {leaf(cpSlice(text, start, m.end))}
           {m.label && <span className="kspan-lab">{m.label}</span>}
         </mark>,
@@ -230,7 +232,6 @@ export function KwicTable({
   expandLabel = "依存树",
   extraActions,
   marks,
-  onRowVisible,
   wrap = false,
   breaks = false,
 }: {
@@ -250,35 +251,11 @@ export function KwicTable({
   extraActions?: (row: KwicRow) => ReactNode;
   /** Span highlights per row (P5 片段层); ignored while POS colouring is on. */
   marks?: (row: KwicRow) => KwicMark[] | undefined;
-  /** Called once a row scrolls into view (lazy loading of row data). */
-  onRowVisible?: (id: string) => void;
   /** Whole sentences / paragraphs: contexts and translations wrap instead of being clipped. */
   wrap?: boolean;
   /** 整段: the line breaks of the text show; in the other contexts they are spaces. */
   breaks?: boolean;
 }) {
-  const body = useRef<HTMLTableSectionElement>(null);
-  const visibleRef = useRef(onRowVisible);
-  visibleRef.current = onRowVisible;
-  const ids = rows.map((r) => r.id).join("|");
-  useEffect(() => {
-    const el = body.current;
-    if (!el || !visibleRef.current) return;
-    const trs = [...el.querySelectorAll<HTMLElement>("tr[data-row]")];
-    if (typeof IntersectionObserver === "undefined") {
-      trs.forEach((tr) => visibleRef.current?.(tr.dataset.row!));
-      return;
-    }
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries)
-        if (e.isIntersecting) {
-          visibleRef.current?.((e.target as HTMLElement).dataset.row!);
-          io.unobserve(e.target);
-        }
-    });
-    trs.forEach((tr) => io.observe(tr));
-    return () => io.disconnect();
-  }, [ids, !!onRowVisible]); // eslint-disable-line react-hooks/exhaustive-deps
   const cols = (offset != null ? 1 : 0) + 5;
   // labelled buttons (QA Q27): 依存 / 术语 / 钉住 ≈ 52 px each; the compact card keeps icons only
   const actionCount = 1 + (renderExpanded ? 1 : 0) + (extraActions ? 1 : 0);
@@ -317,7 +294,7 @@ export function KwicTable({
           </tr>
         </thead>
       )}
-      <tbody className="stagger" ref={body}>
+      <tbody className="stagger">
         {rows.map((r, i) => {
           const runs = posColor && r.tokens?.length ? posRuns(r) : null;
           const pos = !!runs?.length;

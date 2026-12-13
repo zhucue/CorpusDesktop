@@ -349,6 +349,89 @@ describe("P15 — one form per method", () => {
       case_sensitive: false,
     });
   }, SLOW);
+
+  it("填入参数 on a result whose corpus is deleted says so and leaves the range to the user, the current corpus included", async () => {
+    const old = {
+      id: "old-gone",
+      project_id: "p1",
+      method: "breakdown",
+      params: { scope: { corpus_id: "c-gone" }, query: "stone", by: "word" },
+      scope: { corpus_id: "c-gone", subcorpus_id: null, name: "旧语料" },
+      index_version: "v0",
+      outdated: true,
+      totals: {},
+      columns: [],
+      rows: [],
+      row_count: 0,
+      created_at: "2026-11-01T10:00:00Z",
+    } as StatResult;
+    const posts: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://x");
+      if ((init?.method ?? "GET") === "POST") {
+        posts.push(JSON.parse(String(init?.body)));
+        return json({ id: "j-1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null });
+      }
+      if (url.pathname === "/api/stats/old-gone") return json(old);
+      return commonGet(url.pathname, { stats: [old] });
+    });
+    renderPage("/p/p1/stats?stat=old-gone", <Stats />);
+    expect(await screen.findByText("原语料已删除", {}, WAIT)).toBeTruthy();
+    const range = () => document.querySelector(".card.params label[for=scope]")!.closest(".ant-form-item")!.querySelector(".ant-select")!;
+    fireEvent.click(screen.getByRole("button", { name: "填入参数" }));
+    await waitFor(() => expect(formItem("查询式").querySelector("input")!.value).toBe("stone"), WAIT);
+    await waitFor(() => expect(range().textContent).toBe("选择范围"), WAIT);
+    await waitFor(() => expect(range().contains(document.activeElement)).toBe(true));
+    fireEvent.click(submitBtn());
+    expect(await screen.findByText("请选择范围", {}, WAIT)).toBeTruthy();
+    expect(posts).toHaveLength(0);
+
+    // the corpus at the top, picked on the card
+    fireEvent.click(await within(await openSelect("范围")).findByText("EEB 英文", {}, WAIT));
+    await waitFor(() => expect(range().textContent).toContain("EEB 英文"), WAIT);
+    fireEvent.click(submitBtn());
+    await waitFor(() => expect(posts).toHaveLength(1), WAIT);
+    expect(posts[0]).toMatchObject({ scope: { corpus_id: "c-en" }, query: "stone" });
+
+    // the list names an old result in short, the whole sentence on hover
+    fireEvent.click(screen.getByText("统计结果").closest("button")!);
+    const label = await screen.findByText("旧版本", {}, WAIT);
+    fireEvent.mouseEnter(label);
+    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("旧版本结果，请重新检索或重算");
+  }, SLOW);
+
+  it("draws the bars of every n-gram page against the most frequent one (B76)", async () => {
+    const pageOf = (page: number) =>
+      ({
+        id: "ng",
+        project_id: "p1",
+        method: "ngrams",
+        params: { scope: { corpus_id: "c-en" }, n: 2, unit: "word" },
+        scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
+        index_version: "v1",
+        totals: { tokens: 40000, types: 200, ngram_tokens: 39000, rows_total: 200, rows_visible: 200 },
+        columns: [
+          { key: "rank", label: "名次", type: "number" },
+          { key: "item", label: "n-gram", type: "string" },
+          { key: "freq", label: "频次", type: "number" },
+        ],
+        rows: [{ key: `k${page}`, values: { rank: page === 1 ? 1 : 101, item: page === 1 ? "of the" : "the waste", freq: page === 1 ? 200 : 50 } }],
+        row_count: 200,
+        paging: { page, page_size: 100, total: 200, show_hidden: false },
+        created_at: "2026-12-13T00:00:00Z",
+      }) as unknown as StatResult;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://x");
+      return url.pathname === "/api/stats/ng" ? json(pageOf(Number(url.searchParams.get("page") ?? 1))) : commonGet(url.pathname);
+    });
+    const { container } = renderPage("/p/p1/stats?stat=ng", <Stats />);
+    const bar = () => container.querySelector<HTMLElement>(".cell-bar i")!.style.getPropertyValue("--v");
+    await screen.findByText("of the", {}, WAIT);
+    expect(bar()).toBe("100%");
+    fireEvent.click(container.querySelector(".ant-pagination-item-2")!);
+    await screen.findByText("the waste", {}, WAIT);
+    expect(bar()).toBe("25%");
+  }, SLOW);
 });
 
 describe("P13 slice 1 — frequency, pagination, empty scope & index states", () => {

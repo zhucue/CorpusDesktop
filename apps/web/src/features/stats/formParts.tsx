@@ -17,6 +17,9 @@ export interface MethodDraft {
   /** Saved list metadata from an explicitly opened result, so deleted lists still display their saved names. */
   savedStoplist?: StoplistSnapshot | null;
   savedVocabList?: { id?: string; name?: string; language?: string; builtin?: boolean } | null;
+  /** 填入参数 on a result whose corpus is gone: the range is the user's to choose. Holds the project range and picks
+   *  at that time; a range chosen since, here or at the top, ends it. */
+  askRange?: string | null;
   /** Incremented whenever an explicit external action overwrites this snapshot (e.g. opening a result, relaxing threshold). */
   rev: number;
 }

@@ -425,6 +425,8 @@ export interface SampleSummary {
   exhaustive: boolean;
   estimate_valid: number | null;
   outdated?: boolean;
+  /** What to do about a layer of before. */
+  notice?: string;
   labels: SampleSummaryRow[];
 }
 

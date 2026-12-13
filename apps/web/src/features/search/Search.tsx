@@ -33,7 +33,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
-import { canWriteTerms, describeScope, normalizeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
+import { canEdit, canWriteTerms, describeScope, EDITORS_ONLY, normalizeScope, useCorpora, useMe, useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { useExportJob } from "../../lib/exportJob";
 import { JobWait } from "../../lib/jobWait";
@@ -41,11 +41,10 @@ import { posLegend } from "../../lib/pos";
 import { distRows, type DistRow } from "../stats/columns";
 import { useStatJob } from "../stats/useStatJob";
 import { defaultLayer, useLabelSets, useLayers } from "../annotate/data";
-import ContextInspector, { hitEvidence } from "./ContextInspector";
+import ContextInspector, { hitEvidence, sentenceNumbers } from "./ContextInspector";
 import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
-import { sentenceNumbers, useLaterSentences } from "./crossSentences";
 import { searchRef } from "./definition";
 import { conditionNames, loadHistory, pushHistory, sameHistoryEntry, type HistoryEntry } from "./history";
 import { savedSearchView, saveSearchView } from "./lastSearch";
@@ -84,6 +83,9 @@ const CHIPS_SHOWN = 5;
 /** What the second row of the query card needs besides those chips (a chip takes about 50): the rest of the syntax, a
  * usual parse line and 不跨句、不跨标点; 区分大小写; for Chinese also 匹配方式 and 简繁通查; 标注层 when folded. */
 const ROW_WIDTH = { base: 640, cased: 100, chinese: 290, layers: 80 };
+/** With every switch and no chips, the row keeps to one line from this width on, the parse cut short; below it the
+ * switches go to the next line. */
+const ONE_LINE = 800;
 /** Below this viewport a range in Chinese and other languages, which shows every switch, keeps no chips on the card. */
 const WIDE = 1440;
 const EXACT = '"精确"';
@@ -287,25 +289,21 @@ export function ParseLine({
 }
 
 /**
- * Counts of the search, one line at the top of the result card: 命中 n 次 · n 句 · n 篇 (parallel corpora: n 对).
+ * Counts of the search, one line at the top of the result card: 命中 n 次 · n 句 · n 篇.
  * Final values straight away: rolling from the previous search's count read as a wrong number (QA Q24).
  */
 export function SummaryCounts({
   counts,
   searching,
   note,
-  parallel,
 }: {
   counts: SearchCounts | null;
   /** A new search is running: the previous counts are not shown. */
   searching?: boolean;
   /** The translation condition, e.g. 译文含 translate. */
   note?: string;
-  /** Parallel corpus: sentence pairs, not documents (one document per language side). */
-  parallel?: boolean;
 }) {
   const pending = searching ? "检索中" : !counts ? "检索中" : !counts.complete ? (counts.failed ? "未完成" : "计算中") : null;
-  const third = parallel ? counts?.pairs ?? counts?.sentences : counts?.documents;
   return (
     <div className="sum-counts" role="status" aria-label="计数">
       <span className="sum-k">命中</span>
@@ -319,8 +317,8 @@ export function SummaryCounts({
           <b className="num">{fmt(counts!.sentences)}</b>
           <span>句</span>
           <span className="sum-sep">·</span>
-          <b className="num">{fmt(third ?? 0)}</b>
-          <span>{parallel ? "对" : "篇"}</span>
+          <b className="num">{fmt(counts!.documents)}</b>
+          <span>篇</span>
         </>
       )}
       {note && <span className="tag t-info sum-note">{note}</span>}
@@ -397,8 +395,8 @@ function PosPicker({ info, word, onInsert }: { info: ParseCorpus | undefined; /*
 }
 
 /** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. `full`: the range
- * shows every switch; below 1440 the row then keeps no chips and does not wrap (`tight`). */
-function useChipsShown(rest: number, full: boolean) {
+ * shows every switch; below 1440 the row then keeps no chips and, where it fits, to one line (`tight`). */
+function useChipsShown(rest: number, full: boolean, folded: boolean) {
   const [width, setWidth] = useState(Infinity);
   const observer = useRef<ResizeObserver | null>(null);
   const row = useCallback((el: HTMLElement | null) => {
@@ -409,7 +407,7 @@ function useChipsShown(rest: number, full: boolean) {
     observer.current.observe(el);
   }, []);
   // a change of the viewport changes the row's width too
-  const tight = full && window.innerWidth < WIDE;
+  const tight = full && window.innerWidth < WIDE && width >= ONE_LINE + (folded ? ROW_WIDTH.layers : 0);
   return { row, tight, shown: tight ? 0 : Math.max(0, Math.min(CHIPS_SHOWN, Math.floor((width - rest) / 50))) };
 }
 
@@ -829,6 +827,7 @@ export default function Search() {
   const [alignedOp, setAlignedOp] = useState<"+" | "-">(restored?.alignedOp ?? "+");
   const [alignedQuery, setAlignedQuery] = useState(restored?.alignedQuery ?? "");
   const [sampling, setSampling] = useState(false);
+  const [sampleSet, setSampleSet] = useState<string>();
   const [layerPick, setLayerPick] = useState<LayerPick>(restored?.layerPick ?? { corpus: null });
   // the switches the results were searched with, kept once one is changed while the results are not those of the query
   // and range on the card
@@ -876,9 +875,11 @@ export default function Search() {
   // a layer other than the corpus default (latest ready layer) counts as set
   const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
   const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
+  const layersFolded = layerKinds.length > 0 && !showLayers;
   const chips = useChipsShown(
-    ROW_WIDTH.base + (caseShown ? ROW_WIDTH.cased : 0) + (zh ? ROW_WIDTH.chinese : 0) + (layerKinds.length > 0 && !showLayers ? ROW_WIDTH.layers : 0),
+    ROW_WIDTH.base + (caseShown ? ROW_WIDTH.cased : 0) + (zh ? ROW_WIDTH.chinese : 0) + (layersFolded ? ROW_WIDTH.layers : 0),
     zh && caseShown,
+    layersFolded,
   );
   // the folded tag names the layers in effect on hover
   const layerNames = layerKinds
@@ -1036,12 +1037,13 @@ export default function Search() {
   });
   // History keeps the final hit count and criteria.
   useEffect(() => {
-    if (!req || !counts?.complete || picked != null) return;
+    // the count of the search before stands in until this one has answered
+    if (!req || !resultFresh || !counts?.complete || picked != null) return;
     // 不跨句、不跨标点 as a link brought it is no choice of the user's when it is the default
     const untouched = (replayedCross.current != null || noCross == null) && req.no_cross === result?.parse.no_cross_default;
     setHistory(pushHistory(me, projectId, historyEntry(untouched ? { ...req, no_cross: undefined } : req, counts.hits)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counts?.complete, counts?.hits, req]);
+  }, [counts?.complete, counts?.hits, req, resultFresh]);
 
   /* ---------- distribution (stats.distribution) ---------- */
   const distCorpusId = distBase ? describeScope(distBase.scope, allCorpora, allSubs).corpus?.id : undefined;
@@ -1077,6 +1079,11 @@ export default function Search() {
   useEffect(() => {
     if (distField && resultFresh && isExpired(dist.error)) setExpired(dist.error);
   }, [distField, resultFresh, dist.error]);
+  // A part counted before the index changed opens examples of the new index: they are not the hits it counts.
+  const partOutdated = picked != null && resultFresh && !!distRun && distRun.version !== result.index_version;
+  useEffect(() => {
+    if (partOutdated) setExpired(new ApiError(409, "SEARCH_EXPIRED", "语料已更新，请重新检索"));
+  }, [partOutdated]);
 
   /* ---------- actions ---------- */
   function insert(snippet: string) {
@@ -1309,6 +1316,8 @@ export default function Search() {
   const isDemo = useIsDemo();
   // 术语 on a hit row follows 钉住 (EvidenceProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
   const allowTerm = isDemo || !project.data?.role || canWriteTerms(project.data);
+  // 保存查询 and 抽样编码 write to the project
+  const editorsOnly = isDemo || !project.data?.role || canEdit(project.data) ? null : EDITORS_ONLY;
   const bare = !params.get("q") && !params.get("scope");
   const landing = useDemoLanding(projectId, isDemo && bare && !req);
   useEffect(() => {
@@ -1546,17 +1555,14 @@ export default function Search() {
   // Row actions stay off while the rows are the previous search's page, too.
   const rowsOff = resultsOff ?? (!resultFresh ? PENDING_OFF : null);
   const hitCorpusId = req ? corpusOf(req.scope)?.id : undefined;
-  // the sentences a hit runs on into are read once its row is on screen
-  const [seen, setSeen] = useState<string[]>([]);
-  const later = useLaterSentences((result?.items ?? []).filter((h) => seen.includes(h.hit_id)), hitCorpusId, parallel);
   const rows: (KwicRow & { hit: Hit })[] = (result?.items ?? []).map((h) => ({
       id: h.hit_id,
       left: h.left,
       match: h.match,
       right: h.right,
       source: h.document_title,
-      locator: `句 ${sentenceNumbers(h, later.get(h.hit_id))}`,
-      aligned: [...h.aligned, ...(later.get(h.hit_id) ?? []).flatMap((s) => s.aligned)],
+      locator: `句 ${sentenceNumbers(h)}`,
+      aligned: h.aligned,
       noAligned: parallel,
       tokens: h.tokens,
       textMap: h.text_map,
@@ -1596,7 +1602,7 @@ export default function Search() {
     // spans without a label (a sample's hits not coded yet) carry nothing to show
     return ss
       .filter((x) => x.status !== "rejected" && !!x.label)
-      .map((x) => ({ start: shownAt(map, x.start_cp), end: shownAt(map, x.end_cp, true), label: x.label, color: labelColor(x.label, markOrder) }));
+      .map((x) => ({ start: shownAt(map, x.start_cp), end: shownAt(map, x.end_cp, true), label: x.label, color: labelColor(x.label, markOrder), suggested: x.status === "suggested" }));
   }
   const selectedRow = rows.find((r) => r.id === selected) ?? null;
   const selectedHit = selectedRow?.hit ?? null;
@@ -1647,7 +1653,7 @@ export default function Search() {
   const statsOff = offFor("breakdown");
   const tidyOff = offFor("tidy");
   // 抽样编码 takes every condition: it only waits for the count
-  const sampleOff = !resultFresh ? PENDING_OFF : counts?.failed ? COUNT_FAILED : !counts?.complete ? "计数完成后可抽样" : !counts.hits ? "没有命中" : null;
+  const sampleOff = editorsOnly ?? (!resultFresh ? PENDING_OFF : counts?.failed ? COUNT_FAILED : !counts?.complete ? "计数完成后可抽样" : !counts.hits ? "没有命中" : null);
   // the hits export is bound to the page on screen (it carries its search_id)
   const exportOff = !resultFresh ? PENDING_OFF : null;
   const otherScriptHint = otherScript && (
@@ -1677,8 +1683,8 @@ export default function Search() {
           <>
             <SearchMode value={shownMode} onChange={setMode} semanticOff={semanticOff} />
             <DemoGuard action="saveQuery">
-              <BarLabel label="保存查询">
-                <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={shownMode === "semantic" || !query.trim() || !scope || !!tempScope}>
+              <BarLabel label="保存查询" tip={editorsOnly ?? undefined}>
+                <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={!!editorsOnly || shownMode === "semantic" || !query.trim() || !scope || !!tempScope}>
                   <Icon name="plus" size={14} />
                   <span className="lbl">保存查询</span>
                 </button>
@@ -1781,7 +1787,7 @@ export default function Search() {
               </Tip>
             ))}
             <MoreSyntax from={chips.shown} zh={zh} onInsert={insert} />
-            {layerKinds.length > 0 && !showLayers && (
+            {layersFolded && (
               <>
                 <span className="q-sep" aria-hidden />
                 <FoldTag label="标注层" title={layerNames || undefined} onOpen={() => setLayersOpen(true)} />
@@ -1973,7 +1979,6 @@ export default function Search() {
                     counts={shownCounts}
                     searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
                     note={req?.aligned ? `译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : undefined}
-                    parallel={parallel}
                   />
                   {result && distBase && (
                     <DistributionPick
@@ -2150,7 +2155,6 @@ export default function Search() {
                       expanded={expanded}
                       onExpand={setExpanded}
                       marks={markLayer ? rowMarks : undefined}
-                      onRowVisible={(id) => setSeen((s) => (s.includes(id) || !result.items.some((h) => h.cross_sentence && h.hit_id === id) ? s : [...s, id]))}
                       extraActions={
                         allowTerm
                           ? (r) => {
@@ -2200,7 +2204,6 @@ export default function Search() {
             </div>
             <ContextInspector
               hit={selectedHit}
-              later={selected ? later.get(selected) : undefined}
               terms={terms}
               evidence={selectedRow?.evidence && !selectedRow.actionsOff ? selectedRow.evidence : null}
               alignLayer={alignLayer}
@@ -2222,6 +2225,8 @@ export default function Search() {
         projectId={projectId}
         search={result ? searchRef(result) : null}
         hits={counts?.complete ? counts.hits : null}
+        madeSet={sampleSet}
+        onSetMade={setSampleSet}
         onExpired={expire}
         onSearchAgain={() => submit()}
       />

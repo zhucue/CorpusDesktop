@@ -261,6 +261,8 @@ export interface Hit {
   word_index?: number;
   /** The hit runs past its sentence (judged by the server against the sentence spans); 术语 and 钉住 keep one sentence. */
   cross_sentence?: boolean;
+  /** The last sentence the hit runs through; `aligned` has the translations of all of them. Not on semantic hits. */
+  sentence_end_index?: number;
 }
 
 export interface Counts {

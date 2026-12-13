@@ -1238,7 +1238,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
         </DemoGuard>
       </div>
       <ErrorAlert error={error} style={{ margin: 16 }} />
-      {data?.outdated && <OutdatedNote style={{ margin: "16px 16px 0" }} />}
+      {data?.notice && <OutdatedNote text={data.notice} style={{ margin: "16px 16px 0" }} />}
       {pending ? (
         <Skeleton rows={3} />
       ) : data ? (
