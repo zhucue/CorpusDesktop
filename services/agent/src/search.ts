@@ -122,15 +122,18 @@ const fieldLabels: Record<string, string> = {
   matched_terms: '匹配词',
 };
 
+/** Field names, operators and order as on the web pages (lib/conditions.ts); the order is that of JSONB. */
 export function filterText(filters: Record<string, unknown> = {}): string {
-  return Object.entries(filters).map(([key, value]) => {
+  const size = (key: string) => Buffer.byteLength(key);
+  const fields = Object.entries(filters).sort(([a], [b]) => size(a) - size(b) || Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return fields.map(([key, value]) => {
     const label = Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : key;
     if (Array.isArray(value)) return `${label} ${value.join('、')}`;
     if (value && typeof value === 'object') {
       const range = value as { gte?: unknown; lte?: unknown };
       if (range.lte == null) return `${label} ${range.gte} 起`;
       if (range.gte == null) return `${label} ${range.lte} 止`;
-      return `${label} ${range.gte}–${range.lte}`;
+      return range.gte === range.lte ? `${label} ${range.gte}` : `${label} ${range.gte}–${range.lte}`;
     }
     return `${label} ${String(value)}`;
   }).join(' · ');

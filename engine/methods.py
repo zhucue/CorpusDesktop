@@ -967,13 +967,16 @@ FIELD_LABELS = {
 
 
 def filter_text(filters):
-    """Use the same field names and operators as the search page."""
+    """Field names, operators and order as on the web pages (lib/conditions.ts); the order is that of JSONB."""
     parts = []
-    for key, value in filters.items():
+    for key, value in sorted(
+        filters.items(), key=lambda f: (len(f[0].encode()), f[0].encode())
+    ):
         label = FIELD_LABELS.get(key, key)
         if isinstance(value, dict):
             if "gte" in value and "lte" in value:
-                text = f"{value['gte']}–{value['lte']}"
+                same = value["gte"] == value["lte"]
+                text = f"{value['gte']}" + ("" if same else f"–{value['lte']}")
             elif "gte" in value:
                 text = f"{value['gte']} 起"
             else:
