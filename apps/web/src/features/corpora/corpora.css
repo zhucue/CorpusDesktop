@@ -32,13 +32,6 @@
 .upload-target { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: -8px 0 16px; border-radius: var(--radius); background: var(--accent-tint); color: var(--text); font-size: 13px; }
 .meta-rows { display: flex; flex-direction: column; gap: 6px; }
 .meta-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: center; }
-.doc-kv { grid-template-columns: 96px 1fr; }
-.doc-sents { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); max-height: 56vh; overflow: auto; }
-.doc-sents li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line-soft); line-height: 1.6; }
-.ds-n { color: var(--text-3); font-size: 12px; text-align: right; padding-top: 2px; }
-.ds-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.ds-a { color: var(--text-2); font-size: 13px; }
-.ds-a b { color: var(--text-3); font-weight: 500; margin-right: 4px; }
 .upload-source { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
 .upload-progress { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; }
 .upload-progress .ant-progress { flex: 1; margin: 0; }

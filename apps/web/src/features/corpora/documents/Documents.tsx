@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
 import { api, errorText, type Corpus, type Doc, type DocumentPage, type DocumentPatch, type Job, type MetadataField } from "../../../api";
 import { Empty, ErrorAlert, INDEX_PENDING_TEXT, Skeleton, Tip } from "../../../components/common";
 import { Icon } from "../../../components/Icon";
 import { BarLabel } from "../../../components/shell/barLabel";
+import { routes } from "../../../components/shell/routes";
 import { EditTable, replaceRow, TableSearch, useTableView, viewQuery, type CellChange, type EditColumn, type EditTableHandle, type Selection } from "../../../components/table";
 import { subcorpusFilter } from "../../../lib/conditions";
 import { useCorpora, useCorpus, useJobCreated, useProjectId } from "../../../lib/data";
 import { fmt, fmtCount, sizeText } from "../../../lib/format";
+import { useKeptScroll, type FromTable } from "../../../lib/keptScroll";
 import { DemoGuard, useIsDemo } from "../../demo/demo";
 import "../corpora.css";
 import CorpusDrawer from "../CorpusDrawer";
@@ -18,8 +20,7 @@ import { StatusCell } from "../StatusCell";
 import UploadDialog from "../UploadDialog";
 import AddField from "./AddField";
 import BatchEdit from "./BatchEdit";
-import { documentsPath, useChanged, useFields, type FieldInfo } from "./data";
-import DocumentView from "./DocumentView";
+import { cellText, documentsPath, tableParams, useChanged, useFields, type FieldInfo } from "./data";
 import "./documents.css";
 import PasteColumn, { type PasteRequest } from "./PasteColumn";
 import { fieldNameProblem, readPasted } from "./paste";
@@ -28,7 +29,6 @@ import SaveSubcorpus from "./SaveSubcorpus";
 /** The page around the table: the topbar of a project, or 管理后台. */
 export type Frame = (page: { title: ReactNode; actions: ReactNode; children: ReactNode }) => ReactNode;
 
-const cellText = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join("、") : v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 const isList = (v: unknown) => v !== null && typeof v === "object";
 /** A value as the server compares it in a text field: numbers among them as text, a list as its JSON. */
 const asText = (v: unknown): string | null => {
@@ -147,7 +147,6 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
   /* ---------- windows ---------- */
   const [details, setDetails] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [reading, setReading] = useState<Doc | null>(null);
   const [saving, setSaving] = useState(false);
   const [batch, setBatch] = useState<Selection | null>(null);
   const [paste, setPaste] = useState<PasteRequest | null>(null);
@@ -170,6 +169,7 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
   };
 
   /* ---------- columns ---------- */
+  const card = useRef<HTMLElement>(null);
   const [added, setAdded] = useState<string | null>(null);
   const firstRow = rows?.[0]?.id;
   // a new column is there to be filled
@@ -180,6 +180,14 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
   }, [added, firstRow]);
   const latest = useRef(rows);
   latest.current = rows;
+
+  // a document opens with the view of the table, and comes back to the table as it was left
+  const [params] = useSearchParams();
+  const opens = useCallback(
+    (id: string) => (projectId ? routes.document(projectId, corpusId, id, {}, tableParams(params)) : routes.adminDocument(corpusId, id, {}, tableParams(params))),
+    [projectId, corpusId, params],
+  );
+  const { entry } = useKeptScroll(() => card.current?.querySelector<HTMLElement>(".ant-table-body"), !!c && !!rows && !metadata.isPending);
 
   const sentencesWidth = numberWidth(72, c?.stats.sentences);
   const wordsWidth = numberWidth(84, c?.stats.tokens);
@@ -194,16 +202,9 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
         sort: "title",
         value: (d) => d.title,
         render: (d, title) => (
-          <a
-            className="doc-title"
-            href={`#${d.id}`}
-            onClick={(e) => {
-              e.preventDefault();
-              setReading(d);
-            }}
-          >
+          <Link className="doc-title" to={opens(d.id)} state={{ table: entry } satisfies FromTable}>
             {String(title ?? "")}
-          </a>
+          </Link>
         ),
         edit: { type: "text", trigger: "pencil", maxLength: 500, check: (v) => (v ? null : "请填写标题") },
       },
@@ -266,7 +267,7 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
           ]
         : []),
     ],
-    [fields, editable, addField, sentencesWidth, wordsWidth],
+    [fields, editable, addField, sentencesWidth, wordsWidth, opens, entry],
   );
 
   const kept = subcorpusFilter(view.filter, view.q);
@@ -329,7 +330,7 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
         ) : (
           <>
             {c && <StateLine c={c} editable={editable && !demo} />}
-            <section className="card doc-card" aria-label="文档">
+            <section className="card doc-card" aria-label="文档" ref={card}>
               {c ? (
                 <EditTable<Doc>
                   ref={table}
@@ -413,7 +414,6 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
       })}
       <CorpusDrawer corpusId={details ? corpusId : null} onClose={() => setDetails(false)} />
       <UploadDialog open={uploading} projectId={projectId} corpora={corpora.data?.items ?? []} corpusId={corpusId} isAdmin={!projectId} onClose={() => setUploading(false)} />
-      <DocumentView doc={reading} onClose={() => setReading(null)} />
       <DeleteConfirm target={deleting} pending={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting.id)} onClose={() => setDeleting(null)} />
       {saving && projectId && kept.filter && <SaveSubcorpus projectId={projectId} corpusId={corpusId} filter={kept.filter} size={size} onClose={() => setSaving(false)} />}
       {batch && (

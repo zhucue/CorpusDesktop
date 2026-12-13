@@ -1,0 +1,25 @@
+/* The text of a document, a sentence a line (contracts/p20.md §2.2). A page sets the measures: --rd-width the widest
+   the text gets, --rd-size and --rd-leading its type, --rd-side the room kept at the right of each line for Side. */
+.rd { --rd-width: 760px; --rd-size: 16px; --rd-leading: 30px; --rd-side: 0px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; outline: none; }
+.rd:focus-visible { outline: none; }
+.rd-text { position: relative; max-width: var(--rd-width); margin: 0 auto; padding: 16px 0 24px; font-size: var(--rd-size); line-height: var(--rd-leading); overflow-wrap: anywhere; }
+.rd-line { position: relative; padding: 0 calc(8px + var(--rd-side)) 0 48px; border-radius: var(--radius-sm); }
+.rd-line.p:not(:first-child) { margin-top: 14px; }
+.rd-line::before { content: attr(data-n); position: absolute; right: calc(100% - 34px); font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+.rd-line.cur { background: var(--accent-tint); }
+.rd-line.cur::before { color: var(--accent); }
+
+/* parallel text: the translation beside the sentences, or under each */
+.rd-text.beside { --rd-width: 1208px; }
+.rd-text.beside > .rd-line, .rd-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.rd-text.below .rd-tgt { font-size: 13px; line-height: 22px; color: var(--text-3); padding-bottom: 6px; }
+.rd-head { position: sticky; top: 0; z-index: 2; max-width: 1208px; margin: 0 auto; padding: 8px calc(8px + var(--rd-side)) 7px 48px; background: var(--surface); border-bottom: 1px solid var(--line-soft); font-size: 12px; font-weight: 500; color: var(--text-3); }
+/* selecting and copying stay in the column they began in */
+.rd-text[data-select="src"] .rd-tgt, .rd-text[data-select="tgt"] .rd-src { user-select: none; }
+
+/* marks: the label's light ground with a line under it, a suggestion a dashed line alone; nested ones each lower */
+.rd-m { padding: 2px 0 calc(2px + var(--lv, 0) * 4px); border-radius: 3px; background: linear-gradient(var(--pc), var(--pc)) 0 100% / 100% 2px no-repeat, var(--pbg); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.rd-m .rd-m { background-color: transparent; }
+.rd-m.sg { background: repeating-linear-gradient(to right, var(--pc) 0 4px, transparent 4px 7px) 0 100% / 100% 2px no-repeat; border-radius: 0; }
+.rd-m.on { background-color: color-mix(in srgb, var(--pc) 32%, var(--surface)); }
+.rd-m { cursor: pointer; }

@@ -7,6 +7,12 @@ import { fieldLabel, rowIndexField } from "../../search/fields";
 
 export const documentsPath = (corpusId: string) => `/corpora/${corpusId}/documents`;
 
+/** The view of the table as an address holds it (useTableView): its documents open with it, and lead back to it. */
+export const tableParams = (params: URLSearchParams): Record<string, string | undefined> => Object.fromEntries(["q", "filter", "sort", "page", "size"].map((k) => [k, params.get(k) ?? undefined]));
+
+/** A metadata value as text; the items of a list one after the other. */
+export const cellText = (v: unknown): string => (Array.isArray(v) ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join("、") : v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+
 /** A field as the dialogs need it: `number` takes numbers only, `options` are the values in use when there are few. */
 export interface FieldInfo {
   field: string;

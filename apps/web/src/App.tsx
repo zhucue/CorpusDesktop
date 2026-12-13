@@ -13,6 +13,7 @@ import { useMe } from "./lib/data";
 const Overview = lazy(() => import("./features/overview/Overview"));
 const Corpora = lazy(() => import("./features/corpora/Corpora"));
 const CorpusPage = lazy(() => import("./features/corpora/documents/CorpusPage"));
+const ReadingPage = lazy(() => import("./features/corpora/reading/ReadingPage"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
@@ -161,14 +162,17 @@ function AppRoutes() {
           </Member>
         }
       />
-      <Route
-        path="/admin/corpora/:corpusId"
-        element={
-          <Member>
-            <Admin />
-          </Member>
-        }
-      />
+      {["/admin/corpora/:corpusId", "/admin/corpora/:corpusId/documents/:documentId"].map((path) => (
+        <Route
+          key={path}
+          path={path}
+          element={
+            <Member>
+              <Admin />
+            </Member>
+          }
+        />
+      ))}
       <Route
         path="/help"
         element={
@@ -193,6 +197,7 @@ function AppRoutes() {
         <Route path="overview" element={<Overview />} />
         <Route path="corpora" element={<Corpora />} />
         <Route path="corpora/:corpusId" element={<CorpusPage />} />
+        <Route path="corpora/:corpusId/documents/:documentId" element={<ReadingPage />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
         <Route path="results" element={<Results />} />

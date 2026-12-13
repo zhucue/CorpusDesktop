@@ -2,6 +2,7 @@ import { Navigate, useParams } from "react-router";
 import { ADMIN_SECTIONS, adminSection, routes, type AdminSection } from "../../components/shell/routes";
 import { useMe } from "../../lib/data";
 import Documents, { type Frame } from "../corpora/documents/Documents";
+import { Reading } from "../corpora/reading/ReadingPage";
 import AdminCorpora from "./AdminCorpora";
 import { AdminAudit, AdminFeedback, AdminJobs, AdminProjects, AdminSystemPanel, AdminUsage } from "./AdminPanels";
 import Standalone from "./Standalone";
@@ -27,13 +28,16 @@ const corpusFrame: Frame = ({ title, actions, children }) => (
   </Standalone>
 );
 
-/** /admin/{section} and /admin/corpora/{corpusId}, for platform admins; anyone else goes to their project. */
+const BUILTIN = { to: routes.admin("corpora"), label: "内置语料" };
+
+/** /admin/{section}, /admin/corpora/{corpusId} and its documents, for platform admins; anyone else goes to their project. */
 export default function Admin() {
   const me = useMe();
-  const { section, corpusId } = useParams();
+  const { section, corpusId, documentId } = useParams();
   const current = adminSection(section);
   if (me.data && !me.data.is_admin) return <Navigate to={routes.home} replace />;
-  if (corpusId) return <Documents key={corpusId} corpusId={corpusId} canWrite back={{ to: routes.admin("corpora"), label: "内置语料" }} frame={corpusFrame} />;
+  if (corpusId && documentId) return <Reading key={documentId} corpusId={corpusId} documentId={documentId} back={BUILTIN} frame={corpusFrame} />;
+  if (corpusId) return <Documents key={corpusId} corpusId={corpusId} canWrite back={BUILTIN} frame={corpusFrame} />;
   if (section !== current) return <Navigate to={routes.admin(current)} replace />;
   return (
     <Standalone title={TITLE} sections={NAV} current={routes.admin(current)}>

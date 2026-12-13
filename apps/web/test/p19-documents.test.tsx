@@ -66,12 +66,13 @@ function server({ docs = DOCS(), role = "owner", admin = false, own = true, stat
       docs = docs.map((d) => (d === one ? next : d));
       return json(next);
     }
+    if (one && method === "GET") return json({ ...one, prev: null, next: null });
     if (one && method === "DELETE") {
       docs = docs.filter((d) => d !== one);
       return json(undefined, 204);
     }
     if (path.endsWith("/delete-impact")) return json({ layers: [], human_annotations: 0, evidence: 0, kb_refs: 0 });
-    if (path.endsWith("/sentences")) return json({ items: [{ idx: 0, text: "The council met.", aligned: [] }], total: 1 });
+    if (path.endsWith("/sentences")) return json({ items: [{ idx: 0, start_cp: 0, end_cp: 16, paragraph: true, text: "The council met.", aligned: [] }], total: 1 });
     if (path.endsWith("/subcorpora")) {
       if (method === "POST") subs.push({ ...body, id: "sub1", project_id: "p1", created_at: "2026-12-01T00:00:00Z", stats: { documents: 2, sentences: 4, tokens: 205 } });
       return json(method === "POST" ? subs[0] : { items: subs, total: subs.length });
@@ -175,18 +176,19 @@ describe("文档表页", () => {
     expect(s.sent("GET")).toHaveLength(reads);
   }, SLOW);
 
-  it("改标题用铅笔；点标题打开阅读窗口", async () => {
+  it("改标题用铅笔；标题是链接，带着筛选、排序和页码打开阅读页", async () => {
     const s = server();
-    renderApp(PAGE);
+    renderApp(`${PAGE}?${new URLSearchParams({ sort: "-title", size: "100" })}`);
     await loaded();
     const u = user();
     await u.click(row(1).querySelector(".et-pencil")!);
     await u.keyboard("头版{Enter}");
     await waitFor(() => expect(s.sent("PATCH", "/corpora/c1/documents/d1")).toEqual([{ title: "头版", base: { title: "news_001" } }]));
-    await u.click(await within(row(1)).findByText("头版"));
-    expect(await within(await dialog("头版")).findByText("The council met.")).toBeTruthy();
-    const read = s.calls.find((c) => c.path === "/corpora/c1/documents/d1/sentences")!;
-    expect([...read.query]).toEqual([["from", "0"], ["limit", "50"]]);
+    const title = (await within(row(1)).findByText("头版")).closest("a")!;
+    expect(title.getAttribute("href")).toBe(at("corpora/c1/documents/d1?sort=-title&size=100"));
+    await u.click(title);
+    expect(await screen.findByText("The council met.")).toBeTruthy();
+    expect(where()).toBe(at("corpora/c1/documents/d1?sort=-title&size=100"));
   }, SLOW);
 
   it("加字段：与隐藏的行号字段重名时拒绝；加上后光标进首行，行号字段不动", async () => {

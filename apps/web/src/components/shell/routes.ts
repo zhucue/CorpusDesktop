@@ -12,10 +12,20 @@ export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export const adminSection = (name: string | null | undefined): AdminSection => ADMIN_SECTIONS.find((s) => s === name) ?? "users";
 export type KnowledgeTab = "lit" | "terms" | "guides" | "notes";
 
-const page = (projectId: string, name: string, params: Record<string, string | undefined> = {}) => {
+type Params = Record<string, string | undefined>;
+
+const query = (params: Params) => {
   const q = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();
-  return `/p/${projectId}/${name}${q ? `?${q}` : ""}`;
+  return q && `?${q}`;
 };
+const page = (projectId: string, name: string, params: Params = {}) => `/p/${projectId}/${name}${query(params)}`;
+
+/** Where a document opens: at sentence `s`, or from `s` to `e`, both from 0. */
+export interface Place {
+  s?: number;
+  e?: number;
+}
+const place = ({ s, e }: Place): Params => ({ s: s?.toString(), e: e === s ? undefined : e?.toString() });
 
 export const routes = {
   home: "/",
@@ -25,18 +35,24 @@ export const routes = {
   account: "/account",
   privacy: "/account/privacy",
   admin: (section: AdminSection = "users") => `/admin/${section}`,
-  adminCorpus: (corpusId: string) => `/admin/corpora/${corpusId}`,
+  adminCorpus: (corpusId: string, table: Params = {}) => `/admin/corpora/${corpusId}${query(table)}`,
+  adminDocument: (corpusId: string, documentId: string, at: Place = {}, table: Params = {}) => `/admin/corpora/${corpusId}/documents/${documentId}${query({ ...place(at), ...table })}`,
 
   overview: (projectId: string) => page(projectId, "overview"),
   corpora: (projectId: string, tab?: "builtin") => page(projectId, "corpora", { tab }),
-  corpus: (projectId: string, corpusId: string) => page(projectId, `corpora/${corpusId}`),
+  /** `table`: the search, filter, sort and page of the document table (tableParams). */
+  corpus: (projectId: string, corpusId: string, table: Params = {}) => page(projectId, `corpora/${corpusId}`, table),
+  /** The reading page (contracts/p20.md §2.1). Opened from the document table, `table` carries its view: 上一篇 and
+   * 下一篇 follow it, and the corpus name leads back to it. */
+  document: (projectId: string, corpusId: string, documentId: string, at: Place = {}, table: Params = {}) =>
+    page(projectId, `corpora/${corpusId}/documents/${documentId}`, { ...place(at), ...table }),
   search: (projectId: string) => page(projectId, "search"),
   savedQuery: (projectId: string, queryId: string) => page(projectId, "search", { saved: queryId }),
   stats: (projectId: string, tool?: StatMethod) => page(projectId, "stats", { tool }),
   stat: (projectId: string, statId: string) => page(projectId, "stats", { stat: statId }),
   results: (projectId: string, tab?: "saved") => page(projectId, "results", { tab }),
   annotate: (projectId: string) => page(projectId, "annotate"),
-  layer: (projectId: string, layerId: string) => page(projectId, "annotate", { layer: layerId }),
+  layer: (projectId: string, layerId: string, documentId?: string, at: Place = {}) => page(projectId, "annotate", { layer: layerId, doc: documentId, ...place(at) }),
   knowledge: (projectId: string, tab?: KnowledgeTab) => page(projectId, "knowledge", { tab }),
   excerpts: (projectId: string) => page(projectId, "excerpts"),
   assistant: (projectId: string, sessionId?: string | null) => page(projectId, sessionId ? `assistant/${sessionId}` : "assistant"),

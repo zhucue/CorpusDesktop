@@ -1,0 +1,26 @@
+/* the reading page (contracts/p20.md §2.2): the head stays, the text scrolls below it to the bottom of the window */
+.content.fill:has(> .rp) { padding: 0; background: var(--surface); }
+.rp { --rp-width: 760px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rp.wide { --rp-width: 1208px; }
+/* the same room for the scrollbar as the text has, so that all stand in one column */
+.rp-head, .rp-wait { flex-shrink: 0; overflow: hidden; scrollbar-gutter: stable; padding: 18px 28px 12px; }
+.rp-head { border-bottom: 1px solid var(--line-soft); }
+.rp-head > *, .rp-wait > * { width: 100%; max-width: var(--rp-width); margin-inline: auto; padding-left: 48px; }
+.rp-wait .col { margin: 0 -18px; }
+.rp .rd { padding: 0 28px; scrollbar-gutter: stable; }
+/* one line between head and text: in parallel text it runs under the names of the columns */
+.rp.wide .rp-head { border-bottom: 0; padding-bottom: 4px; }
+.rp-title { display: flex; align-items: flex-start; gap: 16px; }
+.rp-title h2 { flex: 1; min-width: 0; font-size: 20px; font-weight: 650; line-height: 30px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.rp-title h2 .skel { width: 240px; margin: 5px 0; }
+.rp-title nav { display: flex; gap: 6px; flex-shrink: 0; }
+.rp-sub { display: flex; align-items: center; gap: 16px; min-height: 24px; margin-top: 4px; }
+/* its arrow stands where the column ends */
+.rp-sub .ant-select { margin-right: -11px; }
+.rp-meta { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 24px; color: var(--text-3); }
+.rp-all { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--text-2); cursor: pointer; }
+.rp-all:hover { color: var(--accent); }
+.rp-fields { width: 420px; max-height: 360px; overflow: auto; grid-template-columns: fit-content(40%) minmax(0, 1fr); }
+.rp-fields > div { display: contents; }
+.rp-foot { display: flex; justify-content: center; padding: 8px 0 32px; }
+.rp > .empty { flex: 1; }

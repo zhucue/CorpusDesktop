@@ -112,11 +112,24 @@ export interface CorpusMeta {
   indexed_at?: string;
 }
 
-/** GET /corpora/{id}/documents/{doc}/sentences item. */
+/** GET /corpora/{id}/documents/{doc}/sentences item (contracts/p20.md §五). `start_cp`, `end_cp`: code points from the
+ * start of the document. */
 export interface DocSentence {
   idx: number;
+  start_cp: number;
+  end_cp: number;
   text: string;
-  aligned: { language: string; text: string }[];
+  /** The first of a paragraph. */
+  paragraph: boolean;
+  /** Parallel corpora: the sentences it is aligned with. */
+  aligned: AlignedSentence[];
+}
+
+export interface AlignedSentence {
+  document_id: string;
+  sentence_index: number;
+  language: string;
+  text: string;
 }
 
 export type Metadata = Record<string, unknown>;
@@ -131,6 +144,18 @@ export interface Doc {
   /** Words; null until the document is counted. */
   tokens: number | null;
   created_at: string;
+}
+
+/** GET /corpora/{id}/documents/{doc}: the neighbours in the order of the document table, with its `filter`, `sort`, `q`;
+ * null at either end and for a document the filter leaves out. */
+export interface DocumentDetail extends Doc {
+  prev: DocumentRef | null;
+  next: DocumentRef | null;
+}
+
+export interface DocumentRef {
+  id: string;
+  title: string;
 }
 
 export interface MetadataField {
@@ -1212,6 +1237,48 @@ export interface SentenceSpans {
   done?: boolean;
 }
 
+/** A span as the P20 endpoints answer it: with the sentence it starts in. */
+export interface DocumentSpan extends Span {
+  document_id: string;
+  sentence_index: number;
+  note: string | null;
+  model_attrs: Record<string, string> | null;
+}
+
+/** GET /layers/{id}/documents/{doc}/spans (`relation_layer_id`, `annotator_id`): a whole document; `done` holds the
+ * numbers of its finished sentences. */
+export interface DocumentSpans {
+  spans: DocumentSpan[];
+  relations: Relation[];
+  done: number[];
+}
+
+/** GET /layers/{id}/span-items (`label`, `status`, `annotator_id`, `relation_layer_id`, `cursor`, `page_size`): the spans
+ * of the whole layer in text order. `sentence_end_index`: the sentence a span ends in. */
+export interface SpanItem {
+  span: DocumentSpan;
+  document_title: string;
+  sentence_end_index: number;
+  relations: (Relation & { other: { id: string; text: string; sentence_index: number } })[];
+}
+
+export interface SpanItemPage extends CursorPage<SpanItem> {
+  total: number;
+}
+
+/** POST /layers/{id}/spans; `attrs` and `note` bring back a deleted span. */
+export interface SpanInput {
+  document_id: string;
+  start_cp: number;
+  end_cp: number;
+  label: string;
+  attrs?: Record<string, string>;
+  note?: string | null;
+}
+
+/** PATCH /layers/{id}/spans/{span}: the note of a span, without touching its label or status. */
+export type SpanNotePatch = { action: "note"; note: string | null };
+
 export type SpanPatch = {
   action: "confirm" | "modify" | "reject";
   label?: string;
@@ -1220,9 +1287,8 @@ export type SpanPatch = {
   attrs?: Record<string, string>;
 };
 
-/** PATCH /layers/{id}/spans/{span} of a sample layer: `clear` takes the code back (not reviewed), `note` leaves code and
- * status as they are. */
-export type SamplePatch = { action: "modify"; label: string } | { action: "reject" | "clear" } | { action: "note"; note: string | null };
+/** PATCH /layers/{id}/spans/{span} of a sample layer: `clear` takes the code back (not reviewed). */
+export type SamplePatch = { action: "modify"; label: string } | { action: "reject" | "clear" } | SpanNotePatch;
 
 /** Tokens arrive as strings or `{index?, form}`; indices are 1-based. */
 export type PairToken = string | { index?: number; form: string };
