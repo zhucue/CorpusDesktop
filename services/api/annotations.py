@@ -39,6 +39,7 @@ from services.api.access import (
 from services.api.annotators import layer_annotators, visible, writer
 from services.api.audit import record
 from services.api.auth import CurrentUser, Db
+from services.api.corpora import document_order
 from services.api.errors import ApiError, not_found
 from services.api.jobs import ACTIVE, check_ready, enqueue, layer_uses_llm
 from services.api.label_sets import human_only, load_label_set
@@ -267,17 +268,41 @@ def add_document_counts(layer, before: Counter, after: Counter):
     layer.updated_at = now()
 
 
-def layer_view(db, layer):
-    corpus_name = db.scalar(select(Corpus.name).where(Corpus.id == layer.corpus_id))
+def _progress(layer):
     progress = {k: layer.progress.get(k, 0) for k in PROGRESS_KEYS}
     if layer.kind not in TOKEN_KINDS:
         progress["failed_sentences"] = layer.progress.get("failed_sentences", [])
+    return progress
+
+
+def _layer_views(db, layers, user, role=None):
+    from services.api.spans import sentence_progress
+
+    if not layers:
+        return []
+    corpora = {
+        cid: (name, count)
+        for cid, name, count in db.execute(
+            select(Corpus.id, Corpus.name, func.count(Document.id))
+            .outerjoin(Document, Document.corpus_id == Corpus.id)
+            .where(Corpus.id.in_({layer.corpus_id for layer in layers}))
+            .group_by(Corpus.id)
+        )
+    }
+    sentences = sentence_progress(db, layers, user, role)
+    return [
+        _layer_view(layer, *corpora[layer.corpus_id], sentences.get(layer.id))
+        for layer in layers
+    ]
+
+
+def layer_view(db, layer, user):
+    return _layer_views(db, [layer], user)[0]
+
+
+def _layer_view(layer, corpus_name, doc_total, sentences):
     if layer.document_ids:
         doc_total = len(layer.document_ids)
-    else:
-        doc_total = db.scalar(
-            select(func.count()).where(Document.corpus_id == layer.corpus_id)
-        )
     return {
         "id": layer.id,
         "project_id": layer.project_id,
@@ -289,7 +314,8 @@ def layer_view(db, layer):
         "source_model": layer.source_model,
         "status": layer.status,
         "job_id": layer.job_id,
-        "progress": progress,
+        "progress": _progress(layer),
+        **({"sentences": sentences} if sentences is not None else {}),
         "documents": {
             "total": doc_total,
             "done": layer.progress.get("documents_done", 0),
@@ -362,7 +388,7 @@ def _subcorpus_documents(db, project_id, corpus, subcorpus_id, user):
         except (KeyError, ValueError, TypeError) as e:
             raise ApiError(409, "INVALID_FILTER", f"子库筛选条件已失效：{e}") from None
     ids = db.scalars(
-        stmt.order_by(Document.created_at, Document.id).limit(MAX_LAYER_DOCUMENTS + 1)
+        stmt.order_by(*document_order()).limit(MAX_LAYER_DOCUMENTS + 1)
     ).all()
     if not ids:
         raise ApiError(422, "EMPTY_SUBCORPUS", "子库没有文档")
@@ -405,6 +431,10 @@ def _enqueue_preannotate(db, layer, user, document_ids, sentence_range=None):
     }
     if sentence_range is not None:
         params["sentence_range"] = sentence_range
+    if layer.status != "created":
+        params["previous_status"] = layer.status
+        params["previous_error"] = layer.error
+        layer.status = "preannotating"
     job = enqueue(db, "preannotate", params, user.id, layer.project_id)
     layer.job_id, layer.error = job.id, None
     return job
@@ -484,16 +514,20 @@ def _sentence(db, layer, document_id, sentence_index, annotators=None):
 
 
 def parse_cursor(db, cursor):
-    """ "<document_id>:<sentence_index>" → (document created_at, document id, index); 422 INVALID_CURSOR."""
+    """Compare the same document keys as ORDER BY, keeping the title array in PostgreSQL."""
     try:
         doc, _, idx = cursor.partition(":")
         doc, idx = UUID(doc), int(idx)
     except ValueError:
         raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试") from None
-    created = db.scalar(select(Document.created_at).where(Document.id == doc))
-    if created is None:
+    if not db.scalar(select(Document.id).where(Document.id == doc)):
         raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试")
-    return created, doc, idx
+    return (
+        select(*document_order(), literal(idx))
+        .where(Document.id == doc)
+        .correlate(None)
+        .scalar_subquery()
+    )
 
 
 def _sentence_page(
@@ -504,12 +538,8 @@ def _sentence_page(
         select(Annotation.document_id, Annotation.sentence_index)
         .join(Document, Document.id == Annotation.document_id)
         .where(Annotation.layer_id == layer.id, *_of(annotators))
-        .group_by(
-            Annotation.document_id, Annotation.sentence_index, Document.created_at
-        )
-        .order_by(
-            Document.created_at, Annotation.document_id, Annotation.sentence_index
-        )
+        .group_by(Document.id, Annotation.document_id, Annotation.sentence_index)
+        .order_by(*document_order(), Annotation.sentence_index)
         .limit(page_size + 1)
     )
     if having is not None:
@@ -517,12 +547,9 @@ def _sentence_page(
     if document_id:
         stmt = stmt.where(Annotation.document_id == document_id)
     if cursor:
-        created, doc, idx = parse_cursor(db, cursor)
         stmt = stmt.where(
-            tuple_(
-                Document.created_at, Annotation.document_id, Annotation.sentence_index
-            )
-            > tuple_(literal(created), literal(doc), literal(idx))
+            tuple_(*document_order(), Annotation.sentence_index)
+            > parse_cursor(db, cursor)
         )
     keys = [tuple(r) for r in db.execute(stmt)]
     more = len(keys) > page_size
@@ -694,7 +721,7 @@ def list_layers(
     corpus_id: UUID | None = None,
     document_id: UUID | None = None,
 ):
-    require_project(db, project_id, user)
+    role = require_project(db, project_id, user)
     stmt = select(AnnotationLayer).where(AnnotationLayer.project_id == project_id)
     if corpus_id:
         stmt = stmt.where(AnnotationLayer.corpus_id == corpus_id)
@@ -711,7 +738,9 @@ def list_layers(
             ),
         )
     stmt = stmt.order_by(AnnotationLayer.created_at.desc(), AnnotationLayer.id)
-    return paging.run(db, stmt, lambda layer: layer_view(db, layer))
+    page = paging.run(db, stmt, lambda layer: layer)
+    page["items"] = _layer_views(db, page["items"], user, role)
+    return page
 
 
 def _ready_corpus(db, project_id, corpus_id):
@@ -753,7 +782,7 @@ def _source_documents(db, corpus_id):
             .where(Sentence.document_id == Document.id)
             .where(SentenceAlignment.src_sentence_id == Sentence.id),
         )
-        .order_by(Document.created_at, Document.id)
+        .order_by(*document_order())
     ).all()
     return [str(i) for i in ids] or None
 
@@ -847,7 +876,7 @@ def create_layer(project_id: UUID, body: LayerInput, user: CurrentUser, db: Db):
     if body.preannotate:
         _enqueue_preannotate(db, layer, user, None)
     db.commit()
-    return layer_view(db, layer)
+    return layer_view(db, layer, user)
 
 
 class EstimateInput(BaseModel):
@@ -934,7 +963,7 @@ def estimate_layer(project_id: UUID, body: EstimateInput, user: CurrentUser, db:
 
 @router.get("/layers/{layer_id}")
 def get_layer(layer_id: UUID, user: CurrentUser, db: Db):
-    return layer_view(db, load_layer(db, layer_id, user))
+    return layer_view(db, load_layer(db, layer_id, user), user)
 
 
 @router.delete("/layers/{layer_id}", status_code=204)
@@ -1020,8 +1049,8 @@ def _token_documents(db, layer, annotators):
         )
         .join(Document, Document.id == Annotation.document_id)
         .where(Annotation.layer_id == layer.id, *_of(annotators))
-        .group_by(Annotation.document_id, Document.title, Document.created_at)
-        .order_by(Document.created_at, Annotation.document_id)
+        .group_by(Document.id, Annotation.document_id)
+        .order_by(*document_order())
     ).all()
     items = [
         {"document_id": d, "title": t, "sentences": n, "done": n - p, "pending": p}
@@ -1242,7 +1271,7 @@ def layer_stats(
     if layer.kind not in TOKEN_KINDS:
         from services.api.spans import p5_stats
 
-        return p5_stats(db, layer, annotators, layer_view(db, layer)["progress"])
+        return p5_stats(db, layer, annotators, _progress(layer))
     n = func.count()
     rows = db.execute(
         select(
@@ -1265,7 +1294,7 @@ def layer_stats(
             {"label": label, "count": c, "confirmed": cf, "modified": m}
             for label, c, cf, m in rows
         ],
-        "progress": layer_view(db, layer)["progress"],
+        "progress": _progress(layer),
         # same rows as GET /layers/{id}/documents: sentences, done, pending
         "per_document": _token_documents(db, layer, annotators)["items"],
     }

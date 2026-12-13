@@ -271,7 +271,15 @@ def settle_layer(db, job, message):
         and layer.job_id == job.id
         and layer.status in ("created", "preannotating")
     ):
-        layer.status, layer.error = "failed", message
+        if (
+            job.state == "cancelled"
+            and job.started_at is None
+            and "previous_status" in job.params
+        ):
+            layer.status = job.params["previous_status"]
+            layer.error = job.params["previous_error"]
+        else:
+            layer.status, layer.error = "failed", message
 
 
 def settle_kb_document(db, job, message):

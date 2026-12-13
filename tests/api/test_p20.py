@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
+from engine.parsers import parse as parse_files
 from tests.api.conftest import drain, upload
 from tests.api.test_p5 import (
     ESSAY,
@@ -204,6 +205,192 @@ def test_cards(owner, project, essay, member):  # noqa: F811
         assert response.status_code == 422 and response.json() == API[code]["response"]
 
 
+def check_sentences(client, project, layer, done):
+    root = "/api/layers/" + layer["id"]
+    rows = ok(client.get(root + "/documents"))["items"]
+    progress = {
+        "total": sum(r["sentences"] for r in rows),
+        "done": sum(r["done"] for r in rows),
+    }
+    assert progress["done"] == done
+    assert ok(client.get(root))["sentences"] == progress
+    layers = ok(client.get(f"/api/projects/{project['id']}/layers"))["items"]
+    assert next(r for r in layers if r["id"] == layer["id"])["sentences"] == progress
+
+
+def _batch(owner, project, files):
+    corpus = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/corpora",
+            json={"name": "作文", "language": "en"},
+        )
+    )
+    ok(upload(owner, corpus["id"], files))
+    drain()
+    return corpus
+
+
+def _pages(owner, path, **params):
+    params["page_size"] = 5
+    items = []
+    while True:
+        page = ok(owner.get(path, params=params))
+        items.extend(page["items"])
+        if not page["next_cursor"]:
+            return items
+        assert params.get("cursor") != page["next_cursor"]
+        params["cursor"] = page["next_cursor"]
+
+
+def test_batch_order(owner, project):
+    corpus = _batch(
+        owner,
+        project,
+        {f"essay_{i}.txt": f"Yesterday I go to school {i} ." for i in range(12, 0, -1)},
+    )
+    url = f"/api/corpora/{corpus['id']}/documents"
+    table = ok(owner.get(url))["items"]
+    ids = [row["id"] for row in table]
+    titles = [row["title"] for row in table]
+    assert titles == [f"essay_{i}" for i in range(1, 13)]
+    neighbors = [
+        None,
+        *[{"id": d, "title": t} for d, t in zip(ids, titles, strict=True)],
+        None,
+    ]
+    for i, doc in enumerate(ids):
+        detail = ok(owner.get(f"{url}/{doc}"))
+        assert (detail["prev"], detail["next"]) == (neighbors[i], neighbors[i + 2])
+
+    layer = span_layer(owner, project, corpus, preannotate=False)
+    root = "/api/layers/" + layer["id"]
+    assert layer["sentences"] == {"done": 0, "total": 12}
+    assert [
+        d["document_id"] for d in ok(owner.get(root + "/documents"))["items"]
+    ] == ids
+    assert [
+        d["document_id"] for d in _pages(owner, root + "/spans", status="pending")
+    ] == ids
+    for doc in reversed(ids):
+        add(owner, root, doc, "go")
+    check_sentences(owner, project, layer, 12)
+    assert [
+        d["span"]["document_id"] for d in _pages(owner, root + "/span-items")
+    ] == ids
+
+    data = export(owner, layer, "json")[1].json()
+    assert [d["id"] for d in data["documents"]] == ids
+    assert [s["document_id"] for s in data["layers"][0]["spans"]] == ids
+    with ZipFile(io.BytesIO(export(owner, layer, "brat")[1].content)) as z:
+        assert [n for n in z.namelist() if n.endswith(".txt")] == [
+            f"{i:03}-{t}.txt" for i, t in enumerate(titles, 1)
+        ]
+    book = load_workbook(io.BytesIO(export(owner, layer, "xlsx")[1].content))
+    assert [c.value for c in book["偏误分布"][1][1:-1]] == titles
+    assert [c.value for c in book["片段"]["A"][1:]] == titles
+    job = ok(
+        owner.post(
+            endpoint(project), json=dict(request(corpus, [layer]), software="qualcoder")
+        )
+    )
+    with ZipFile(io.BytesIO(download(owner, job)[1])) as archive:
+        xml = ElementTree.fromstring(archive.read("project.qde"))
+        assert [s.get("name") for s in xml.findall(".//{*}TextSource")] == titles
+
+    pos = make_layer(
+        owner,
+        project,
+        corpus_id=corpus["id"],
+        kind="pos",
+        name="词性",
+        label_set_id=label_set(owner, "upos")["id"],
+    )
+    assert "sentences" not in pos
+    root = "/api/layers/" + pos["id"]
+    assert [
+        d["document_id"] for d in ok(owner.get(root + "/documents"))["items"]
+    ] == ids
+    assert [
+        d["document_id"] for d in _pages(owner, root + "/sentences", status="pending")
+    ] == ids
+    conllu = export(owner, pos, "conllu")[1].text
+    assert [line for line in conllu.splitlines() if line.startswith("# sent_id")] == [
+        f"# sent_id = {title}-1" for title in titles
+    ]
+
+
+def test_batch_alignment_order(owner, project, monkeypatch):
+    # The real parser qualifies sentence ids by file; the single-file fake repeats en0/zh0.
+    monkeypatch.setattr("engine.parsers.parse", parse_files)
+    corpus = _batch(
+        owner,
+        project,
+        {
+            f"essay_{i}.tmx": (
+                '<tmx version="1.4"><header srclang="en"/><body><tu>'
+                f'<tuv xml:lang="en"><seg>Sentence {i} .</seg></tuv>'
+                f'<tuv xml:lang="zh"><seg>句子 {i} 。</seg></tuv></tu></body></tmx>'
+            )
+            for i in range(12, 0, -1)
+        },
+    )
+    layer = make_layer(
+        owner,
+        project,
+        corpus_id=corpus["id"],
+        kind="alignment",
+        name="句对齐",
+        level="sentence",
+    )
+    assert "sentences" not in layer
+    xml = ElementTree.fromstring(export(owner, layer, "tmx")[1].content)
+    assert [tu.findtext("tuv/seg") for tu in xml.findall(".//tu")] == [
+        f"Sentence {i} ." for i in range(1, 13)
+    ]
+
+
+def test_scoped_sentence_progress(owner, project):
+    from tests.api.test_p8_samples import sample
+
+    corpus = _batch(
+        owner,
+        project,
+        {"one.txt": "Yesterday I go .", "two.txt": "I go .\nI go again ."},
+    )
+    table = ok(owner.get(f"/api/corpora/{corpus['id']}/documents"))["items"]
+    doc = next(d["id"] for d in table if d["title"] == "one")
+    layer = span_layer(owner, project, corpus, document_ids=[doc], preannotate=False)
+    assert layer["sentences"] == {"total": 1, "done": 0}
+    add(owner, "/api/layers/" + layer["id"], doc, "go")
+    sampled = ok(
+        sample(
+            owner,
+            project,
+            corpus,
+            label_set(owner, "learner-errors"),
+            query="go",
+            n=2,
+            seed=7,
+        )
+    )
+    assert "sentences" not in sampled["layer"]
+    layers = ok(owner.get(f"/api/projects/{project['id']}/layers"))["items"]
+    assert "sentences" not in next(v for v in layers if v["id"] == sampled["layer_id"])
+    check_sentences(owner, project, layer, 1)
+
+
+def test_preannotate_queued(owner, project, essay):  # noqa: F811
+    layer = span_layer(owner, project, essay, preannotate=False)
+    root = "/api/layers/" + layer["id"]
+    job = ok(owner.post(root + "/preannotate", json={}))
+    assert job["state"] == "queued"
+    queued = ok(owner.get(root))
+    assert queued["status"] == "preannotating" and queued["job_id"] == job["id"]
+    ok(owner.post(f"/api/jobs/{job['id']}/cancel"))
+    restored = ok(owner.get(root))
+    assert restored["status"] == "ready" and restored["error"] is None
+
+
 def test_multi(owner, project, essay, member):  # noqa: F811
     doc = essay["document_id"]
     ann = member("annotator")
@@ -221,6 +408,9 @@ def test_multi(owner, project, essay, member):  # noqa: F811
     x = add(owner, root, doc, "go", note="甲")
     assert ok(owner.get(path))["done"] == [0]
     assert ok(editor.get(path))["done"] == []
+    check_sentences(owner, project, layer, 1)
+    check_sentences(editor, project, layer, 0)
+    check_sentences(ann, project, layer, 0)
     assert ok(ann.get(path))["spans"] == []
     rel = make_layer(
         owner,
@@ -241,6 +431,7 @@ def test_multi(owner, project, essay, member):  # noqa: F811
     )
     add(ann, root, doc, "go", note="乙")
     assert ok(editor.get(path))["done"] == [0]
+    check_sentences(editor, project, layer, 1)
     for route in (path, root + "/span-items"):
         assert ann.get(route, params={"annotator_id": owner.user_id}).status_code == 403
     assert ok(editor.get(root + "/span-items"))["total"] == 2
@@ -307,6 +498,8 @@ def test_raw_relations(owner, project, essay, member):  # noqa: F811
                 json={"from_span_id": a["id"], "to_span_id": b["id"], "label": "cause"},
             )
         )
+    check_sentences(owner, project, layer, 1)
+    check_sentences(ann, project, layer, 1)
     check_raw_export(owner, ann, layer)
 
 
@@ -598,6 +791,7 @@ def test_suggestions(owner, project, essay):  # noqa: F811
     add(owner, root, doc, "go")
     path = root + f"/documents/{doc}/spans"
     assert not ok(owner.get(path))["done"]
+    check_sentences(owner, project, layer, 0)
     assert (
         ok(owner.get(root + "/span-items"))["total"]
         == ok(owner.get(root + "/stats"))["labels"][0]["count"]
@@ -617,3 +811,6 @@ def test_suggestions(owner, project, essay):  # noqa: F811
     ok(owner.post(root + f"/sentences/{doc}/0/confirm", json={}))
     assert ok(owner.get(path))["done"] == [0]
     assert ok(owner.get(root + "/span-items?status=suggested"))["total"] == 0
+    check_sentences(owner, project, layer, 1)
+    ok(owner.post(root + f"/sentences/{doc}/4/confirm", json={}))
+    check_sentences(owner, project, layer, 2)

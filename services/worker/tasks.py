@@ -37,7 +37,7 @@ from services.api.annotations import (
     refresh_progress,
 )
 from services.api.annotators import layer_annotators
-from services.api.corpora import queue_reindex
+from services.api.corpora import document_order, queue_reindex
 from services.api.db import session, transaction
 from services.api.jobs import corpus_tokens, enqueue, live_index
 from services.api.models import (
@@ -1239,7 +1239,7 @@ def run_export_layer(run):
         stmt = select(Document).where(Document.corpus_id == layer.corpus_id)
         if ids:
             stmt = stmt.where(Document.id.in_(ids))
-        docs = db.scalars(stmt.order_by(Document.created_at, Document.id)).all()
+        docs = db.scalars(stmt.order_by(*document_order())).all()
         layers = {"pos": None, "dep": None, layer.kind: effective.eff_layer(layer)}
         name, kind = layer.name, layer.kind
         notice = source_notice(db, [layer.corpus_id])
@@ -1443,7 +1443,7 @@ def run_preannotate(run):
         )
         if ids:
             stmt = stmt.where(Document.id.in_(ids))
-        docs = db.execute(stmt.order_by(Document.created_at, Document.id)).all()
+        docs = db.execute(stmt.order_by(*document_order())).all()
     total = sum(n or 0 for _, _, n in docs)
     reparsed = False
 

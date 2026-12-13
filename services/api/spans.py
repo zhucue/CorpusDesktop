@@ -18,7 +18,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, exists, false, func, literal, or_, select, tuple_, union
+from sqlalchemy import (
+    JSON,
+    Text,
+    Uuid,
+    and_,
+    case,
+    cast,
+    column,
+    exists,
+    false,
+    func,
+    or_,
+    select,
+    tuple_,
+    union,
+    values,
+)
 
 from services.api.annotations import (
     ANNOTATE,
@@ -29,6 +45,7 @@ from services.api.annotations import (
 )
 from services.api.annotators import layer_annotators, visible, writer
 from services.api.auth import CurrentUser, Db
+from services.api.corpora import document_order
 from services.api.errors import ApiError, not_found
 from services.api.label_sets import human_only
 from services.api.models import (
@@ -93,16 +110,14 @@ def sentence_page(db, layer, document_id, cursor, page_size, pending=None):
         )
         .join(Document, Document.id == Sentence.document_id)
         .where(Sentence.document_id.in_(layer_documents_stmt(layer, document_id)))
-        .order_by(Document.created_at, Sentence.document_id, Sentence.idx)
+        .order_by(*document_order(), Sentence.idx)
         .limit(page_size + 1)
     )
     if pending is not None:
         stmt = stmt.where(pending)
     if cursor:
-        created, doc, idx = parse_cursor(db, cursor)
         stmt = stmt.where(
-            tuple_(Document.created_at, Sentence.document_id, Sentence.idx)
-            > tuple_(literal(created), literal(doc), literal(idx))
+            tuple_(*document_order(), Sentence.idx) > parse_cursor(db, cursor)
         )
     rows = [tuple(r) for r in db.execute(stmt)]
     more = len(rows) > page_size
@@ -300,41 +315,130 @@ def _open(layer, annotators):
     """SQL condition on Sentence: still to do for some annotator in done_annotators — not marked reviewed
     (整句确认) and either has suggested rows or no rows of that annotator at all. An untouched sentence is
     never done, also where pre-annotation suggested nothing: the annotator confirms it (Shift+Enter)."""
-    conds = []
-    for w in done_annotators(layer, annotators):
-        if layer.kind == "relation":
-            rows = (
-                select(RelationAnnotation.id)
-                .join(
-                    SpanAnnotation, SpanAnnotation.id == RelationAnnotation.from_span_id
-                )
-                .where(
-                    RelationAnnotation.layer_id == layer.id,
-                    RelationAnnotation.annotator_id == w,
-                    SpanAnnotation.document_id == Sentence.document_id,
-                    SpanAnnotation.sentence_index == Sentence.idx,
-                )
-            )
-            status = RelationAnnotation.status
-        else:
-            rows = select(SpanAnnotation.id).where(
-                SpanAnnotation.layer_id == layer.id,
-                SpanAnnotation.annotator_id == w,
+    return or_(
+        false(),
+        *(
+            _open_for(layer.kind, layer.id, w)
+            for w in done_annotators(layer, annotators)
+        ),
+    )
+
+
+def _open_for(kind, layer_id, w):
+    if kind == "relation":
+        rows = (
+            select(RelationAnnotation.id)
+            .join(SpanAnnotation, SpanAnnotation.id == RelationAnnotation.from_span_id)
+            .where(
+                RelationAnnotation.layer_id == layer_id,
+                RelationAnnotation.annotator_id == w,
                 SpanAnnotation.document_id == Sentence.document_id,
                 SpanAnnotation.sentence_index == Sentence.idx,
             )
-            status = SpanAnnotation.status
-        reviewed = exists(
-            select(SentenceReview.layer_id).where(
-                SentenceReview.layer_id == layer.id,
-                SentenceReview.annotator_id == w,
-                SentenceReview.document_id == Sentence.document_id,
-                SentenceReview.sentence_index == Sentence.idx,
-            )
         )
-        todo = or_(exists(rows.where(status == "suggested")), ~exists(rows))
-        conds.append(and_(~reviewed, todo))
-    return or_(*conds) if conds else false()
+        status = RelationAnnotation.status
+    else:
+        rows = select(SpanAnnotation.id).where(
+            SpanAnnotation.layer_id == layer_id,
+            SpanAnnotation.annotator_id == w,
+            SpanAnnotation.document_id == Sentence.document_id,
+            SpanAnnotation.sentence_index == Sentence.idx,
+        )
+        status = SpanAnnotation.status
+    reviewed = exists(
+        select(SentenceReview.layer_id).where(
+            SentenceReview.layer_id == layer_id,
+            SentenceReview.annotator_id == w,
+            SentenceReview.document_id == Sentence.document_id,
+            SentenceReview.sentence_index == Sentence.idx,
+        )
+    )
+    todo = or_(exists(rows.where(status == "suggested")), ~exists(rows))
+    return and_(~reviewed, todo)
+
+
+def sentence_progress(db, layers, user, role):
+    """Aggregate the page in one query. A sentence still open for anyone counts once."""
+    reviewers = [
+        (layer.id, w)
+        for layer in layers
+        if layer.kind in ("span", "relation") and not (layer.meta or {}).get("sample")
+        for w in done_annotators(layer, visible(db, layer, user, role=role))
+    ]
+    if not reviewers:
+        return {}
+    who = values(
+        column("layer_id", Uuid), column("annotator_id", Uuid), name="reviewers"
+    ).data(reviewers)
+    layer = AnnotationLayer
+    pending = case(
+        (layer.kind == "span", _open_for("span", layer.id, who.c.annotator_id)),
+        else_=_open_for("relation", layer.id, who.c.annotator_id),
+    )
+    # Untouched sentences are always open. Only evaluate the review rule where at
+    # least one annotation or whole-sentence confirmation exists.
+    ids = {lid for lid, _ in reviewers}
+    s, r, v = SpanAnnotation, RelationAnnotation, SentenceReview
+    touched = union(
+        select(s.layer_id, s.document_id, s.sentence_index).where(s.layer_id.in_(ids)),
+        select(r.layer_id, s.document_id, s.sentence_index)
+        .join(s, s.id == r.from_span_id)
+        .where(r.layer_id.in_(ids)),
+        select(v.layer_id, v.document_id, v.sentence_index).where(v.layer_id.in_(ids)),
+    ).subquery()
+    docs = (
+        select(
+            layer.id.label("layer_id"),
+            Document.id.label("document_id"),
+            Document.sentence_count,
+        )
+        .join(Document, Document.corpus_id == layer.corpus_id)
+        .where(
+            layer.id.in_(ids),
+            or_(
+                layer.document_ids.is_(None),
+                layer.document_ids == JSON.NULL,
+                layer.document_ids == [],
+                layer.document_ids.has_key(cast(Document.id, Text)),
+            ),
+        )
+        .cte("layer_docs")
+    )
+    totals = (
+        select(docs.c.layer_id, func.sum(docs.c.sentence_count).label("total"))
+        .group_by(docs.c.layer_id)
+        .subquery()
+    )
+    count = func.count(Sentence.id.distinct())
+    completed = (
+        select(layer.id, (count - count.filter(pending)).label("done"))
+        .select_from(layer)
+        .join(who, who.c.layer_id == layer.id)
+        .join(docs, docs.c.layer_id == layer.id)
+        .join(
+            touched,
+            and_(
+                touched.c.layer_id == layer.id,
+                touched.c.document_id == docs.c.document_id,
+            ),
+        )
+        .join(
+            Sentence,
+            and_(
+                Sentence.document_id == touched.c.document_id,
+                Sentence.idx == touched.c.sentence_index,
+            ),
+        )
+        .group_by(layer.id)
+        .subquery()
+    )
+    stmt = select(totals, completed.c.done).outerjoin(
+        completed, completed.c.id == totals.c.layer_id
+    )
+    progress = {lid: {"done": 0, "total": 0} for lid, _ in reviewers}
+    for lid, total, done in db.execute(stmt):
+        progress[lid] = {"done": done or 0, "total": total}
+    return progress
 
 
 def _annotators(db, layer, user, annotator_id):
@@ -516,16 +620,16 @@ def span_items(
         query = spans.where(*_label_conditions(m, layer, who, label, status))
     total = db.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
     query = query.join(Document, Document.id == m.document_id)
-    order = (Document.created_at, m.document_id, m.start_cp, m.end_cp, m.id)
+    order = (*document_order(), m.start_cp, m.end_cp, m.id)
     if cursor is not None:
-        pos = None
-        if cursor.isdecimal() and int(cursor) < 2**63:
-            pos = db.execute(
-                query.with_only_columns(*order).where(m.id == int(cursor))
-            ).first()
-        if not pos:
+        if not cursor.isdecimal() or int(cursor) >= 2**63:
             raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试")
-        query = query.where(tuple_(*order) > tuple_(*pos))
+        pos = query.where(m.id == int(cursor)).correlate(None)
+        if not db.scalar(select(pos.exists())):
+            raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试")
+        query = query.where(
+            tuple_(*order) > pos.with_only_columns(*order).scalar_subquery()
+        )
     rows = db.execute(
         query.add_columns(Document.title).order_by(*order).limit(page_size + 1)
     ).all()
@@ -1147,7 +1251,7 @@ def p5_documents(db, layer, annotators):
     docs = db.execute(
         select(Document.id, Document.title, Document.sentence_count)
         .where(Document.id.in_(layer_documents_stmt(layer)))
-        .order_by(Document.created_at, Document.id)
+        .order_by(*document_order())
     ).all()
     if layer.kind in ("span", "relation"):
         # same rule as the sentence list (_open): multi-annotator layers need every listed annotator

@@ -19,6 +19,7 @@ from services.api import effective
 from services.api.annotations import ANNOTATE, Progress, load_layer
 from services.api.annotators import visible, writer
 from services.api.auth import CurrentUser, Db
+from services.api.corpora import document_order
 from services.api.errors import ApiError, not_found
 from services.api.label_sets import human_only
 from services.api.models import (
@@ -111,13 +112,14 @@ def sentence_pairs(db, layer, sources, annotators):
     of = [] if annotators is None else [A.annotator_id.in_(list(annotators))]
     rows = db.scalars(
         select(A)
+        .join(Document, Document.id == A.tgt_document_id)
         .where(
             A.layer_id == layer.id,
             tuple_(A.src_document_id, A.src_sentence_index).in_(sources),
             *of,
         )
         .order_by(
-            A.tgt_document_id,
+            *document_order(),
             A.tgt_sentence_index,
             func.cardinality(A.src_tokens),
             A.id,

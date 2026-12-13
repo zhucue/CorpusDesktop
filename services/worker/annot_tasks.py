@@ -32,6 +32,7 @@ from engine.kb import embed
 from services.api import effective as eff
 from services.api.annotations import LLM_BATCH, refresh_progress
 from services.api.annotators import can_adjudicate, layer_annotators, visible
+from services.api.corpora import document_order
 from services.api.db import session, transaction
 from services.api.models import (
     AlignmentAnnotation,
@@ -166,7 +167,7 @@ def _documents(db, corpus_id, ids):
     stmt = select(Document.id).where(Document.corpus_id == corpus_id)
     if ids:
         stmt = stmt.where(Document.id.in_([uuid.UUID(str(i)) for i in ids]))
-    return db.scalars(stmt.order_by(Document.created_at, Document.id)).all()
+    return db.scalars(stmt.order_by(*document_order())).all()
 
 
 def _sentences(db, doc_ids, rng):
@@ -174,7 +175,7 @@ def _sentences(db, doc_ids, rng):
         select(Sentence.document_id, Sentence.idx, Sentence.start_cp, Sentence.text)
         .join(Document, Document.id == Sentence.document_id)
         .where(Sentence.document_id.in_(doc_ids))
-        .order_by(Document.created_at, Sentence.document_id, Sentence.idx)
+        .order_by(*document_order(), Sentence.idx)
     )
     if rng:
         stmt = stmt.where(Sentence.idx >= rng["start"], Sentence.idx < rng["end"])
@@ -425,7 +426,7 @@ def _target_documents(db, info, sources):
     targets = db.execute(
         select(Document.id, Document.title)
         .where(Document.corpus_id == info["tgt_corpus_id"], Document.id.not_in(sources))
-        .order_by(Document.created_at, Document.id)
+        .order_by(*document_order())
     ).all()
     titles = {
         d: t
@@ -457,7 +458,7 @@ def _stored_pairs(db, info, doc_id):
         .join(tgt, tgt.id == SentenceAlignment.tgt_sentence_id)
         .join(Document, Document.id == tgt.document_id)
         .where(src.document_id == doc_id, Document.corpus_id == info["tgt_corpus_id"])
-        .order_by(src.idx, tgt.document_id, tgt.idx)
+        .order_by(src.idx, *document_order(), tgt.idx)
     ).all()
 
 
@@ -617,7 +618,11 @@ def _word_alignment(run, info, docs, rng):
             stmt = stmt.where(
                 A.src_sentence_index >= rng["start"], A.src_sentence_index < rng["end"]
             )
-        pairs = db.execute(stmt.order_by(A.src_document_id, A.src_sentence_index)).all()
+        pairs = db.execute(
+            stmt.join(Document, Document.id == A.tgt_document_id).order_by(
+                *document_order(), A.tgt_sentence_index
+            )
+        ).all()
         linked = set(
             db.execute(
                 select(
@@ -633,7 +638,7 @@ def _word_alignment(run, info, docs, rng):
     order = {d: n for n, d in enumerate(docs)}
     todo = sorted(
         (tuple(p) for p in pairs if rng or tuple(p) not in linked),
-        key=lambda p: (order[p[0]], p[1], str(p[2]), p[3]),
+        key=lambda p: (order[p[0]], p[1]),
     )
     model = f"model:{llm.model_id()}"
     stats = {"pairs": len(todo), "written": 0, "dropped": 0}
@@ -838,7 +843,7 @@ def _export_docs(db, layer, params):
     stmt = select(Document).where(Document.corpus_id == layer.corpus_id)
     if ids:
         stmt = stmt.where(Document.id.in_([uuid.UUID(str(i)) for i in ids]))
-    return db.scalars(stmt.order_by(Document.created_at, Document.id)).all()
+    return db.scalars(stmt.order_by(*document_order())).all()
 
 
 def _span_and_relation_layers(db, layer):
@@ -1104,6 +1109,32 @@ def _sample_workbook(db, layer, sample, run):
     )
 
 
+def _order_rows(db, rows, doc_ids, kind):
+    """Keep the within-document order of effective rows, following the export's documents."""
+    order = {str(d): i for i, d in enumerate(doc_ids)}
+
+    if kind == "alignment" and rows:
+        ids = {row["tgt_document_id"] for row in rows}
+        targets = db.scalars(
+            select(Document.id).where(Document.id.in_(ids)).order_by(*document_order())
+        )
+        target_order = {str(d): i for i, d in enumerate(targets)}
+
+    def position(row):
+        if kind == "alignment":
+            return (
+                order[str(row["src_document_id"])],
+                row["src_sentence_index"],
+                target_order[str(row["tgt_document_id"])],
+                row["tgt_sentence_index"],
+            )
+        if kind == "relation":
+            row = row["from"]
+        return order[str(row["document_id"])]
+
+    rows.sort(key=position)
+
+
 def run_export_xlsx(run, layer_id):
     """Label × document counts of effective spans (plus a 合计 column and row) and the span list."""
     with session() as db:
@@ -1114,7 +1145,9 @@ def run_export_xlsx(run, layer_id):
             return _sample_workbook(db, layer, sample, run)
         span_layer, _ = _span_and_relation_layers(db, layer)
         docs = _export_docs(db, span_layer, run.params)
-        spans = eff.effective_spans(db, eff.eff_layer(span_layer), [d.id for d in docs])
+        doc_ids = [d.id for d in docs]
+        spans = eff.effective_spans(db, eff.eff_layer(span_layer), doc_ids)
+        _order_rows(db, spans, doc_ids, "span")
         labels = [x["id"] for x in db.get(LabelSet, span_layer.label_set_id).labels]
         sentences = {
             (d, i): t
@@ -1243,10 +1276,12 @@ def _layer_entry(db, x, doc_ids):
                 "label": t[3] if x.kind == "pos" else t[6],
                 **({"head": t[5]} if x.kind == "dep" else {}),
             }
-            for d, sents in toks.items()
-            for s, items in sents.items()
+            for d in doc_ids
+            for s, items in toks.get(d, {}).items()
             for n, t in enumerate(items, 1)
         ]
+    if x.kind in ("span", "relation", "alignment"):
+        _order_rows(db, entry[x.kind + "s"], doc_ids, x.kind)
     return entry
 
 
@@ -1317,6 +1352,8 @@ def _annotator_rows(db, x, doc_ids, user):
                     "source": r.source,
                 }
             )
+    for rows in out.values():
+        _order_rows(db, rows, doc_ids, x.kind)
     emails = dict(
         db.execute(select(User.id, User.email).where(User.id.in_(annotators))).all()
     )
@@ -1391,7 +1428,9 @@ def run_export_tmx(run, layer_id):
     with session() as db:
         layer = db.get(AnnotationLayer, layer_id)
         docs = _export_docs(db, layer, run.params)
-        pairs = eff.effective_alignments(db, eff.eff_layer(layer), [d.id for d in docs])
+        doc_ids = [d.id for d in docs]
+        pairs = eff.effective_alignments(db, eff.eff_layer(layer), doc_ids)
+        _order_rows(db, pairs, doc_ids, "alignment")
         keys = {(p["src_document_id"], p["src_sentence_index"]) for p in pairs} | {
             (p["tgt_document_id"], p["tgt_sentence_index"]) for p in pairs
         }

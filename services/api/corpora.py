@@ -757,6 +757,20 @@ def document_where(corpus_id, q, filters, fields):
     return where
 
 
+def _title_parts():
+    # All documents in an import share the transaction timestamp. Sort digit runs as
+    # numbers before pagination; never change the index's ordering of documents.
+    return literal_column("""
+        ARRAY(SELECT CASE WHEN part[1] IS NULL THEN to_jsonb(lower(part[2]))
+                          ELSE to_jsonb(part[1]::numeric) END
+              FROM regexp_matches(documents.title, '([0-9]+)|([^0-9]+)', 'g') AS part)
+    """)
+
+
+def document_order():
+    return Document.created_at, _title_parts(), Document.title, Document.id
+
+
 def _document_order(db, corpus_id, q, filter, sort):
     filters = metadata.parse_filter(filter)
     key = (sort or "").removeprefix("-")
@@ -766,32 +780,21 @@ def _document_order(db, corpus_id, q, filter, sort):
         else {}
     )
     where = document_where(corpus_id, q, filters, fields)
-    # All documents in an import share the transaction timestamp. Sort digit runs as
-    # numbers before pagination; never change the index's ordering of documents.
-    title_parts = literal_column("""
-        ARRAY(SELECT CASE WHEN part[1] IS NULL THEN to_jsonb(lower(part[2]))
-                          ELSE to_jsonb(part[1]::numeric) END
-              FROM regexp_matches(documents.title, '([0-9]+)|([^0-9]+)', 'g') AS part)
-    """)
-    order = [Document.created_at, title_parts, Document.title]
-    if sort is not None:
-        columns = {
-            "title": title_parts,
-            "sentences": Document.sentence_count,
-            "tokens": Document.word_count,
-        }
-        field = key.removeprefix("meta:")
-        if (
-            key.startswith("meta:")
-            and field in fields
-            and not metadata.row_index(field)
-        ):
-            col = metadata.column(field, fields[field])
-        elif key in columns:
-            col = columns[key]
-        else:
-            raise ApiError(422, "VALIDATION_ERROR", "排序字段无效")
-        order = [(col.desc() if sort.startswith("-") else col.asc()).nulls_last()]
+    if sort is None:
+        return where, document_order()
+    columns = {
+        "title": _title_parts(),
+        "sentences": Document.sentence_count,
+        "tokens": Document.word_count,
+    }
+    field = key.removeprefix("meta:")
+    if key.startswith("meta:") and field in fields and not metadata.row_index(field):
+        col = metadata.column(field, fields[field])
+    elif key in columns:
+        col = columns[key]
+    else:
+        raise ApiError(422, "VALIDATION_ERROR", "排序字段无效")
+    order = [(col.desc() if sort.startswith("-") else col.asc()).nulls_last()]
     return where, [*order, Document.id]
 
 

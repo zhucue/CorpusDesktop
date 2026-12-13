@@ -27,11 +27,11 @@ def writer(layer, user):
     return user.id if layer.mode == "multi" else layer.created_by
 
 
-def visible(db, layer, user, annotator_id=None) -> list | None:
+def visible(db, layer, user, annotator_id=None, *, role=None) -> list | None:
     """Annotator ids whose rows the user sees (None = all annotators)."""
     if layer.mode != "multi":
         return [layer.created_by]
-    role = project_role(db, layer.project_id, user)
+    role = role or project_role(db, layer.project_id, user)
     if role in WRITE:
         if annotator_id is not None:
             return [annotator_id]

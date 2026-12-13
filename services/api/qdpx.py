@@ -13,6 +13,7 @@ from services.api import effective, search
 from services.api.access import load_corpus, load_subcorpus, require_project
 from services.api.annotations import load_layer
 from services.api.auth import CurrentUser, Db
+from services.api.corpora import document_order
 from services.api.errors import ApiError, not_found
 from services.api.jobs import enqueue
 from services.api.metadata import field_types, validate_filter
@@ -129,7 +130,7 @@ def select_data(db, project_id, user, body):
             "characters": d.char_count,
             "path": d.text_path,
         }
-        for d in db.scalars(stmt.order_by(Document.created_at, Document.id))
+        for d in db.scalars(stmt.order_by(*document_order()))
     ]
     if not docs:
         raise ApiError(422, "VALIDATION_ERROR", "没有可导出的文档")

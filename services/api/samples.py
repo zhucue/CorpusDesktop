@@ -139,7 +139,7 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
         "sampled": len(hits),
         "total": total,
         "seed": seed,
-        "layer": layer_view(db, layer),
+        "layer": layer_view(db, layer, user),
     }
 
 
