@@ -39,6 +39,8 @@
 /* left / hit / right with their spaces; one clipped line unless whole sentences show. A word is a box of its own, so
    the ellipsis at the edge of a column takes the place of the whole word */
 .kwic .w { display: inline-block; }
+/* a word the line has no room for goes with its background */
+.kwic:not(.wrap) .hit-2 { display: inline-block; line-height: 1.4; }
 /* a tab of the text is as wide as a space */
 .kwic { tab-size: 1; }
 .kwic:not(.wrap) :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre; }

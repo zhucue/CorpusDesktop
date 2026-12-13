@@ -161,3 +161,6 @@
 .sem-row:hover .pin-btn { color: var(--text-2); }
 .sem-acts .exp-btn.exp-on { color: var(--accent-text); background: var(--accent-tint); }
 @media (max-width: 1100px) { .sem-row { grid-template-columns: 56px minmax(0, 1fr) auto; } .sem-src { grid-column: 2; grid-row: 2; } }
+/* 保存 ends the count bar, after 分布 */
+.sum-save { display: inline-flex; align-items: center; min-width: 0; }
+.res-sum > .sum-save:not(.sum-dist + .sum-save) { margin-left: auto; }

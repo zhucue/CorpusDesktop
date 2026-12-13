@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Segmented } from "antd";
 import { createContext, Fragment, useContext, useEffect, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, type Corpus } from "../../api";
 import { ErrorAlert, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
@@ -33,6 +33,7 @@ import {
   SYNTAX_SOURCES,
   SYNTAX_TITLE,
   WORD_RULES,
+  type MetricGroup,
   type QueryExample,
 } from "./content";
 import { useIsDemo } from "../demo/demo";
@@ -96,7 +97,7 @@ function RuleList({ rules }: { rules: string[] }) {
 }
 
 /** Where the examples are searched: the project the help was opened from, and its corpora. */
-const Searchable = createContext<{ projectId: string; corpora: Corpus[] } | null>(null);
+export const Searchable = createContext<{ projectId: string; corpora: Corpus[] } | null>(null);
 
 /** The built-in corpus of one language the examples of that language have hits in: the largest. */
 function exampleCorpus(corpora: Corpus[], lang: string): Corpus | undefined {
@@ -144,7 +145,7 @@ function Example({ ex: { q, lang, match } }: { ex: QueryExample }) {
   );
 }
 
-function QuerySection() {
+export function QuerySection() {
   return (
     <>
       <table className="tbl help-tbl">
@@ -286,6 +287,43 @@ function ImportSection() {
   );
 }
 
+/** The measures of one statistic: what they are called, their formulas and where they come from. */
+export function MetricTable({ group, metrics }: { group: MetricGroup; metrics: HelpMetric[] }) {
+  return (
+    <>
+      <table className="tbl help-tbl">
+        <thead>
+          <tr>
+            <th>指标</th>
+            <th>公式</th>
+            <th>文献</th>
+          </tr>
+        </thead>
+        <tbody>
+          {group.keys.map((k) => {
+            const m = metrics.find((x) => x.key === k);
+            if (!m) return null;
+            return (
+              <tr key={k}>
+                <th scope="row" className="nowrap">
+                  {METRIC_NAMES[k] ?? m.name}
+                </th>
+                <td>{m.formula}</td>
+                <td className="nowrap">{m.references.map((r) => r.label).join("；")}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {group.note && (
+        <ul className="help-notes">
+          <li>{group.note}</li>
+        </ul>
+      )}
+    </>
+  );
+}
+
 function MetricsSection() {
   const [style, setStyle] = useState<Style>("gbt7714");
   const metrics = useHelpMetrics(style);
@@ -315,35 +353,7 @@ function MetricsSection() {
             {METRIC_GROUPS.map((g) => (
               <Fragment key={g.title}>
                 <h3>{g.title}</h3>
-                <table className="tbl help-tbl">
-                  <thead>
-                    <tr>
-                      <th>指标</th>
-                      <th>公式</th>
-                      <th>文献</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {g.keys.map((k) => {
-                      const m = byKey.get(k);
-                      if (!m) return null;
-                      return (
-                        <tr key={k}>
-                          <th scope="row" className="nowrap">
-                            {METRIC_NAMES[k] ?? m.name}
-                          </th>
-                          <td>{m.formula}</td>
-                          <td className="nowrap">{m.references.map((r) => r.label).join("；")}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                {g.note && (
-                  <ul className="help-notes">
-                    <li>{g.note}</li>
-                  </ul>
-                )}
+                <MetricTable group={g} metrics={metrics.data.items} />
               </Fragment>
             ))}
             <ul className="help-notes">
@@ -441,6 +451,14 @@ function HelpBody({ projectId }: { projectId?: string }) {
   };
   const active = useActiveSection();
   const [picked, setPicked] = useState<string | null>(null);
+  // opened from 说明 of another page: at its section
+  const { hash } = useLocation();
+  useEffect(() => {
+    const id = hash.replace(/^#help-/, "");
+    if (!id || !SECTIONS.some((s) => s.id === id)) return;
+    setPicked(id);
+    document.getElementById(`help-${id}`)?.scrollIntoView?.();
+  }, [hash]);
   const current = picked ?? active;
   // the reader scrolling on after a pick hands the highlight back to the observer
   useEffect(() => {

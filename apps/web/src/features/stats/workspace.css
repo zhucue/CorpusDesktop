@@ -1,0 +1,18 @@
+/* 检索与统计 (contracts/p16.md 第二节, 4.3): the tool tabs under the topbar, and the sizes of the page under them */
+.tools { --tools-h: 42px; position: sticky; top: calc(var(--top-h) + var(--banner-h)); z-index: 19; display: flex; align-items: stretch; flex-shrink: 0; height: var(--tools-h); padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tools-row { display: flex; align-items: stretch; gap: 2px; }
+.tools :is(a, .tools-more) { display: flex; align-items: center; gap: 4px; padding: 0 11px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; font: inherit; font-size: 13.5px; color: var(--text-2); white-space: nowrap; cursor: pointer; transition: color var(--t-fast); }
+.tools :is(a, .tools-more):hover { color: var(--text); }
+.tools a[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.tools .tools-more { color: var(--text-3); }
+.tools :is(a, .tools-more):focus-visible { outline-offset: -4px; border-radius: var(--radius); }
+
+.content.work { padding: 12px 20px 16px; gap: 12px; }
+@media (min-width: 1400px) { .content.work { padding: 14px 24px 18px; gap: 14px; } }
+/* what stays in view beside the results starts below the tabs */
+.work .insp-host > .inspector { top: calc(var(--top-h) + 42px + 12px + var(--banner-h)); max-height: calc(100vh - var(--top-h) - 42px - 28px - var(--banner-h)); }
+
+/* 保存, or the name and 已保存 */
+.save-state { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.save-state .clip-text { max-width: 220px; font-size: 13px; font-weight: 600; color: var(--text); }
+.save-state .ic { color: var(--success); }

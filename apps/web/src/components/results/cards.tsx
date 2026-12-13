@@ -498,7 +498,7 @@ export interface JobStatusProps {
   job_id: string;
   kind: string;
   state: string;
-  progress: { done: number; total: number | null; message: string };
+  progress: { done: number; total?: number | null; message: string };
 }
 
 export function JobStatusCard(p: JobStatusProps) {
@@ -522,7 +522,7 @@ export function JobStatusCard(p: JobStatusProps) {
     >
       <div className="ou-body col" style={{ gap: 6 }}>
         {/* a bar only while it runs: a queued job shows its place, a finished one its state tag and counts */}
-        {state === "running" && <Progress done={progress.done} total={progress.total} state={state} />}
+        {state === "running" && <Progress done={progress.done} total={progress.total ?? null} state={state} />}
         <div className="row small muted">
           <span className="tnum grow">
             <JobWait job={{ state, queue_ahead: live.data?.queue_ahead }}>{progress.total ? `${fmt(progress.done)} / ${fmt(progress.total)}` : `已处理 ${fmt(progress.done)}`}</JobWait>

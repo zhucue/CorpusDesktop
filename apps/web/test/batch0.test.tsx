@@ -30,6 +30,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -397,7 +398,7 @@ describe("opening a saved result", () => {
     expect(shellStore.scope).toEqual({ corpus_id: "c-zh" });
     expect(screen.getByText("municipal solid waste")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "切换到此范围" }));
+    fireEvent.click(screen.getByRole("button", { name: "按此范围继续" }));
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     await waitFor(() => expect(screen.queryByText(/与当前范围/)).toBeNull(), WAIT);
     expect(screen.getByText("municipal solid waste")).toBeTruthy();
@@ -413,7 +414,7 @@ describe("opening a saved result", () => {
     renderWorkspace("/p/p1/stats?stat=ang-1");
     expect(await screen.findByText("municipal solid waste", {}, WAIT)).toBeTruthy();
     expect(screen.queryByText(/与当前范围/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "切换到此范围" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "按此范围继续" })).toBeNull();
   }, SLOW);
 });
 
@@ -631,13 +632,13 @@ describe("stats results and the project range", () => {
     mockStats([OLD_FILTERED_NGRAM], posts);
     renderWorkspace("/p/p1/stats?stat=ang-1");
     expect(await screen.findByText("与当前范围「环保中文」不同", {}, WAIT)).toBeTruthy();
-    expect(screen.getAllByText("EEB 英文（体裁 = news）").length).toBeGreaterThan(0);
+    expect(document.querySelector(".res-basis")!.textContent).toContain("EEB 英文（体裁 = news）");
     const first = await rerun(posts);
     expect(first.path).toBe("/api/stats/ngrams");
     expect(first).toEqual({ scope: FILTERED, n: 3, contains: "waste", min_freq: 1, min_range: 1, project_id: "p1" });
     expect(shellStore.scope).toEqual({ corpus_id: "c-zh" });
-    // 切换到此范围 takes the corpus only; 重算 still runs on the result's own range
-    fireEvent.click(screen.getByRole("button", { name: "切换到此范围" }));
+    // 按此范围继续 takes the corpus only; 重算 still runs on the result's own range
+    fireEvent.click(screen.getByRole("button", { name: "按此范围继续" }));
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     expect(await compute(posts)).toEqual({ corpus_id: "c-en" });
     // the card edited since: 重算 still sends the stored request, and the card keeps the edit
@@ -654,9 +655,9 @@ describe("stats results and the project range", () => {
     renderWorkspace("/p/p1/stats?stat=ang-1");
     await recompute();
     navigateTo("/p/p1/stats?stat=cmp");
-    await waitFor(() => expect(document.querySelector('.stat-tabs [role="tab"][aria-selected=true]')?.textContent).toContain("对比"), WAIT);
-    expect(screen.queryByText("切换到此范围")).toBeNull();
-    fireEvent.click([...document.querySelectorAll<HTMLElement>(".stat-tabs [role=tab]")].find((el) => /n-gram/i.test(el.textContent ?? ""))!);
+    await waitFor(() => expect(document.querySelector('.tools [role="tab"][aria-selected=true]')?.textContent).toContain("对比"), WAIT);
+    expect(screen.queryByText("按此范围继续")).toBeNull();
+    fireEvent.click([...document.querySelectorAll<HTMLElement>(".tools [role=tab]")].find((el) => /n-gram/i.test(el.textContent ?? ""))!);
     expect((await rerun(posts)).scope).toEqual(FILTERED);
     expect(shellStore.scope).toEqual({ corpus_id: "c-en" });
   }, SLOW);
@@ -717,7 +718,7 @@ describe("stats results and the project range", () => {
     expect(await compute(posts)).toEqual({ corpus_id: "c-en" });
   }, SLOW);
 
-  it("切换到此范围 on a keywords result restores its range and reference", async () => {
+  it("按此范围继续 on a keywords result restores its range and reference", async () => {
     shellStore.scope = { corpus_id: "c-zh" };
     const keywords = {
       ...NGRAM,
@@ -726,14 +727,14 @@ describe("stats results and the project range", () => {
     } as unknown as StatResult;
     mockStats([keywords], []);
     renderWorkspace("/p/p1/stats?stat=ang-1");
-    fireEvent.click(await screen.findByText("切换到此范围", {}, WAIT));
+    fireEvent.click(await screen.findByText("按此范围继续", {}, WAIT));
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     fireEvent.click(await screen.findByText("调整参数", {}, WAIT));
     const item = [...document.querySelectorAll(".ant-form-item")].find((el) => el.querySelector("label")?.textContent === "参照")!;
     await waitFor(() => expect(item.querySelector(".ant-select-selection-item")?.textContent).toContain("环保中文"), WAIT);
   }, SLOW);
 
-  it("切换到此范围 on keywords whose target is a filtered part of its reference: the card has no reference, never an earlier one", async () => {
+  it("按此范围继续 on keywords whose target is a filtered part of its reference: the card has no reference, never an earlier one", async () => {
     shellStore.scope = { corpus_id: "c-zh" };
     const kw = (id: string, target: Record<string, unknown>, reference: Record<string, unknown>) =>
       ({
@@ -753,8 +754,8 @@ describe("stats results and the project range", () => {
     mockStats([be06, part], posts);
     renderWorkspace("/p/p1/stats?stat=kw-be06");
     // the range notice has its own line, off the title row with 方法说明 and 导出
-    expect((await screen.findByText("切换到此范围", {}, WAIT)).closest(".res-head")).toBeNull();
-    fireEvent.click(screen.getByText("切换到此范围"));
+    expect((await screen.findByText("按此范围继续", {}, WAIT)).closest(".res-head")).toBeNull();
+    fireEvent.click(screen.getByText("按此范围继续"));
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     shell.setScope({ corpus_id: "c-zh" });
     navigateTo("/p/p1/stats?stat=kw-part");
@@ -763,7 +764,7 @@ describe("stats results and the project range", () => {
     const item = () => [...document.querySelectorAll(".ant-form-item")].find((el) => el.querySelector("label")?.textContent === "参照")!;
     // opened on 环保中文: the card's reference is this result's, not the BE06 of the result before
     await waitFor(() => expect(item().querySelector(".ant-select-selection-item")?.textContent).toBe("EEB 英文"), WAIT);
-    fireEvent.click(await screen.findByText("切换到此范围", {}, WAIT));
+    fireEvent.click(await screen.findByText("按此范围继续", {}, WAIT));
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     await waitFor(() => expect(item().textContent).toContain("原结果的目标是该语料的筛选部分，参数卡不带筛选，请另选参照"), WAIT);
     expect(item().querySelector(".ant-select-selection-item")).toBeNull();

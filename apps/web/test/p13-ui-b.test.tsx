@@ -38,6 +38,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -195,7 +196,7 @@ function renderWorkspace(initialEntry: string) {
 }
 
 function clickTab(name: string) {
-  const bar = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!;
+  const bar = document.querySelector<HTMLElement>(".tools [role=tablist]")!;
   fireEvent.click(within(bar).getByRole("tab", { name: new RegExp(name) }));
 }
 
@@ -508,12 +509,12 @@ describe("P13 UI B — n-gram", () => {
     });
 
     await waitFor(() => expect(v.container.querySelector(".stat-tbl")?.textContent).toContain("municipal solid waste"), WAIT);
-    const meta = document.querySelector(".res-meta")?.textContent ?? "";
+    const meta = document.querySelector(".res-basis")?.textContent ?? "";
     expect(meta).toContain("35,401 词（不含标点和数字）");
     expect(meta).toContain("3-gram 35,301 个");
     expect(meta).toContain("种数 29,100");
     expect(meta).toContain("文档内跨句、跨标点");
-    expect(meta).toContain("停用词表「环保署 57 词」隐藏 1 项，总词数不变");
+    expect(document.querySelector(".res-stop")!.textContent).toContain("停用词表「环保署 57 词」隐藏 1 项，总词数不变");
     const cells = Array.from(v.container.querySelectorAll(".stat-tbl tbody tr td")).map((td) => td.textContent?.trim());
     expect(cells.slice(0, 6)).toEqual(["2", "municipal solid waste", "64", "27", "1,812.980", "0.540"]);
   }, SLOW);
@@ -522,7 +523,7 @@ describe("P13 UI B — n-gram", () => {
     mockStats([NGRAM_EMPTY]);
     renderWorkspace("/p/p1/stats?stat=ang-empty");
     expect(await screen.findByText("范围内没有可计数的词", {}, WAIT)).toBeTruthy();
-    const meta = document.querySelector(".res-meta")?.textContent ?? "";
+    const meta = document.querySelector(".res-basis")?.textContent ?? "";
     expect(meta).toContain("0 词");
     expect(meta).toContain("种数 0");
   }, SLOW);
@@ -592,16 +593,17 @@ describe("P13 UI B — collocations", () => {
     });
   }, SLOW);
 
-  it("shows the table without Freq(Scaled), one 回到例句 per row and a network of positive collocates only", async () => {
+  it("shows the table without Freq(Scaled), the co-occurrence of each row opening its search and a network of positive collocates only", async () => {
     mockStats([COLL]);
     const v = renderWorkspace("/p/p1/stats?stat=ac-pos");
     await waitFor(() => expect(v.container.querySelector(".stat-tbl")?.textContent).toContain("food"), WAIT);
     const headers = Array.from(v.container.querySelectorAll(".stat-tbl thead th")).map((th) => th.textContent?.trim());
     expect(headers).toEqual(["名次", "搭配词", "共现", "左频次", "右频次", "文档数", "LL", "MI", ""]);
     expect(screen.queryByText("右侧")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /回到例句/ })).toHaveLength(2);
-    const meta = document.querySelector(".res-meta")?.textContent ?? "";
-    expect(meta).toContain("节点「waste」497 次");
+    expect(v.container.querySelectorAll(".stat-tbl .numlink")).toHaveLength(2);
+    const meta = document.querySelector(".res-basis")?.textContent ?? "";
+    expect(meta).toContain("节点 497 次");
+    expect(document.querySelector(".res-head h2")!.textContent).toContain("waste");
     expect(meta).toContain("窗口：左 5 — 右 5，文档内跨句、跨标点");
     expect(meta).toContain("p < 0.05 + Bonferroni（180 个搭配词，LL ≥ 14.321）");
     const chartDom = v.container.querySelector<HTMLElement>('[aria-label="collocations 图表"]')!;
@@ -693,8 +695,8 @@ describe("P13 UI B — breakdown", () => {
     // 区分大小写 does not apply to a metadata field
     expect(posts[0]).toEqual({ project_id: "p1", search: { definition: { query: "electric", scope: { corpus_id: "c-en" } } }, by: "meta:genre", min_freq: 1, min_range: 1 });
     await waitFor(() => expect(v.container.querySelector(".stat-tbl")?.textContent).toContain("vehicles"), WAIT);
-    const meta = document.querySelector(".res-meta")?.textContent ?? "";
-    expect(meta).toContain("「electric」右一词");
+    const meta = document.querySelector(".res-basis")?.textContent ?? "";
+    expect(document.querySelector(".res-head h2")!.textContent).toContain("electric · 右一词");
     expect(meta).toContain("命中 42 次");
     expect(meta).toContain("计入 40 次（没有右一词的不计）");
     expect(meta).toContain("2 种");
@@ -766,7 +768,7 @@ describe("P13 UI B — breakdown", () => {
     renderWorkspace("/p/p1/stats?stat=ad-0");
     expect(await screen.findByText("范围内没有「zzz」", {}, WAIT)).toBeTruthy();
     expect(document.querySelector(".stat-tbl")).toBeNull();
-    expect(document.querySelector(".chart-card")).toBeNull();
+    expect(document.querySelector(".beside-card")).toBeNull();
     expect(document.querySelector(".res-count")!.textContent).toBe("0 项");
     expect((screen.getByText("导出图表").closest("button") as HTMLButtonElement).disabled).toBe(true);
   }, SLOW);
@@ -778,7 +780,7 @@ describe("P13 UI B — breakdown", () => {
   }, SLOW);
 });
 
-/* ------------------------------------------------------------------ 回到例句 */
+/* ------------------------------------------------------------------ 表中数字进检索 */
 
 const KWIC_ITEM = {
   hit_id: "h1",
@@ -832,7 +834,7 @@ function mockWorkspace(
   });
 }
 
-describe("P13 UI B — 回到例句", () => {
+describe("P13 UI B — the number of a row opens its search", () => {
   it("opens a frequency row with the default order and context", async () => {
     const freq: StatResult = {
       id: "sf-ac",
@@ -855,7 +857,7 @@ describe("P13 UI B — 回到例句", () => {
     const bodies: Record<string, unknown>[] = [];
     mockWorkspace([freq], bodies);
     renderWorkspace("/p/p1/stats?stat=sf-ac");
-    fireEvent.click(await screen.findByRole("button", { name: /回到例句/ }, WAIT));
+    fireEvent.click(await screen.findByRole("button", { name: "531" }, WAIT));
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "recycling", context: { unit: "word", size: 10 }, sort: "right3", sort_mode: "freq" });
   }, SLOW);
@@ -873,7 +875,8 @@ describe("P13 UI B — 回到例句", () => {
     const bodies: Record<string, unknown>[] = [];
     mockWorkspace([coll], bodies);
     const v = renderWorkspace("/p/p1/stats?stat=scoll-ac");
-    fireEvent.click(await screen.findByRole("button", { name: /回到例句/ }, WAIT));
+    await waitFor(() => expect(v.container.querySelector(".stat-tbl .numlink")).not.toBeNull(), WAIT);
+    fireEvent.click(v.container.querySelector(".stat-tbl .numlink")!);
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "waste", collocate: { word: "food", window_left: 5, window_right: 3 } });
     // the condition is a clearable chip, the query stays the node
@@ -1195,7 +1198,7 @@ describe("P13 UI B — history and saved queries", () => {
           parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
           counts: { hits: 10, sentences: 10, documents: 5, complete: true },
           sort_applied: true,
-          items: [],
+          items: [KWIC_ITEM],
           page: 1,
           page_size: 50,
         }),
@@ -1212,9 +1215,9 @@ describe("P13 UI B — history and saved queries", () => {
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "waste", sort: "left3", sort_mode: "alpha", collocate: { word: "food", window_left: 5, window_right: 5 } });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
-    expect(modal.textContent).toContain("搭配词「food」· 左 5 — 右 5");
+    fireEvent.click(await screen.findByRole("button", { name: "保存" }, WAIT));
+    const modal = await screen.findByRole("dialog", { name: "保存" }, WAIT);
+    expect(within(modal).getByRole<HTMLInputElement>("textbox").value).toBe("waste");
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "食物垃圾搭配" } });
     fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
@@ -1223,6 +1226,7 @@ describe("P13 UI B — history and saved queries", () => {
       definition: { ...counted("waste").search.definition, collocate: { ...collocate, unit: "word" } },
       sort: "left3",
       sort_mode: "alpha",
+      search_id: "sid-h",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "查询历史" }));
@@ -1404,7 +1408,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     expect(bodies[1]).toMatchObject({ query: "环保", scope: { corpus_id: "c-zh" }, collocate });
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
+    const modal = await screen.findByRole("dialog", { name: "保存" }, WAIT);
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "环保政策" } });
     fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
@@ -1890,8 +1894,8 @@ describe("P15 — conditions a statistic was counted with", () => {
     });
     mockWorkspace([DIST], [], undefined, answers);
     renderWorkspace("/p/p1/stats?stat=ad-1");
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
-    const meta = document.querySelector(".res-meta")!.textContent!;
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
+    const meta = document.querySelector(".res-basis")!.textContent!;
     expect(meta).toContain("译文含 的");
     expect(meta).not.toContain("词性校对");
 
@@ -1933,7 +1937,7 @@ describe("P15 — conditions a statistic was counted with", () => {
     });
     mockWorkspace([stat], [], undefined, answers);
     renderWorkspace("/p/p1/stats?stat=abd-dep");
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
     fireEvent.click(buttonText("调整参数")!);
     await waitFor(() => expect(tags()).toEqual(["标注层：依存「修订版」"]), WAIT);
     fireEvent.click(submitStatsBtn());
@@ -2092,7 +2096,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     expect(off()).toEqual(ON);
   }, SLOW);
 
-  it("保存 keeps every condition and names them, as the history does (contracts/p15-b.md §2.5)", async () => {
+  it("保存 keeps every condition; the history names them (contracts/p15-b.md §2.5)", async () => {
     const bodies: Record<string, unknown>[] = [];
     const saved: Record<string, unknown>[] = [];
     const layers = [layerOf("L-dep", "dep", "c-par", "修订版")];
@@ -2107,8 +2111,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     await settled();
     const conditions = "译文不含 政策 · 标注层：依存「修订版」";
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
-    await waitFor(() => expect(modal.textContent).toContain(`${conditions} · 平行语料`), WAIT);
+    const modal = await screen.findByRole("dialog", { name: "保存" }, WAIT);
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "主语" } });
     fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);

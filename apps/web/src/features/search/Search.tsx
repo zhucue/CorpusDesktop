@@ -1,5 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Checkbox, Form, Input, Modal, Popover, Segmented, Select, Space } from "antd";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Checkbox, Input, Popover, Segmented, Select, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import {
@@ -12,6 +12,7 @@ import {
   type Hit,
   type Job,
   type MetadataField,
+  type Page,
   type ParseCorpus,
   type ParseResult,
   type Project,
@@ -32,8 +33,10 @@ import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, shownAt, type KwicMark, type KwicRow } from "../../components/results/Kwic";
 import { labelColor } from "../../components/annot/spans";
 import { useEvidence } from "../../components/global/evidence";
+import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
-import { BarLabel } from "../../components/shell/barLabel";
+import { HelpButton } from "../help/HelpButton";
+import { refreshSaved } from "../results/data";
 import { useShell } from "../../components/shell/shell";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { canEdit, canWriteTerms, describeScope, EDITORS_ONLY, normalizeScope, useCorpora, useMe, useProjectId, useSavedQueries, useSubcorpora } from "../../lib/data";
@@ -43,17 +46,19 @@ import { JobWait } from "../../lib/jobWait";
 import { posLegend } from "../../lib/pos";
 import { distRows, type DistRow } from "../stats/columns";
 import { cannotCount } from "../stats/conditions";
+import { keepView, keptView } from "../stats/kept";
+import { type Scrolled, usePageScroll } from "../stats/ScrollBox";
+import { ToolTabs } from "../stats/ToolTabs";
 import { useAllRows, useStatJob } from "../stats/useStatJob";
 import { defaultLayer, useLabelSets, useLayers } from "../annotate/data";
 import ContextInspector, { hitEvidence, sentenceNumbers } from "./ContextInspector";
 import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
-import { baseOf, conditionsOf, searchRef, useConditionText, useDocumentTitles } from "./definition";
+import { baseOf, conditionsOf, orderedRef, searchRef, useConditionText, useDocumentTitles } from "./definition";
 import { loadHistory, pushHistory, type HistoryEntry } from "./history";
-import { savedSearchView, saveSearchView } from "./lastSearch";
 import { queryExample, wordExample } from "./examples";
-import { countedLayers, kindsRead, type LayerChoice, readSearch, sameSearch, savedQueryParams, type SearchLink, type SearchOrder, searchParams } from "./links";
+import { countedLayers, kindsRead, type LayerChoice, readSearch, sameOrder, sameSearch, savedQueryParams, type SearchLink, type SearchOrder, searchParams } from "./links";
 import { distributionFields, fieldLabel } from "./fields";
 import { posGroups } from "./posTags";
 import { guessScript, scriptLabel } from "./script";
@@ -723,8 +728,12 @@ interface Switches {
 /** One range as the page compares it: normalized, with the document and the part of the documents it is narrowed to. */
 const rangeKey = (s: SearchScope | null) => JSON.stringify([normalizeScope(s), s?.document_id ?? null, s?.position ?? null]);
 
-/** The page state kept between visits (lastSearch.ts). */
+/** The page state kept between visits (stats/kept.ts). */
 interface SearchView {
+  /** the saved search it was opened as, or saved as */
+  savedFrom: string | null;
+  selected: string | null;
+  scrolled: Scrolled;
   /** the link of the search on screen */
   params: string;
   /** the shell range when left */
@@ -777,7 +786,7 @@ export default function Search() {
   const subcorpora = useSubcorpora(projectId);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const linkState = location.state as { search?: { definition: SearchLink; order?: SearchOrder } } | null;
+  const linkState = location.state as { search?: { definition: SearchLink; order?: SearchOrder }; saved?: string } | null;
   const pathShown = useRef("");
   useEffect(() => {
     pathShown.current = window.location.pathname;
@@ -786,7 +795,7 @@ export default function Search() {
   // Back on 检索 without a link (nav, palette): the search as it was left in this project. A range switched elsewhere
   // since clears its temporary filter and collocate, as a switch on this page does.
   const [restored] = useState<SearchView | undefined>(() => {
-    const v = params.toString() ? undefined : savedSearchView<SearchView>(qc, projectId);
+    const v = params.toString() ? undefined : keptView<SearchView>(qc, projectId, "search");
     return v && v.shellScopeKey !== shellScopeKey ? { ...v, tempScope: null, collocate: null } : v;
   });
 
@@ -812,7 +821,16 @@ export default function Search() {
   const [outdated, setOutdated] = useState(restored?.outdated ?? false);
   // why the link that was opened is not searched
   const [linkNote, setLinkNote] = useState<string | null>(restored?.linkNote ?? null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(restored?.selected ?? null);
+  const [scrolled] = useState<Scrolled>(restored?.scrolled ?? {});
+  usePageScroll(scrolled);
+  // the saved search this one comes from, also in the history entry: a reload still knows it
+  const [savedFrom, setSavedFrom] = useState(restored?.savedFrom ?? null);
+  const savedNow = useRef(savedFrom);
+  const comesFrom = (id: string | null) => {
+    savedNow.current = id;
+    setSavedFrom(id);
+  };
   const [within, setWithin] = useState(restored?.within ?? "");
   const [withinOp, setWithinOp] = useState<"+" | "-">(restored?.withinOp ?? "+");
   // the query before 结果内筛选 added its condition; restored when the filter is cleared
@@ -822,8 +840,6 @@ export default function Search() {
   // history per account and project (contracts/p12.md §7.1)
   const me = useMe().data;
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(me, projectId));
-  const [saving, setSaving] = useState(false);
-  const [saveForm] = Form.useForm<{ name: string }>();
   const [distBase, setDistBase] = useState<SearchDefinition | null>(restored?.distBase ?? null);
   const [picked, setPicked] = useState<number | null>(restored?.picked ?? null);
   const [distPick, setDistPick] = useState<string | null>(restored?.distPick ?? null); // field chosen in the select
@@ -842,7 +858,7 @@ export default function Search() {
   // 标注层 row of the query card: a light tag until opened, open while a layer other than the default is chosen
   const [layersOpen, setLayersOpen] = useState(restored?.layersOpen ?? false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const lastParams = useRef<string>("");
+  const lastParams = useRef(restored?.params ?? "");
   // the search a distribution part's examples replaced; restored when the pick is cleared
   const distOrigin = useRef<SearchRequest | null>(restored?.distOrigin ?? null);
   // shell range set by a replay (link, history, saved query): keeps the conditions restored with it
@@ -1017,13 +1033,14 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.error]);
 
+  const savedState = () => (savedNow.current ? { saved: savedNow.current } : null);
   /** Puts a search into the address; the effect that opens links leaves it alone. */
   function writeAddress(d: SearchDefinition, order: SearchOrder) {
     const p = searchParams(d, order);
     // answered while the page the user went to is still loading: writing it would bring them back here
     if (p.toString() === lastParams.current || window.location.pathname !== pathShown.current) return;
     lastParams.current = p.toString();
-    setParams(p, { replace: true });
+    setParams(p, { replace: true, state: savedState() });
   }
   // Once answered, the search is known whole: the address and the history keep it as the server settled it, an open
   // distribution part as the range its examples are from.
@@ -1060,7 +1077,7 @@ export default function Search() {
   const distRun = distRuns[distKey];
   const distField = distBase && distRun && (picked != null || distRun.search.index_version === result?.index_version) ? distRun.field : null;
   const distBody = distField
-    ? { project_id: projectId, search: distRun.search, ...(distField === "position" ? { by: "position", bins: 10 } : { by: `meta:${distField}` }) }
+    ? { project_id: projectId, search: distRun.search, origin: "search", ...(distField === "position" ? { by: "position", bins: 10 } : { by: `meta:${distField}` }) }
     : null;
   const dist = useStatJob("distribution", distBody, projectId, 0, { quiet: true });
   const distStat = useAllRows(dist.stat).data;
@@ -1238,10 +1255,15 @@ export default function Search() {
   // which conditions it takes, and for the layers when the search reads one.
   const listed = !corpora.isPending && !subcorpora.isPending;
   const savedId = params.get("saved");
-  const savedQueries = useSavedQueries(savedId ? projectId : undefined);
+  const savedQueries = useSavedQueries(savedId || savedFrom ? projectId : undefined);
   useEffect(() => {
     const s = params.toString();
     if (s === lastParams.current) return;
+    if (!s) {
+      // 检索 without a link (nav, tab, palette): the search on screen or kept stays, and gets its address back
+      setParams(new URLSearchParams(lastParams.current), { replace: true, state: savedState() });
+      return;
+    }
     const link = readSearch(params);
     const saved = link.saved ? savedQueries.data?.items.find((x) => x.id === link.saved) : undefined;
     if (link.saved && !savedQueries.data && !savedQueries.error) return;
@@ -1250,6 +1272,7 @@ export default function Search() {
     const { definition, order = {} } = saved ? { definition: saved.definition as SearchLink, order: saved } : (kept ?? link);
     if (definition.query && (!listed || (kindsRead(definition.query, definition.aligned).length > 0 && layersQ.isPending))) return;
     lastParams.current = s;
+    comesFrom(saved?.id ?? linkState?.saved ?? null);
     const note = link.saved && !saved ? SAVED_GONE : link.long && !kept ? LINK_LONG : link.broken ? LINK_BROKEN : null;
     open(definition, order, !note && !saved?.outdated);
     setLinkNote(note);
@@ -1257,17 +1280,12 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, listed, layersQ.isPending, savedQueries.data, savedQueries.error]);
 
-  // A restored search puts its link back (reload, share) without replaying it.
-  useEffect(() => {
-    if (!restored?.params) return;
-    lastParams.current = restored.params;
-    setParams(new URLSearchParams(restored.params), { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Everything above, saved as the user leaves it (read back by the next visit without a link).
   const view: SearchView = {
     params: lastParams.current,
+    savedFrom,
+    selected,
+    scrolled,
     shellScopeKey,
     expired,
     outdated,
@@ -1300,19 +1318,19 @@ export default function Search() {
     layersOpen,
     distOrigin: distOrigin.current,
   };
-  useEffect(() => saveSearchView(qc, projectId, view));
+  useEffect(() => keepView(qc, projectId, "search", view));
 
   // Demo visitors land on the project's latest saved query; without one the page stays empty (contracts/p12.md §7.3).
   const isDemo = useIsDemo();
   // 术语 on a hit row follows 钉住 (EvidenceProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
   const allowTerm = isDemo || !project.data?.role || canWriteTerms(project.data);
-  // 保存查询 and 抽样编码 write to the project
+  // 保存 and 抽样编码 write to the project
   const editorsOnly = isDemo || !project.data?.role || canEdit(project.data) ? null : EDITORS_ONLY;
   const bare = !params.toString();
   const landing = useDemoLanding(projectId, isDemo && bare && !req);
   useEffect(() => {
     const l = landing.saved;
-    if (l && bare && !req) setParams(savedQueryParams(l), { replace: true });
+    if (l && bare && !req) setParams(savedQueryParams(l), { replace: true, state: { saved: l.id } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing.saved]);
 
@@ -1460,28 +1478,40 @@ export default function Search() {
     );
   };
 
-  // 保存查询 keeps the search as it is on the card: the one on screen as the server settled it
-  const settled = !stale && resultFresh ? result.definition : undefined;
-  const onCard = settled ?? cardSearch();
-  const toSave = onCard && requested(onCard);
-  const toSaveText = useConditionText(projectId, saving ? [toSave] : []);
-  const saveQuery = useMutation({
-    mutationFn: (name: string) => {
-      const activeSeed = sort === "random" ? ((resultFresh ? result?.seed : undefined) ?? req?.seed) : undefined;
-      return api.post<SavedQuery>(`/projects/${projectId}/queries`, {
-        name,
-        definition: toSave,
-        sort,
-        ...(byNeighbour(sort) ? { sort_mode: sortMode } : {}),
-        ...(activeSeed != null ? { seed: activeSeed } : {}),
-      });
-    },
-    onSuccess: (s) => {
-      setSaving(false);
-      message.success(`已保存「${s.name}」`);
-      qc.invalidateQueries({ queryKey: ["queries", projectId] });
-    },
-  });
+  // 保存 keeps the search on screen as the server settled it, in the order its rows are in
+  const order: SearchOrder | null = result && req ? { sort: req.sort, sort_mode: req.sort_mode, seed: req.sort === "random" ? (result.seed ?? req.seed) : null } : null;
+  const savedAs = savedFrom ? savedQueries.data?.items.find((x) => x.id === savedFrom) : undefined;
+  const isSaved = !!savedAs && !savedAs.outdated && !!result && sameSearch(result.definition, savedAs.definition) && sameOrder(order!, savedAs);
+  const saveSearch = async (name: string) => {
+    const s = await api.post<SavedQuery>(`/projects/${projectId}/queries`, {
+      name,
+      definition: requested(result!.definition),
+      sort: order!.sort,
+      ...(order!.sort_mode ? { sort_mode: order!.sort_mode } : {}),
+      ...(order!.seed != null ? { seed: order!.seed } : {}),
+      search_id: result!.search_id,
+    });
+    qc.setQueryData<Page<SavedQuery>>(["queries", projectId], (old) => old && { ...old, items: [s, ...old.items], total: old.total + 1 });
+    comesFrom(s.id);
+    setParams(params, { replace: true, state: savedState() });
+    refreshSaved(qc, projectId);
+  };
+  // the sidebar selects the saved search on screen
+  const { setOpenSaved } = shell;
+  const openSaved = isSaved ? savedFrom : null;
+  useEffect(() => setOpenSaved(openSaved), [openSaved, setOpenSaved]);
+  // counted on another index since, or never to the end: the list gets the count on screen
+  const recounted = useRef<string | null>(null);
+  const toRecount = isSaved && resultFresh && counts?.complete && !expired && !!project.data && canEdit(project.data) && savedAs.index_version !== result.index_version ? result.search_id : null;
+  useEffect(() => {
+    if (!toRecount || recounted.current === toRecount) return;
+    recounted.current = toRecount;
+    void api.patch(`/queries/${savedFrom}`, { search_id: toRecount }).then(
+      () => refreshSaved(qc, projectId),
+      () => undefined, // the list keeps its older count
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toRecount]);
 
   // Page shortcuts: H history, P POS colouring.
   useEffect(() => {
@@ -1501,7 +1531,7 @@ export default function Search() {
   // the search on screen counts while the page is on its range: after a switch of the corpus the old one is not sent
   const onRange = !!base && rangeKey(scope) === rangeKey(base.scope);
   useEffect(() => {
-    const search = onRange && resultFresh ? searchRef(result) : undefined;
+    const search = onRange && resultFresh ? orderedRef(result, order!) : undefined;
     const sc = search?.definition.scope ?? scope;
     setAssistantContext(
       sc
@@ -1515,7 +1545,7 @@ export default function Search() {
     );
     return () => setAssistantContext(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, selected, corpora.data, subcorpora.data]);
+  }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, JSON.stringify(order), selected, corpora.data, subcorpora.data]);
 
   /* ---------- rows ---------- */
   const terms = conditionTerms(result?.parse.conditions);
@@ -1637,7 +1667,6 @@ export default function Search() {
   const sampleOff = editorsOnly ?? (!resultFresh ? PENDING_OFF : counts?.failed ? COUNT_FAILED : !counts?.complete ? "计数完成后可抽样" : !counts.hits ? "没有命中" : null);
   // the hits export is bound to the page on screen (it carries its search_id)
   const exportOff = !resultFresh ? PENDING_OFF : null;
-  const saveOff = editorsOnly ?? (shownMode === "semantic" ? "语义检索不能保存" : !query.trim() ? "先输入查询式" : !scope ? "先选择范围" : null);
   const otherScriptHint = otherScript && (
     <>
       <span className="grow">
@@ -1660,22 +1689,11 @@ export default function Search() {
   return (
     <>
       <PageHeader
-        title="检索"
+        title="检索与统计"
         scope
-        actions={
-          <>
-            <SearchMode value={shownMode} onChange={setMode} semanticOff={semanticOff} />
-            <DemoGuard action="saveQuery">
-              <BarLabel label="保存" tip={saveOff ?? undefined}>
-                <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={!!saveOff}>
-                  <Icon name="plus" size={14} />
-                  <span className="lbl">保存</span>
-                </button>
-              </BarLabel>
-            </DemoGuard>
-          </>
-        }
+        actions={<SearchMode value={shownMode} onChange={setMode} semanticOff={semanticOff} />}
       />
+      <ToolTabs projectId={projectId} tool="search" />
       <HistoryPanel
         projectId={projectId}
         open={histOpen}
@@ -1685,10 +1703,11 @@ export default function Search() {
         onClose={() => setHistOpen(false)}
         onPick={(h) => {
           setHistOpen(false);
+          comesFrom(null);
           open(h.definition, h);
         }}
       />
-      <div className="content">
+      <div className="content work">
         {shownMode === "semantic" ? (
           <SemanticSearch projectId={projectId} scope={scope} corpus={info.corpus} />
         ) : (
@@ -1740,6 +1759,7 @@ export default function Search() {
                 </button>
               </span>
             </Tip>
+            <HelpButton projectId={projectId} topic="query" />
           </form>
           <div className={`row wrap q-tools ${chips.tight ? "tight" : ""}`} ref={chips.row}>
             <span className="small muted" style={{ marginRight: 2 }}>
@@ -1972,6 +1992,11 @@ export default function Search() {
                       off={resultsOff ?? distOff}
                     />
                   )}
+                  {result && result.items.length > 0 && !(savedFrom && savedQueries.isPending) && (
+                    <span className="sum-save">
+                      <SaveControl saved={isSaved ? savedAs.name : null} showName from={savedAs?.name ?? null} name={result.definition.query} allowed={!editorsOnly} off={resultsOff} save={saveSearch} />
+                    </span>
+                  )}
                 </div>
               )}
               {result && otherScriptHint && counts!.hits !== 0 && <div className="sum-hint">{otherScriptHint}</div>}
@@ -2202,31 +2227,6 @@ export default function Search() {
         onExpired={expire}
         onSearchAgain={() => submit()}
       />
-
-      <Modal
-        title="保存检索"
-        open={saving}
-        okText="保存"
-        cancelText="取消"
-        onOk={() => saveForm.submit()}
-        onCancel={() => setSaving(false)}
-        okButtonProps={{ loading: saveQuery.isPending }}
-        afterOpenChange={(open) => open && saveForm.focusField("name")}
-        destroyOnHidden
-      >
-        <Form form={saveForm} preserve={false} layout="vertical" onFinish={(v: { name: string }) => saveQuery.mutate(v.name.trim())} requiredMark={false}>
-          <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-            <Input maxLength={100} />
-          </Form.Item>
-          {toSave && (
-            <div className="row wrap" style={{ gap: 8, fontSize: 13 }}>
-              <QueryChip q={toSave.query} />
-              <span>{[toSaveText(toSave), describeScope(baseOf(toSave.scope), allCorpora, allSubs).name].filter(Boolean).join(" · ")}</span>
-            </div>
-          )}
-          <ErrorAlert error={saveQuery.error} style={{ marginTop: 12 }} />
-        </Form>
-      </Modal>
     </>
   );
 }

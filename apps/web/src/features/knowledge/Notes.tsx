@@ -11,7 +11,7 @@ import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
-import { useConditionText, useDocumentTitles } from "../search/definition";
+import { useConditionText } from "../search/definition";
 import { searchTo } from "../search/links";
 import { methodLabels } from "../stats/methodLabels";
 import { useAutosave, type SaveState } from "./autosave";
@@ -67,7 +67,6 @@ function refText(r: NoteRef): string {
 function NoteRefs({ projectId, refs }: { projectId: string; refs: NoteRef[] }) {
   const searches = refs.map((r) => keptSearch(r)?.definition);
   const conditions = useConditionText(projectId, searches);
-  const titles = useDocumentTitles(projectId, searches.map((d) => d?.scope));
   const textOf = (r: NoteRef): React.ReactNode => {
     const x = r.ref ?? {};
     if (r.kind === "search") {
@@ -79,11 +78,7 @@ function NoteRefs({ projectId, refs }: { projectId: string; refs: NoteRef[] }) {
         </>
       );
     }
-    if (r.kind === "stat") {
-      // the rows of 对比 and of a document are known by a number: shown as the query and the title
-      const row = str(x.method === "compare" ? (x.search as SearchDefinition | null)?.query : x.row_key);
-      return [methodLabels[x.method as keyof typeof methodLabels] ?? "统计结果", titles[row] ?? row].filter(Boolean).join(" · ");
-    }
+    if (r.kind === "stat") return [methodLabels[x.method as keyof typeof methodLabels] ?? "统计结果", str(x.row_label)].filter(Boolean).join(" · ");
     return refText(r);
   };
   return (

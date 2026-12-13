@@ -1,13 +1,14 @@
 import { Pagination } from "antd";
-import { useMemo, useState } from "react";
-import type { StatResult } from "../../api";
+import { useMemo } from "react";
+import type { StatResult, StatRow } from "../../api";
 import { ClipText, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtFixed } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
 import { columnTip, num, rowLabel } from "./columns";
-import { rowEvidence } from "./StatTable";
+import { ScrollBox, type Scrolled } from "./ScrollBox";
+import { rowEvidence, rowProps } from "./StatTable";
 import { STAT_PAGE_SIZE } from "./useStatJob";
 
 /** Cells of the strip a hit can fall into. */
@@ -25,14 +26,35 @@ function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
   );
 }
 
+export interface DocumentSort {
+  key: string;
+  desc: boolean;
+}
+
 /**
  * 每篇文档 of a distribution (contracts/p15-b.md §2.3), the numbers of AntConc's Plot: the documents with a hit, most
  * even first. `stat` has all the rows: they are sorted and paged here.
  */
-export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId: string }) {
+export function DocumentTable({
+  stat,
+  projectId,
+  page,
+  sort,
+  onView,
+  selectedKey,
+  onSelect,
+  scrolled,
+}: {
+  stat: StatResult;
+  projectId: string;
+  page: number;
+  sort: DocumentSort;
+  onView: (page: number, sort: DocumentSort) => void;
+  selectedKey: string | null;
+  onSelect: (row: StatRow) => void;
+  scrolled: Scrolled;
+}) {
   const open = useOpenSearch(projectId);
-  const [sort, setSort] = useState({ key: "dispersion", desc: true });
-  const [page, setPage] = useState(1);
   const rows = useMemo(() => {
     const sign = sort.desc ? -1 : 1;
     const value = (v: unknown) => num(v) ?? 0;
@@ -43,7 +65,7 @@ export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId
   }, [stat, sort]);
   return (
     <>
-      <div className="stat-scroll">
+      <ScrollBox key={`${page} ${sort.key} ${sort.desc}`} className="stat-scroll" name="table" scrolled={scrolled}>
         <table className="tbl mid stat-tbl">
           <thead>
             <tr>
@@ -54,10 +76,7 @@ export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId
                   <button
                     type="button"
                     className="th-sort"
-                    onClick={() => {
-                      setSort({ key: c.key, desc: on ? !sort.desc : c.type === "number" });
-                      setPage(1);
-                    }}
+                    onClick={() => onView(1, { key: c.key, desc: on ? !sort.desc : c.type === "number" })}
                   >
                     <span className={tip ? "col-tip" : undefined}>{c.label}</span>
                     {on && <Icon name={sort.desc ? "down" : "up"} size={12} />}
@@ -75,7 +94,7 @@ export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId
           </thead>
           <tbody>
             {rows.slice((page - 1) * STAT_PAGE_SIZE, page * STAT_PAGE_SIZE).map((row) => (
-              <tr key={row.key}>
+              <tr key={row.key} className={row.key === selectedKey ? "sel" : undefined} {...rowProps(row, selectedKey, onSelect)}>
                 <td className="stat-lead" style={{ fontWeight: 500 }}>
                   <ClipText>{rowLabel(stat, row)}</ClipText>
                 </td>
@@ -99,10 +118,10 @@ export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {rows.length > STAT_PAGE_SIZE && (
         <div className="res-pager">
-          <Pagination size="small" current={page} pageSize={STAT_PAGE_SIZE} total={rows.length} showSizeChanger={false} onChange={setPage} />
+          <Pagination size="small" current={page} pageSize={STAT_PAGE_SIZE} total={rows.length} showSizeChanger={false} onChange={(next) => onView(next, sort)} />
         </div>
       )}
     </>

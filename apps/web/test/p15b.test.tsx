@@ -20,6 +20,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -324,8 +325,8 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
     expect(posts(calls, "breakdown")[0]).toMatchObject({ by: "left1", search: { definition: whole, index_version: "v1" } });
 
     // the result names the conditions it was counted with, and has the hits of the search
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("译文含 政策"), WAIT);
-    expect(document.querySelector(".res-meta")!.textContent).toContain("标注层：词性「平行词性校对」");
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).toContain("译文含 政策"), WAIT);
+    expect(document.querySelector(".res-basis")!.textContent).toContain("标注层：词性「平行词性校对」");
     fireEvent.click(button("调整参数"));
     await waitFor(() => expect(tags()).toEqual(["译文含 政策", "标注层：词性「平行词性校对」"]), WAIT);
     fireEvent.click(labelled("去掉 译文含 政策"));
@@ -340,8 +341,9 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
     expect(again.search.definition).toMatchObject(without);
     expect(again.search.definition).not.toHaveProperty("aligned");
 
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).not.toContain("译文含"), WAIT);
-    fireEvent.click(await screen.findByText("回到例句", {}, WAIT));
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).not.toContain("译文含"), WAIT);
+    await waitFor(() => expect(document.querySelector(".stat-tbl .numlink")).not.toBeNull(), WAIT);
+    fireEvent.click(document.querySelector(".stat-tbl .numlink")!);
     await waitFor(() => expect(searches(calls)).toHaveLength(2), WAIT);
     expect(searches(calls)[1]).toMatchObject({ query: "energy policy{pos=NOUN}", scope: { corpus_id: "parallel" }, layers: { pos: "pos2" } });
     expect(searches(calls)[1]).not.toHaveProperty("aligned");
@@ -425,7 +427,7 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
       ["文档 9", "2", "800", "2,500.000", "0.500"],
       ["文档 10", "3", "900", "3,333.333", "0.000"],
     ]);
-    expect(document.querySelector(".res-meta")!.textContent).toContain("3 篇有命中（共 53 篇）");
+    expect(document.querySelector(".res-basis")!.textContent).toContain("3 篇有命中（共 53 篇）");
     expect(document.querySelector(".stat-tbl tbody tr:nth-child(2) svg")!.getAttribute("aria-label")).toBe("十段各 1、0、0、0、1、0、0、0、0、0 次");
     fireEvent.click(within(document.querySelector<HTMLElement>(".stat-tbl thead")!).getByRole("button", { name: "文档" }));
     expect(rows().map((r) => r[0])).toEqual(["白光", "文档 9", "文档 10"]);

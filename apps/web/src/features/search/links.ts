@@ -115,6 +115,9 @@ export function savedQueryParams(s: SavedQuery): URLSearchParams {
 /** The same hits, whatever the order: the same conditions on the same range. */
 export const sameSearch = (a: SearchLink, b: SearchLink) => parameters(a).toString() === parameters(b).toString();
 
+/** The hits in the same order. */
+export const sameOrder = (a: SearchOrder, b: SearchOrder) => parameters({}, a).toString() === parameters({}, b).toString();
+
 /** What an address asks for. */
 export interface ReadSearch {
   definition: SearchLink;

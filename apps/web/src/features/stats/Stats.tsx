@@ -1,13 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Pagination, Popconfirm, Select, Tabs } from "antd";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Checkbox, Dropdown, Form, Input, InputNumber, Pagination, Select } from "antd";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigationType, useSearchParams } from "react-router";
 import {
   ApiError,
   MAX_PAGE_SIZE,
   api,
   errorCode,
-  errorText,
   type CompareItem,
   type Corpus,
   type Filter,
@@ -18,25 +17,29 @@ import {
   type Scope,
   type SearchDefinition,
   type SearchScope,
+  type StatListItem,
   type StatMethod,
   type StatResult,
+  type StatRow,
   type StatSearch,
   type StoplistSnapshot,
   type StoplistSummary,
   type Subcorpus,
 } from "../../api";
-import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton, Tip } from "../../components/common";
+import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { statIcon } from "../../components/iconSets";
 import { ChartExport } from "../../components/results/paper/ChartExport";
+import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
+import { routes } from "../../components/shell/routes";
 import { useShell } from "../../components/shell/shell";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
-import { canEdit, describeScope, sameNormalizedScope, useCorpora, useMe, useProject, useProjectId, useSubcorpora } from "../../lib/data";
+import { canEdit, describeScope, sameNormalizedScope, useCorpora, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
@@ -65,20 +68,24 @@ import { queryExample, wordExample } from "../search/examples";
 import { baseOf, useConditions } from "../search/definition";
 import { filterParts, rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
-import { notesOf, P10Result } from "./P10Results";
+import { CompareChart, compareTitle, notesOf, SketchBody, TestCard, TextMetricsView, VocabView } from "./P10Results";
 import { StoplistSelect, useStoplists } from "./stoplists";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
 import { methodLabels } from "./methodLabels";
-import { DocumentTable } from "./DocumentTable";
+import { type DocumentSort, DocumentTable } from "./DocumentTable";
+import { type RowExamples, rowExamples } from "./examples";
+import { type Side, SideCard } from "./SideCard";
+import { keepView, keptView } from "./kept";
+import { ScrollBox, type Scrolled, usePageScroll } from "./ScrollBox";
 import { StatTable } from "./StatTable";
+import { METHODS, ToolTabs } from "./ToolTabs";
 import "./stats.css";
 import {
   clearDeletedMethodViews,
   clearRangeErrors,
   ensureMethodView,
   hasAnyShownMethodView,
-  refreshProjectWatchedJobs,
   STAT_PAGE_SIZE,
   StatsPageJobWatchers,
   updateMethodView,
@@ -94,30 +101,15 @@ import { defaultLayer, useLayers } from "../annotate/data";
 import { AlignmentStatsCard } from "../annotate/AlignStats";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { plainQuery } from "../search/script";
+import { HelpButton } from "../help/HelpButton";
+import { refreshSaved } from "../results/data";
+import { resultName } from "../results/name";
 
-const METHODS: StatMethod[] = [
-  "frequency",
-  "ngrams",
-  "collocations",
-  "keywords",
-  "distribution",
-  "breakdown",
-  "translations",
-  "text_metrics",
-  "vocab_profile",
-  "compare",
-  "word_sketch",
-  "sketch_diff",
-];
-/** The method tabs: these six always, 候选译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
- *  there shows at the end of the row while it is open. */
-const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
 /** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 候选译法 have
  * it in their search. */
 const CASE_METHODS = PAGED_METHODS;
-/** Methods whose tables are wide: chart above the full-width table on a narrower page, else table and chart side by
- *  side with the chart staying in view (stats.css). 候选译法 has seven columns: side by side at 1280 its row buttons were cut. */
-const WIDE_METHODS: StatMethod[] = ["frequency", "collocations", "keywords", "text_metrics", "translations"];
+/** Methods whose rows have no search: only a table and a chart. */
+const NO_EXAMPLES: StatMethod[] = ["text_metrics", "vocab_profile"];
 /** Methods whose form has 最低频次. */
 const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, "word_sketch", "sketch_diff"];
 /** Methods whose form offers the corpus's metadata fields. */
@@ -642,6 +634,7 @@ function MethodForm({
         blocked={!!blockedReason}
         blockedReason={blockedReason}
         fold={fold}
+        help={<HelpButton projectId={projectId} topic={method} />}
         onValuesChange={(changed) => {
           if (Object.keys(changed).some((k) => k !== "scope" && k !== "target")) draft.editedOnVisit = true;
           if (queryError && queryError.field in changed) onErrorSeen();
@@ -924,11 +917,11 @@ function OutdatedResult({ stat, gone, onRefill }: { stat: StatResult; gone: stri
       <div className="card-head res-head">
         <h2>{methodLabels[stat.method]}</h2>
       </div>
-      <div className="res-meta-row">
-        <div className="res-meta">
+      <div className="res-basis">
+        <ClipText>
           {resultScopeName(stat)} · <span title={`计算于 ${fmtTime(stat.created_at)}`}>{fmtShortTime(stat.created_at)}</span>
-          {gone && <span className="tag t-warn">{gone}</span>}
-        </div>
+        </ClipText>
+        {gone && <span className="basis-warn">{gone}</span>}
       </div>
       <div className="card-pad">
         <OutdatedNote>
@@ -953,9 +946,36 @@ interface ShownChart {
   off: string | null;
 }
 
+/** What a result was left with, read back when the user returns to it. */
+interface ResultLeft {
+  statId: string;
+  page: number;
+  showHidden: boolean;
+  picked: RowExamples | null;
+  choice: number;
+  side: Side;
+  view: "network" | "bar";
+  /** of the box plot; undefined: the first */
+  metric?: string;
+  sort: DocumentSort;
+  scrolled: Scrolled;
+}
+const untouched = (statId: string): ResultLeft => ({
+  statId,
+  page: 1,
+  showHidden: false,
+  picked: null,
+  choice: 0,
+  side: "chart",
+  view: "network",
+  sort: { key: "dispersion", desc: true },
+  scrolled: {},
+});
+
 function ResultView({
   stat,
   projectId,
+  from,
   onChart,
   onRerun,
   onRelaxThreshold,
@@ -963,19 +983,36 @@ function ResultView({
 }: {
   stat: StatResult;
   projectId: string;
+  /** the name of the saved result it was calculated from with other parameters */
+  from: string | null;
   onChart: (chart: ShownChart | null) => void;
   onRerun?: () => void;
   onRelaxThreshold?: (s: StatResult) => void;
-  /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it, unless
+  /** The result's range is not the project's current range (null name: none chosen); 按此范围继续 switches to it, unless
    *  it is gone. */
   otherRange?: { current: string | null; gone: string | null; onSwitch: () => void } | null;
 }) {
-  const [view, setView] = useState<"network" | "bar">("network");
-  const [metric, setMetric] = useState<string>();
-  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const isDemo = useIsDemo();
+  const [ui, setUi] = useState(() => {
+    const kept = keptView<ResultLeft>(qc, projectId, stat.method);
+    return kept?.statId === stat.id ? kept : untouched(stat.id);
+  });
+  useEffect(() => keepView(qc, projectId, stat.method, ui), [qc, projectId, stat.method, ui]);
+  const { page, showHidden, picked, side, view, metric, scrolled } = ui;
+  usePageScroll(scrolled);
+  const change = (next: Partial<ResultLeft>) => setUi((v) => ({ ...v, ...next }));
+  /** Other rows: from the top, none chosen. */
+  const turnTo = (next: Partial<ResultLeft>) => {
+    delete scrolled.table;
+    change({ picked: null, ...next });
+  };
+  const pick = (row: StatRow, next: Partial<ResultLeft> = {}) => {
+    delete scrolled.examples;
+    change({ picked: rowExamples(stat, row), choice: 0, ...next });
+  };
+  const choose = (row: StatRow) => pick(row, { side: "examples" });
   const [appendix, setAppendix] = useState(false);
-  const [page, setPage] = useState(1);
-  const [showHidden, setShowHidden] = useState(false);
   const exporter = useExportJob(projectId);
   const corpora = useCorpora(projectId);
   const allLayers = useLayers(projectId);
@@ -1006,27 +1043,16 @@ function ResultView({
   const runExport = (format: "csv" | "xlsx") => exporter.start({ url: `/stats/${stat.id}/export`, body: { format }, label: format.toUpperCase() });
 
   const t = stat.totals;
-  const n = (v: number) => <span className="num">{fmt(v)}</span>;
+  const n = (v: number) => <b className="num">{fmt(v)}</b>;
   /** The total of a range, as every number per million words is based on it. */
   const words = (v: number | null | undefined) => <>{n(v ?? 0)} 词（不含标点和数字）</>;
   const oldIndex = !!corpus && corpus.index_version != null && stat.index_version != null && String(corpus.index_version) !== String(stat.index_version);
   const hasItems = stat.method === "keywords" && Array.isArray(p.items) && p.items.length > 0;
   const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
 
-  /** A query between the words about it, cut short where it does not fit: 节点「energy」51 次. */
-  const quoted = (before: string, query: unknown, after: React.ReactNode) => (
-    <span className="meta-q">
-      {before && <span>{before}</span>}
-      <ClipText>「{String(query ?? "")}」</ClipText>
-      <span>{after}</span>
-    </span>
-  );
+  // the line under the head: the range and what was counted in it, when, on which index; then what else there is to say
+  const lead: React.ReactNode[] = [];
   const parts: React.ReactNode[] = [];
-  const pushIndexAge = () => {
-    if (!oldIndex && corpus?.meta?.indexed_at) {
-      parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引更新 {shortAge(corpus.meta.indexed_at)}</span>);
-    }
-  };
   /** Likelihood, the threshold with its candidates and critical value, and the effect size. */
   const pushMeasures = (candidate: string) => {
     parts.push(likelihoodLabel(t.likelihood ?? p.likelihood));
@@ -1060,12 +1086,12 @@ function ResultView({
   };
   if (stat.method === "keywords") {
     const refInfo = (p.reference as { name?: string; wordlist?: string } | undefined) ?? {};
-    parts.push(
+    lead.push(
       <>
         目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {words(t.target_tokens)}
       </>,
     );
-    parts.push(
+    lead.push(
       <>
         参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {refInfo.wordlist ? <>{n(t.ref_tokens ?? 0)} 词（沿用 AntConc 计数，含标点）</> : words(t.ref_tokens)}
       </>,
@@ -1073,8 +1099,10 @@ function ResultView({
     pushMeasures("候选");
     if (p.sort) parts.push(KEYWORD_ORDER[String(p.sort)]);
   } else {
-    parts.push(<ClipText>{resultScopeName(stat)}</ClipText>);
-    if (t.tokens != null) parts.push(words(t.tokens));
+    lead.push(resultScopeName(stat));
+    if (stat.method === "collocations") lead.push(<>节点 {n(t.node_hits ?? 0)} 次</>);
+    else if (stat.method === "breakdown" || stat.method === "distribution") lead.push(<>命中 {n(t.hits ?? 0)} 次</>);
+    if (t.tokens != null) (lead.length > 1 ? parts : lead).push(words(t.tokens));
   }
   if (stat.method === "frequency") {
     const name = UNIT_NAMES[String(p.unit)];
@@ -1091,7 +1119,6 @@ function ResultView({
       );
     if (t.docs != null) parts.push(<>{n(t.docs)} 篇</>);
     if (t.parts != null) parts.push(<>{n(t.parts)} 部分（{partsLabel(String(p.parts ?? "document"))}）</>);
-    pushIndexAge();
   } else if (stat.method === "ngrams") {
     parts.push(
       <>
@@ -1103,7 +1130,6 @@ function ResultView({
     parts.push(plain ? "文档内跨句、跨标点" : "不跨句、不跨标点");
     if (typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
   } else if (stat.method === "collocations") {
-    parts.push(quoted("节点", search?.query, <>{n(t.node_hits ?? 0)} 次</>));
     parts.push(
       <>
         窗口：左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}，文档内跨句、跨标点
@@ -1111,8 +1137,6 @@ function ResultView({
     );
     pushMeasures("搭配词");
   } else if (stat.method === "breakdown") {
-    parts.push(quoted("", search?.query, breakdownByText(String(p.by ?? "word"))));
-    parts.push(<>命中 {n(t.hits ?? 0)} 次</>);
     const side = NEIGHBOUR[String(p.by)];
     parts.push(
       <>
@@ -1121,14 +1145,12 @@ function ResultView({
     );
     parts.push(<>{n(t.rows_total ?? stat.row_count)} 种</>);
   } else if (stat.method === "distribution") {
-    parts.push(<>命中 {n(t.hits ?? 0)}</>);
     if (byDocument)
       parts.push(
         <>
           {n(t.documents_hit ?? 0)} 篇有命中（共 {n(t.documents ?? 0)} 篇）
         </>,
       );
-    pushIndexAge();
   } else {
     // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
     const parallel = !!corpus?.parallel;
@@ -1140,47 +1162,14 @@ function ResultView({
       if (t.aligned_sentences != null) parts.push(<>有对齐 {n(t.aligned_sentences)}</>);
       if (t.unaligned) parts.push(<>无对齐 {n(t.unaligned)}</>);
     }
-    pushIndexAge();
   }
   const dependencies = p.dependencies as { source?: string; name?: string } | undefined;
   // the window of 搭配 crosses sentences whatever its search does
   const of = stat.method === "collocations" ? "检索：" : "";
-  conditions.forEach((text, i) => parts.push(<ClipText>{i === 0 ? of + text : text}</ClipText>));
+  conditions.forEach((text, i) => parts.push(i === 0 ? of + text : text));
   parts.push(...frequencyLayers(stat, allLayers.data));
   if (dependencies) parts.push(`依存来源 ${dependencies.source === "layer" ? `标注层「${dependencies.name ?? ""}」` : "语料自带标注"}`);
   if (p.case_sensitive === true) parts.push("区分大小写");
-  // the time goes with the fact before it, so it is never alone on a line
-  parts.push(
-    <>
-      {parts.pop()} · <span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>
-    </>,
-  );
-
-  // Stoplist hidden summary & switch (frontend-design.md 4.16.4)
-  if (stoplist) {
-    const hiddenCount = t.hidden ?? 0;
-    parts.push(
-      <span className="row" style={{ display: "inline-flex", gap: 8 }}>
-        <span>
-          停用词表「{stoplist.name}」{stoplistDeleted ? "（已删除）" : ""}隐藏 {n(hiddenCount)} 项，{stat.method === "translations" ? "其余各行的数" : "总词数"}不变
-        </span>
-        {hiddenCount > 0 && (
-          <span
-            className="meta-switch"
-            onClick={() => {
-              setShowHidden((v) => !v);
-              setPage(1);
-              setPickedKey(null);
-            }}
-          >
-            <button type="button" role="switch" className="switch" aria-checked={showHidden} aria-label="显示已隐藏项" />
-            <span>显示已隐藏项</span>
-          </span>
-        )}
-      </span>,
-    );
-  }
-
   if ((t.excluded ?? 0) > 0) parts.push(<>{n(t.excluded!)} 行无法计算，未列出</>);
   if (t.truncated) {
     parts.push(
@@ -1193,20 +1182,12 @@ function ResultView({
     for (const note of t.notes) parts.push(note);
   }
 
-  const meta = (
-    <div className="res-meta-row">
-      <div className="meta-clip">
-        <div className="res-meta meta-line">
-          {parts.map((x, i) => (
-            <span key={i}>
-              {i > 0 && <i className="sep">· </i>}
-              {x}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  const facts = [
+    ...lead,
+    <span title={`计算于 ${fmtTime(stat.created_at)}`}>计算于 {shortAge(stat.created_at, true)}</span>,
+    !oldIndex && corpus?.meta?.indexed_at && <span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引更新 {shortAge(corpus.meta.indexed_at)}</span>,
+    ...parts,
+  ].filter(Boolean);
   const notes = stat.method === "text_metrics" ? notesOf(stat) : [];
 
   const keptRows = t.truncated ? Math.min(200_000, t.rows_total ?? stat.row_count) : (t.rows_total ?? stat.row_count);
@@ -1215,39 +1196,24 @@ function ResultView({
   const shownTotal = showHidden ? (paging?.total ?? keptRows) : (t.rows_visible ?? stat.row_count);
   const isNegativeKw = stat.method === "keywords" && !!(t.negative || p.show_negative === true);
 
-  // head: one row (method, rows count, 方法说明, 导出 ▾), then the meta line and, for a result of another range, its
-  // own line with 切换到此范围
+  const count = inPages ? fmt(shownTotal) : `${fmt(tableStat.rows.length)}${tableStat.row_count > tableStat.rows.length ? ` / ${fmt(tableStat.row_count)}` : ""}`;
+  const saveAs = async (name: string) => {
+    const saved = await api.patch<StatListItem>(`/stats/${stat.id}`, { name }); // without its rows
+    qc.setQueryData<StatResult>(["stat", stat.id], (old) => old && { ...old, ...saved });
+    refreshSaved(qc, projectId);
+  };
+  // head: the result's name, its rows, 保存, then 方法说明 and 导出 ▾; under it the line of what it counted
   const head = (
     <>
       <div className="card-head res-head">
-        <h2>{stat.method === "ngrams" ? `${(p as { n?: number }).n ?? ""}-gram` : methodLabels[stat.method]}</h2>
+        <h2>
+          <ClipText>{stat.name ?? resultName(stat)}</ClipText>
+        </h2>
         {isNegativeKw && <span className="tag t-line">负关键词</span>}
         <span className="res-count">
-          <span className="num">
-            {inPages ? (
-              fmt(shownTotal)
-            ) : (
-              <>
-                {fmt(tableStat.rows.length)}
-                {tableStat.row_count > tableStat.rows.length ? ` / ${fmt(tableStat.row_count)}` : ""}
-              </>
-            )}
-          </span>{" "}
-          项
+          <span className="num">{count}</span> 项
         </span>
-        {oldIndex && (
-          <span className="tag t-warn" title="结果按旧版索引计算">
-            基于旧版索引
-          </span>
-        )}
-        {/* 重算: the result's own parameters and range, whatever the current range */}
-        {oldIndex && onRerun && (
-          <DemoGuard action="statsCompute">
-            <button className="btn xs ghost" type="button" onClick={onRerun}>
-              重算
-            </button>
-          </DemoGuard>
-        )}
+        <SaveControl saved={stat.name ?? null} from={from} name={resultName(stat)} allowed={isDemo || !!stat.actions?.includes("save")} save={saveAs} />
         <div className="grow" />
         <span className="head-btns">
           <DemoGuard action="methods">
@@ -1275,14 +1241,43 @@ function ResultView({
         </span>
         {appendix && <MethodAppendix projectId={projectId} statIds={[stat.id]} onClose={() => setAppendix(false)} />}
       </div>
-      {meta}
-      {otherRange && (
-        <div className="res-meta-row res-range">
-          <span className="tag t-warn">{otherRange.gone ?? (otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围")}</span>
-          {!otherRange.gone && (
-            <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
-              切换到此范围
+      <div className="res-basis">
+        <ClipText>
+          {facts.map((x, i) => (
+            <Fragment key={i}>
+              {i > 0 && <i className="sep"> · </i>}
+              {x}
+            </Fragment>
+          ))}
+        </ClipText>
+        {oldIndex && <span className="basis-warn">基于旧版索引</span>}
+        {/* 重算: the result's own parameters and range, whatever the current range */}
+        {oldIndex && onRerun && (
+          <DemoGuard action="statsCompute">
+            <button className="btn xs ghost" type="button" onClick={onRerun}>
+              重算
             </button>
+          </DemoGuard>
+        )}
+        {otherRange && (
+          <span className="basis-warn">{otherRange.gone ?? (otherRange.current ? `与当前范围「${otherRange.current}」不同` : "未选当前范围")}</span>
+        )}
+        {otherRange && !otherRange.gone && (
+          <button className="btn xs ghost" type="button" onClick={otherRange.onSwitch}>
+            按此范围继续
+          </button>
+        )}
+      </div>
+      {stoplist && (
+        <div className="res-stop">
+          <span>
+            停用词表「{stoplist.name}」{stoplistDeleted ? "（已删除）" : ""}隐藏 {n(t.hidden ?? 0)} 项，{stat.method === "translations" ? "其余各行的数" : "总词数"}不变
+          </span>
+          {(t.hidden ?? 0) > 0 && (
+            <span className="meta-switch" onClick={() => turnTo({ showHidden: !showHidden, page: 1 })}>
+              <button type="button" role="switch" className="switch" aria-checked={showHidden} aria-label="显示已隐藏项" />
+              <span>显示已隐藏项</span>
+            </span>
           )}
         </div>
       )}
@@ -1309,15 +1304,14 @@ function ResultView({
           <button
             className="btn s"
             type="button"
-            onClick={() => {
-              setShowHidden(true);
-              setPage(1);
-            }}
+            onClick={() => turnTo({ showHidden: true, page: 1 })}
           >
             显示已隐藏项
           </button>
         </Empty>
       );
+    } else if (stat.method === "word_sketch" || stat.method === "sketch_diff") {
+      emptyNode = <Empty icon="columns" text="当前参数下无搭配" />;
     } else if ((stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0) {
       emptyNode = <Empty icon="barchart" text="范围内没有可计数的词" />;
     } else if (stat.method === "collocations" && (t.node_hits ?? 0) === 0) {
@@ -1362,16 +1356,15 @@ function ResultView({
           pageSize={slicePageSize}
           total={expectedSliceTotal}
           showSizeChanger={false}
-          onChange={(next) => {
-            setPage(next);
-            setPickedKey(null);
-          }}
+          onChange={(next) => turnTo({ page: next })}
         />
       </div>
     ) : null;
 
+  const sketch = stat.method === "word_sketch" || stat.method === "sketch_diff";
+  const rowPick = NO_EXAMPLES.includes(stat.method) ? undefined : choose;
   const table = (
-    <div className={`card ${stat.method === "ngrams" ? "res-ngram" : ""}`} key="table">
+    <div className="card res-main" key="table">
       {head}
       {sliceError ? (
         <>
@@ -1392,19 +1385,33 @@ function ResultView({
       ) : tableStat.rows.length === 0 ? (
         emptyNode
       ) : byDocument ? (
-        <DocumentTable stat={tableStat} projectId={projectId} />
+        <DocumentTable
+          stat={tableStat}
+          projectId={projectId}
+          page={page}
+          sort={ui.sort}
+          onView={(next, sort) => turnTo({ page: next, sort })}
+          selectedKey={picked?.key ?? null}
+          onSelect={choose}
+          scrolled={scrolled}
+        />
+      ) : sketch ? (
+        <ScrollBox className="sketch-scroll" name="table" scrolled={scrolled}>
+          <SketchBody stat={stat} projectId={projectId} selectedKey={picked?.key ?? null} onSelect={choose} />
+        </ScrollBox>
       ) : (
         <>
-          <div className="stat-scroll">
+          <ScrollBox key={`${page} ${showHidden}`} className={`stat-scroll ${stat.method === "ngrams" ? "res-ngram" : ""}`} name="table" scrolled={scrolled}>
             <StatTable
               stat={tableStat}
               projectId={projectId}
               highlight={highlightCol}
-              selectedKey={pickedKey}
+              selectedKey={picked?.key}
+              onSelect={rowPick}
               cellBar={stat.method === "ngrams" ? "freq" : undefined}
               cellBarMax={topFreq ?? undefined}
             />
-          </div>
+          </ScrollBox>
           {pagerNode}
         </>
       )}
@@ -1416,25 +1423,22 @@ function ResultView({
   const chartStat = pageChart || (page === 1 && !showHidden) ? tableStat : stat;
   const noPositiveNetwork =
     stat.method === "collocations" && view === "network" && chartStat.rows.length > 0 && !chartStat.rows.some((r) => (num(r.values.effect) ?? 0) > 0);
-  const hideChartCard =
-    stat.method === "ngrams"
-      ? "n-gram 结果没有图表"
-      : stat.method === "word_sketch" || stat.method === "sketch_diff"
-        ? "按栏显示，没有图表"
-        : byDocument
-          ? NO_DOCUMENT_CHART
-          : isP10(stat.method)
-            ? stat.rows.length === 0
-              ? "没有结果，无图表"
-              : null
-            : sliceError
-              ? "当前页读取失败，无图表"
-              : pageChart && sliceLoading
-                ? "计算中"
-                : tableStat.rows.length === 0 || chartStat.rows.length === 0
-                  ? "没有结果，无图表"
-                  : null;
-  const localChartOff: string | null = hideChartCard ?? (noPositiveNetwork ? "没有正关联的搭配词" : null);
+  // methods whose table stands alone until a row is chosen, and why there is no chart to export
+  const chartless = stat.method === "ngrams" ? "n-gram 结果没有图表" : sketch ? "按栏显示，没有图表" : byDocument ? NO_DOCUMENT_CHART : null;
+  const noRows = isP10(stat.method) ? stat.rows.length === 0 : !sliceLoading && !sliceError && tableStat.rows.length === 0;
+  const chartWait =
+    isP10(stat.method) || chartless || noRows
+      ? null
+      : sliceError
+        ? "当前页读取失败，无图表"
+        : pageChart && sliceLoading
+          ? "计算中"
+          : chartStat.rows.length === 0
+            ? "没有结果，无图表"
+            : noPositiveNetwork
+              ? "没有正关联的搭配词"
+              : null;
+  const localChartOff: string | null = chartless ?? (noRows ? "没有结果，无图表" : chartWait);
 
   // without a chart the rows may be put together anew at every turn
   const drawnStat = localChartOff ? stat : chartStat;
@@ -1444,8 +1448,9 @@ function ResultView({
     return () => onChart(null);
   }, [drawnStat, view, drawnMeasure, localChartOff, onChart]);
 
-  if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} metric={metric} onMetric={setMetric} />;
-  if (hideChartCard) return table;
+  if (noRows) return <div className="res">{table}</div>;
+  if (stat.method === "text_metrics") return <TextMetricsView stat={stat} table={table} metric={metric} onMetric={(m) => change({ metric: m })} />;
+  if (stat.method === "vocab_profile") return <VocabView stat={stat} projectId={projectId} table={table} />;
 
   const effectTitle = effectLabel(statEffect(stat));
   const chartTitle =
@@ -1459,35 +1464,71 @@ function ResultView({
             ? "前 10 · 命中数 · 占比"
             : stat.method === "translations"
               ? `前 10 · ${MEASURE_LABELS[measure ?? "dice"] ?? measure} · 共现句数`
-              : distTitle(stat);
-  const chart = (
-    <div className={`card card-pad col gap-16 chart-card ${stat.method === "keywords" ? "chart-xy" : ""}`} key="chart">
-      <div className="row between" style={{ gap: 12 }}>
-        <div className="row" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
-          <h2>{chartTitle}</h2>
-          {stat.method === "collocations" && view === "network" && !noPositiveNetwork && (
-            <span className="small muted">距离 · 线宽 · 圆点大小 = {effectTitle}</span>
-          )}
-        </div>
-        {stat.method === "collocations" && (
+              : stat.method === "compare"
+                ? compareTitle(stat)
+                : distTitle(stat);
+  const chart = chartless
+    ? null
+    : {
+        title: (
+          <ClipText>
+            {chartTitle}
+            {stat.method === "collocations" && view === "network" && !chartWait && <span className="beside-note">距离 · 线宽 · 圆点大小 = {effectTitle}</span>}
+          </ClipText>
+        ),
+        extra: stat.method === "collocations" && (
           <div className="seg-mini" role="tablist" aria-label="图表">
-            <button type="button" role="tab" aria-selected={view === "network"} onClick={() => setView("network")}>
+            <button type="button" role="tab" aria-selected={view === "network"} onClick={() => change({ view: "network" })}>
               网络
             </button>
-            <button type="button" role="tab" aria-selected={view === "bar"} onClick={() => setView("bar")}>
+            <button type="button" role="tab" aria-selected={view === "bar"} onClick={() => change({ view: "bar" })}>
               条形
             </button>
           </div>
-        )}
-      </div>
-      {noPositiveNetwork ? (
-        <Empty icon={methodIcon("collocations")} text="没有正关联的搭配词" />
-      ) : (
-        <StatChart stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
-      )}
-    </div>
+        ),
+        body:
+          chartWait === "计算中" ? (
+            <Skeleton rows={4} />
+          ) : chartWait ? (
+            <Empty icon={methodIcon(stat.method)} text={chartWait} />
+          ) : stat.method === "compare" ? (
+            <CompareChart stat={stat} />
+          ) : (
+            <StatChart
+              stat={chartStat}
+              measure={measure}
+              view={view}
+              onPick={(key) => {
+                const row = chartStat.rows.find((r) => r.key === key);
+                if (row) pick(row);
+              }}
+            />
+          ),
+      };
+  const beside = (chart || picked) && (
+    <SideCard
+      key="side"
+      projectId={projectId}
+      method={stat.method}
+      side={chart ? side : "examples"}
+      onSide={(next) => change({ side: next })}
+      row={picked}
+      choice={ui.choice}
+      onChoice={(choice) => {
+        delete scrolled.examples;
+        change({ choice });
+      }}
+      scrolled={scrolled}
+      chart={chart}
+      onClose={() => change({ picked: null })}
+    />
   );
-  return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
+  return (
+    <>
+      {stat.method === "compare" && <TestCard stat={stat} />}
+      <div className={`res ${beside ? "res-two" : ""}`}>{[table, beside]}</div>
+    </>
+  );
 }
 
 const TEST_LABELS: Record<string, string> = { groups: "两组比较", spearman: "秩相关 Spearman" };
@@ -1545,112 +1586,13 @@ function distTitle(stat: StatResult): string {
   return stat.rows.some((r) => r.values.per_million != null) ? `每百万词 · ${by}` : `词数 · ${by}`;
 }
 
-/** Saved results of the project, newest first (统计结果 drawer; the demo visitor's landing). */
+/** Results of the project, newest first: the demo visitor's landing. */
 function useStatsList(projectId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["stats-list", projectId],
     queryFn: () => api.get<Page<StatResult>>(`/projects/${projectId}/stats`, { page_size: MAX_PAGE_SIZE }),
     enabled,
   });
-}
-
-function SavedResults({
-  open,
-  onClose,
-  projectId,
-  onOpen,
-  onDeleted,
-}: {
-  open: boolean;
-  onClose: () => void;
-  projectId: string;
-  onOpen: (s: StatResult) => void;
-  onDeleted: (deletedId: string) => void;
-}) {
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const isDemo = useIsDemo();
-  const project = useProject();
-  const me = useMe();
-  const list = useStatsList(projectId, open);
-  const del = useMutation({
-    mutationFn: (id: string) => api.del(`/stats/${id}`),
-    onSuccess: (_, deletedId) => {
-      qc.setQueryData<Page<StatResult>>(["stats-list", projectId], (old) =>
-        old ? { ...old, items: old.items.filter((x) => x.id !== deletedId), total: Math.max(0, old.total - 1) } : old,
-      );
-      qc.removeQueries({ queryKey: ["stat", deletedId] });
-      onDeleted(deletedId);
-      void qc.invalidateQueries({ queryKey: ["stats-list", projectId] });
-    },
-    onError: (e) => message.error(errorText(e)),
-  });
-  const conditions = useStatConditions(projectId, open ? (list.data?.items ?? []).filter((s) => !s.outdated) : []);
-  const canDeleteResult = (s: StatResult) =>
-    !isDemo && (canEdit(project.data) || (!!me.data?.id && s.created_by === me.data.id));
-  return (
-    <Drawer open={open} onClose={onClose} width={420} title="统计结果">
-      <ErrorAlert error={list.error}>
-        <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
-          重试
-        </button>
-      </ErrorAlert>
-      {list.isPending && !list.error && <Skeleton />}
-      {list.data?.items.length === 0 && <Empty icon="barchart" text="暂无统计结果" />}
-      <div className="col" style={{ gap: 4 }}>
-        {list.data?.items.map((s) => (
-          <div
-            key={s.id}
-            className="list-item"
-            role="button"
-            tabIndex={0}
-            onClick={() => onOpen(s)}
-            onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && onOpen(s)}
-          >
-            <span className="tag t-info saved-tag">
-              <Icon name={methodIcon(s.method)} size={12} />
-              {methodLabels[s.method]}
-            </span>
-            <div className="grow col" style={{ gap: 2, minWidth: 0 }}>
-              <span className="li-title ellipsis">{summary(s, s.outdated ? [] : conditions(s)) || paramLine(s)}</span>
-              <span className="saved-meta small muted tnum">
-                <ClipText>{s.outdated ? scopeNames(s) : `${scopeNames(s)} · ${fmt(s.row_count)} 项`}</ClipText>
-                {s.outdated && (
-                  <Tip title={OUTDATED_TEXT}>
-                    <span className="tag t-gray saved-old">旧版本</span>
-                  </Tip>
-                )}
-                <span className="saved-time">{fmtShortTime(s.created_at)}</span>
-              </span>
-            </div>
-            {canDeleteResult(s) && (
-              <span
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                <Popconfirm
-                  title="删除这条结果？"
-                  okText="删除"
-                  okButtonProps={{ danger: true }}
-                  cancelText="取消"
-                  onConfirm={(e) => {
-                    e?.stopPropagation();
-                    del.mutate(s.id);
-                  }}
-                  onCancel={(e) => e?.stopPropagation()}
-                >
-                  <button className="btn ghost icon danger" type="button" aria-label="删除" onClick={(e) => e.stopPropagation()}>
-                    <Icon name="trash" size={14} />
-                  </button>
-                </Popconfirm>
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-    </Drawer>
-  );
 }
 
 /** Join non-empty fragments with ` · `, dropping empty or whitespace-only items so `· ·` never appears. */
@@ -1661,7 +1603,7 @@ export function joinParts(...parts: (string | false | null | undefined)[]): stri
     .join(" · ");
 }
 
-/** One line of a saved result's parameters (统计结果 drawer), in the form's own names; queries as the user wrote them. */
+/** One line of a result's parameters, in the form's own names; queries as the user wrote them. */
 function summary(s: StatResult, conditions: string[] = []): string {
   const p = s.params as Record<string, unknown>;
   const query = plainQuery(String(statSearch(s)?.query ?? p.query ?? p.node ?? ""));
@@ -1750,8 +1692,21 @@ export default function Stats() {
   const alignLayers = (allLayers.data ?? []).filter((l) => l.kind === "alignment" && l.status === "ready");
   const stoplists = useStoplists(projectId);
   const [pageState, setPageState] = useProjectStatsState(projectId);
-  const tab = pageState.tab;
   const setTab = (m: StatMethod) => setPageState((p) => (p.tab === m ? p : { ...p, tab: m }));
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const navigation = useNavigationType();
+  /** The page wrote this address itself: it says what is on screen and asks for nothing. */
+  const written = navigation !== "POP" && !!(location.state as { shown?: boolean } | null)?.shown;
+  // ?tool= of a link (nav, 概览, palette) or of a reload opens that method
+  const [toolTaken, setToolTaken] = useState<string | null>(null);
+  const toolAsked = written || toolTaken === location.key ? undefined : METHODS.find((m) => m === params.get("tool"));
+  useEffect(() => {
+    if (!toolAsked) return;
+    setTab(toolAsked);
+    setToolTaken(location.key);
+  }, [toolAsked, location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tab = toolAsked ?? pageState.tab;
 
   const createDraft = (m: StatMethod): MethodDraft => ({
     values: cloneFormValues(isP10(m) ? p10Defaults(m) : methodDefaults(m)),
@@ -1805,30 +1760,20 @@ export default function Stats() {
     const ranges = Array.isArray(items) ? (items as { search?: StatSearch; scope?: unknown }[]).map((it) => it.search?.definition.scope ?? toScope(it.scope)) : [resultSearchScope(s)];
     return ranges.map(goneText).find(Boolean) ?? null;
   };
-  // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
   const scopeCorpus = describeScope(projectScope, allCorpora, allSubs).corpus;
-  const noParallel = !!scopeCorpus && !scopeCorpus.parallel;
-  const disabledTab = (m: StatMethod) => m === "translations" && noParallel && tab !== "translations";
-  const onTabRow = (m: StatMethod) => COMMON_METHODS.includes(m) || (m === "translations" && !!scopeCorpus?.parallel);
-  const moreMethods = METHODS.filter((m) => !onTabRow(m));
   const [reference, setReference] = useState<KeywordReference | null>(
     () => (ensureMethodView(qc, projectId, "keywords", createDraft).draft.values.reference as KeywordReference | undefined) ?? null,
   );
-  // 切换到此范围 left the reference empty on this range (see switchToResultScope).
+  // 按此范围继续 left the reference empty on this range (see switchToResultScope).
   const [refNoteFor, setRefNoteFor] = useState<SearchScope | null>(null);
   // the result whose range the project is being switched to
   const [backOn, setBackOn] = useState<StatResult | null>(null);
-  const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [chart, setChart] = useState<ShownChart | null>(null);
-  const location = useLocation();
-  const [params, setParams] = useSearchParams();
   const statParam = params.get("stat");
-  // The address this page wrote itself (the result on screen) opens nothing; nor does going back to the result the page
-  // was left with, whose parameters may have been edited since.
-  const navigation = useNavigationType();
+  // Going back to the result the page was left with opens nothing either: its parameters may have been edited since.
   const [leftWith] = useState(() => (navigation === "POP" && view.shownStatId === statParam ? location.key : null));
-  const own = navigation === "POP" ? location.key === leftWith : !!(location.state as { shown?: boolean } | null)?.shown;
+  const own = written || location.key === leftWith;
   // Every other navigation carrying `?stat=` (identified by `location.key`, including re-clicking the same link) is a fresh open.
   const linkToken = statParam && !own ? `${location.key}:${statParam}` : null;
   const [dismissedLinkToken, setDismissedLinkToken] = useState<string | null>(null);
@@ -1843,13 +1788,13 @@ export default function Stats() {
     if (s.method === "keywords") setReference((next.draft.values.reference as KeywordReference | undefined) ?? null);
   };
 
-  /** Rule 3 — Explicit open (drawer, link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`.
+  /** Rule 3 — Explicit open (link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`.
    * Opening only shows the result: the project range stays and the card stays on it; a result of another range says
-   * so and offers 切换到此范围 (switchToResultScope). A result of an older version leaves the card as it is. */
+   * so and offers 按此范围继续 (switchToResultScope). A result of an older version leaves the card as it is. */
   const openResult = (s: StatResult, handledToken?: string | null) => {
     const nextView = updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
       if (!s.outdated) writeResultIntoDraft(prev.draft, s, shell.scope);
-      return { shownStatId: s.id, unfolded: false, draft: prev.draft, pending: null };
+      return { shownStatId: s.id, unfolded: false, draft: prev.draft, pending: null, savedFrom: null };
     });
     if (s.method === "keywords") setReference((nextView.draft.values.reference as KeywordReference | undefined) ?? null);
     setRefNoteFor(null);
@@ -1857,7 +1802,7 @@ export default function Stats() {
     setTab(s.method);
   };
 
-  /** 切换到此范围 on a result of another range: the project range becomes the result's corpus or subcorpus (not its
+  /** 按此范围继续 on a result of another range: the project range becomes the result's corpus or subcorpus (not its
    * filter) and, for keywords, the card's reference is this result's. A target that was a filtered part of its
    * reference would now equal it: the reference is left empty with a note, never an earlier result's. */
   const switchToResultScope = (s: StatResult) => {
@@ -1924,13 +1869,15 @@ export default function Stats() {
   // (contracts/p12.md §1.2, §7.2). Afterwards every method shows its usual page.
   const isDemo = useIsDemo();
   const [landing, setLanding] = useState(() => isDemo && !statParam && !pageState.demoLanded);
+  // a tab that was asked for shows a result of its own
+  const [landOn] = useState(toolAsked);
   const demoList = useStatsList(projectId, landing);
   const listed = landing && demoList.isFetchedAfterMount && demoList.status === "success" ? demoList.data : null;
   useEffect(() => {
     if (!listed) return;
     setLanding(false);
     setPageState((p) => ({ ...p, demoLanded: true }));
-    const first = listed.items[0];
+    const first = landOn ? listed.items.find((s) => s.method === landOn) : listed.items[0];
     const hasAnyShown = hasAnyShownMethodView(qc, projectId);
     if (first && !statParam && !hasAnyShown) openResult(first);
   }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1944,18 +1891,28 @@ export default function Stats() {
   const statBase = stat && !stat.outdated && stat.method !== "compare" ? baseScope(resultSearchScope(stat)) : undefined;
   const otherRange = !!statBase && !sameBaseScope(statBase, shell.scope);
   const currentRangeName = describeScope(shell.scope, allCorpora, allSubs).name;
-  // The address names the result on screen, so a reload or a copied link shows it again. Not while the user is already on
-  // the way to another page.
+  // deleted meanwhile, in 最近结果 or by another member: the method is as before its first result
+  const deleted = !linkPending && shown.error instanceof ApiError && shown.error.status === 404 ? view.shownStatId : null;
+  useEffect(() => {
+    if (deleted) clearDeletedMethodViews(qc, projectId, deleted);
+  }, [deleted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The address names the method and the result on screen, so a reload or a copied link shows them again. Not while the
+  // user is already on the way to another page.
   const pathShown = useRef("");
   useEffect(() => {
     pathShown.current = window.location.pathname;
   }, [location.pathname]);
+  const { shownStatId } = view;
   useEffect(() => {
-    if (!stat || stat.id === statParam || window.location.pathname !== pathShown.current) return;
-    const next = new URLSearchParams(params);
-    next.set("stat", stat.id);
-    setParams(next, { replace: true, state: { shown: true } });
-  }, [stat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (linkPending || landing || window.location.pathname !== pathShown.current) return;
+    if (params.get("tool") === tab && statParam === shownStatId) return;
+    setParams({ tool: tab, ...(shownStatId ? { stat: shownStatId } : {}) }, { replace: true, state: { shown: true } });
+  }, [tab, shownStatId, linkPending, landing, location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the sidebar selects the saved result on screen
+  const { setOpenSaved } = shell;
+  const openSaved = stat?.name ? stat.id : null;
+  useEffect(() => setOpenSaved(openSaved), [openSaved, setOpenSaved]);
   const landingError = landing ? demoList.error : null;
   const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
 
@@ -1974,6 +1931,9 @@ export default function Stats() {
 
   const run = (body: Body, method: StatMethod = tab) => {
     if (linkToken) setDismissedLinkToken(linkToken);
+    // calculated anew from a saved result: 另存为 keeps that one
+    const saved = stat?.name;
+    if (saved) updateMethodView(qc, projectId, method, createDraft, (prev) => ({ ...prev, savedFrom: saved }));
     live.submit(body, { method });
   };
 
@@ -1989,22 +1949,6 @@ export default function Stats() {
     run(body, s.method);
   };
 
-  /** Rule 3 — Deleting the currently displayed result clears `shownStatId` and `pending` (empty state, never falling back). */
-  const handleResultDeleted = (deletedId: string) => {
-    clearDeletedMethodViews(qc, projectId, deletedId);
-    if (statParam === deletedId) {
-      if (linkToken) setDismissedLinkToken(linkToken);
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete("stat");
-          return next;
-        },
-        { replace: true },
-      );
-    }
-  };
-
   const conditions = useStatConditions(projectId, stat && !stat.outdated ? [stat] : []);
   const fold =
     stat && !stat.outdated && !running
@@ -2016,45 +1960,8 @@ export default function Stats() {
         }
       : undefined;
 
-  const disabledRef = useRef(disabledTab);
-  disabledRef.current = disabledTab;
-  // 1–9 switch to the first nine methods.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, .ant-select")) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const n = Number(e.key);
-      if (n >= 1 && n <= Math.min(9, METHODS.length) && !disabledRef.current(METHODS[n - 1])) setTab(METHODS[n - 1]);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
   const off = running ? "计算中" : !stat ? "先计算出结果" : (chart?.off ?? chartOffReason(stat));
   const chartExport = <ChartExport stat={chart?.stat ?? stat} projectId={projectId} off={off} view={chart?.view} measure={chart?.measure} />;
-  const moreMenu = (
-    <Dropdown
-      trigger={["click"]}
-      placement="bottomRight"
-      menu={{
-        items: moreMethods.map((m) => ({
-          key: m,
-          icon: <Icon name={methodIcon(m)} size={14} />,
-          label: disabledTab(m) ? <span title="仅平行语料">{methodLabels[m]}</span> : methodLabels[m],
-          disabled: disabledTab(m),
-        })),
-        selectable: true,
-        selectedKeys: [tab],
-        onClick: ({ key }) => setTab(key as StatMethod),
-      }}
-    >
-      {/* the method picked here shows as a tab of its own; the button stays neutral */}
-      <button className="btn s more-methods" type="button" aria-haspopup="menu">
-        更多方法
-        <Icon name="down" size={14} />
-      </button>
-    </Dropdown>
-  );
 
   const rangeBlock = corpusBlock(scopeCorpus)?.text;
   const tidyExport = (
@@ -2072,43 +1979,19 @@ export default function Stats() {
     <>
       <StatsPageJobWatchers projectId={projectId} createDraft={createDraft} />
       <PageHeader
-        title="统计"
+        title="检索与统计"
         scope
         busy={running}
         actions={
           <>
-            <BarLabel label="统计结果">
-              <button
-                className="btn s"
-                type="button"
-                onClick={() => {
-                  refreshProjectWatchedJobs(qc, projectId);
-                  setSavedOpen(true);
-                }}
-              >
-                <Icon name="history" size={14} />
-                <span className="lbl">统计结果</span>
-              </button>
-            </BarLabel>
             {tidyExport}
             {chartExport}
           </>
         }
       />
-      <div className="content">
-        <Tabs
-          activeKey={tab}
-          onChange={(k) => setTab(k as StatMethod)}
-          items={METHODS.filter((m) => onTabRow(m) || m === tab).map((m) => ({
-            key: m,
-            disabled: disabledTab(m),
-            label: methodLabels[m],
-            icon: <Icon name={methodIcon(m)} size={14} />,
-          }))}
-          tabBarExtraContent={{ right: moreMenu }}
-          className="stat-tabs"
-        />
-        <div className="col gap-20 panel-in stat-body" key={tab}>
+      <ToolTabs projectId={projectId} tool={tab} onMethod={setTab} />
+      <div className="content work">
+        <div className="panel-in stat-body" key={tab}>
           {isP10(tab) ? (
             <P10MethodForm
               method={tab}
@@ -2146,11 +2029,11 @@ export default function Stats() {
           )}
           {linkGone ? (
             <Empty icon="searchx" text="统计结果不存在或已删除">
-              <button className="btn s" type="button" onClick={() => setSavedOpen(true)}>
-                统计结果
-              </button>
+              <Link className="btn s" to={routes.results(projectId)}>
+                最近结果
+              </Link>
             </Empty>
-          ) : error ? (
+          ) : error && !deleted ? (
             <ErrorAlert error={error}>
               {errorCode(error) === "NO_DEPENDENCIES" && (
                 <Link className="btn xs" to={`/p/${projectId}/annotate?kind=dep`}>
@@ -2192,10 +2075,11 @@ export default function Stats() {
               key={stat.id}
               stat={stat}
               projectId={projectId}
+              from={view.savedFrom}
               onChart={setChart}
               onRerun={() => run(storedRequest(stat, projectId), stat.method)}
               onRelaxThreshold={handleRelaxThreshold}
-              otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, gone: goneText(statBase), onSwitch: () => switchToResultScope(stat) } : null}
+              otherRange={otherRange ? { current: scopeCorpus ? currentRangeName : null, gone: goneText(statBase), onSwitch: () => switchToResultScope(stat) } : null}
             />
           )}
           {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="选择参数后点击计算" />)}
@@ -2203,16 +2087,6 @@ export default function Stats() {
         </div>
       </div>
       <TidyExportDialog open={tidyOpen} onClose={() => setTidyOpen(false)} projectId={projectId} scope={shell.scope} />
-      <SavedResults
-        open={savedOpen}
-        onClose={() => setSavedOpen(false)}
-        projectId={projectId}
-        onOpen={(s) => {
-          openResult(s);
-          setSavedOpen(false);
-        }}
-        onDeleted={handleResultDeleted}
-      />
     </>
   );
 }

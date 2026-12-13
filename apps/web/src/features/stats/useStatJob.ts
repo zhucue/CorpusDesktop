@@ -82,6 +82,8 @@ export interface MethodViewState {
   shownStatId: string | null;
   /** Whether the folded parameter card is expanded when `shownStatId` is displayed. */
   unfolded: boolean;
+  /** The name of the saved result the shown one was calculated from with other parameters. */
+  savedFrom: string | null;
   /** Currently awaited task (or its terminal submission/job error) for this method; null when not waiting. */
   pending: PendingStatTask | null;
 }
@@ -228,7 +230,7 @@ export function ensureMethodView(
   const key = viewMapKey(projectId, method);
   let cur = s.views.get(key);
   if (!cur) {
-    cur = { shownStatId: null, unfolded: false, draft: createDraft(method), pending: null };
+    cur = { shownStatId: null, unfolded: false, draft: createDraft(method), pending: null, savedFrom: null };
     s.views.set(key, cur);
   }
   return cur;

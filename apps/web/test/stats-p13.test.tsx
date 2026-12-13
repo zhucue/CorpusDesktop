@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { App } from "antd";
 import * as echarts from "echarts/core";
 import { useSyncExternalStore } from "react";
-import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, type NavigateFunction, Route, Routes, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Corpus, ReferenceWordlist, Role, Scope, StatResult, StoplistSummary, User } from "../src/api";
 
@@ -38,6 +38,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -167,12 +168,21 @@ function commonGet(
   return json({});
 }
 
+/** The address of the page under test, as a link from 最近结果 or the tasks sets it. */
+let navigate: NavigateFunction;
+function Nav() {
+  navigate = useNavigate();
+  return null;
+}
+const openStat = (id: string) => act(() => void navigate(`/p/p1/stats?stat=${id}`));
+
 function renderPage(path: string, node: React.ReactNode, routePath = "/p/:projectId/stats", existingClient?: QueryClient) {
   const client = existingClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
       <App>
         <MemoryRouter initialEntries={[path]}>
+          <Nav />
           <Routes>
             <Route path={routePath} element={<EvidenceProvider projectId="p1">{node}</EvidenceProvider>} />
           </Routes>
@@ -184,7 +194,7 @@ function renderPage(path: string, node: React.ReactNode, routePath = "/p/:projec
 }
 
 function clickTab(label: string) {
-  const tabRow = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!;
+  const tabRow = document.querySelector<HTMLElement>(".tools [role=tablist]")!;
   fireEvent.click(within(tabRow).getByText(label));
 }
 
@@ -390,12 +400,6 @@ describe("P15 — one form per method", () => {
     fireEvent.click(submitBtn());
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
     expect(posts[0]).toMatchObject({ search: { definition: { query: "stone", scope: { corpus_id: "c-en" } } } });
-
-    // the list names an old result in short, the whole sentence on hover
-    fireEvent.click(screen.getByText("统计结果").closest("button")!);
-    const label = await screen.findByText("旧版本", {}, WAIT);
-    fireEvent.mouseEnter(label);
-    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("旧版本结果，请重新检索或重算");
   }, SLOW);
 
   it("draws the bars of every n-gram page against the most frequent one (B76)", async () => {
@@ -485,7 +489,7 @@ describe("P13 slice 1 — frequency, pagination, empty scope & index states", ()
     expect(within(tbl).getByText("28,247.790")).toBeTruthy();
     expect(within(tbl).getByText("0.960")).toBeTruthy();
     expect(screen.getByText("8.13%")).toBeTruthy();
-    expect(document.querySelector(".res-meta")?.textContent).toContain("已保存前 200,000 行（共 210,500 行）");
+    expect(document.querySelector(".res-basis")?.textContent).toContain("已保存前 200,000 行（共 210,500 行）");
     const headers = Array.from(tbl.querySelectorAll("thead th")).map((th) => th.textContent?.trim()).filter(Boolean);
     expect(headers).toEqual(["名次", "词", "频次", "文档数", "每百万", "NormRange"]);
     expect(screen.queryByText("在 AntConc 中复现")).toBeNull();
@@ -513,7 +517,7 @@ describe("P13 slice 1 — frequency, pagination, empty scope & index states", ()
 
     renderPage("/p/p1/stats?stat=af-empty", <Stats />);
     expect(await screen.findByText("范围内没有可计数的词", {}, WAIT)).toBeTruthy();
-    expect(document.querySelector(".res-meta")?.textContent).toContain("TTR —");
+    expect(document.querySelector(".res-basis")?.textContent).toContain("TTR —");
   }, SLOW);
 
   it("blocks 计算 while the index is being built, and shows a role-aware rebuild action when it failed", async () => {
@@ -665,7 +669,7 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
     shell.scope = { corpus_id: "c-zh" };
     const first = renderPage("/p/p1/stats?stat=kw-en", <Stats />);
     expect(await screen.findByText("调整参数", { selector: "button" }, WAIT)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("切换到此范围")).toBeTruthy(), WAIT);
+    await waitFor(() => expect(screen.getByText("按此范围继续")).toBeTruthy(), WAIT);
     expect(warning()).toBeNull();
     // the card computes on the range on top
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
@@ -759,7 +763,7 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
     renderPage("/p/p1/stats?stat=kw-empty", <Stats />);
     expect(await screen.findByText("在 p < 0.05 + Bonferroni（LL ≥ 19.654）下没有关键词", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("负关键词")).toBeTruthy();
-    expect(document.querySelector(".res-meta")?.textContent).toContain("沿用 AntConc 计数，含标点");
+    expect(document.querySelector(".res-basis")?.textContent).toContain("沿用 AntConc 计数，含标点");
 
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
     expect(await screen.findByText(/目标语料（中文）与参照库（BE06 英语）语言不同，关键词结果可能无效。/, {}, WAIT)).toBeTruthy();
@@ -770,6 +774,8 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
 
     // Once the relaxed result arrives, 调整参数 → 计算 must reuse the relaxed threshold ("p05")
     await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("people"), WAIT);
+    // LL and the effect size stand beside the frequencies
+    expect([...document.querySelectorAll(".stat-tbl thead th")].map((h) => h.textContent).filter(Boolean)).toEqual(["名次", "词", "目标频次", "参照频次", "LL", "Log Ratio", "目标文档数", "参照文档数", "目标每百万", "参照每百万"]);
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
     fireEvent.click(submitBtn());
     await waitFor(() => expect(posts.length).toBe(2), WAIT);
@@ -888,7 +894,7 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
 
     // Result subtitle for items mode omits threshold even if stored params had threshold: "p05"
     await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("waste"), WAIT);
-    const metaText = document.querySelector(".res-meta")?.textContent ?? "";
+    const metaText = document.querySelector(".res-basis")?.textContent ?? "";
     expect(metaText).toContain("指定 2 词");
     expect(metaText).not.toContain("p < 0.05");
   }, SLOW);
@@ -1132,16 +1138,11 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
     });
 
     const { client } = renderPage("/p/p1/stats?stat=sf-with", <Stats />);
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("停用词表「常用词」"), WAIT);
+    await waitFor(() => expect(document.querySelector(".res-stop")?.textContent).toContain("停用词表「常用词」"), WAIT);
 
-    // Open 统计结果 drawer and select the result WITHOUT stoplist
-    fireEvent.click(within(document.querySelector("header")!).getByText("统计结果"));
-    const drawer = await waitFor(() => {
-      const d = document.querySelector<HTMLElement>(".ant-drawer-body");
-      if (!d) throw new Error("drawer not open");
-      return d;
-    }, WAIT);
-    fireEvent.click(await within(drawer).findByText(/10 项/, {}, WAIT));
+    // open the result WITHOUT stoplist
+    openStat("sf-without");
+    await waitFor(() => expect(document.querySelector(".res-stop")).toBeNull(), WAIT);
     fireEvent.click(await screen.findByText("调整参数", { selector: "button" }, WAIT));
     fireEvent.click(submitBtn());
     await waitFor(() => expect(freqPosts.length).toBe(1), WAIT);
@@ -1207,18 +1208,18 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
     const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const firstVisit = renderPage("/p/p1/stats?stat=pf-repeat", <Stats />, "/p/:projectId/stats", sharedClient);
     fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
-    expect(await screen.findByText("第 1 次重算结果", {}, WAIT)).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).toContain("第 1 次重算结果"), WAIT);
     expect(postCount).toBe(1);
     firstVisit.unmount();
 
     const secondVisit = renderPage("/p/p1/stats?stat=pf-repeat", <Stats />, "/p/:projectId/stats", sharedClient);
     fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
-    expect(await screen.findByText("第 2 次重算结果", {}, WAIT)).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".res-basis")?.textContent).toContain("第 2 次重算结果"), WAIT);
     expect(postCount).toBe(2);
     secondVisit.unmount();
   }, SLOW);
 
-  it("hides 钉住 for viewer (shows for annotator+) and restricts 统计结果 delete to editor+ or result creator without session leakage", async () => {
+  it("hides 钉住 and 保存 for viewer: 钉住 is there from annotator, 保存 from editor", async () => {
     const ownerStat: StatResult = {
       id: "s-owner",
       project_id: "p1",
@@ -1233,14 +1234,6 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       row_count: 5,
       created_at: "2026-12-08T10:00:00Z",
     };
-    const viewerStat: StatResult = {
-      ...ownerStat,
-      id: "s-viewer",
-      created_by: VIEWER.id,
-      row_count: 9,
-      created_at: "2026-12-08T09:00:00Z",
-    };
-
     let role: Role = "owner";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://x");
@@ -1250,19 +1243,9 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       if (url.pathname === "/api/jobs/j-own") {
         return json({ id: "j-own", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "s-owner" } });
       }
-      if (url.pathname === "/api/stats/s-owner") return json(ownerStat);
-      // Production jobs list is empty here (viewerStat has aged out of the recent 50 jobs): ownership comes solely from created_by
-      return commonGet(url.pathname, { role, stats: [ownerStat, viewerStat], jobs: [] });
+      if (url.pathname === "/api/stats/s-owner") return json({ ...ownerStat, actions: role === "editor" ? ["save"] : [] });
+      return commonGet(url.pathname, { role, stats: [ownerStat], jobs: [] });
     });
-
-    const openSavedDrawer = async (root: HTMLElement) => {
-      fireEvent.click(within(root.querySelector("header")!).getByText("统计结果"));
-      return waitFor(() => {
-        const d = document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-body");
-        if (!d || d.querySelectorAll(".list-item").length !== 2) throw new Error("saved drawer items not ready");
-        return d;
-      }, WAIT);
-    };
 
     // Owner computes s-owner in this same JS session, then logs out (unmount + new QueryClient) and logs in as viewer
     const oView = renderPage("/p/p1/stats", <Stats />);
@@ -1271,33 +1254,26 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
     await waitFor(() => expect(oView.container.querySelector(".stat-tbl")?.textContent).toContain("waste"), WAIT);
     oView.unmount();
 
-    // Viewer: no PinButton, can still recompute, NEVER sees delete on owner's result, STILL sees delete on own historical result
+    // Viewer: can still recompute, nothing to pin or save
     role = "viewer";
     const vView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
     const recomputeBtn = await screen.findByText("重算", { selector: "button" }, WAIT);
     expect(recomputeBtn.hasAttribute("disabled")).toBe(false);
     expect(screen.queryByLabelText("钉住到证据篮")).toBeNull();
 
-    const drawer = await openSavedDrawer(vView.container);
-    const items = Array.from(drawer.querySelectorAll<HTMLElement>(".list-item"));
-    expect(within(items[0]).queryByLabelText("删除")).toBeNull(); // owner's result (5 项)
-    await waitFor(() => expect(within(items[1]).queryByLabelText("删除")).not.toBeNull(), WAIT); // viewer's own result (9 项)
+    expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     vView.unmount();
 
-    // Annotator: sees PinButton, still cannot delete owner's result
     role = "annotator";
     const aView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
     expect(await screen.findByLabelText("钉住到证据篮", {}, WAIT)).toBeTruthy();
-    const aDrawer = await openSavedDrawer(aView.container);
-    expect(within(aDrawer.querySelectorAll<HTMLElement>(".list-item")[0]).queryByLabelText("删除")).toBeNull();
+    expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     aView.unmount();
 
-    // Editor: sees PinButton AND can delete owner's result
     role = "editor";
     const eView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
     expect(await screen.findByLabelText("钉住到证据篮", {}, WAIT)).toBeTruthy();
-    const eDrawer = await openSavedDrawer(eView.container);
-    expect(within(eDrawer.querySelectorAll<HTMLElement>(".list-item")[0]).queryByLabelText("删除")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "保存" })).toBeTruthy();
     eView.unmount();
   }, SLOW);
 });
@@ -1649,7 +1625,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     ]);
   }, SLOW);
 
-  it("restores both summary and next submitted parameters when reopening the same historical result from drawer", async () => {
+  it("restores both summary and next submitted parameters when the same historical result is opened again", async () => {
     const savedKw: StatResult = {
       id: "kw-reopen",
       project_id: "p1",
@@ -1696,14 +1672,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     fireEvent.change(minFreqInput(), { target: { value: "9" } });
     expect(minFreqInput().value).toBe("9");
 
-    // Reopen the EXACT SAME historical result from 统计结果 drawer
-    fireEvent.click(within(container.querySelector("header")!).getByText("统计结果"));
-    const drawer = await waitFor(() => {
-      const d = document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-body");
-      if (!d || !d.querySelector(".list-item")) throw new Error("saved drawer not ready");
-      return d;
-    }, WAIT);
-    fireEvent.click(drawer.querySelector<HTMLElement>(".list-item")!);
+    openStat("kw-reopen");
 
     await waitFor(() => expect(container.querySelector(".params-sum-t")?.textContent).toContain("最低频次 1"), WAIT);
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
@@ -1827,7 +1796,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     expect(screen.getAllByText("统计失败")).toHaveLength(1);
   }, SLOW);
 
-  it("B37: deleting a result in 统计结果 drawer keeps the drawer open without switching tabs, and returns to empty state if deleting the displayed result", async () => {
+  it("B37: a displayed result deleted in 最近结果 returns its method to the empty state, without switching tabs or an error", async () => {
     const viewerFreq1: StatResult = {
       id: "s-b37-1",
       project_id: "p1",
@@ -1851,78 +1820,32 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       created_at: "2026-12-09T06:05:00Z",
     };
 
-    let storedStats: StatResult[] = [viewerFreq1, viewerFreq2];
-    const deletedIds: string[] = [];
-    const fetchedStatIds: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(String(input), "http://x");
-      const method = init?.method ?? "GET";
-      if (method === "DELETE" && url.pathname.startsWith("/api/stats/")) {
-        const id = url.pathname.split("/").pop()!;
-        deletedIds.push(id);
-        storedStats = storedStats.filter((x) => x.id !== id);
-        return new Response(null, { status: 204 });
-      }
-      if (method === "GET" && url.pathname.startsWith("/api/stats/") && url.pathname !== "/api/stats/reference-wordlists") {
-        const id = url.pathname.split("/").pop()!;
-        fetchedStatIds.push(id);
-        const found = storedStats.find((x) => x.id === id);
+    let stored: StatResult[] = [viewerFreq1, viewerFreq2];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input), "http://x");
+      if (pathname.startsWith("/api/stats/") && pathname !== "/api/stats/reference-wordlists") {
+        const found = stored.find((x) => pathname.endsWith(`/${x.id}`));
         return found ? json(found) : apiErr(404, "NOT_FOUND", "统计结果不存在");
       }
-      return commonGet(url.pathname, { role: "viewer", stats: storedStats });
+      return commonGet(pathname, { role: "viewer", stats: stored });
     });
 
-    // 1) Cross-tab delete: open Stats as viewer, switch to 关键词, open drawer, delete s-b37-1 (frequency)
-    const { container } = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算", {}, WAIT);
-    clickTab("关键词");
-    await screen.findByRole("textbox", { name: "目标" }, WAIT);
-
-    fireEvent.click(within(container.querySelector("header")!).getByText("统计结果"));
-    const drawer = await waitFor(() => {
-      const d = document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-body");
-      if (!d || d.querySelectorAll(".list-item").length !== 2) throw new Error("drawer not ready");
-      return d;
-    }, WAIT);
-
-    const findPopconfirmDeleteBtn = () =>
-      waitFor(() => {
-        const pop = document.querySelector<HTMLElement>(".ant-popover:not(.ant-popover-hidden)");
-        if (!pop) throw new Error("popconfirm not open");
-        return within(pop).getByRole("button", { name: /^删\s*除$/ });
-      }, WAIT);
-
-    const firstRow = drawer.querySelectorAll<HTMLElement>(".list-item")[0];
-    fireEvent.click(within(firstRow).getByLabelText("删除"));
-    fireEvent.click(await findPopconfirmDeleteBtn());
-
-    await waitFor(() => expect(deletedIds).toEqual(["s-b37-1"]), WAIT);
-    await waitFor(() => expect(drawer.querySelectorAll(".list-item")).toHaveLength(1), WAIT);
-    // Drawer stays open, current tab stays 关键词, and s-b37-1 was NEVER opened or fetched
-    expect(document.querySelector(".ant-drawer-open")).not.toBeNull();
-    expect(screen.queryByRole("textbox", { name: "目标" })).not.toBeNull();
-    expect(fetchedStatIds).toEqual([]);
-    expect(screen.queryByText(/统计结果不存在/)).toBeNull();
-
-    // 2) Delete currently displayed result: open s-b37-2 from drawer, then reopen drawer and delete s-b37-2
-    fireEvent.click(drawer.querySelector<HTMLElement>(".list-item")!);
+    const { container, client } = renderPage("/p/p1/stats?stat=s-b37-1", <Stats />);
+    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("alpha_b37"), WAIT);
+    openStat("s-b37-2");
     await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("beta_b37"), WAIT);
 
-    fireEvent.click(within(container.querySelector("header")!).getByText("统计结果"));
-    const drawer2 = await waitFor(() => {
-      const d = document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-body");
-      if (!d || d.querySelectorAll(".list-item").length !== 1) throw new Error("drawer2 not ready");
-      return d;
-    }, WAIT);
-    fireEvent.click(within(drawer2.querySelector<HTMLElement>(".list-item")!).getByLabelText("删除"));
-    fireEvent.click(await findPopconfirmDeleteBtn());
+    // the one shown before: nothing changes here
+    stored = [viewerFreq2];
+    await act(async () => client.removeQueries({ queryKey: ["stat", "s-b37-1"] }));
+    expect(container.querySelector(".stat-tbl")?.textContent).toContain("beta_b37");
 
-    await waitFor(() => expect(deletedIds).toEqual(["s-b37-1", "s-b37-2"]), WAIT);
-    await waitFor(() => expect(within(drawer2).getByText("暂无统计结果")).toBeTruthy(), WAIT);
-    expect(document.querySelector(".ant-drawer-open")).not.toBeNull();
-    // Displayed result area behind the drawer has returned to empty state!
+    stored = [];
+    await act(async () => client.resetQueries({ queryKey: ["stat", "s-b37-2"] }));
+    expect(await screen.findByText("选择参数后点击计算", {}, WAIT)).toBeTruthy();
     expect(container.querySelector(".stat-tbl")).toBeNull();
-    expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /频次/, selected: true })).toBeTruthy();
+    expect(screen.queryByText(/统计结果不存在/)).toBeNull();
   }, SLOW);
 });
 
@@ -1981,10 +1904,6 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       if (p === "/api/jobs/review-job") return json(activeJob());
       if (p.startsWith("/api/stats/") && !p.endsWith("reference-wordlists")) {
         const id = p.split("/").pop();
-        if (init?.method === "DELETE") {
-          stored = stored.filter((s) => s.id !== id);
-          return new Response(null, { status: 204 });
-        }
         const found = stored.find((s) => s.id === id);
         return found ? json(found) : apiErr(404, "NOT_FOUND", "统计结果不存在");
       }
@@ -1995,6 +1914,9 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       finish: () => {
         done = true;
       },
+      remove: (id: string) => {
+        stored = stored.filter((s) => s.id !== id);
+      },
     };
   }
 
@@ -2004,6 +1926,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <App>
+            <Nav />
             <TaskTray projectId="p1" open onToggle={() => {}} />
             <Link to="/p/p1/stats">回统计页</Link>
             <Link to="/p/p1/corpora">去语料页</Link>
@@ -2022,18 +1945,8 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     screen.getByText("最低频次", { selector: "label" }).closest(".ant-form-item")!.querySelector<HTMLInputElement>("input")!;
   const reviewTable = () => document.querySelector(".stat-tbl")?.textContent;
 
-  async function reviewOpenDrawer() {
-    fireEvent.click(within(document.querySelector("header")!).getByText("统计结果"));
-    return waitFor(() => {
-      const d = document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-body");
-      if (d?.querySelectorAll(".list-item").length !== 2) throw new Error("loading");
-      return d;
-    }, WAIT);
-  }
-
   async function reviewOpenEarlier() {
-    const drawer = await reviewOpenDrawer();
-    fireEvent.click(drawer.querySelector<HTMLElement>(".list-item")!);
+    openStat("earlier-word");
     await waitFor(() => expect(reviewTable()).toContain("earlier-word"), WAIT);
   }
 
@@ -2062,7 +1975,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     expect(api.posts[0].min_freq).toBe(7);
   }, SLOW);
 
-  it("keeps showing the last opened drawer result (and its snapshot) after leaving and returning to Stats", async () => {
+  it("keeps showing the last opened result (and its snapshot) after leaving and returning to Stats", async () => {
     reviewApi();
     reviewRoute();
     await screen.findByText("选择参数后点击计算", {}, WAIT);
@@ -2110,9 +2023,9 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     expect(reviewMin().value).toBe("1");
   }, SLOW);
 
-  it("returns to empty state (without exposing an earlier completed job) when deleting the currently displayed drawer result", async () => {
-    reviewApi();
-    reviewRoute();
+  it("returns to empty state (without exposing an earlier completed job) when the displayed result was deleted in 最近结果 meanwhile", async () => {
+    const api = reviewApi();
+    const { client } = reviewRoute();
     await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
@@ -2120,17 +2033,15 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     await waitFor(() => expect(reviewTable()).toContain("later-word"), WAIT);
 
     await reviewOpenEarlier();
-    const drawer = await reviewOpenDrawer();
-    fireEvent.click(within(drawer.querySelector<HTMLElement>(".list-item")!).getByLabelText("删除"));
-    const confirm = await waitFor(
-      () => within(document.querySelector<HTMLElement>(".ant-popover:not(.ant-popover-hidden)")!).getByRole("button", { name: /^删\s*除$/ }),
-      WAIT,
-    );
-    fireEvent.click(confirm);
+    fireEvent.click(screen.getByText("去语料页"));
+    await screen.findByText("已离开", {}, WAIT);
+    api.remove("earlier-word");
+    client.removeQueries({ queryKey: ["stat", "earlier-word"] });
+    fireEvent.click(screen.getByText("回统计页"));
 
-    await waitFor(() => expect(drawer.querySelectorAll(".list-item")).toHaveLength(1), WAIT);
-    await waitFor(() => expect(reviewTable()).toBeUndefined(), WAIT);
-    expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
+    expect(await screen.findByText("选择参数后点击计算", {}, WAIT)).toBeTruthy();
+    expect(reviewTable()).toBeUndefined();
+    expect(screen.queryByText(/统计结果不存在/)).toBeNull();
   }, SLOW);
 
   it("B38: creating and auto-selecting a new stoplist in 关键词 dropdown never shows 该停用词表已删除", async () => {
@@ -2318,7 +2229,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   }, SLOW);
 
   it.each(["open", "delete"] as const)(
-    "R5-3/4: explicit drawer %s after off-tab job completion clears pending task and is never overwritten",
+    "R5-3/4: %s of a result after an off-tab job completion is never overwritten by that job",
     async (action) => {
       const earlier = makeReviewStat("earlier-word", 7);
       const later = makeReviewStat("later-word", 23);
@@ -2337,10 +2248,6 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
         const path = new URL(String(input), "http://x").pathname;
         if (path === "/api/stats/frequency" && init?.method === "POST") return json(job());
         if (path === "/api/jobs/review-job") return json(job());
-        if (path === "/api/stats/later-word" && init?.method === "DELETE") {
-          deleted = true;
-          return new Response(null, { status: 204 });
-        }
         if (path === "/api/stats/later-word" || path === "/api/stats/earlier-word") {
           reads.push(path);
           if (path.endsWith("earlier-word")) return json(earlier);
@@ -2359,22 +2266,10 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       await screen.findByRole("textbox", { name: "目标" }, WAIT);
       done = true;
 
-      const drawer = await reviewOpenDrawer();
-      const rows = drawer.querySelectorAll<HTMLElement>(".list-item");
       if (action === "open") {
-        fireEvent.click(rows[1]);
+        await reviewOpenEarlier();
       } else {
-        fireEvent.click(within(rows[0]).getByLabelText("删除"));
-        const confirm = await waitFor(
-          () =>
-            within(document.querySelector<HTMLElement>(".ant-popover:not(.ant-popover-hidden)")!).getByRole("button", {
-              name: /^删\s*除$/,
-            }),
-          WAIT,
-        );
-        fireEvent.click(confirm);
-        await waitFor(() => expect(drawer.querySelectorAll(".list-item")).toHaveLength(1), WAIT);
-        fireEvent.click(document.querySelector<HTMLElement>(".ant-drawer-open .ant-drawer-close")!);
+        deleted = true;
         clickTab("频次");
       }
 
@@ -2387,9 +2282,8 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
         expect(reviewTable()).toContain("earlier-word");
         expect(reads).not.toContain("/api/stats/later-word");
       } else {
-        expect(reads).not.toContain("/api/stats/later-word");
+        expect(await screen.findByText("选择参数后点击计算", {}, WAIT)).toBeTruthy();
         expect(screen.queryByText(/统计结果不存在/)).toBeNull();
-        expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
       }
     },
     SLOW,

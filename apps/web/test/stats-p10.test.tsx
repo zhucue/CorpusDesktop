@@ -13,6 +13,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -45,7 +46,7 @@ async function openMethod(name: RegExp | string) {
     return m;
   }, WAIT);
   fireEvent.click(within(menu).getByRole("menuitem", { name }));
-  const tabs = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!;
+  const tabs = document.querySelector<HTMLElement>(".tools [role=tablist]")!;
   await waitFor(() => expect(within(tabs).getByRole("tab", { name, selected: true })).toBeTruthy(), WAIT);
 }
 const SLOW = 30_000;
@@ -209,11 +210,11 @@ describe("文本指标", () => {
     expect(tips).toContain("TTR");
     expect(tips).toContain("MTLD");
     // per-document rows have no example link
-    expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
+    expect(container.querySelector(".stat-tbl .numlink")).toBeNull();
     expect(screen.getByText(/箱线图 · TTR/)).toBeTruthy();
 
     // 导出图表 draws the metric chosen for the chart
-    fireEvent.mouseDown(container.querySelector(".chart-card .ant-select-selector")!);
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "图表指标" }));
     fireEvent.click(await screen.findByText("MTLD", { selector: ".ant-select-item-option-content" }, WAIT));
     expect(await screen.findByText(/箱线图 · MTLD/, {}, WAIT)).toBeTruthy();
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
@@ -396,7 +397,7 @@ describe("词汇等级", () => {
     expect(await screen.findByText("80.50", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("表外 %")).toBeTruthy();
     // the result's meta line (the folded parameter line says it too)
-    expect(within(container.querySelector<HTMLElement>(".res-meta-row")!).getByText(/按每篇/)).toBeTruthy();
+    expect(within(container.querySelector<HTMLElement>(".res-basis")!).getByText(/按每篇/)).toBeTruthy();
   }, SLOW);
 });
 
@@ -523,8 +524,7 @@ describe("对比", () => {
     expect(within(table).getByText("< 0.001")).toBeTruthy();
     expect(within(table).getByText("−0.20")).toBeTruthy();
     expect(screen.getByText("每百万词 · 按 年份")).toBeTruthy();
-    // a by row has no single 回到例句; each item's hits open that item narrowed to the value
-    expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
+    // each item's hits open that item narrowed to the value
     fireEvent.click(screen.getByRole("button", { name: "4" }));
     expect(opened()).toMatchObject({ query: "a", scope: { corpus_id: "c1", filter: { year: 2010 } } });
   }, SLOW);

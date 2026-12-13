@@ -127,6 +127,12 @@ describe("P3 annotation components", () => {
     'arcs = [{head: 2, dep: 1, label: "nsubj"}, {head: 0, dep: 2, label: "root"}, {head: 2, dep: 3, label: "obj"}, {head: 2, dep: 4, label: "punct"}]',
   ].join("\n");
 
+  it("a job that has just been queued has no total yet", async () => {
+    wrap(<UiBlock lang={'root = JobStatus("72080415-28d2", "export", "queued", {done: 0, total: null, message: "导出检索结果（CSV）已排队"})'} />);
+    expect(await screen.findByText("导出检索结果（CSV）已排队")).toBeTruthy();
+    expect(screen.queryByText(/旧版本结果/)).toBeNull();
+  });
+
   it("renders DependencyTree from OpenUI Lang with arcs, root tick and highlight", async () => {
     wrap(<UiBlock lang={TREE} />);
     expect(await screen.findByText("依存树")).toBeTruthy();

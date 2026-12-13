@@ -9,10 +9,14 @@ const shell = {
   projectId: "p1",
   scope: { corpus_id: "c1" } as { corpus_id: string },
   setScope: () => {},
-  scopeInfo: { corpus: null, subcorpus: null, name: "UD 中文" },
+  get scopeInfo() {
+    const parallel = this.scope.corpus_id === "c2";
+    return { corpus: { id: this.scope.corpus_id, parallel }, subcorpus: null, name: parallel ? "Tatoeba 中英" : "UD 中文" };
+  },
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -140,14 +144,11 @@ afterEach(() => {
 });
 
 describe("stats rows → search with the translation condition", () => {
-  it("a translation opens the search with it as the condition, from the number and from 回到例句", () => {
-    for (const name of ["21", /回到例句/]) {
-      const { unmount } = renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
-      expect(screen.getByText("0.041")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name }));
-      expect(JSON.parse(screen.getByTestId("search").textContent!)).toMatchObject({ query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
-      unmount();
-    }
+  it("a translation opens the search with it as the condition, from its number", () => {
+    renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
+    expect(screen.getByText("0.041")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "21" }));
+    expect(JSON.parse(screen.getByTestId("search").textContent!)).toMatchObject({ query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
   });
 });
 
@@ -196,10 +197,10 @@ describe("new columns", () => {
 });
 
 describe("stats page forms", () => {
-  it("命中分解 posts query and by; 候选译法 is off for a non-parallel range", async () => {
+  it("命中分解 posts query and by; 候选译法 is not there for a non-parallel range", async () => {
     const posts = mockFetch((m, path) => (m === "POST" ? { id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
-    // 候选译法 is not on the tab row for this range; under 更多方法 ▾ it is off
+    // neither on the tab row nor under 更多方法 ▾
     // (role queries are scoped to the tab row and the menu: a page-wide one costs seconds in jsdom)
     fireEvent.click(await screen.findByText("更多方法", {}, WAIT));
     const menu = await waitFor(() => {
@@ -207,8 +208,8 @@ describe("stats page forms", () => {
       if (!m) throw new Error("更多方法 menu not open");
       return m;
     }, WAIT);
-    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: /候选译法/ }).getAttribute("aria-disabled")).toBe("true"), WAIT);
-    expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /候选译法/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /候选译法/ })).toBeNull();
+    expect(within(document.querySelector<HTMLElement>(".tools [role=tablist]")!).queryByRole("tab", { name: /候选译法/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /命中分解/ }));
     fireEvent.change(await screen.findByPlaceholderText("st*e、* * * waste", {}, WAIT), { target: { value: "翻译/v" } });
@@ -273,12 +274,11 @@ describe("stats page forms", () => {
     renderAt("/p/p1/stats", <Stats />);
     // a parallel range shows 候选译法 on the tab row (queries scoped as above)
     const tabRow = await waitFor(() => {
-      const t = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]");
+      const t = document.querySelector<HTMLElement>(".tools [role=tablist]");
       if (!t) throw new Error("no tab row");
       return t;
     }, WAIT);
     const tab = await within(tabRow).findByRole("tab", { name: /候选译法/ }, WAIT);
-    await waitFor(() => expect(tab.getAttribute("aria-disabled")).toBe("false"), WAIT);
     fireEvent.click(tab);
     fireEvent.change(await screen.findByPlaceholderText("翻译", {}, WAIT), { target: { value: "翻译" } });
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));

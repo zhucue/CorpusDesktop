@@ -14,6 +14,7 @@ const shell = {
   assistantOpen: true,
   setAssistantOpen: () => {},
   assistantContext: null as AssistantContext | null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},

@@ -4,6 +4,7 @@
  * GET /help/metrics serves them from engine/methods.py (the method appendix table); this file only groups
  * the metric keys by method.
  */
+import type { StatMethod } from "../../api";
 
 export interface HelpSection {
   id: string;
@@ -180,6 +181,22 @@ export const METRIC_GROUPS: MetricGroup[] = [
   },
   { title: "词汇画像与近义词对比", keys: ["word_sketch", "logdice", "logdice_diff"] },
 ];
+
+/** The group that explains a statistic: 说明 beside its parameters. */
+export const METHOD_GROUP: Record<StatMethod, string> = {
+  frequency: "频次与离散度",
+  ngrams: "n-gram 与命中分解",
+  collocations: "搭配",
+  keywords: "关键词",
+  distribution: "频次与离散度",
+  breakdown: "n-gram 与命中分解",
+  translations: "候选译法（平行语料）",
+  text_metrics: "文本指标",
+  vocab_profile: "词汇等级",
+  compare: "对比",
+  word_sketch: "词汇画像与近义词对比",
+  sketch_diff: "词汇画像与近义词对比",
+};
 
 /** Names the pages use, where the API gives another. */
 export const METRIC_NAMES: Record<string, string> = { word_sketch: "词汇画像" };

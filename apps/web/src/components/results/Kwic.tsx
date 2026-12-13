@@ -38,7 +38,7 @@ const WORD = /[^\s\u2e80-\uffff]+/g;
 type Leaf = (text: string) => ReactNode;
 
 /** Text on one line. Each word is a box of its own: the ellipsis at the edge of a column hides it whole (kwic.css). */
-const lineText: Leaf = (text) => {
+export const lineText: Leaf = (text) => {
   const s = oneLine(text);
   const out: ReactNode[] = [];
   let at = 0;
@@ -55,11 +55,20 @@ const lineText: Leaf = (text) => {
   return out;
 };
 
+/** A letter or digit of a script that writes its words apart. */
+const SPACED = "(?![\\u2e80-\\uffff])[\\p{L}\\p{N}]";
+/** A term as it stands in running text: a whole word, or anywhere in Chinese and Japanese text. */
+const termPattern = (t: string) => {
+  const literal = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const spaced = (end: "^" | "$") => new RegExp(end === "^" ? `^${SPACED}` : `${SPACED}$`, "u").test(t);
+  return `${spaced("^") ? `(?<!${SPACED})` : ""}${literal}${spaced("$") ? `(?!${SPACED})` : ""}`;
+};
+
 /** Wrap occurrences of literal condition terms (from "+term") in .hit-2. `leaf` draws the text itself. */
 export function markTerms(text: string, terms: string[], leaf: Leaf = (s) => s): ReactNode {
   const words = terms.filter((t) => t.length > 0);
   if (!words.length || !text) return leaf(text);
-  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  const re = new RegExp(`(${words.map(termPattern).join("|")})`, "giu");
   const parts = text.split(re);
   return parts.map((p, i) => (i % 2 ? <span key={i} className="hit-2">{leaf(p)}</span> : <Fragment key={i}>{leaf(p)}</Fragment>));
 }
@@ -84,7 +93,7 @@ export function shownAt(map: [number, number][], cp: number, end = false): numbe
 
 /** The row split at the end of its hit. The `match` of a 10 词 context runs up to the next word: the space, punctuation
  *  or number after the hit reads on with the right context. */
-function splitHit(r: KwicRow): { hit: string; right: string } {
+export function splitHit(r: Pick<KwicRow, "left" | "match" | "right" | "span" | "textMap">): { hit: string; right: string } {
   const all = cpLength(r.match);
   const [from, to] = r.span ?? [0, all];
   const len = r.span && r.textMap?.length ? shownAt(r.textMap, to, true) - cpLength(r.left) : to - from;

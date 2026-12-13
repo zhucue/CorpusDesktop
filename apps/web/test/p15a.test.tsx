@@ -22,6 +22,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null as { search?: unknown; scope: unknown } | null,
+  setOpenSaved: () => {},
   setAssistantContext: (c: { search?: unknown; scope: unknown } | null) => {
     shell.assistantContext = c;
     listeners.forEach((l) => l());
@@ -238,8 +239,8 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     expect(entry("命中 CSV")[0]).toBe(false);
     fireEvent.click(button("分析"));
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
-    expect(entry("分解")).toEqual([breakdown != null, breakdown ?? "命中频次分解，结果在统计页"]);
-    expect(entry("每篇文档的分布")).toEqual([dist != null, dist ?? "各篇的命中、每百万词和离散度，结果在统计页"]);
+    expect(entry("分解")).toEqual([breakdown != null, breakdown ?? "命中频次分解，结果在「命中分解」"]);
+    expect(entry("每篇文档的分布")).toEqual([dist != null, dist ?? "各篇的命中、每百万词和离散度，结果在「分布」"]);
     if (definition.scope && "corpus_id" in definition.scope && definition.scope.corpus_id === "parallel") expect(entry("候选译法")[0]).toBe(breakdown != null);
     expect(entry("抽样编码")[0]).toBe(false);
 
@@ -308,12 +309,12 @@ describe("actions of the search page that write to the project (B82)", () => {
     ["viewer", true],
     ["annotator", true],
     ["editor", false],
-  ])("%s: 保存 and 抽样编码 off is %s", async (role, off) => {
+  ])("%s: 抽样编码 off is %s, 保存 is there for who can", async (role, off) => {
     mockApi(false, 3, [], role);
     page(searchHref("p1", { scope: { corpus_id: "en" }, query: "the" }));
     await screen.findByText("命中", { selector: ".hit, .hit *" }, WAIT);
-    await waitFor(() => expect(button("保存").disabled).toBe(off), WAIT);
-    if (off) expect(await tipOf(button("保存"))).toBe("编辑者和负责人可用");
+    if (off) expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+    else await waitFor(() => expect(button("保存").disabled).toBe(false), WAIT);
     fireEvent.click(button("分析"));
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
     expect(entry("抽样编码")).toEqual([off, off ? "编辑者和负责人可用" : "从全部命中中抽样并逐条编码"]);
@@ -321,22 +322,23 @@ describe("actions of the search page that write to the project (B82)", () => {
 });
 
 describe("保存 (B93)", () => {
-  it("keeps a temporary filter; without a query it is off and says what is missing", async () => {
+  it("keeps a temporary filter; it is off while the query differs from the search on screen", async () => {
     const calls = mockApi(false, 3);
     page(searchHref("p1", { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }));
     await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
-    expect(button("保存").disabled).toBe(false);
+    fireEvent.change(document.querySelector("#q")!, { target: { value: "" } });
+    await waitFor(() => expect(button("保存").disabled).toBe(true), WAIT);
+    expect(await tipOf(button("保存"))).toBe("范围或查询式已改，请重新检索");
+
+    fireEvent.change(document.querySelector("#q")!, { target: { value: "the" } });
+    await waitFor(() => expect(button("保存").disabled).toBe(false), WAIT);
     fireEvent.click(button("保存"));
     const dialog = await screen.findByRole("dialog", undefined, WAIT);
-    expect(await within(dialog).findByText("年份 = 2021 · 大小写样例", {}, WAIT)).toBeTruthy();
+    expect((within(dialog).getByLabelText("名称") as HTMLInputElement).value).toBe("the");
     fireEvent.change(within(dialog).getByLabelText("名称"), { target: { value: "冠词 2021" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/queries")).toBe(true), WAIT);
     expect(calls.find((c) => c.path === "/projects/p1/queries")!.body).toMatchObject({ name: "冠词 2021", definition: { query: "the", scope: { corpus_id: "en", filter: { year: 2021 } } } });
-
-    fireEvent.change(document.querySelector("#q")!, { target: { value: "" } });
-    await waitFor(() => expect(button("保存").disabled).toBe(true), WAIT);
-    expect(await tipOf(button("保存"))).toBe("先输入查询式");
   }, SLOW);
 });
 

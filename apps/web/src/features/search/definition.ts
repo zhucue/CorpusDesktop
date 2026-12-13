@@ -3,6 +3,7 @@ import { api, errorCode, type Doc, type Filter, type Layer, type SearchDefinitio
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
 import { filterParts, positionText } from "./fields";
+import type { SearchOrder } from "./links";
 
 const LAYER_NAMES = { pos: "词性", dep: "依存", span: "片段" } as const;
 
@@ -11,6 +12,14 @@ export const searchRef = (r: Pick<SearchResult, "definition" | "search_id" | "in
   definition: r.definition,
   search_id: r.search_id,
   index_version: r.index_version,
+});
+
+/** The search on screen for the assistant: its hits are those of the search only in the same order. */
+export const orderedRef = (r: Parameters<typeof searchRef>[0], order: SearchOrder): SearchRef & SearchOrder => ({
+  ...searchRef(r),
+  sort: order.sort,
+  ...(order.sort_mode ? { sort_mode: order.sort_mode } : {}),
+  ...(order.seed != null ? { seed: order.seed } : {}),
 });
 
 /** One condition of a search as it reads beside the query. */

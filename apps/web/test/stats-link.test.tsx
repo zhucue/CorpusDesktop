@@ -41,7 +41,7 @@ describe("stats → search", () => {
     expect([p.get("corpus"), p.get("n.year")]).toEqual(["c1", "2017"]);
   });
 
-  it("回到例句 opens the search of the row", () => {
+  it("the number opens the search of the row", () => {
     const stat: StatResult = {
       ...base,
       id: "s1",
@@ -56,11 +56,11 @@ describe("stats → search", () => {
     };
     renderTable(stat);
     expect(screen.getByText("345.68")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /回到例句/ }));
+    fireEvent.click(screen.getByRole("button", { name: "12" }));
     expect(opened()).toEqual({ ...DEFAULTS, query: "翻译/v +文化", scope: { corpus_id: "c1", filter: { year: 2017 } } });
   });
 
-  it("a collocation row opens the node with its window condition; an item no search finds says so", async () => {
+  it("a collocation row opens the node with its window condition; the number of an item no search finds opens nothing", () => {
     const stat: StatResult = {
       ...base,
       id: "s2",
@@ -77,11 +77,8 @@ describe("stats → search", () => {
       row_count: 2,
     };
     renderTable(stat);
-    const links = screen.getAllByRole("button", { name: /回到例句/ }) as HTMLButtonElement[];
-    expect(links.map((b) => b.disabled)).toEqual([false, true]);
-    fireEvent.mouseEnter(links[1].closest(".tip-host")!);
-    expect((await screen.findByRole("tooltip")).textContent).toBe("这一行写不成检索式，不能回到例句");
-    fireEvent.click(links[0]);
+    expect(screen.getByText("3").closest("button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "412" }));
     expect(opened()).toMatchObject({ query: "翻译/v", collocate: { word: "成", window_left: 4, window_right: 4, unit: "word" } });
   });
 
@@ -98,15 +95,12 @@ describe("stats → search", () => {
       rows: [{ key: "The", values: { item: "The", freq: 310 }, search: { query: "The", scope: { corpus_id: "c1" }, case_sensitive: true, no_cross: false } }],
       row_count: 1,
     };
-    for (const name of ["310", /回到例句/]) {
-      const { unmount } = renderTable(stat);
-      fireEvent.click(screen.getByRole("button", { name }));
-      expect(opened()).toMatchObject({ query: "The", case_sensitive: true, no_cross: false });
-      unmount();
-    }
+    renderTable(stat);
+    fireEvent.click(screen.getByRole("button", { name: "310" }));
+    expect(opened()).toMatchObject({ query: "The", case_sensitive: true, no_cross: false });
   });
 
-  it("a POS no search counts alike (one with tags below it, a punctuation tag) says it cannot be written as a search", async () => {
+  it("a POS no search counts alike (one with tags below it, a punctuation tag) opens no search", () => {
     const pos = (tag: string, query: string | null) => ({ key: tag, values: { item: tag, freq: 9 }, search: query ? { query, scope: { corpus_id: "c1" } } : null });
     const stat: StatResult = {
       ...base,
@@ -120,14 +114,8 @@ describe("stats → search", () => {
       rows: [pos("n", null), pos("nr", "/nr"), pos("w", null)],
       row_count: 3,
     };
-    for (const i of [0, 2]) {
-      const { unmount } = renderTable(stat);
-      const links = screen.getAllByRole("button", { name: /回到例句/ }) as HTMLButtonElement[];
-      expect(links.map((b) => b.disabled)).toEqual([true, false, true]);
-      fireEvent.mouseEnter(links[i].closest(".tip-host")!);
-      expect((await screen.findByRole("tooltip")).textContent).toBe("这一行写不成检索式，不能回到例句");
-      unmount();
-    }
+    renderTable(stat);
+    expect(screen.getAllByText("9").map((x) => !!x.closest("button"))).toEqual([false, true, false]);
   });
 
   it("a number of a comparison by field opens its own item's search, on the layers that search was counted on", () => {

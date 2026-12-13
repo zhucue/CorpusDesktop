@@ -148,6 +148,7 @@ export function ParamsCard({
   blockedReason,
   form,
   fold,
+  help,
   onValuesChange,
 }: {
   children: React.ReactNode;
@@ -162,6 +163,8 @@ export function ParamsCard({
   blockedReason?: string | null;
   form: ReturnType<typeof Form.useForm>[0];
   fold?: ParamsFold;
+  /** ? of the method */
+  help: React.ReactNode;
   onValuesChange?: (changed: Body, all: Body) => void;
 }) {
   const collapsed = !!fold?.collapsed;
@@ -204,12 +207,14 @@ export function ParamsCard({
             <Icon name="sliders" size={14} />
             调整参数
           </button>
+          {help}
         </div>
       )}
       <div className="params-fields">
         {children}
         {!checks && (
           <div className={`params-run-cell ${collapse ? "with-fold" : ""}`}>
+            {help}
             {collapse}
             {run}
           </div>
@@ -220,6 +225,7 @@ export function ParamsCard({
         <div className="params-foot">
           {checks}
           <div className="grow" />
+          {help}
           {collapse}
           {run}
         </div>

@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
+import { HelpButton } from "../help/HelpButton";
 import { TEXT_METRICS } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, queryRule, scopeRule, toScope, useNotReady } from "./formParts";
 import { defaultLabel, olderSearch } from "./conditions";
@@ -260,6 +261,7 @@ export function P10MethodForm({
         blocked={!!notReady}
         blockedReason={notReady}
         fold={fold}
+        help={<HelpButton projectId={projectId} topic={method} />}
         onValuesChange={(changed) => {
           if (Object.keys(changed).some((k) => k !== "scope")) draft.editedOnVisit = true;
           if (queryError) onErrorSeen();

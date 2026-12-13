@@ -32,3 +32,15 @@
   .help { grid-template-columns: minmax(0, 1fr); }
   .help-toc { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+/* ? on the query and parameter cards: the same section in a narrow popover, a row of the table under another */
+.help-btn.btn.icon { width: 24px; height: 24px; flex-shrink: 0; color: var(--text-3); }
+.help-pop { width: 360px; max-height: 400px; margin: -12px; display: flex; flex-direction: column; }
+.help-pop-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.help-pop-body h3 { font-size: 13px; font-weight: 600; }
+.help-pop-body .help-tbl :is(thead) { display: none; }
+.help-pop-body .help-tbl :is(tbody, tr, td, th[scope="row"]) { display: block; }
+.help-pop-body .help-tbl tr { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.help-pop-body .help-tbl tr:last-child { border-bottom: 0; }
+.help-pop-body .help-tbl tr:hover td { background: none; }
+.help-pop-body .help-tbl :is(td, th[scope="row"]) { padding: 2px 0; border: 0; white-space: normal; }
+.help-pop-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-top: 1px solid var(--line-soft); font-size: 13px; }

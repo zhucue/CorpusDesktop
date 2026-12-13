@@ -701,7 +701,6 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .app .hist { top: calc(var(--top-h) + var(--banner-h)); left: var(--side-w); }
 .app .hist-mask { top: calc(var(--top-h) + var(--banner-h)); }
 .app .asst-page { height: calc(100vh - var(--banner-h)); }
-.app .chart-card { top: calc(var(--top-h) + 20px + var(--banner-h)); }
 
 /* Ant Design touch-ups */
 .ant-message-notice-content { background: var(--toast-bg) !important; color: var(--toast-text) !important; border-radius: var(--radius-md) !important; box-shadow: var(--shadow-pop) !important; }

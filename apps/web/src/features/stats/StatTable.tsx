@@ -1,12 +1,11 @@
-import type { EvidenceInput, SearchDefinition, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
+import type { EvidenceInput, SearchDefinition, StatColumn, StatResult, StatRow } from "../../api";
 import { ClipText, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
-import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
 import { columnTip, fmtStat, num, rowLabel } from "./columns";
 import { scopeNames } from "./conditions";
-import { effectLabel, NO_SEARCH, statEffect } from "./measures";
+import { effectLabel, statEffect } from "./measures";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
 
@@ -29,10 +28,11 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
   };
 }
 
-const LINKED = new Set<StatMethod>(["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown", "translations"]);
-
 /** Columns kept for export & check only (frontend-design.md 4.16.5, 4.16.6). */
 const EXPORT_ONLY = new Set(["target_norm_range", "ref_norm_range", "freq_scaled"]);
+
+/** 关键词: what stands after LL and the effect size, so that those two show without scrolling. */
+const KEYWORD_LAST = new Set(["target_range", "ref_range", "target_pm", "ref_pm"]);
 
 /**
  * Columns the table shows: without columns that are empty in every row (dispersion over one document), and without
@@ -40,11 +40,13 @@ const EXPORT_ONLY = new Set(["target_norm_range", "ref_norm_range", "freq_scaled
  */
 export function shownColumns(stat: StatResult): StatColumn[] {
   const parts = (stat.params as { parts?: unknown } | null)?.parts;
-  return stat.columns.filter((c) => {
+  const shown = stat.columns.filter((c) => {
     if (c.key === "part_range" && (parts === "document" || parts === undefined)) return false;
     if (EXPORT_ONLY.has(c.key)) return false;
     return stat.rows.length === 0 || stat.rows.some((r) => r.values[c.key] != null && r.values[c.key] !== "");
   });
+  const last = (c: StatColumn) => stat.method === "keywords" && KEYWORD_LAST.has(c.key);
+  return [...shown.filter((c) => !last(c)), ...shown.filter(last)];
 }
 
 /** A column's name on the page: the likelihood and effect size in short (frontend-design.md 4.16.5, 4.16.6), and the
@@ -62,21 +64,33 @@ function Cell({ col, value, stat }: { col: StatColumn; value: unknown; stat: Sta
   return <>{String(value)}</>;
 }
 
-/** Result table: numbers right-aligned in mono; the frequency number and "回到例句" open the search page. */
+/** A row that shows its examples beside the table: a click on it, its numbers and 钉住 aside, or Enter on the row. */
+export function rowProps(row: StatRow, selectedKey: string | null | undefined, onSelect: ((row: StatRow) => void) | undefined) {
+  if (!onSelect) return {};
+  return {
+    tabIndex: 0,
+    "aria-selected": row.key === selectedKey,
+    onClick: (e: React.MouseEvent) => !(e.target as Element).closest("button, a") && onSelect(row),
+    onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && e.target === e.currentTarget && onSelect(row),
+  };
+}
+
+/** Result table: numbers right-aligned in mono; the frequency number opens the search page, the row its examples. */
 export function StatTable({
   stat,
   projectId,
   highlight,
-  selected,
   selectedKey,
+  onSelect,
   cellBar,
   cellBarMax,
 }: {
   stat: StatResult;
   projectId: string;
   highlight?: string;
-  selected?: number | null;
   selectedKey?: string | null;
+  /** the rows have examples: the one chosen */
+  onSelect?: (row: StatRow) => void;
   cellBar?: string;
   /** the largest value of cellBar in the whole result, where the table shows one page of it */
   cellBarMax?: number;
@@ -90,8 +104,6 @@ export function StatTable({
   const columns = shownColumns(stat);
   // what a row is about (word, document, value): it stays at the left edge while the numbers scroll
   const firstStr = stat.columns.find((x) => x.type === "string");
-  // results of these methods have a search per row, except the odd row that cannot be put into one
-  const linked = LINKED.has(stat.method);
   // a rank column (名次) numbers the rows already
   const numbered = !stat.columns.some((c) => c.key === "rank");
 
@@ -99,11 +111,11 @@ export function StatTable({
     <table className={`tbl mid stat-tbl ${stat.method === "text_metrics" ? "many" : ""}`}>
       <thead>
         <tr>
-          {numbered && <th style={{ width: 44 }}>#</th>}
+          {numbered && <th className="stat-rank">#</th>}
           {columns.map((c) => {
             const tip = columnTip(stat, c);
             return (
-              <th key={c.key} className={c.type === "number" ? "r" : c === firstStr ? "stat-lead" : undefined}>
+              <th key={c.key} className={c.key === "rank" ? "r stat-rank" : c.type === "number" ? "r" : c === firstStr ? "stat-lead" : undefined}>
                 {tip ? (
                   <Tip title={tip}>
                     <span className="col-tip">{columnLabel(stat, c)}</span>
@@ -115,16 +127,15 @@ export function StatTable({
               </th>
             );
           })}
-          <th className="stat-acts" style={{ width: 96 }} />
+          <th className="stat-acts" />
         </tr>
       </thead>
       <tbody className="stagger">
         {stat.rows.map((row, i) => {
-          const isSel = selectedKey != null ? row.key === selectedKey : selected === i;
-          const rowCls = [isSel ? "sel" : "", row.hidden ? "row-hidden" : ""].filter(Boolean).join(" ") || undefined;
+          const rowCls = [row.key === selectedKey ? "sel" : "", row.hidden ? "row-hidden" : ""].filter(Boolean).join(" ") || undefined;
           return (
-            <tr key={`${row.key}-${row.order ?? i}`} style={{ ["--i" as string]: i }} className={rowCls}>
-              {numbered && <td className="mono muted small">{fmtValue(row.order ?? i + 1)}</td>}
+            <tr key={`${row.key}-${row.order ?? i}`} style={{ ["--i" as string]: i }} className={rowCls} {...rowProps(row, selectedKey, onSelect)}>
+              {numbered && <td className="num stat-rank">{fmtValue(row.order ?? i + 1)}</td>}
               {columns.map((c) => {
                 const v = row.values[c.key];
                 const isNum = c.type === "number";
@@ -133,7 +144,7 @@ export function StatTable({
                 return (
                   <td
                     key={c.key}
-                    className={isNum ? "r num" : isPrimaryLabel ? "stat-lead" : undefined}
+                    className={c.key === "rank" ? "r num stat-rank" : isNum ? "r num" : isPrimaryLabel ? "stat-lead" : undefined}
                     style={
                       c.key === highlight
                         ? { color: "var(--accent)", fontWeight: 600 }
@@ -165,24 +176,7 @@ export function StatTable({
                 );
               })}
               <td className="r stat-acts">
-                <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                  {stat.method === "text_metrics" || row.searches ? null : row.search ? (
-                    <button className="back" type="button" onClick={() => go(row.search!)}>
-                      回到例句
-                      <Icon name="right" size={14} />
-                    </button>
-                  ) : linked ? (
-                    <Tip title={NO_SEARCH}>
-                      <span className="tip-host">
-                        <button className="back" type="button" disabled>
-                          回到例句
-                          <Icon name="right" size={14} />
-                        </button>
-                      </span>
-                    </Tip>
-                  ) : null}
-                  <PinButton input={rowEvidence(stat, row)} />
-                </span>
+                <PinButton input={rowEvidence(stat, row)} />
               </td>
             </tr>
           );

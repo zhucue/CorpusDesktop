@@ -14,6 +14,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -39,7 +40,7 @@ import InvitePage from "../src/features/invite/InvitePage";
 import { loadHistory, pushHistory, type HistoryEntry } from "../src/features/search/history";
 import Search from "../src/features/search/Search";
 import { DemoCard, SetDemoDialog, useAdminDemo } from "../src/features/settings/AdminDemo";
-import Stats from "../src/features/stats/Stats";
+import Stats, { paramLine } from "../src/features/stats/Stats";
 
 const WAIT = { timeout: 10_000 };
 const SLOW = 30_000;
@@ -180,7 +181,6 @@ describe("stats link and landing (§7.2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "换链接" }));
     expect(await screen.findByText("统计结果不存在或已删除", undefined, WAIT)).toBeTruthy();
     expect(screen.queryAllByText("render")).toHaveLength(0);
-    expect(screen.getAllByRole("button", { name: /统计结果/ }).length).toBeGreaterThan(1);
   }, SLOW);
 
   it("the demo landing runs once: another method then shows its usual page", async () => {
@@ -193,8 +193,8 @@ describe("stats link and landing (§7.2)", () => {
   }, SLOW);
 });
 
-describe("统计结果 drawer", () => {
-  it("names saved parameters as the form does", async () => {
+describe("the parameters of a result", () => {
+  it("are named as the form does", () => {
     const saved = (id: string, method: string, params: Record<string, unknown>) => ({ ...stat(id, "x", "2026-12-01T00:00:00Z"), method, params }) as StatResult;
     const search = (query: string) => ({ search: { definition: definition(query) } });
     const list = [
@@ -206,13 +206,10 @@ describe("统计结果 drawer", () => {
       saved("s6", "word_sketch", { lemma: "语言", pos: "NOUN" }),
       saved("s7", "ngrams", { n: 2, unit: "lemma" }),
     ];
-    mockFetch((c) => (c.path === "/api/projects/p1/stats" ? json({ items: list, total: list.length }) : statsDefaults(c)));
-    renderIt(statsPage, { path: "/p/p1/stats", seed: (c) => c.setQueryData(["me"], MEMBER) });
-    fireEvent.click(await screen.findByRole("button", { name: /统计结果/ }, WAIT));
-    for (const line of ["翻译 · 词形 · Dice", "词元 · Log Ratio", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份", "语言 · 名词 NOUN", "2-gram · 词元"])
-      expect(await screen.findByText(line, undefined, WAIT)).toBeTruthy();
-    const titles = Array.from(document.querySelectorAll(".li-title"), (e) => e.textContent ?? "").join(" | ");
-    expect(titles).not.toMatch(/word|lemma|dice|log_ratio|position|meta:/);
+    const lines = list.map((s) => paramLine(s));
+    const named = ["翻译 · 词形 · Dice", "词元 · Log Ratio", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份", "语言 · 名词 NOUN", "2-gram · 词元"];
+    named.forEach((line, i) => expect(lines[i]).toContain(line));
+    expect(lines.join(" | ")).not.toMatch(/word|lemma|dice|log_ratio|position|meta:/);
   }, SLOW);
 });
 

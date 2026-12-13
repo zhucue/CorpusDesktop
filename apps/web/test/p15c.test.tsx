@@ -20,6 +20,7 @@ const shell = {
   assistantOpen: false,
   setAssistantOpen: () => {},
   assistantContext: null,
+  setOpenSaved: () => {},
   setAssistantContext: () => {},
   openPalette: () => {},
   openKeys: () => {},
@@ -179,8 +180,8 @@ describe("候选译法 (contracts/p15-c.md 2.1, 3.1)", () => {
       ["1", "meaning", "3", "75.000", "3", "0.857"],
       ["3", "word", "1", "25.000", "2", "0.333"],
     ]), WAIT);
-    const meta = document.querySelector(".res-meta")!.textContent!;
-    expect(meta).toContain("停用词表「英文功能词」隐藏 1 项，其余各行的数不变");
+    const meta = document.querySelector(".res-basis")!.textContent!;
+    expect(document.querySelector(".res-stop")!.textContent).toContain("停用词表「英文功能词」隐藏 1 项，其余各行的数不变");
     expect(meta).toContain("命中句 4");
     expect(screen.getByText(NOTE)).toBeTruthy();
 
@@ -299,8 +300,15 @@ describe("what a note cites (contracts/p15-c.md 2.3)", () => {
   it("a statistic reads as its method and the row's item", async () => {
     mockApi();
     const stat = (ref: Record<string, unknown>): NoteRef => ({ kind: "stat", ref }) as NoteRef;
-    show(<NoteEditor editable note={note([stat({ stat_id: "st1", method: "translations", row_key: "meaning" }), stat({ stat_id: "st2", method: "frequency" })])} />, "/p/p1/kb");
-    expect(rows().map((r) => r.textContent)).toEqual(["统计候选译法 · meaning", "统计频次"]);
+    const refs = [
+      stat({ stat_id: "st1", method: "translations", row_key: "meaning", row_label: "meaning" }),
+      stat({ stat_id: "st2", method: "frequency" }),
+      stat({ stat_id: "st3", method: "text_metrics", row_key: "3db59eb3-4f5e-456d-bc72-225c4b70d6dc", row_label: "EEB_01" }),
+      // kept before the row had its name
+      stat({ stat_id: "st4", method: "vocab_profile", row_key: "3db59eb3-4f5e-456d-bc72-225c4b70d6dc" }),
+    ];
+    show(<NoteEditor editable note={note(refs)} />, "/p/p1/kb");
+    expect(rows().map((r) => r.textContent)).toEqual(["统计候选译法 · meaning", "统计频次", "统计文本指标 · EEB_01", "统计词汇等级"]);
     expect(rows()[0].querySelector("a")!.getAttribute("href")).toBe("/p/p1/stats?stat=st1");
   });
 });
@@ -322,14 +330,14 @@ describe("a statistic keeps its range and conditions (B97, B98, B108, B115)", ()
     show(<><Link to="/p/p1/stats?stat=st1">原结果</Link><Back /><Stats /></>, "/p/p1/stats?stat=st1");
     fireEvent.click(await screen.findByRole("button", { name: /调整参数/ }, WAIT));
     fireEvent.click(document.querySelector<HTMLButtonElement>('.params button[type="submit"]')!);
-    await waitFor(() => expect(screen.getByTestId("address").textContent).toBe("/p/p1/stats?stat=st2"), WAIT);
+    await waitFor(() => expect(screen.getByTestId("address").textContent).toBe("/p/p1/stats?tool=translations&stat=st2"), WAIT);
     await waitFor(() => expect(table()).toHaveLength(1), WAIT);
 
     fireEvent.click(screen.getByRole("link", { name: "原结果" }));
     await waitFor(() => expect(table()).toHaveLength(2), WAIT);
     fireEvent.click(screen.getByRole("button", { name: "后退" }));
     await waitFor(() => expect(table()).toHaveLength(1), WAIT);
-    expect(screen.getByTestId("address").textContent).toBe("/p/p1/stats?stat=st2");
+    expect(screen.getByTestId("address").textContent).toBe("/p/p1/stats?tool=translations&stat=st2");
   }, SLOW);
 
   const energy = (scope: Scope, label = "A") => ({ label, search: { definition: { ...definition, query: "energy", scope }, index_version: "v1" } });
@@ -341,7 +349,7 @@ describe("a statistic keeps its range and conditions (B97, B98, B108, B115)", ()
     expect(paramLine(compare([energy(early), energy(late, "B")], ["早期八篇", "晚期八篇"]))).toBe("早期八篇 / 晚期八篇 · energy");
   });
 
-  it("切换到此范围 brings the conditions back, and 计算 counts with them", async () => {
+  it("按此范围继续 brings the conditions back, and 计算 counts with them", async () => {
     shell.scope = { corpus_id: "own" };
     const search = { ...definition, query: "energy", layers: { pos: "pos1" }, aligned: { op: "+" as const, query: "能源" } };
     const stat = { ...result([]), method: "breakdown", params: { search: { definition: search, index_version: "v1" }, by: "word" }, totals: { tokens: 60, hits: 4, counted: 4, rows_total: 0 } } as unknown as StatResult;
@@ -349,7 +357,7 @@ describe("a statistic keeps its range and conditions (B97, B98, B108, B115)", ()
     show(<Stats />, "/p/p1/stats?stat=st1");
     fireEvent.click(await screen.findByRole("button", { name: /调整参数/ }, WAIT));
     expect(await screen.findByText("原结果的标注层、译文条件没有带入", {}, WAIT)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "切换到此范围" }));
+    fireEvent.click(screen.getByRole("button", { name: "按此范围继续" }));
     const card = () => document.querySelector(".params")!.textContent;
     await waitFor(() => expect(card()).toContain("标注层：词性「人工校对」"), WAIT);
     expect(card()).toContain("译文含 能源");

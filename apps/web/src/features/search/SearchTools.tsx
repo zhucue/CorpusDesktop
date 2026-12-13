@@ -17,6 +17,7 @@ import {
 } from "../../api";
 import { ErrorAlert, exportTip, Tip } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
+import { routes } from "../../components/shell/routes";
 
 type MenuItem = NonNullable<MenuProps["items"]>[number];
 import { useJob, useJobCreated } from "../../lib/data";
@@ -123,9 +124,9 @@ export function AlignedInput({
 /** The index changed, or the result is gone: the interface says which, and asks for a new search. */
 export const isExpired = (e: unknown) => errorCode(e) === "SEARCH_EXPIRED";
 
-/* ---------- 分解 / 每篇文档的分布 / 候选译法: start a statistic and open its result on the stats page ---------- */
+/* ---------- 分解 / 每篇文档的分布 / 候选译法: start a statistic and open its result in its tab ---------- */
 
-/** POST /stats/{method}, wait for the job, then go to /stats?stat=<id>. */
+/** POST /stats/{method}, wait for the job, then open its result. */
 function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: string | undefined) => void) {
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -133,7 +134,7 @@ function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: stri
   const [jobId, setJobId] = useState<string | null>(null);
   const job = useJob(jobId);
   const start = useMutation({
-    mutationFn: ({ method, body }: { method: string; body: object; searchId?: string }) => api.post<Job>(`/stats/${method}`, body),
+    mutationFn: ({ method, body }: { method: string; body: object; searchId?: string }) => api.post<Job>(`/stats/${method}`, { ...body, origin: "search" }),
     onSuccess: (j) => {
       setJobId(j.id);
       jobCreated(projectId);
@@ -145,7 +146,7 @@ function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: stri
     if (!jobId || !job.data) return;
     if (state === "succeeded" && job.data.result?.stat_id) {
       setJobId(null);
-      navigate(`/p/${projectId}/stats?stat=${job.data.result.stat_id}`);
+      navigate(routes.stat(projectId, job.data.result.stat_id));
     } else if (state === "failed" || state === "cancelled") {
       setJobId(null);
       const e = job.data.error;
@@ -178,7 +179,7 @@ const entry = (key: string, text: string, icon: IconName, disabled: boolean, tit
 /**
  * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 每篇文档的分布, 候选译法
  * (parallel ranges or with a translation condition) and 抽样编码, each of the search on screen with all its conditions.
- * The statistics open on the stats page when done.
+ * The statistics open in their tabs when done.
  */
 export function AnalyzeMenu({
   off,
@@ -209,14 +210,14 @@ export function AnalyzeMenu({
     return entry(method, text, icon, !search || launch.busy || !!why, why ?? title, extra);
   };
   const items: MenuItem[] = [
-    stat("breakdown", "分解", "table", "命中频次分解，结果在统计页", {
+    stat("breakdown", "分解", "table", "命中频次分解，结果在「命中分解」", {
       children: [
         ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
         ...(meta.length ? [{ type: "divider" as const }, ...meta.map((f) => ({ key: `by:meta:${f}`, label: `按${fieldLabel(f)}` }))] : []),
       ],
     }),
-    stat("distribution", "每篇文档的分布", "barchart", "各篇的命中、每百万词和离散度，结果在统计页"),
-    ...(translations ? [stat("translations", "候选译法", "align", "对齐句中的译文词，结果在统计页")] : []),
+    stat("distribution", "每篇文档的分布", "barchart", "各篇的命中、每百万词和离散度，结果在「分布」"),
+    ...(translations ? [stat("translations", "候选译法", "align", "对齐句中的译文词，结果在「候选译法」")] : []),
     entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
   const pick = (key: string) => {
