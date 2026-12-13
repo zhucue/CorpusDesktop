@@ -345,6 +345,15 @@ def test_versions_by_scope(owner, project, corpus, url):
             assert set(result["ref"]["index_versions"]) == {corpus["id"], other["id"]}
         saved.append(result)
 
+    check_sources(
+        owner,
+        url,
+        [
+            (saved[1], "作文（14 词）；参照：参照（2 词）"),
+            (saved[2], "作文、参照"),
+        ],
+    )
+
     def states():
         current = {x["id"]: x for x in ok(owner.get(url))["items"]}
         for item in saved:
@@ -487,3 +496,119 @@ def test_snapshot_headers(owner, corpus, url):
     doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
     assert [c.text for c in doc.tables[0].rows[0].cells] == expected
     assert [c["label"] for c in stat["columns"]] in exported(owner, stat)
+
+
+def check_sources(owner, url, cases):
+    doc = Document(io.BytesIO(export(owner, url, "docx", [e["id"] for e, _ in cases])))
+    notes = [p.text for p in doc.paragraphs if p.text.startswith("数据来源：")]
+    for (e, expected), note in zip(cases, notes, strict=True):
+        assert expected in e["source"]
+        assert expected in "\n".join(e["detail"])
+        assert expected in note
+
+
+def test_scoped_tables(owner, corpus, url):
+    scope = {"corpus_id": corpus["id"], "filter": {"genre": "news"}}
+    sid = run_stat(owner, "frequency", {"scope": scope})
+    table = add(owner, url, "table", stat_id=sid, note="第三章")
+    assert table["note"] == "第三章"
+    bad = owner.post(url, json=request("table", stat_id=sid, note="长" * 5001))
+    assert bad.status_code == 422
+    assert bad.json()["error"]["details"]["field"] == "table.note"
+    figure = ok(
+        owner.post(
+            url + "/figure",
+            data={"stat_id": sid, "title": "图", "width": "half", "note": "图注"},
+            files={"file": ("plot.png", png(1772), "image/png")},
+        )
+    )
+    assert figure["note"] == "图注"
+    doc = ok(owner.get(f"/api/corpora/{corpus['id']}/documents"))["items"][0]
+    scope = {"corpus_id": corpus["id"], "document_id": doc["id"]}
+    stat = test_stats_p10_api.run_stat(owner, "frequency", {"scope": scope})
+    single = stat_excerpt(owner, url, stat, ["item", "freq"])
+    definition = {
+        "scope": {**scope, "position": {"bin": 0, "bins": 1}},
+        "query": "language",
+    }
+    page = ok(owner.post("/api/search", json=definition))
+    ref = {k: page[k] for k in ("definition", "search_id", "index_version")}
+    kwic = add(
+        owner,
+        url,
+        "kwic",
+        search=ref,
+        hit_ids=[page["items"][0]["hit_id"]],
+        note="索引行备注",
+    )
+    assert kwic["note"] == "索引行备注"
+    name = f"作文（文档 = {doc['title']}）"
+    check_sources(
+        owner,
+        url,
+        [
+            (table, "作文（临时筛选：体裁 = news）"),
+            (figure, "作文（临时筛选：体裁 = news）"),
+            (single, name),
+            (kwic, name + "（文档位置 0–100%）"),
+        ],
+    )
+
+
+def test_example_preview(owner, corpus, member, project, url):
+    hits, ref = hit(owner, corpus)
+    preview = url + "/preview"
+    where = {"hit_id": hits[0]["hit_id"]}
+    token = ok(owner.post("/api/auth/agent-token", json={"project_id": project["id"]}))[
+        "token"
+    ]
+    agent = bearer_client(token)
+    assert ok(agent.post(preview, json=where)) == {"sentence": "Language is a system."}
+    assert ok(owner.post(preview, json={**where, "search": ref})) == {
+        "sentence": "Language is a system."
+    }
+    assert member("viewer").post(preview, json=where).status_code == 403
+    assert not ok(owner.get(url))["items"]
+
+
+def test_numeric_text_in_word(owner, corpus, url):
+    upload(
+        owner,
+        corpus["id"],
+        {"2001.txt": "Language matters."},
+        metadata=json.dumps({"year": 2001}),
+    )
+    drain()
+    scope = {"corpus_id": corpus["id"]}
+    for method, params, key in [
+        ("distribution", {"query": "language", "field": "year"}, "bin"),
+        ("distribution", {"query": "language", "by": "document"}, "document"),
+        ("text_metrics", {"group_by": "year", "metrics": ["ttr"]}, "group"),
+    ]:
+        stat = test_stats_p10_api.run_stat(owner, method, {"scope": scope, **params})
+        item = stat_excerpt(owner, url, stat, None)
+        columns = item["content"]["columns"]
+        index = next(j for j, c in enumerate(columns) if c["key"] == key)
+        assert columns[index]["type"] == "string"
+        assert "2001" in item["text"] and "2,001.00" not in item["text"]
+        doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+        assert "2001" in [c.text for c in doc.tables[0].columns[index].cells]
+
+
+def test_old_table_display(owner, corpus, url):
+    from services.api.db import transaction
+    from services.api.models import Excerpt
+
+    sid = run_stat(owner, "frequency", {"scope": {"corpus_id": corpus["id"]}})
+    item = add(owner, url, "table", stat_id=sid)
+    with transaction() as db:
+        saved = db.get(Excerpt, uuid.UUID(item["id"]))
+        columns = [
+            {"key": c["key"], "label": c["label"]} for c in saved.content["columns"]
+        ]
+        saved.content = {"columns": columns, "rows": [["2001", 2001]]}
+    old = ok(owner.get(url))["items"][0]
+    assert old["content"]["columns"] == item["content"]["columns"]
+    assert old["text"].endswith("2001\t2,001")
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    assert [c.text for c in doc.tables[0].rows[1].cells] == ["2001", "2,001"]

@@ -1029,7 +1029,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           lines.push(`表「${args.title}」· ${args.row_keys.length} 行`);
         } else if (args.kind === 'example') {
           if (!args.ref?.hit_id && !args.ref?.document_id) throw new Error('例句需要命中或文档位置');
-          lines.push(...(args.ref.search ? await searchLines(args.ref.search.definition, signal) : ['例句']));
+          const { search, ...location } = args.ref;
+          const { sentence } = await api.post<{ sentence: string }>(`/projects/${projectId}/excerpts/preview`, location, signal);
+          const chars = Array.from(sentence);
+          lines.push(chars.length > 120 ? chars.slice(0, 119).join('') + '…' : sentence);
+          if (search) lines.push(...await searchLines(search.definition, signal));
         } else {
           if (!args.text || args.source === undefined) throw new Error('文字需要 text 和 source');
           lines.push(clip(args.text, 120), `出处：${args.source}`);

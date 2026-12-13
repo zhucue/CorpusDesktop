@@ -34,6 +34,7 @@ for (const { name, definition, hits, conditions } of examples) {
         if (path === '/search/parse') return { no_cross_default: frozen.no_cross ?? false };
         if (path === '/search') return { ...search, counts, items: [] };
         if (path.endsWith('/samples')) return { layer_id: 'layer', sampled: 1, total: hits };
+        if (path.endsWith('/excerpts/preview')) return { sentence: 'Language shapes thought.' };
         if (path.endsWith('/excerpts')) return { id: 'e1', ref: { search: { definition: frozen, counts } } };
         if (path.endsWith('/method-appendix')) return { markdown: '命中 ' + hits + ' 次' };
         throw new Error(path);
@@ -48,6 +49,7 @@ for (const { name, definition, hits, conditions } of examples) {
         const { lines } = await tool.confirm(args, undefined);
         assert.ok(lines.includes('查询式：' + definition.query));
         assert.ok(lines.includes('范围：页面范围'));
+        if (name === 'excerpts.add') assert.equal(lines[0], 'Language shapes thought.');
         if (conditions) assert.ok(lines.includes(conditions), JSON.stringify(lines));
       }
       const output = await runConfirmed(ctx, name, args);
@@ -315,6 +317,21 @@ test('P15-C: scoped calls, stoplists and visible translations', async () => {
   assert.equal(data.totals.hidden, 2);
   assert.equal(data.summary, '停用词表「虚词」隐藏 2 项，可见 0 项');
   assert.deepEqual(data.params.stoplist, { id: 'i', name: '虚词', count: 2 });
+});
+
+test('P17: preview the semantic hit without saving, counting Unicode characters', async () => {
+  const hit = { hit_id: 'd:2-8' };
+  const api = {
+    post(path: string, body: unknown) {
+      assert.equal(path, '/projects/p/excerpts/preview');
+      assert.deepEqual(body, hit);
+      return { sentence: '语'.repeat(118) + '😀文字' };
+    },
+  } as unknown as ApiClient;
+  const insert = toolSpecs({ api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 })
+    .find(t => t.name === 'excerpts.add')!;
+  const card = await insert.confirm!({ kind: 'example', ref: hit, note: '第三章' }, undefined);
+  assert.deepEqual(card.lines, ['语'.repeat(118) + '😀…', '备注：第三章']);
 });
 
 test('P17: confirm a table, list frozen excerpts and build the project appendix', async () => {

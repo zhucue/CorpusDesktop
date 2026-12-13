@@ -794,16 +794,14 @@ def resolve_scope(db, scope: Scope, user, position=False):
     return corpus
 
 
-def condition_text(db, definition: dict, searched=None, *, collocations=False):
-    """The same conditions in exported results, excerpts and method appendices."""
-    req = SearchDefinition.model_validate(definition)
-    sc = req.scope
+def scope_text(db, sc: Scope, name=None):
+    """Display one scope, including the document and position if selected."""
     if sc.subcorpus_id:
         sub = db.get(Subcorpus, sc.subcorpus_id)
-        name = sub.name if sub else "（子库已删除）"
+        name = name or (sub.name if sub else "（子库已删除）")
     else:
         corpus = db.get(Corpus, sc.corpus_id)
-        name = corpus.name if corpus else "（语料库已删除）"
+        name = name or (corpus.name if corpus else "（语料库已删除）")
     if sc.filter:
         name += f"（临时筛选：{filter_text(sc.filter)}）"
     if sc.document_id:
@@ -820,6 +818,15 @@ def condition_text(db, definition: dict, searched=None, *, collocations=False):
         name += (
             f"（文档位置 {stats.position_label(sc.position.bin, sc.position.bins)}）"
         )
+    return name
+
+
+def condition_text(
+    db, definition: dict, searched=None, *, collocations=False, scope_name=None
+):
+    """The same conditions in exported results, excerpts and method appendices."""
+    req = SearchDefinition.model_validate(definition)
+    name = scope_name or scope_text(db, req.scope)
     parts = [
         f"匹配方式：{'按字符' if req.match == 'substring' else '整词'}",
         f"区分大小写：{'是' if req.case_sensitive else '否'}",

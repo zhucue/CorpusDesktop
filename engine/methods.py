@@ -658,6 +658,14 @@ LAYER_KINDS = {
     "alignment": "对齐",
 }
 TOTALS = {
+    "per_million": "每百万词",
+    "target_language": "译文语言",
+    "scope_aligned_sentences": "范围内有对齐的句数",
+    "group_by": "分组字段",
+    "language": "语言",
+    "lemma": "词元",
+    "lemma_a": "词元 A",
+    "lemma_b": "词元 B",
     "tokens": "总词数",
     "sentences": "句数",
     "documents_hit": "有命中的文档数",
@@ -1079,6 +1087,8 @@ def _totals(totals):
             if k == "notes" and v:
                 out.append(f"{TOTALS[k]}：{'，'.join(map(str, v))}")
         else:
+            if k == "group_by":
+                v = FIELD_LABELS.get(v, v)
             out.append(f"{TOTALS.get(k, k)} {_n(v)}")
     return "；".join(out)
 

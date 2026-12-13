@@ -111,22 +111,25 @@ def display_value(method, params, key, value):
     return value
 
 
-def cell(key, value, ref):
+def column_type(column, ref):
+    if "type" in column:
+        return column["type"]
+    # Older excerpts kept the types only in the original result columns.
+    return next(
+        (
+            c.get("type", "string")
+            for c in ref.get("stat_columns", [])
+            if c["key"] == column["key"]
+        ),
+        "string",
+    )
+
+
+def cell(column, value, ref):
+    key = column["key"]
     params = ref.get("params") or {}
     value = display_value(ref.get("method"), params, key, value)
-    if (key == "group" and ref.get("method") == "sketch_diff") or key in (
-        "item",
-        "name",
-        "label",
-        "left",
-        "match",
-        "right",
-        "source",
-        "aligned",
-        "relation",
-        "word",
-        "collocate",
-    ):
+    if column_type(column, ref) != "number":
         return "" if value is None else str(value)
     effect = (ref.get("totals") or {}).get("effect") or params.get("effect")
     return fmt_stat(

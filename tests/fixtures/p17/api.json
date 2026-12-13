@@ -208,10 +208,12 @@
         "columns": [
           {
             "key": "item",
+            "type": "string",
             "label": "词"
           },
           {
             "key": "freq",
+            "type": "number",
             "label": "频次"
           }
         ],
@@ -357,10 +359,12 @@
         "columns": [
           {
             "key": "item",
+            "type": "string",
             "label": "词"
           },
           {
             "key": "freq",
+            "type": "number",
             "label": "频次"
           }
         ],
@@ -468,22 +472,27 @@
         "columns": [
           {
             "key": "n",
+            "type": "number",
             "label": "序号"
           },
           {
             "key": "left",
+            "type": "string",
             "label": "左文"
           },
           {
             "key": "match",
+            "type": "string",
             "label": "命中"
           },
           {
             "key": "right",
+            "type": "string",
             "label": "右文"
           },
           {
             "key": "source",
+            "type": "string",
             "label": "出处"
           }
         ],
@@ -627,18 +636,22 @@
         "columns": [
           {
             "key": "name",
+            "type": "string",
             "label": "标签"
           },
           {
             "key": "count",
+            "type": "number",
             "label": "条数"
           },
           {
             "key": "sample_pct",
+            "type": "number",
             "label": "占有效例句"
           },
           {
             "key": "estimate",
+            "type": "number",
             "label": "全库条数"
           }
         ],
@@ -1052,10 +1065,12 @@
             "columns": [
               {
                 "key": "item",
+                "type": "string",
                 "label": "词"
               },
               {
                 "key": "freq",
+                "type": "number",
                 "label": "频次"
               }
             ],
@@ -1337,10 +1352,12 @@
             "columns": [
               {
                 "key": "item",
+                "type": "string",
                 "label": "词"
               },
               {
                 "key": "freq",
+                "type": "number",
                 "label": "频次"
               }
             ],
@@ -1466,10 +1483,12 @@
         "columns": [
           {
             "key": "item",
+            "type": "string",
             "label": "词"
           },
           {
             "key": "freq",
+            "type": "number",
             "label": "频次"
           }
         ],
@@ -1829,34 +1848,42 @@
         "columns": [
           {
             "key": "name",
+            "type": "string",
             "label": "标签"
           },
           {
             "key": "count",
+            "type": "number",
             "label": "条数"
           },
           {
             "key": "sample_pct",
+            "type": "number",
             "label": "占有效例句"
           },
           {
             "key": "ci_low",
+            "type": "number",
             "label": "占比 95% 区间下限"
           },
           {
             "key": "ci_high",
+            "type": "number",
             "label": "占比 95% 区间上限"
           },
           {
             "key": "estimate",
+            "type": "number",
             "label": "估计全库条数"
           },
           {
             "key": "estimate_low",
+            "type": "number",
             "label": "条数 95% 区间下限"
           },
           {
             "key": "estimate_high",
+            "type": "number",
             "label": "条数 95% 区间上限"
           }
         ],

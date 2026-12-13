@@ -11,7 +11,7 @@ from docx.shared import Cm, Pt
 
 from engine import methods as em
 from engine.docx_markdown import add_markdown, clean, new_document
-from engine.numbers import cell
+from engine.numbers import cell, column_type
 from services.api import excerpts, methods, search
 from services.api.db import session, transaction
 from services.api.models import AnnotationLayer, Document, Excerpt, Project, User
@@ -70,10 +70,10 @@ def table(doc, item):
                 text = columns[j]["label"]
             else:
                 value = rows[i - 1][j]
-                text = cell(key, value, item.ref)
+                text = cell(columns[j], value, item.ref)
                 if key == "match":
                     p.alignment = Align.CENTER
-                elif key == "left" or isinstance(value, (int, float)):
+                elif key == "left" or column_type(columns[j], item.ref) == "number":
                     p.alignment = Align.RIGHT
             run = p.add_run(clean(text))
             run.font.size = Pt(9)
@@ -94,7 +94,7 @@ def note(doc, item, state):
     r = item.ref
     if "index_versions" in r:
         parts = [
-            r["scope"]["name"],
+            r.get("scope_text") or r["scope"]["name"],
             em.METHODS[r["method"]],
             *em._params(r["method"], r["params"]),
         ]

@@ -7,14 +7,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Form, UploadFile
+from fastapi import APIRouter, Body, Form, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import Field, StringConstraints
+from pydantic import Discriminator, Field, StringConstraints, Tag
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from engine import methods as em
-from engine.numbers import EFFECTS, cell
+from engine.numbers import EFFECTS, cell, column_type
 from services.api import methods, samples, search, stats
 from services.api.access import (
     WRITE,
@@ -93,6 +93,7 @@ class Text(StrictInput):
 class Table(StrictInput):
     kind: Literal["table"]
     title: Title
+    note: str | None = Field(None, max_length=5000)
 
 
 class StatTable(Table):
@@ -118,6 +119,32 @@ class Kwic(Table):
 
 class Sample(Table):
     layer_id: UUID
+
+
+def excerpt_kind(value):
+    if isinstance(value, Kwic):
+        return "kwic"
+    if isinstance(value, Sample):
+        return "sample"
+    if not isinstance(value, dict):
+        return getattr(value, "kind", None)
+    kind = value.get("kind")
+    if kind == "table":
+        if "layer_id" in value:
+            return "sample"
+        if "search" in value or "hit_ids" in value:
+            return "kwic"
+    return kind
+
+
+ExcerptInput = Annotated[
+    Annotated[Example, Tag("example")]
+    | Annotated[Text, Tag("text")]
+    | Annotated[StatTable, Tag("table")]
+    | Annotated[Kwic, Tag("kwic")]
+    | Annotated[Sample, Tag("sample")],
+    Body(discriminator=Discriminator(excerpt_kind)),
+]
 
 
 class Edit(StrictInput):
@@ -286,6 +313,14 @@ def example(db, user, project_id, ref):
     return stored, content, text, source
 
 
+@router.post("/projects/{project_id}/excerpts/preview")
+def preview_example(project_id: UUID, body: ExampleRef, user: CurrentUser, db: Db):
+    """Read the same sentence the user will add, without creating an excerpt."""
+    require_project(db, project_id, user, ADD)
+    _, content, _, _ = example(db, user, project_id, body)
+    return {"sentence": content["sentence"]}
+
+
 def text_ref(db, project_id, ref):
     stored = ref.model_dump(mode="json", exclude_none=True)
     if ref.document_id:
@@ -308,6 +343,35 @@ def text_ref(db, project_id, ref):
     return stored
 
 
+def stat_scope_text(db, stat):
+    """Freeze the complete scope while the selected documents still exist."""
+    p = stat.params
+
+    def describe(scope, name):
+        return search.scope_text(db, search.Scope.model_validate(scope), name)
+
+    if stat.method == "compare":
+        scopes = (
+            describe(item["search"]["definition"]["scope"], name)
+            for item, name in zip(p["items"], p["item_scopes"], strict=True)
+        )
+        return "、".join(dict.fromkeys(scopes))
+    if stat.method == "keywords":
+        ref = p["reference"]
+        target = describe(p["target"], stat.scope["name"])
+        name = ref["name"]
+        if not ref.get("wordlist"):
+            scope = (
+                {"subcorpus_id": ref["subcorpus_id"]}
+                if ref.get("subcorpus_id")
+                else {"corpus_id": ref["corpus_id"], "filter": ref.get("filter")}
+            )
+            name = describe({**scope, "document_id": ref.get("document_id")}, name)
+        return f"{target}（{stat.totals['target_tokens']:,} 词）；参照：{name}（{stat.totals['ref_tokens']:,} 词）"
+    scope = p["search"]["definition"]["scope"] if "search" in p else p["scope"]
+    return describe(scope, stat.scope["name"])
+
+
 def stat_ref(db, project_id, key):
     stat = db.get(StatResult, key)
     if not stat or stat.project_id != project_id:
@@ -323,6 +387,7 @@ def stat_ref(db, project_id, key):
         "method": stat.method,
         "params": stat.params,
         "scope": stat.scope,
+        "scope_text": stat_scope_text(db, stat),
         "totals": stat.totals,
         "index_versions": versions,
         "computed_at": stat.created_at.isoformat(),
@@ -356,7 +421,7 @@ def selected_rows(stat, keys):
     return [found[k] for k in keys]
 
 
-def content(labels, keys, rows, required):
+def content(labels, keys, rows, required, types):
     if not keys:
         keys = list(labels)
     if (
@@ -366,22 +431,14 @@ def content(labels, keys, rows, required):
     ):
         raise invalid("请保留首列并选择有效的列")
     return {
-        "columns": [{"key": k, "label": labels[k]} for k in keys],
+        "columns": [{"key": k, "label": labels[k], "type": types[k]} for k in keys],
         "rows": [[row.get(k) for k in keys] for row in rows],
     }
 
 
 def stat_source(ref):
     p = ref["params"]
-    name = ref["scope"]["name"]
     parts = [em.METHODS[ref["method"]]]
-    if ref["method"] == "compare" and (scopes := p.get("item_scopes")):
-        key = ref.get("row_key")
-        name = (
-            scopes[int(key) - 1]
-            if key and not p.get("by")
-            else "、".join(dict.fromkeys(scopes))
-        )
     if ref["method"] == "collocations":
         parts.extend(
             [
@@ -389,7 +446,7 @@ def stat_source(ref):
                 f"LL、{em.METRICS[p['effect']][0]}",
             ]
         )
-    parts.append(name)
+    parts.append(ref["scope_text"])
     if (tokens := ref["totals"].get("tokens")) is not None:
         parts.append(f"总词数 {tokens:,}")
     return " · ".join(parts)
@@ -433,7 +490,13 @@ def stat_table(db, project_id, body):
     first = next((c["key"] for c in stat.columns if c["key"] != "rank"), None)
     return (
         ref,
-        content(labels, body.columns, [r["values"] for r in rows], first),
+        content(
+            labels,
+            body.columns,
+            [r["values"] for r in rows],
+            first,
+            {c["key"]: c["type"] for c in stat.columns},
+        ),
         stat_source(ref),
     )
 
@@ -489,10 +552,23 @@ def indexed_table(db, user, project_id, body):
         "source": "出处",
         "aligned": "译文",
     }
+    scope_name = search.scope_text(
+        db, search.Scope.model_validate(record["definition"]["scope"])
+    )
     return (
-        {"search": record, "document_ids": list(dict.fromkeys(docs))},
-        content(labels, body.columns, rows, "match"),
-        "检索 · " + corpus.name,
+        {
+            "search": record,
+            "document_ids": list(dict.fromkeys(docs)),
+            "scope_text": scope_name,
+        },
+        content(
+            labels,
+            body.columns,
+            rows,
+            "match",
+            {k: "number" if k == "n" else "string" for k in labels},
+        ),
+        "检索 · " + scope_name,
     )
 
 
@@ -518,7 +594,17 @@ def sample_table(db, user, project_id, body):
             )
     rows = [{**r, "sample_pct": r["pct"]} for r in summary["labels"]]
     ref = {"layer_id": str(layer.id), "sample": summary, "layer": snapshot}
-    return ref, content(labels, None, rows, "name"), "抽样编码 · " + layer.name
+    return (
+        ref,
+        content(
+            labels,
+            None,
+            rows,
+            "name",
+            {k: "string" if k == "name" else "number" for k in labels},
+        ),
+        "抽样编码 · " + layer.name,
+    )
 
 
 def details(db, ref):
@@ -532,11 +618,10 @@ def details(db, ref):
         ]
     if ref.get("index_versions"):
         method, p = ref["method"], ref["params"]
-        lines = ["统计：" + em.METHODS[method], "范围：" + ref["scope"]["name"]]
-        if p.get("reference"):
-            lines.append("参照：" + p["reference"].get("name", "—"))
-        if ref["scope"].get("filter"):
-            lines.append("筛选：" + em.filter_text(ref["scope"]["filter"]))
+        lines = [
+            "统计：" + em.METHODS[method],
+            "范围：" + (ref.get("scope_text") or ref["scope"]["name"]),
+        ]
         for item in p["items"] if method == "compare" else [p]:
             if item.get("search"):
                 d = item["search"]["definition"]
@@ -544,7 +629,12 @@ def details(db, ref):
                     [
                         item.get("label", "查询式") + "：" + d["query"],
                         search.condition_text(
-                            db, d, collocations=method == "collocations"
+                            db,
+                            d,
+                            collocations=method == "collocations",
+                            scope_name=ref.get("scope_text")
+                            if method != "compare"
+                            else None,
                         ),
                     ]
                 )
@@ -570,7 +660,7 @@ def details(db, ref):
         d = record["definition"]
         return [
             "查询式：" + d["query"],
-            search.condition_text(db, d),
+            search.condition_text(db, d, scope_name=ref.get("scope_text")),
             "数据版本：" + record["index_version"],
             "检索时间：" + em.local_time(record["searched_at"]),
         ]
@@ -632,14 +722,21 @@ def views(db, user, role, rows):
                 actions.append("edit")
             if e.created_by == user.id or role in WRITE:
                 actions.append("delete")
+        data, text = e.content, e.text
+        if e.kind == "table" and any("type" not in col for col in data["columns"]):
+            columns = [
+                {**col, "type": column_type(col, e.ref)} for col in data["columns"]
+            ]
+            data = {**data, "columns": columns}
+            text = table_text(e.title, data, e.ref)
         out.append(
             {
                 "id": e.id,
                 "project_id": e.project_id,
                 "kind": e.kind,
                 "title": e.title,
-                "content": e.content,
-                "text": e.text,
+                "content": data,
+                "text": text,
                 "ref": e.ref,
                 "source": e.source,
                 "note": e.note,
@@ -681,7 +778,7 @@ def list_excerpts(
 def table_text(title, data, ref):
     header = [c["label"] for c in data["columns"]]
     rows = [
-        "\t".join(cell(c["key"], v, ref) for c, v in zip(data["columns"], r))
+        "\t".join(cell(c, v, ref) for c, v in zip(data["columns"], r))
         for r in data["rows"]
     ]
     return "\n".join([title, "\t".join(header), *rows])
@@ -690,7 +787,7 @@ def table_text(title, data, ref):
 @router.post("/projects/{project_id}/excerpts")
 def create_excerpt(
     project_id: UUID,
-    body: Example | Text | StatTable | Kwic | Sample,
+    body: ExcerptInput,
     user: CurrentUser,
     db: Db,
 ):
@@ -715,7 +812,7 @@ def create_excerpt(
             kind=body.kind,
             created_by=user.id,
             title=getattr(body, "title", None),
-            note=getattr(body, "note", None),
+            note=body.note,
             ref=ref,
             content=data,
             text=text,
@@ -785,6 +882,7 @@ def figure(
     stat_id: Annotated[UUID, Form()],
     width: Annotated[Literal["full", "half"], Form()],
     title: Annotated[Title, Form()],
+    note: Annotated[str | None, Form(max_length=5000)] = None,
 ):
     role = require_project(db, project_id, user, ADD)
     human_only(user)
@@ -805,6 +903,7 @@ def figure(
         title=title,
         text=title,
         source=stat_source(ref),
+        note=note,
     )
     path = excerpt_path(item.id)
     path.parent.mkdir(exist_ok=True, parents=True)
