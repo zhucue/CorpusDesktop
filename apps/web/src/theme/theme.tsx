@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { CHART_COLORS, type ChartColors } from "./chartColors";
 
 export type ThemeMode = "light" | "dark";
 
@@ -57,3 +58,5 @@ export function ThemeProvider({ children }: { children: (mode: ThemeMode) => Rea
 }
 
 export const useTheme = () => useContext(Ctx);
+
+export const useChartColors = (): ChartColors => CHART_COLORS[useTheme().mode];

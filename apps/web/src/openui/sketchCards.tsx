@@ -1,13 +1,16 @@
 import { useCallback } from "react";
 import type { StatResult, StatRow } from "../api";
 import { Empty, OUTDATED_TEXT } from "../components/common";
-import { Card, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
+import { Card, CardChartExport, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
 import { num } from "../features/stats/columns";
 import { sketchExamples } from "../features/stats/measures";
+import { seriesStyle } from "../features/stats/p10Charts";
 import { SketchCount, sideOf } from "../features/stats/P10Results";
 import { useStatResult } from "../features/stats/useStatJob";
 import { fmt, fmtFixed } from "../lib/format";
+import { groupColor } from "../theme/chartColors";
+import { useChartColors } from "../theme/theme";
 import { StatFoot } from "./statCards";
 import "./sketch.css";
 
@@ -200,11 +203,11 @@ export function CompareChartCard(p: CompareChartProps) {
   const categories = p.categories ?? [];
   const series = (p.series ?? []).filter((s) => Array.isArray(s.values));
   const line = p.chart === "line";
+  const chartColors = useChartColors();
   const key = JSON.stringify([categories, series, line]);
   const build = useCallback(
     (t: ChartTokens): EChartsOption => ({
       ...baseOption(t),
-      color: t.palette,
       grid: { left: 48, right: 16, top: 12, bottom: 28 },
       tooltip: { ...(baseOption(t).tooltip as object), trigger: "axis" },
       xAxis: {
@@ -219,29 +222,44 @@ export function CompareChartCard(p: CompareChartProps) {
         splitLine: { lineStyle: { color: t.lineSoft } },
         axisLabel: { color: t.text3, fontSize: 11 },
       },
-      series: series.map((s) =>
+      series: series.map((s, i) =>
         line
-          ? { name: s.name, type: "line", data: s.values, symbolSize: 6, connectNulls: false }
-          : { name: s.name, type: "bar", data: s.values, barMaxWidth: 18 },
+          ? { name: s.name, type: "line", data: s.values, symbol: "circle", symbolSize: 8, connectNulls: false, ...seriesStyle(t, series, i, "line") }
+          : { name: s.name, type: "bar", data: s.values, barMaxWidth: 18, ...seriesStyle(t, series, i, "bar") },
       ),
     }),
     [key], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const empty = !categories.length || !series.length;
   return (
-    <Card component="CompareChart" icon={line ? "chartline" : "chartbar"} title={p.title || "对比"} meta={p.unit} right={`${fmt(series.length)} 项`} foot={<StatFoot statId={p.stat_id} />}>
+    <Card
+      component="CompareChart"
+      icon={line ? "chartline" : "chartbar"}
+      title={p.title || "对比"}
+      meta={p.unit}
+      right={`${fmt(series.length)} 项`}
+      foot={
+        <>
+          <StatFoot statId={p.stat_id} />
+          <CardChartExport statId={p.stat_id} />
+        </>
+      }
+    >
       <div className="ou-body">
         {empty ? (
           <Empty icon="barchart" text="无结果" />
         ) : (
           <>
             <div className="cmp-legend">
-              {series.map((s, i) => (
-                <span key={s.name}>
-                  <i style={{ ["--pc" as string]: `var(--c${(i % 8) + 1})` }} />
-                  {s.name}
-                </span>
-              ))}
+              {series.map((s, i) => {
+                const { color, again } = groupColor(chartColors, i);
+                return (
+                  <span key={s.name}>
+                    {(line || series.length > 1) && <i style={!again ? { background: color } : line ? { boxShadow: `inset 0 0 0 2px ${color}` } : { background: `repeating-linear-gradient(135deg, ${color} 0 2px, transparent 2px 4px)` }} />}
+                    {s.name}
+                  </span>
+                );
+              })}
             </div>
             <EChart build={build} height={220} label={`${p.title || "对比"}：${series.map((s) => s.name).join("、")}`} />
           </>

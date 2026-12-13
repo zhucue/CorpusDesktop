@@ -1,10 +1,10 @@
 import { App, Popover } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { errorText, type SearchDefinition, type StatResult } from "../../../api";
 import { useLayers } from "../../../features/annotate/data";
 import { DemoGuard } from "../../../features/demo/demo";
 import { useDocumentTitles } from "../../../features/search/definition";
-import { statSearch } from "../../../features/stats/conditions";
+import { scopeNames, statSearch } from "../../../features/stats/conditions";
 import { methodLabels } from "../../../features/stats/methodLabels";
 import { COPIED, COPY_FAILED, copyText } from "../../../lib/clipboard";
 import { Icon } from "../../Icon";
@@ -21,9 +21,14 @@ const WIDTHS: [Width, string][] = [
 /** The width chosen last, for every chart until the page is loaded again. */
 let chosen: Width = "full";
 
-/** The suggested caption in the notice after an export. */
-function Caption({ text }: { text: string }) {
+/** The suggested caption in the notice after an export; copied, it has served and the notice closes. */
+function Caption({ text, close }: { text: string; close: () => void }) {
   const [state, setState] = useState("复制");
+  useEffect(() => {
+    if (state !== COPIED) return;
+    const timer = setTimeout(close, 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
   return (
     <div>
       <div style={{ userSelect: "text", overflowWrap: "anywhere" }}>建议图题：{text}</div>
@@ -71,7 +76,7 @@ export function ChartExport({
   const run = async (format: "svg" | "png") => {
     setOpen(false);
     if (!stat || !figure) return;
-    const name = `${methodLabels[stat.method]}-${stat.scope.name}-${stat.id.slice(0, 8)}-${WIDTH_CM[width]}cm.${format}`;
+    const name = `${methodLabels[stat.method]}-${scopeNames(stat).replaceAll(" / ", "-")}-${stat.id.slice(0, 8)}-${WIDTH_CM[width]}cm.${format}`;
     try {
       const drawing = paperSvg(figure, width);
       if (format === "svg") downloadText(drawing.svg, "image/svg+xml", name);
@@ -81,7 +86,7 @@ export function ChartExport({
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
       const { caption } = statPaper(stat, { ...chart, layers, documents })!;
-      notification.success({ key: "chart-export", message: `已导出 ${format.toUpperCase()}`, description: <Caption key={Date.now()} text={caption} />, placement: "bottomRight", duration: 0 });
+      notification.success({ key: "chart-export", message: `已导出 ${format.toUpperCase()}`, description: <Caption key={Date.now()} text={caption} close={() => notification.destroy("chart-export")} />, placement: "bottomRight", duration: 0 });
     } catch (e) {
       message.error(`图表导出失败：${errorText(e)}`);
     }

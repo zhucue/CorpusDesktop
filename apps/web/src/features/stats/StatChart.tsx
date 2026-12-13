@@ -1,8 +1,8 @@
 import { LegendComponent, MarkLineComponent } from "echarts/components";
 import * as echarts from "echarts/core";
-import { forwardRef, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import type { StatResult, StatRow } from "../../api";
-import { baseOption, EChart, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
+import { baseOption, EChart, type ChartSize, type ChartTokens, type EChartsOption } from "../../components/results/EChart";
 import { longestWord, wrap } from "../../components/results/paper/wrap";
 import { fmtValue } from "../../lib/format";
 import { posCat } from "../../lib/pos";
@@ -59,21 +59,21 @@ export function hbarOption(t: ChartTokens, labels: string[], values: number[], v
   };
 }
 
-/** Plot width the distribution chart is laid out for (the stats page chart is about 600px wide). */
+/** Plot width the distribution chart is laid out for until its box is known. */
 const VBAR_PLOT_WIDTH = 560;
 
 /**
- * Value labels above the distribution bars only when every label fits its bar slot at VBAR_PLOT_WIDTH;
- * otherwise none (the tooltip and the table keep every value). A narrower box still drops colliding labels (hideOverlap).
+ * Value labels above the distribution bars only when every label fits its bar slot; otherwise none (the tooltip and
+ * the table keep every value).
  * `key` is the plotted column: labels read as its table cells (fmtStat).
  */
-export function vbarShowValues(values: (number | null)[], key: string): boolean {
+export function vbarShowValues(values: (number | null)[], key: string, plotWidth = VBAR_PLOT_WIDTH): boolean {
   const widest = Math.max(0, ...values.map((v) => textWidth(fmtStat(key, v), 11)));
-  return values.length * (widest + 8) <= VBAR_PLOT_WIDTH;
+  return values.length * (widest + 8) <= plotWidth;
 }
 
-export function vbarOption(t: ChartTokens, labels: string[], values: (number | null)[], unit: string, key: string): EChartsOption {
-  const showValues = vbarShowValues(values, key);
+export function vbarOption(t: ChartTokens, labels: string[], values: (number | null)[], unit: string, key: string, size?: ChartSize): EChartsOption {
+  const showValues = vbarShowValues(values, key, size && size.width - 16);
   const colors = barColors(t.chart, values);
   return {
     ...baseOption(t),
@@ -470,7 +470,7 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     const c = distColumns(stat);
     const usePm = d.some((r) => r.perMillion != null);
     const key = (usePm ? c.pm : c.tokens)?.key ?? "tokens";
-    return vbarOption(t, d.map((r) => r.label), d.map((r) => (usePm ? r.perMillion : r.tokens)), usePm ? "每百万词" : "词", key);
+    return vbarOption(t, d.map((r) => r.label), d.map((r) => (usePm ? r.perMillion : r.tokens)), usePm ? "每百万词" : "词", key, size);
   }
   if (stat.method === "collocations") {
     if (view !== "bar") return networkOption(t, stat, size);
@@ -509,10 +509,7 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
 }
 
 /** Chart beside the result table, per method. Solid series colours only. */
-export const StatChart = forwardRef<
-  EChartHandle,
-  { stat: StatResult; measure?: string; view?: "network" | "bar"; onPick?: (rowKey: string) => void }
->(function StatChart({ stat, measure, view, onPick }, ref) {
+export function StatChart({ stat, measure, view, onPick }: { stat: StatResult; measure?: string; view?: "network" | "bar"; onPick?: (rowKey: string) => void }) {
   const build = useCallback((t: ChartTokens, size?: ChartSize): EChartsOption => statChartOption(t, stat, measure, view, size), [stat, measure, view]);
   const onClick = useCallback(
     (p: { dataIndex: number; seriesType?: string; data?: unknown }) => {
@@ -533,8 +530,8 @@ export const StatChart = forwardRef<
     [onPick, stat.method, stat.rows, view],
   );
   const height = stat.method === "collocations" && view !== "bar" ? 340 : stat.method === "keywords" ? 320 : stat.method === "distribution" ? 220 : Math.max(120, Math.min(stat.rows.length, 10) * 30);
-  return <EChart ref={ref} build={build} height={height} onClick={onClick} label={`${stat.method} 图表`} />;
-});
+  return <EChart build={build} height={height} onClick={onClick} label={`${stat.method} 图表`} />;
+}
 
 export function useChartView() {
   return useState<"network" | "bar">("network");

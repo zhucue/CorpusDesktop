@@ -7,6 +7,7 @@ setPlatformAPI({ measureText: (text: string) => ({ width: text.length * 7 }) as 
 import type { StatResult } from "../src/api";
 import { chartTokens } from "../src/components/results/EChart";
 import { fmtStat } from "../src/features/stats/columns";
+import { multiOption } from "../src/features/stats/p10Charts";
 import { statChartOption, vbarOption, vbarShowValues } from "../src/features/stats/StatChart";
 
 const bins = (n: number) => Array.from({ length: n }, (_, i) => `${(100 * i) / n}–${(100 * (i + 1)) / n}%`);
@@ -26,6 +27,11 @@ describe("distribution chart value labels", () => {
     expect(vbarShowValues(Array(10).fill(123456.7), "per_million")).toBe(false);
   });
 
+  it("has all labels or none, by the width of the chart", () => {
+    const at = (width: number) => series(vbarOption(chartTokens(() => ""), bins(10), values(10), "每百万词", "per_million", { width, height: 220 })).label.show;
+    expect([443, 567].map(at)).toEqual([false, true]);
+  });
+
   it("renders no value labels and thinned axis labels at 50 bins", () => {
     const v = values(50);
     const svg = chartSvg((t) => vbarOption(t, bins(50), v, "每百万词", "per_million"), 598, 220);
@@ -42,6 +48,15 @@ describe("distribution chart value labels", () => {
     const texts = Array.from(new DOMParser().parseFromString(svg, "image/svg+xml").getElementsByTagName("text")).map((e) => e.textContent);
     // the table's two decimals (60.70), not one
     for (const x of v) expect(texts).toContain(fmtStat("per_million", x));
+  });
+});
+
+describe("charts in a narrow card", () => {
+  it("starts the plot under all lines of group names", () => {
+    const top = (width: number) =>
+      (multiOption(chartTokens(() => ""), ["2001", "2002"], Array.from({ length: 10 }, (_, i) => ({ name: `environmental ${i}`, values: [1, 2] })), "bar", "每百万词", { width, height: 280 }) as { grid: { top: number } }).grid.top;
+    expect(top(567)).toBeGreaterThan(top(1400));
+    expect(top(443)).toBeGreaterThan(top(567));
   });
 });
 

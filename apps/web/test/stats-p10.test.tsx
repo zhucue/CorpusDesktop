@@ -210,6 +210,15 @@ describe("文本指标", () => {
     // per-document rows have no example link
     expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
     expect(screen.getByText(/箱线图 · TTR/)).toBeTruthy();
+
+    // 导出图表 draws the metric chosen for the chart
+    fireEvent.mouseDown(container.querySelector(".chart-card .ant-select-selector")!);
+    fireEvent.click(await screen.findByText("MTLD", { selector: ".ant-select-item-option-content" }, WAIT));
+    expect(await screen.findByText(/箱线图 · MTLD/, {}, WAIT)).toBeTruthy();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    fireEvent.click(within(container.querySelector("header")!).getByText("导出图表"));
+    fireEvent.click(await screen.findByText("SVG", {}, WAIT));
+    expect(await screen.findByText(/^建议图题：按体裁分组的 MTLD/, {}, WAIT)).toBeTruthy();
   }, SLOW);
 });
 

@@ -1,4 +1,4 @@
-import { CHART_COLORS, mixColor, outlineOf } from "../../../theme/chartColors";
+import { CHART_COLORS, groupColor, mixColor, outlineOf } from "../../../theme/chartColors";
 
 /** Every size of the figures for papers (contracts/p15-d.md §4), and how they use the colours of the charts. Layout unit:
  * px = 1/96 inch. */
@@ -38,16 +38,17 @@ export const plain = (ground: string): Fill => ({ ground, outline: outlineOf(COL
 const striped = (color: string): Fill => ({ ground: mixColor(color, PAPER, 0.8), outline: outlineOf(COLORS, color), lines: color });
 /** More groups than these do not go into one figure: a colour each, then the first two again with slanting lines. */
 export const MAX_GROUPS = 10;
-export const GROUPS: Fill[] = [...COLORS.series.map(plain), ...COLORS.series.map(striped)].slice(0, MAX_GROUPS);
+const COLOR_OF = Array.from({ length: MAX_GROUPS }, (_, i) => groupColor(COLORS, i));
+export const GROUPS: Fill[] = COLOR_OF.map(({ color, again }) => (again ? striped : plain)(color));
 export const PATTERN_STEP = 3 * PT;
 
 /** Lines: a colour each, then the first two again in dashes. The markers differ in their shape or are hollow. */
 const SHAPES = ["circle", "triangle", "rect", "diamond"];
-export const LINES = GROUPS.map((_, i) => ({
-  color: COLORS.series[i % COLORS.series.length],
+export const LINES = COLOR_OF.map(({ color, again }, i) => ({
+  color,
   shape: SHAPES[i % SHAPES.length],
   hollow: Math.floor(i / SHAPES.length) % 2 === 1,
-  dash: i < COLORS.series.length ? [] : [4 * PT, 2 * PT],
+  dash: again ? [4 * PT, 2 * PT] : [],
 }));
 export const MARKER_SIZE = 6;
 

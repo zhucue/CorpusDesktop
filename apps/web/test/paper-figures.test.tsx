@@ -2,14 +2,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
 import { setPlatformAPI } from "echarts/core";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchDefinition, StatResult, StatRow } from "../src/api";
+import { DistributionChartCard, FreqChartCard, ResultContext } from "../src/components/results/cards";
 import { ChartExport } from "../src/components/results/paper/ChartExport";
 import { type BarFigure, type Figure, fits, paperSvg, withDpi } from "../src/components/results/paper/draw";
 import { type PaperOptions, statPaper } from "../src/components/results/paper/fromStat";
 import { COLORS, GROUPS, INK, LINES, PAPER } from "../src/components/results/paper/style";
 import { fmtStat } from "../src/features/stats/columns";
 import { fmt } from "../src/lib/format";
+import { CompareChartCard } from "../src/openui/sketchCards";
 import { barColors, levelColors } from "../src/theme/chartColors";
 
 // jsdom has no canvas to measure text with: a Chinese character is as wide as it is high, the rest half of that.
@@ -278,6 +281,21 @@ describe("figures for papers (contracts/p15-d.md)", () => {
     expect(paper(stat).figure).toMatchObject({ kind: "line", series: [{ values: [100.25, null, 102.25] }] });
   });
 
+  it("is the same whatever the theme of the page", () => {
+    const { figure } = paper(frequency());
+    const light = paperSvg(figure, "full").svg;
+    const root = document.documentElement;
+    root.setAttribute("data-theme", "dark");
+    root.style.setProperty("--surface", "#161A22");
+    root.style.setProperty("--text-2", "#B4BCC8");
+    try {
+      expect(paperSvg(figure, "full").svg).toBe(light);
+    } finally {
+      root.removeAttribute("data-theme");
+      root.removeAttribute("style");
+    }
+  });
+
   it("puts 600 dpi into a PNG", () => {
     const png = new Uint8Array(45).map((_, i) => i);
     const out = withDpi(png);
@@ -333,6 +351,22 @@ describe("suggested captions (contracts/p15-d.md §2.2)", () => {
   });
 });
 
+describe("results with numbers missing", () => {
+  /** The result with these columns empty in every row. */
+  const without = (stat: StatResult, ...keys: string[]): StatResult => ({ ...stat, rows: stat.rows.map((r) => ({ ...r, values: { ...r.values, ...Object.fromEntries(keys.map((k) => [k, null])) } })) });
+  it.each<[string, StatResult, PaperOptions?]>([
+    ["关键词", without(keywords(), "effect")],
+    ["搭配网络", without(collocations(), "effect")],
+    ["分布", without(distribution("genre", ["新闻", "小说"]), "per_million", "tokens")],
+    ["文本指标", without(textMetrics(), "mean_sentence_length")],
+    ["词汇等级", without(vocabulary(), "off_list", "level_1", "level_2")],
+    ["对比", without(compare(["big", "large"], null), "per_million")],
+    ["对比，年份", without(compare(["big"], "year", ["2001", "2002"]), "per_million_1")],
+  ])("%s: no figure, and nothing breaks", (_name, stat, options) => {
+    expect(statPaper(stat, options)).toBeNull();
+  });
+});
+
 describe("导出图表 (contracts/p15-d.md §2.1)", () => {
   const saved: string[] = [];
   const copied = vi.fn(() => Promise.resolve());
@@ -379,6 +413,7 @@ describe("导出图表 (contracts/p15-d.md §2.1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "复制" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "已复制" })).toBeTruthy());
     expect(copied).toHaveBeenCalledWith(text);
+    await waitFor(() => expect(screen.queryByText(`建议图题：${text}`)).toBeNull(), { timeout: 4000 });
     first.unmount();
 
     // a network is always as wide as the page
@@ -393,5 +428,87 @@ describe("导出图表 (contracts/p15-d.md §2.1)", () => {
     show(collocations(), { view: "bar" });
     fireEvent.click(button());
     expect((await screen.findByRole("tab", { name: "半页 7.5 cm" })).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("导出图表 under the cards of an answer (contracts/p15-d.md §2.1)", () => {
+  const blobs: Blob[] = [];
+  beforeEach(() => {
+    blobs.length = 0;
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${blobs.push(b)}`, revokeObjectURL: () => {} }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+  const read = (b: Blob) =>
+    new Promise<string>((done) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result));
+      r.readAsText(b);
+    });
+  /** The results the server has; a page of 5 rows of those of more. */
+  const serve = (...stats: StatResult[]) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://x");
+      const stat = stats.find((s) => url.pathname.endsWith(`/stats/${s.id}`));
+      const size = Number(url.searchParams.get("page_size") ?? 5);
+      const page = Number(url.searchParams.get("page") ?? 1);
+      const body = stat ? { ...stat, rows: stat.rows.slice((page - 1) * size, page * size), paging: { page, page_size: size, total: stat.rows.length } } : { error: { code: "NOT_FOUND", message: "统计结果不存在" } };
+      return new Response(JSON.stringify(body), { status: stat ? 200 : 404, headers: { "Content-Type": "application/json" } });
+    });
+  const show = (node: React.ReactNode) =>
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App>
+          <MemoryRouter>
+            <ResultContext.Provider value={{ projectId: "p1", scope: null }}>{node}</ResultContext.Provider>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    );
+  const button = () => screen.getByRole("button", { name: /导出图表/ }) as HTMLButtonElement;
+  async function exported(node: React.ReactNode): Promise<string> {
+    const { unmount } = show(node);
+    await waitFor(() => expect(button().disabled).toBe(false));
+    fireEvent.click(button());
+    fireEvent.click(await screen.findByRole("tab", { name: "整页 15 cm" }));
+    fireEvent.click(screen.getByRole("button", { name: "SVG" }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    unmount();
+    return read(blobs.pop()!);
+  }
+  const reason = async (node: React.ReactNode, text: string) => {
+    const { unmount } = show(node);
+    expect(button().disabled).toBe(true);
+    fireEvent.mouseEnter(button().parentElement!);
+    expect(await screen.findByText(text)).toBeTruthy();
+    unmount();
+  };
+
+  it("draws the result itself, not the numbers on the card: the same file as on the statistics page", async () => {
+    const few = { ...frequency(5), id: "f1" };
+    const years = { ...distribution("meta:year", many(12).map((i) => String(2001 + i))), id: "d1" };
+    const both = { ...compare(["甲", "乙"], "year", ["2001", "2002"]), id: "c1" };
+    serve(few, years, both);
+    const rows = [1, 0].map((i) => ({ label: "写错", value: 1 + i, key: few.rows[i].key }));
+    expect(await exported(<FreqChartCard stat_id="f1" title="词频" unit="次" rows={rows} top={10} />)).toBe(paperSvg(paper(few, { rows: rows.map((r) => r.key) }).figure, "full").svg);
+    // all pages of the result, though the card has two of its rows
+    expect(await exported(<DistributionChartCard stat_id="d1" field="meta:year" rows={[{ bin: "2001", hits: 9, per_million: 9 }, { bin: "2002", hits: 9, per_million: 9 }]} />)).toBe(paperSvg(paper(years).figure, "full").svg);
+    expect(await exported(<CompareChartCard stat_id="c1" title="对比" unit="每百万词" categories={["2001"]} series={[{ name: "甲", values: [1] }]} chart="bar" />)).toBe(paperSvg(paper(both).figure, "full").svg);
+  });
+
+  it("says why there is none: an old card, a result deleted or of an older version, a row it does not list, 每篇文档", async () => {
+    serve({ ...frequency(5), id: "f1" }, { ...frequency(5), id: "old", outdated: true }, { ...distribution("document", ["a"]), id: "doc" });
+    const card = (id: string, key?: string) => <FreqChartCard stat_id={id} title="词频" unit="次" rows={[{ label: "词1", value: 1, key }]} top={10} />;
+    await reason(card("f1"), "旧版本结果，请重新检索或重算");
+    await reason(card("old", "词1"), "旧版本结果，请重新检索或重算");
+    await reason(card("gone", "词1"), "统计结果不存在");
+    await reason(card("f1", "词9"), "卡中有的行不在结果的前 5 项里");
+    await reason(<DistributionChartCard stat_id="doc" field="document" rows={[{ bin: "a", hits: 1, per_million: 1 }]} />, "每篇文档的分布没有图表");
+  });
+
+  it("colours its bars as the chart on the page", () => {
+    show(<FreqChartCard stat_id="" title="词频" unit="次" rows={[{ label: "甲", value: 10, key: "甲" }, { label: "乙", value: 4, key: "乙" }]} top={10} />);
+    const probe = document.createElement("i");
+    const css = (c: string) => ((probe.style.background = c), probe.style.background);
+    expect([...document.querySelectorAll<HTMLElement>(".hbar .track i")].map((i) => i.style.background)).toEqual(barColors(COLORS, [10, 4]).map(css));
   });
 });

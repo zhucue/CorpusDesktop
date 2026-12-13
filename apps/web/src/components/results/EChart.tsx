@@ -3,7 +3,7 @@ import { GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { SVGRenderer } from "echarts/renderers";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { CHART_COLORS } from "../../theme/chartColors";
 import { reducedMotion } from "../../theme/motion";
 import { type ThemeMode, useTheme } from "../../theme/theme";
@@ -17,23 +17,6 @@ type Read = (name: string) => string;
 function rootVars(): Read {
   const css = getComputedStyle(document.documentElement);
   return (n) => css.getPropertyValue(n).trim();
-}
-
-/** Light-theme token values: the plain `:root` rule of tokens.css (dark mode overrides it on [data-theme="dark"]). */
-export function lightVars(): Read {
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue; // cross-origin sheet
-    }
-    for (const r of Array.from(rules)) {
-      const style = (r as CSSStyleRule).style;
-      if ((r as CSSStyleRule).selectorText === ":root" && style?.getPropertyValue("--surface")) return (n) => style.getPropertyValue(n).trim();
-    }
-  }
-  return () => "";
 }
 
 /** Font lists go into SVG `style="…"` attributes: double quotes inside would end the attribute. */
@@ -59,7 +42,6 @@ export function chartTokens(read: Read = rootVars(), mode: ThemeMode = pageMode(
     tooltipText: v("--toast-text", "#FFFFFF"),
     font: attrSafe(v("--font", "Inter, sans-serif")),
     mono: attrSafe(v("--mono", "monospace")),
-    palette: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--c${i}`, "#5B8DEF")),
   };
 }
 export type ChartTokens = ReturnType<typeof chartTokens>;
@@ -88,42 +70,6 @@ export interface ChartSize {
 
 export type ChartBuilder = (t: ChartTokens, size?: ChartSize) => EChartsOption;
 
-/**
- * Standalone SVG document of a chart for papers: always the light theme on a white background, whatever the page
- * theme, no animation. Rendered server-side style (ssr) so the string is the whole, well-formed document.
- */
-export function chartSvg(build: ChartBuilder, width: number, height: number): string {
-  const t = { ...chartTokens(lightVars(), "light"), surface: "#FFFFFF" };
-  const c = echarts.init(null, undefined, { renderer: "svg", ssr: true, width, height });
-  try {
-    c.setOption({ ...build(t, { width, height }), animation: false, backgroundColor: "#FFFFFF" });
-    const svg = c.renderToSVGString();
-    return `<?xml version="1.0" encoding="UTF-8"?>\n${svg.includes("xmlns=") ? svg : svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"')}`;
-  } finally {
-    c.dispose();
-  }
-}
-
-/** PNG (2x) of chartSvg on white. */
-export async function chartPng(svg: string, width: number, height: number): Promise<string> {
-  const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await img.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = width * 2;
-  canvas.height = height * 2;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/png");
-}
-
-export interface EChartHandle {
-  svg: () => string | null;
-  png: () => Promise<string | null>;
-}
-
 function boxSize(c: echarts.ECharts): ChartSize | undefined {
   const width = c.getWidth();
   const height = c.getHeight();
@@ -131,10 +77,17 @@ function boxSize(c: echarts.ECharts): ChartSize | undefined {
 }
 
 /** Minimal ECharts host: SVG renderer, resizes with its box, rebuilds on theme change. */
-export const EChart = forwardRef<
-  EChartHandle,
-  { build: ChartBuilder; height: number; onClick?: (p: { dataIndex: number; seriesType?: string; data?: unknown }) => void; label?: string }
->(function EChart({ build, height, onClick, label }, ref) {
+export function EChart({
+  build,
+  height,
+  onClick,
+  label,
+}: {
+  build: ChartBuilder;
+  height: number;
+  onClick?: (p: { dataIndex: number; seriesType?: string; data?: unknown }) => void;
+  label?: string;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const buildRef = useRef(build);
@@ -184,25 +137,8 @@ export const EChart = forwardRef<
     };
   }, [onClick]);
 
-  useImperativeHandle(ref, () => {
-    const size = () => {
-      const c = chart.current;
-      return c ? { w: c.getWidth(), h: c.getHeight() } : null;
-    };
-    return {
-      svg: () => {
-        const s = size();
-        return s ? chartSvg(build, s.w, s.h) : null;
-      },
-      png: async () => {
-        const s = size();
-        return s ? chartPng(chartSvg(build, s.w, s.h), s.w, s.h) : null;
-      },
-    };
-  }, [build]);
-
   return <div ref={el} style={{ width: "100%", height }} role="img" aria-label={label} />;
-});
+}
 
 export function download(url: string, filename: string) {
   const a = document.createElement("a");

@@ -1,16 +1,15 @@
 import { Select } from "antd";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { CompareTestResult, SearchDefinition, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
 import { ClipText, Empty, Tip } from "../../components/common";
-import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
+import { EChart, type ChartSize, type ChartTokens } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
+import { levelColors } from "../../theme/chartColors";
 import { useOpenSearch } from "../search/links";
 import { COLUMN_TIPS, columnDigits, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
 import { fieldLabel, toScope } from "./formParts";
 import { NO_SEARCH, sketchExamples } from "./measures";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
-
-type Ref = React.Ref<EChartHandle>;
 
 /** A column's page text (fixed decimals, true minus), "—" when empty. */
 const colText = (key: string, v: unknown) => (num(v) == null ? "—" : fmtStat(key, v));
@@ -86,11 +85,17 @@ function groupKey(stat: StatResult): string | null {
   return field;
 }
 
-function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: React.ReactNode; chartRef: Ref }) {
+/** Which metric the box plot shows; undefined: the first. */
+interface MetricChoice {
+  metric: string | undefined;
+  onMetric: (key: string) => void;
+}
+
+function TextMetricsView({ stat, table, metric: chosen, onMetric }: { stat: StatResult; table: React.ReactNode } & MetricChoice) {
   const groups = metricGroups(stat);
   const field = (stat.params as { group_by?: string | null }).group_by ?? null;
   const metricCols = stat.columns.filter((c) => c.type === "number" && TEXT_METRICS.some((m) => m.key === c.key));
-  const [metric, setMetric] = useState(metricCols[0]?.key ?? "");
+  const metric = chosen ?? metricCols[0]?.key ?? "";
   const gk = groupKey(stat);
   const boxes = useMemo(() => {
     const by = new Map<string, number[]>();
@@ -103,14 +108,14 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
     }
     return [...by.entries()].map(([name, values]) => ({ name, values }));
   }, [stat, metric, gk, groups]);
-  const build = useCallback((t: ChartTokens) => boxplotOption(t, boxes, metricLabel(stat, metric)), [boxes, metric, stat]);
+  const build = useCallback((t: ChartTokens, size?: ChartSize) => boxplotOption(t, boxes, metricLabel(stat, metric), size), [boxes, metric, stat]);
   const metricsInGroups = metricCols.filter((c) => groups.some((g) => g.mean && c.key in g.mean));
   const chart = metricCols.length > 0 && (
     <ChartCard
       title={`箱线图 · ${metricLabel(stat, metric)}`}
-      extra={<Select size="small" value={metric} onChange={setMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />}
+      extra={<Select size="small" value={metric} onChange={onMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />}
     >
-      <EChart ref={chartRef} build={build} height={260} label="文本指标箱线图" />
+      <EChart build={build} height={260} label="文本指标箱线图" />
     </ChartCard>
   );
 
@@ -232,13 +237,12 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
   );
 }
 
-function VocabView({ stat, projectId, table, chartRef }: { stat: StatResult; projectId: string; table: React.ReactNode; chartRef: Ref }) {
+function VocabView({ stat, projectId, table }: { stat: StatResult; projectId: string; table: React.ReactNode }) {
   const { categories, series } = useMemo(() => vocabSeries(stat), [stat]);
   const build = useCallback(
-    (t: ChartTokens) => {
-      let k = 0;
-      const colors = series.map((s) => (s.off ? t.text3 : t.palette[k++ % 8]));
-      return stackedOption(t, categories, series, colors);
+    (t: ChartTokens, size?: ChartSize) => {
+      const levels = levelColors(t.chart, series.filter((s) => !s.off).length);
+      return stackedOption(t, categories, series, series.map((s) => (s.off ? t.chart.other : levels.shift()!)), size);
     },
     [categories, series],
   );
@@ -248,7 +252,7 @@ function VocabView({ stat, projectId, table, chartRef }: { stat: StatResult; pro
       {table}
       <div className="col gap-20 res-side">
         <ChartCard title="等级覆盖率 · 词次 %">
-          <EChart ref={chartRef} build={build} height={Math.max(120, categories.length * 28 + 48)} label="词汇等级堆叠柱图" />
+          <EChart build={build} height={Math.max(120, categories.length * 28 + 70)} label="词汇等级堆叠柱图" />
         </ChartCard>
         <OffListCard stat={stat} projectId={projectId} />
       </div>
@@ -362,7 +366,7 @@ function GroupTest({ test, cell }: { test: Exclude<CompareTestResult, { method: 
   );
 }
 
-function CompareView({ stat, table, chartRef }: { stat: StatResult; table: React.ReactNode; chartRef: Ref }) {
+function CompareView({ stat, table }: { stat: StatResult; table: React.ReactNode }) {
   const by = (stat.params as { by?: string | null }).by;
   const { categories, series, kind } = useMemo(() => {
     const cats = stat.rows.map((r) => rowLabel(stat, r));
@@ -379,7 +383,7 @@ function CompareView({ stat, table, chartRef }: { stat: StatResult; table: React
       kind: numeric ? ("line" as const) : ("bar" as const),
     };
   }, [stat, by]);
-  const build = useCallback((t: ChartTokens) => multiOption(t, categories, series, kind, "每百万词"), [categories, series, kind]);
+  const build = useCallback((t: ChartTokens, size?: ChartSize) => multiOption(t, categories, series, kind, "每百万词", size), [categories, series, kind]);
   return (
     <div className="col gap-20">
       <TestCard stat={stat} />
@@ -387,7 +391,7 @@ function CompareView({ stat, table, chartRef }: { stat: StatResult; table: React
       <div className={`res ${by ? "res-wide" : ""}`}>
         {table}
         <ChartCard title={by ? `每百万词 · 按 ${fieldLabel(by)}` : "每百万词"}>
-          <EChart ref={chartRef} build={build} height={280} label="对比图" />
+          <EChart build={build} height={280} label="对比图" />
         </ChartCard>
       </div>
     </div>
@@ -610,12 +614,12 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
 }
 
 /** Result body of a P10 method; `head` is the card header (title, meta, export), `table` the generic result table card. */
-export function P10Result({ stat, projectId, head, table, chartRef }: { stat: StatResult; projectId: string; head: React.ReactNode; table: React.ReactNode; chartRef: Ref }) {
+export function P10Result({ stat, projectId, head, table, ...choice }: { stat: StatResult; projectId: string; head: React.ReactNode; table: React.ReactNode } & MetricChoice) {
   if (stat.method === "word_sketch") return <SketchView stat={stat} projectId={projectId} head={head} />;
   if (stat.method === "sketch_diff") return <SketchDiffView stat={stat} projectId={projectId} head={head} />;
   if (stat.rows.length === 0) return <>{table}</>;
-  if (stat.method === "text_metrics") return <TextMetricsView stat={stat} table={table} chartRef={chartRef} />;
-  if (stat.method === "vocab_profile") return <VocabView stat={stat} projectId={projectId} table={table} chartRef={chartRef} />;
-  if (stat.method === "compare") return <CompareView stat={stat} table={table} chartRef={chartRef} />;
+  if (stat.method === "text_metrics") return <TextMetricsView stat={stat} table={table} {...choice} />;
+  if (stat.method === "vocab_profile") return <VocabView stat={stat} projectId={projectId} table={table} />;
+  if (stat.method === "compare") return <CompareView stat={stat} table={table} />;
   return <>{table}</>;
 }

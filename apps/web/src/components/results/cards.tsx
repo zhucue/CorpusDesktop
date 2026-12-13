@@ -4,17 +4,20 @@ import { Link } from "react-router";
 import { api, errorText, type EvidenceInput, type JobKind, type JobState, type Scope, type SearchDefinition, type StatRow } from "../../api";
 import { useSearchText } from "../../features/search/definition";
 import { searchTo, useOpenSearch } from "../../features/search/links";
-import { COOC_TIP, distributionBy, KEYWORD_ORDER, measureDigits, measureLabel, NO_SEARCH } from "../../features/stats/measures";
-import { useStatResult } from "../../features/stats/useStatJob";
+import { COOC_TIP, distributionBy, KEYWORD_ORDER, measureDigits, measureLabel, NO_DOCUMENT_CHART, NO_SEARCH } from "../../features/stats/measures";
+import { useAllRows, useStatResult } from "../../features/stats/useStatJob";
 import { useJob } from "../../lib/data";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
+import { barColors } from "../../theme/chartColors";
+import { useChartColors } from "../../theme/theme";
 import { Empty, JobStateTag, OUTDATED_TEXT, Progress, Tip } from "../common";
 import { PinButton } from "../global/evidence";
 import { jobKindLabels } from "../global/TaskTray";
 import { Icon, type IconName } from "../Icon";
 import { jobKindIcon } from "../iconSets";
 import { KwicTable as KwicRows, spanOfId } from "./Kwic";
+import { ChartExport } from "./paper/ChartExport";
 
 /** Where result cards link to: the project and the session scope. */
 export const ResultContext = createContext<{ projectId: string; scope: Scope | null }>({ projectId: "", scope: null });
@@ -127,6 +130,28 @@ function StatLink({ statId, label = "在统计中打开" }: { statId: string; la
   );
 }
 
+/** 导出图表 ▾ of a card with a chart: drawn from the result itself, not from the numbers written on the card. `rows`: the
+ * ones it shows of them, where it does not show all. */
+export function CardChartExport({ statId, rows }: { statId: string; rows?: RowKey[] }) {
+  const { projectId } = useContext(ResultContext);
+  const first = useStatResult(statId || null);
+  const { data: stat, error } = useAllRows(first.data);
+  const failed = first.error ?? error;
+  const off =
+    rows?.some((r) => !r.key) || stat?.outdated
+      ? OUTDATED_TEXT
+      : failed
+        ? errorText(failed)
+        : !stat
+          ? "正在读取结果"
+          : stat.method === "distribution" && (stat.params as { by?: string }).by === "document"
+            ? NO_DOCUMENT_CHART
+            : rows?.some((r) => !stat.rows.some((x) => x.key === r.key))
+              ? `卡中有的行不在结果的前 ${fmt(stat.rows.length)} 项里`
+              : null;
+  return <ChartExport stat={stat} projectId={projectId} off={off} small rows={rows?.map((r) => r.key ?? "")} />;
+}
+
 /** What a card pins as a whole; `card`: its name as the reader knows it. */
 function cardPin(card: string, text: string): EvidenceInput {
   return { kind: "text", ref: {}, text, source: `助手 · ${card}` };
@@ -228,6 +253,7 @@ export function FreqChartCard(p: FreqChartProps) {
   // bar length is the value: longest first, whatever order the rows came in
   const rows = [...(p.rows ?? [])].sort((a, b) => b.value - a.value).slice(0, p.top || 10);
   const max = Math.max(...rows.map((r) => r.value), 1);
+  const colors = barColors(useChartColors(), rows.map((r) => r.value));
   return (
     <Card
       component="FreqChart"
@@ -236,7 +262,12 @@ export function FreqChartCard(p: FreqChartProps) {
       meta={p.unit}
       right={p.total == null ? `前 ${fmt(rows.length)} 项` : rowsShown(rows.length, p.total)}
       pin={cardPin("频次", `${p.title} · ${rows.map((r) => r.label).slice(0, 3).join("、")}`)}
-      foot={<StatLink statId={p.stat_id} />}
+      foot={
+        <>
+          <StatLink statId={p.stat_id} />
+          <CardChartExport statId={p.stat_id} rows={rows} />
+        </>
+      }
     >
       <div className="ou-body">
         {rows.length === 0 ? (
@@ -249,7 +280,7 @@ export function FreqChartCard(p: FreqChartProps) {
                 <div className="hbar" key={i} {...button} style={{ ["--i" as string]: i, ...button.style }}>
                   <span className="lab">{r.label}</span>
                   <span className="track">
-                    <i style={{ ["--v" as string]: `${((r.value / max) * 100).toFixed(1)}%` }} />
+                    <i style={{ ["--v" as string]: `${((r.value / max) * 100).toFixed(1)}%`, background: colors[i] }} />
                   </span>
                   <span className="val">
                     {fmtValue(r.value)}
@@ -402,15 +433,27 @@ export interface DistributionChartProps {
 export function DistributionChartCard(p: DistributionChartProps) {
   const rows = p.rows ?? [];
   const max = Math.max(...rows.map((r) => r.per_million ?? 0), 1e-9);
+  const colors = barColors(useChartColors(), rows.map((r) => r.per_million ?? 0));
   return (
-    <Card component="DistributionChart" icon="barchart" title="分布" meta={`${distributionBy(p.field)} · 每百万词`} foot={<StatLink statId={p.stat_id} />}>
+    <Card
+      component="DistributionChart"
+      icon="barchart"
+      title="分布"
+      meta={`${distributionBy(p.field)} · 每百万词`}
+      foot={
+        <>
+          <StatLink statId={p.stat_id} />
+          <CardChartExport statId={p.stat_id} />
+        </>
+      }
+    >
       <div className="ou-body">
         <div className="hbars dist">
           {rows.map((r, i) => (
             <div className="hbar" key={i} style={{ ["--i" as string]: i }} title={`${r.bin} · ${fmt(r.hits)} 命中 · ${fmtFixed(r.per_million ?? 0, 1)} 每百万`}>
               <span className="lab">{r.bin}</span>
               <span className="track">
-                <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 100).toFixed(1)}%` }} />
+                <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 100).toFixed(1)}%`, background: colors[i] }} />
               </span>
               <span className="val">{fmtFixed(r.per_million ?? 0, 1)}</span>
             </div>

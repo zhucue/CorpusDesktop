@@ -304,10 +304,21 @@ function compare(stat: StatResult, options: PaperOptions): Paper {
   return { figure, caption: what + context(stat, options, ["每百万词"]) };
 }
 
+/** Whether there is a number to draw: a result can have rows without any. */
+function hasValues(figure: Figure): boolean {
+  if (figure.kind === "points") return figure.points.length > 0;
+  if (figure.kind === "box") return figure.groups.some((g) => g.box);
+  return figure.kind === "network" || figure.series.some((s) => s.values.some((v) => v != null));
+}
+
 /** The figure for papers of a result and a line for its caption; null when the result has no chart. The columns are
  * those of the chart on the page; the numbers read as the cells of its table, but for those per million words. */
 export function statPaper(stat: StatResult, options: PaperOptions = {}): Paper | null {
-  if (stat.outdated || !stat.rows.length) return null;
+  const paper = stat.outdated || !stat.rows.length ? null : byMethod(stat, options);
+  return paper && hasValues(paper.figure) ? paper : null;
+}
+
+function byMethod(stat: StatResult, options: PaperOptions): Paper | null {
   switch (stat.method) {
     case "frequency":
     case "ngrams":

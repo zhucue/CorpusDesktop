@@ -54,10 +54,14 @@ export function depth({ ramp }: ChartColors, t: number): string {
   return mixColor(ramp[i], ramp[i + 1], at - i);
 }
 
+/** The group at i. `again`: the colours have run out, so it is also drawn with slanting lines or dashes. */
+export const groupColor = ({ series }: ChartColors, i: number) => ({ color: series[i % series.length], again: i >= series.length });
+
 /** Levels in their order, the first the palest. */
 export const levelColors = (c: ChartColors, count: number): string[] => Array.from({ length: count }, (_, i) => depth(c, count > 1 ? i / (count - 1) : 0.5));
 
-/** The bars of a single group: the larger the value, the deeper. */
+/** The bars of a single group, on the page, in the cards and in the figures: the larger the value, the deeper. How they
+ * are coloured is decided here only. */
 export function barColors(c: ChartColors, values: (number | null)[]): string[] {
   const max = Math.max(...values.map((v) => v ?? 0));
   return values.map((v) => depth(c, max > 0 ? 0.8 * ((v ?? 0) / max) : 0));

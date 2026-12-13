@@ -31,7 +31,7 @@ import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { statIcon } from "../../components/iconSets";
-import { download, downloadText, type EChartHandle } from "../../components/results/EChart";
+import { ChartExport } from "../../components/results/paper/ChartExport";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
@@ -41,7 +41,7 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
-import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
+import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, NO_DOCUMENT_CHART, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
 import { num, PAGED_METHODS, RANGE_METHODS } from "./columns";
 import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
@@ -945,19 +945,25 @@ function OutdatedResult({ stat, gone, onRefill }: { stat: StatResult; gone: stri
 
 const UNIT_NAMES: Record<string, string> = { lemma: "词元", pos: "词性", deprel: "依存关系", span_label: "片段标签", relation_label: "关系标签" };
 
+/** What the chart beside the table draws, for 导出图表; `off`: why there is none. */
+interface ShownChart {
+  stat: StatResult;
+  view: "network" | "bar";
+  measure: string | undefined;
+  off: string | null;
+}
+
 function ResultView({
   stat,
   projectId,
-  chartRef,
-  onChartStateChange,
+  onChart,
   onRerun,
   onRelaxThreshold,
   otherRange,
 }: {
   stat: StatResult;
   projectId: string;
-  chartRef: React.Ref<EChartHandle>;
-  onChartStateChange?: (offReason: string | null) => void;
+  onChart: (chart: ShownChart | null) => void;
   onRerun?: () => void;
   onRelaxThreshold?: (s: StatResult) => void;
   /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it, unless
@@ -965,6 +971,7 @@ function ResultView({
   otherRange?: { current: string | null; gone: string | null; onSwitch: () => void } | null;
 }) {
   const [view, setView] = useState<"network" | "bar">("network");
+  const [metric, setMetric] = useState<string>();
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [appendix, setAppendix] = useState(false);
   const [page, setPage] = useState(1);
@@ -1429,12 +1436,15 @@ function ResultView({
                   : null;
   const localChartOff: string | null = hideChartCard ?? (noPositiveNetwork ? "没有正关联的搭配词" : null);
 
+  // without a chart the rows may be put together anew at every turn
+  const drawnStat = localChartOff ? stat : chartStat;
+  const drawnMeasure = stat.method === "text_metrics" ? metric : measure;
   useEffect(() => {
-    onChartStateChange?.(localChartOff);
-    return () => onChartStateChange?.(null);
-  }, [localChartOff, onChartStateChange]);
+    onChart({ stat: drawnStat, view, measure: drawnMeasure, off: localChartOff });
+    return () => onChart(null);
+  }, [drawnStat, view, drawnMeasure, localChartOff, onChart]);
 
-  if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} chartRef={chartRef} />;
+  if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} metric={metric} onMetric={setMetric} />;
   if (hideChartCard) return table;
 
   const effectTitle = effectLabel(statEffect(stat));
@@ -1473,14 +1483,13 @@ function ResultView({
       {noPositiveNetwork ? (
         <Empty icon={methodIcon("collocations")} text="没有正关联的搭配词" />
       ) : (
-        <StatChart ref={chartRef} stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
+        <StatChart stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
       )}
     </div>
   );
   return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
 }
 
-const NO_DOCUMENT_CHART = "每篇文档的分布没有图表";
 const TEST_LABELS: Record<string, string> = { groups: "两组比较", spearman: "秩相关 Spearman" };
 const VOCAB_BY: Record<string, string> = { corpus: "整体", document: "每篇" };
 
@@ -1737,7 +1746,6 @@ export default function Stats() {
   const qc = useQueryClient();
   useStatsPageQuiet(projectId);
   const shell = useShell();
-  const { message } = App.useApp();
   const allLayers = useLayers(projectId);
   const alignLayers = (allLayers.data ?? []).filter((l) => l.kind === "alignment" && l.status === "ready");
   const stoplists = useStoplists(projectId);
@@ -1812,9 +1820,7 @@ export default function Stats() {
   const [backOn, setBackOn] = useState<StatResult | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
-  const [viewChartOff, setViewChartOff] = useState<string | null>(null);
-  const [chartMenu, setChartMenu] = useState(false);
-  const chartRef = useRef<EChartHandle>(null);
+  const [chart, setChart] = useState<ShownChart | null>(null);
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const statParam = params.get("stat");
@@ -2024,50 +2030,8 @@ export default function Stats() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  async function exportChart(kind: "svg" | "png") {
-    const h = chartRef.current;
-    if (!h || !stat) return;
-    const name = `${methodLabels[stat.method]}-${scopeNames(stat).replaceAll(" / ", "-")}-${stat.id.slice(0, 8)}.${kind}`;
-    try {
-      if (kind === "svg") {
-        const svg = h.svg();
-        if (svg) downloadText(svg, "image/svg+xml", name);
-      } else {
-        const url = await h.png();
-        if (url) download(url, name);
-      }
-    } catch (e) {
-      message.error(`图表导出失败：${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-
-  const off = running ? "计算中" : !stat ? "先计算出结果" : (viewChartOff ?? chartOffReason(stat));
-  // one control for the chart image: SVG or PNG
-  const chartExport = (
-    <DemoGuard action="export">
-      <Dropdown
-        trigger={["click"]}
-        disabled={!!off}
-        open={chartMenu}
-        onOpenChange={setChartMenu}
-        menu={{
-          items: [
-            { key: "svg", label: "SVG" },
-            { key: "png", label: "PNG" },
-          ],
-          onClick: ({ key }) => void exportChart(key as "svg" | "png"),
-        }}
-      >
-        <BarLabel label="导出图表" tip={off ?? (chartMenu ? "" : "导出图表（浅色、白底）")}>
-          <button className="btn s" type="button" disabled={!!off} aria-haspopup="menu">
-            <Icon name="download" size={14} />
-            <span className="lbl">导出图表</span>
-            <Icon name="down" size={12} />
-          </button>
-        </BarLabel>
-      </Dropdown>
-    </DemoGuard>
-  );
+  const off = running ? "计算中" : !stat ? "先计算出结果" : (chart?.off ?? chartOffReason(stat));
+  const chartExport = <ChartExport stat={chart?.stat ?? stat} projectId={projectId} off={off} view={chart?.view} measure={chart?.measure} />;
   const moreMenu = (
     <Dropdown
       trigger={["click"]}
@@ -2228,8 +2192,7 @@ export default function Stats() {
               key={stat.id}
               stat={stat}
               projectId={projectId}
-              chartRef={chartRef}
-              onChartStateChange={setViewChartOff}
+              onChart={setChart}
               onRerun={() => run(storedRequest(stat, projectId), stat.method)}
               onRelaxThreshold={handleRelaxThreshold}
               otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, gone: goneText(statBase), onSwitch: () => switchToResultScope(stat) } : null}

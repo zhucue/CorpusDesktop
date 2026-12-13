@@ -481,7 +481,7 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .hbar { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; font-size: 13px; }
 .hbar .lab { color: var(--text-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hbar .track { height: 18px; border-radius: 4px; background: var(--surface-2); position: relative; }
-.hbar .track i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--v); border-radius: 4px; background: var(--accent); transform-origin: left; animation: grow-x 700ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.hbar .track i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--v); border-radius: 4px; transform-origin: left; animation: grow-x 700ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
 .hbar .val { font-family: var(--mono); font-size: 12px; color: var(--text-2); text-align: right; white-space: nowrap; }
 /* 分布: a file name or a year is read whole */
 .hbars.dist { grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content; }

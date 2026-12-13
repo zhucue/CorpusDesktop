@@ -54,6 +54,9 @@ export const measureDigits = (effect: unknown) => (String(effect).startsWith("de
 /** The order of a keyword list, by params.sort: with words given, theirs. */
 export const KEYWORD_ORDER: Record<string, string> = { likelihood: "按 LL 排序", items: "按指定次序" };
 
+/** Why 分布 by document has nothing to draw, on the page and under its card. */
+export const NO_DOCUMENT_CHART = "每篇文档的分布没有图表";
+
 /** Why a row has no example link (contracts/p15-a.md §2.7): tags of punctuation, neighbours across a sentence end… */
 export const NO_SEARCH = "这一行写不成检索式，不能回到例句";
 
