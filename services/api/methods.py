@@ -229,7 +229,10 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
             names.append(corpora.scope(d["scope"], dep=_uses_dep(d)))
             label = item.get("label", "查询式")
             text = search_api.condition_text(
-                corpora.db, d, collocations=stat.method == "collocations"
+                corpora.db,
+                d,
+                collocations=stat.method == "collocations",
+                sample=item["search"].get("sample"),
             )
             conditions.append(f"{label}：`{d['query']}`；{text}")
         scope = "、".join(dict.fromkeys(names))
@@ -313,7 +316,14 @@ def collect(db, project_id, body: AppendixInput, user, *, selected=None) -> dict
     numbers = {}
 
     def add_search(record, *, pinned=False):
-        key = record["key"], record["index_version"], record["doc_sig"]
+        sample = record.get("sample") or {}
+        key = (
+            record["key"],
+            record["index_version"],
+            record["doc_sig"],
+            sample.get("size"),
+            sample.get("seed"),
+        )
         # Layer edits can change the counts without changing the query or the index.
         # A complete snapshot supersedes an uncounted one, never a different total.
         versions = numbers.setdefault(key, {})
@@ -332,7 +342,9 @@ def collect(db, project_id, body: AppendixInput, user, *, selected=None) -> dict
         corpora.scope(definition["scope"], dep=_uses_dep(definition))
         item = {
             "query": definition["query"],
-            "conditions": search_api.condition_text(db, definition),
+            "conditions": search_api.condition_text(
+                db, definition, sample=record.get("sample")
+            ),
             "counts": record["counts"],
             "searched_at": record["searched_at"],
             "changed": search_api.scope_changed(db, record),

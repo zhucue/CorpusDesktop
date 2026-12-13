@@ -603,7 +603,9 @@ def _resolve_ref(db, user, project_id, kind, ref):
         _, _, _, record = search_hits(db, user, search, project_id)
         return {
             "search": record,
-            "conditions": condition_text(db, record["definition"]),
+            "conditions": condition_text(
+                db, record["definition"], sample=record.get("sample")
+            ),
         }
     if kind == "excerpt":
         if ref.get("excerpt_id"):

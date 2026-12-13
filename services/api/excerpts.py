@@ -648,6 +648,7 @@ def details(db, ref):
                             scope_name=ref.get("scope_text")
                             if method != "compare"
                             else None,
+                            sample=item["search"].get("sample"),
                         ),
                     ]
                 )
@@ -673,7 +674,12 @@ def details(db, ref):
         d = record["definition"]
         return [
             "查询式：" + d["query"],
-            search.condition_text(db, d, scope_name=ref.get("scope_text")),
+            search.condition_text(
+                db,
+                d,
+                sample=record.get("sample"),
+                scope_name=ref.get("scope_text"),
+            ),
             "数据版本：" + record["index_version"],
             "检索时间：" + em.local_time(record["searched_at"]),
         ]

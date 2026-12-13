@@ -28,7 +28,8 @@ HEADER = ["例句", "命中", "译文", "语料", "文档", "句号", "查询式
 def row(db, item):
     c = item.content
     a, b = c["match"]
-    d = (item.ref.get("search") or {}).get("definition")
+    record = item.ref.get("search") or {}
+    d = record.get("definition")
     values = [
         c["sentence"],
         "—" if semantic_example(item) else c["sentence"][a:b],
@@ -37,7 +38,7 @@ def row(db, item):
         c["document_title"],
         c["sentence_index"] + 1 if c["sentence_index"] is not None else None,
         d["query"] if d else item.ref.get("search_query"),
-        search.condition_text(db, d) if d else None,
+        search.condition_text(db, d, sample=record.get("sample")) if d else None,
         item.note,
     ]
     return [clean(v) if isinstance(v, str) else v for v in values]

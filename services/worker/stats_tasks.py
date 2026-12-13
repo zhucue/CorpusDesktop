@@ -833,7 +833,9 @@ def _conditions(method, p: dict, totals: dict, db) -> list[str]:
 
     def describe(search):
         d = search["definition"]
-        text = condition_text(db, d, collocations=method == "collocations")
+        text = condition_text(
+            db, d, collocations=method == "collocations", sample=search.get("sample")
+        )
         return f"查询式 {d['query']}；{text}"
 
     if "search" in p:
@@ -1170,7 +1172,7 @@ def run_export_tidy(run):
                         )
                     )
                     queries.append(
-                        f"查询式：{q}；{condition_text(reader.db, definition)}"
+                        f"查询式：{q}；{condition_text(reader.db, definition, sample=search.get('sample'))}"
                     )
             except JobFailed as e:
                 if e.code == "SEARCH_EXPIRED":

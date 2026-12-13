@@ -1269,7 +1269,11 @@ def search_hits(db, user, ref: SearchRef, project_id, *, require_complete=False)
         if entry:
             with contextlib.suppress(FileNotFoundError):
                 rows = cwb.read_row_set(entry["dir"])
-                return corpus, seq, rows, entry["record"]
+                snapshot = entry["record"]
+                # A cache hit on the definition alone reuses all hits, not another search's sample.
+                if entry["sid"] != ref.search_id and snapshot.get("sample"):
+                    snapshot = {**snapshot, "sample": None}
+                return corpus, seq, rows, snapshot
         deadline = time.monotonic() + COUNT_TIMEOUT
         keep = aligned_keep(db, plan, COUNT_TIMEOUT)
         rows = plan.rows(db, seq, keep, timeout=max(0, deadline - time.monotonic()))

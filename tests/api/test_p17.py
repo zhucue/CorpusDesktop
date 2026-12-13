@@ -485,6 +485,47 @@ def test_sketch_side_exports(owner, en, url):
         assert [row[index] for row in rows[header + 1 :]] == expected
 
 
+def test_sampled_conditions(owner, project, url, corpus):
+    from tests.api.test_kb import create_note
+    from tests.api.test_p15_consistency import appendix
+
+    definition = {
+        **request("example")["ref"]["search"]["definition"],
+        "scope": {"corpus_id": corpus["id"]},
+    }
+    page = ok(
+        owner.post(
+            "/api/search", json={**definition, "sample": {"size": 2, "seed": 42}}
+        )
+    )
+    ref = {
+        "search_id": page["search_id"],
+        "definition": definition,
+        "index_version": page["index_version"],
+    }
+    desc = "抽样 2 条 · 种子 42"
+    md = appendix(owner, project, searches=[{"definition": definition}, ref])
+    assert md.count(". 查询式：") == 2 and md.count(desc) == 1
+    item = add(
+        owner, url, "example", ref={"hit_id": page["items"][0]["hit_id"], "search": ref}
+    )
+    assert desc in item["detail"][1]
+    note = create_note(owner, project, "抽样记录")
+    saved = ok(
+        owner.post(
+            f"/api/kb/documents/{note['id']}/refs",
+            json={"kind": "search", "ref": {"search": ref}},
+        )
+    )
+    assert desc in saved["ref"]["conditions"]
+    ids = [item["id"]]
+    doc = Document(io.BytesIO(export(owner, url, "docx", ids)))
+    assert any(desc in p.text for p in doc.paragraphs)
+    for fmt in ("csv", "xlsx"):
+        rows = sheet_rows(export(owner, url, fmt, ids), fmt)
+        assert desc in rows[1][rows[0].index("检索条件")]
+
+
 def test_snapshot_headers(owner, corpus, url):
     from tests.api.test_p15_stats_api import exported
 
