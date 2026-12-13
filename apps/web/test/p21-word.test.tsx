@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../../../tests/fixtures/p21/api.json";
 import { resetScopeStore } from "../src/lib/scope";
 import { methodDefaults } from "../src/features/stats/Stats";
@@ -28,10 +28,12 @@ beforeEach(() => {
   localStorage.setItem(`scope:${P}`, JSON.stringify({ corpus_id: EN }));
 });
 
+afterEach(() => vi.useRealTimers());
+
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
 const refused = (message: string, status = 500, code = "INTERNAL") => json({ error: { code, message } }, status);
 
-/** The project's server. A statistic is done at once, unless `hold` keeps it, and asked for again is the same one; `post` and `search` answer in their own way. */
+/** The project's server. A statistic is done at once, unless `hold` keeps it, and asked for again on the same index is the same one; `post` and `search` answer in their own way. */
 function server(o: { hold?: Tool[]; corpora?: unknown[]; me?: object; search?: (body: Body) => unknown; post?: (tool: Tool, nth: number) => unknown; result?: (tool: Tool) => object } = {}) {
   mockShellApi({
     "/corpora": () => ({ items: o.corpora ?? [WIKI, NEWS], total: 2 }),
@@ -60,9 +62,10 @@ function server(o: { hold?: Tool[]; corpora?: unknown[]; me?: object; search?: (
       const tool = id as Tool;
       const own = o.post?.(tool, posts.filter((p) => p.path === path).length);
       if (own instanceof Response) return own;
-      const same = [...jobs.values()].find((j) => j.asked === JSON.stringify(body) && /queued|running|succeeded/.test(j.state) && !deleted.has(j.result.stat_id));
+      const asked = JSON.stringify([body, (o.corpora as (typeof WIKI)[] | undefined)?.[0].index_version]);
+      const same = [...jobs.values()].find((j) => j.asked === asked && /queued|running|succeeded/.test(j.state) && !deleted.has(j.result.stat_id));
       if (same) return json(same);
-      const job = { ...api.distribution.response, id: `j${jobs.size + 1}`, state: o.hold?.includes(tool) ? "queued" : "succeeded", queue_ahead: 2, result: { stat_id: `${tool}-${jobs.size + 1}` }, asked: JSON.stringify(body), ...(own as object) };
+      const job = { ...api.distribution.response, id: `j${jobs.size + 1}`, state: o.hold?.includes(tool) ? "queued" : "succeeded", queue_ahead: 2, result: { stat_id: `${tool}-${jobs.size + 1}` }, asked, origin: body.origin, ...(own as object) };
       jobs.set(job.id, job);
       return json(job);
     }
@@ -305,6 +308,17 @@ describe("一词概览", () => {
     expect(where()).toBe(word("river"));
   }, SLOW);
 
+  it("换词时不取消在工具里提交的同一项计算", async () => {
+    const tool = { id: "tool", state: "running", origin: "stats" };
+    const s = server({ hold: ["distribution", "ngrams"], post: (t, nth) => (t === "collocations" && nth === 1 ? tool : undefined) });
+    renderApp(word());
+    await waitFor(() => expect(s.stats()).toHaveLength(3), WAIT);
+    await compute("river");
+    await waitFor(() => expect(s.stats()).toHaveLength(6), WAIT);
+    await waitFor(() => expect(s.posts.filter((p) => p.path.endsWith("/cancel")).map((p) => p.path)).toEqual(["/jobs/j1/cancel", "/jobs/j3/cancel"]), WAIT);
+    expect(s.jobs.get("tool").state).toBe("running");
+  }, SLOW);
+
   it("离开再回来是离开时的一屏，不再请求；没算完的接着显示", async () => {
     const s = server({ hold: ["ngrams"] });
     renderApp(word());
@@ -352,6 +366,52 @@ describe("一词概览", () => {
     expect(s.stats()).toHaveLength(3);
     fireEvent.click(button("重算"));
     await waitFor(() => expect(s.stats()).toHaveLength(6), WAIT);
+  }, SLOW);
+
+  it("语料更新后隔很久回来，四张卡仍是离开时的一版；这时换排序，四张卡一起重算", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const list = [{ ...WIKI }, NEWS];
+    const s = server({ corpora: list, search: (body) => ({ ...api.overview.response, definition: ran(body).definition, index_version: list[0].index_version }) });
+    renderApp(word());
+    await settled();
+    const links = () => [...document.querySelectorAll(".wd-open")].slice(0, 3).map((a) => a.getAttribute("href"));
+    const left = links();
+    const sent = s.posts.length;
+    fireEvent.click(screen.getByRole("link", { name: "概览" }));
+    await screen.findByRole("button", { name: "一词概览" }, WAIT);
+    list[0] = { ...WIKI, index_version: "next" };
+    await act(() => vi.advanceTimersByTimeAsync(40 * 60 * 1000));
+    fireEvent.click(screen.getByRole("link", { name: "检索与统计" }));
+    await waitFor(() => expect(text(document.querySelector(".wd-basis"))).toContain("语料已更新"), WAIT);
+    await settled();
+    expect(links()).toEqual(left);
+    expect(s.posts.slice(sent).filter((p) => /^\/(search|stats)/.test(p.path))).toEqual([]);
+
+    fireEvent.click(within(await card("例句")).getByRole("button", { name: "排序 右 3 词 · 频次" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /左 3 词/ }, WAIT));
+    await waitFor(() => expect(s.stats()).toHaveLength(6), WAIT);
+    await settled();
+    expect(s.stats().slice(3, 5).map((p) => p.body.search.index_version)).toEqual(["next", "next"]);
+    expect(links().filter((l) => left.includes(l))).toEqual([]);
+    expect(text(document.querySelector(".wd-basis"))).not.toContain("语料已更新");
+    expect(s.searches().at(-1)!.body.sort).toBe("left3");
+  }, SLOW);
+
+  it("计数完成后例句换成排好的，离开再回来不再计数", async () => {
+    const r = api.overview.response;
+    const counting = { ...r, search_id: "c1", sort_applied: false, items: [...r.items].reverse(), counts: { hits: 10, sentences: 10, documents: 5, complete: false } };
+    const s = server({ search: (body) => (body.search_id ? { ...r, search_id: "c1", sort_applied: true } : counting) });
+    renderApp(word());
+    const first = () => text(document.querySelector(".wd-ex .ex-tbl .src-n"));
+    await waitFor(() => expect(first()).toBe(r.items.at(-1)!.document_title), WAIT);
+    await waitFor(() => expect(first()).toBe(r.items[0].document_title), WAIT);
+    const sent = s.searches().length;
+    fireEvent.click(screen.getByRole("link", { name: "概览" }));
+    await screen.findByRole("button", { name: "一词概览" }, WAIT);
+    fireEvent.click(screen.getByRole("link", { name: "检索与统计" }));
+    await settled();
+    expect(first()).toBe(r.items[0].document_title);
+    expect(s.searches()).toHaveLength(sent);
   }, SLOW);
 
   it("例句只能换排序，在检索中打开带上它，统计不动", async () => {

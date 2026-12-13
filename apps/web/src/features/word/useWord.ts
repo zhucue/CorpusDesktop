@@ -50,7 +50,8 @@ export function useWord(projectId: string, view: WordView | null, ready: boolean
   const runKey = (tool: WordTool) => (view?.run ?? 0) + (tries[tool] ?? 0);
   const sent = (tool: WordTool, s: ToolState) => !!tries[tool] || !!s.job || !!s.error;
 
-  const quiet = { quiet: true };
+  // kept like the search, so that coming back shows the numbers of one index version
+  const quiet = { quiet: true, keep: true };
   const distribution = useStatJob("distribution", count ? { ...body, by: "document", search } : null, projectId, runKey("distribution"), quiet);
   // one after the other, so that they queue in this order
   const collocations = useStatJob("collocations", count && sent("distribution", distribution) ? { ...body, search } : null, projectId, runKey("collocations"), quiet);
@@ -71,6 +72,8 @@ export function useWord(projectId: string, view: WordView | null, ready: boolean
 
   const cancel = async (sending: Job | Promise<Job>) => {
     const made = await sending;
+    // a tool may have been computing the same already: that job is not of this page
+    if (made.origin !== body.origin) return;
     if (!isActiveJob(qc.getQueryData<Job>(["job", made.id]) ?? made)) return;
     quietJobs.add(made.id);
     await api.post(`/jobs/${made.id}/cancel`);

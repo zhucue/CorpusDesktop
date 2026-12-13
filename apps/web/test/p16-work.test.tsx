@@ -154,6 +154,23 @@ describe("助手的回答", () => {
     vi.unstubAllGlobals();
   });
 
+  it("引用的抽样带着实际用的种子打开，列出的是回答里的那一批", async () => {
+    vi.stubGlobal("innerWidth", 1600);
+    const call = found("t1", { query: "water", sort: "random", sample: { size: 100 } });
+    const order = { sort: "random", sort_mode: "freq", seed: 0, sample: { size: 100, seed: 81723 } };
+    const answer = said("m2", "assistant", "见下。", [{ ...call, result_ref: { ...call.result_ref, order } }]);
+    api({ "/agent/sessions/s1": { ...session, messages: [messages[0], answer] } });
+    renderApp(at("assistant/s1"));
+    const link = await waitFor(() => {
+      const a = document.querySelector("#asst-rail a");
+      expect(a).not.toBeNull();
+      return a!;
+    }, { timeout: 10_000 });
+    const to = new URL(link.getAttribute("href")!, "http://x").searchParams;
+    expect([to.get("sort"), to.get("seed"), to.get("sample")]).toEqual(["random", "0", "100,81723"]);
+    vi.unstubAllGlobals();
+  });
+
   it("存成笔记用这条回答的提问作标题，确认卡的预览没有 Markdown 记号", async () => {
     const calls = api();
     renderApp(at("assistant/s1"));

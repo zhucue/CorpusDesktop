@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import type { Scope, StatResult, StatRow } from "../../api";
+import type { Scope, SearchOrder, StatResult, StatRow } from "../../api";
 import { ClipText, Empty, Tip } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { Icon } from "../../components/Icon";
@@ -51,13 +51,13 @@ export default function Word() {
   const subs = useSubcorpora(projectId);
   const listed = !!corpora.data && !!subs.data;
   const on = describeScope(view?.scope, corpora.data?.items ?? [], subs.data?.items ?? []);
-  const retry = (tool: WordTool) => setView((v) => v && { ...v, tries: { ...v.tries, [tool]: (v.tries[tool] ?? 0) + 1 } });
+  const retry = (tool: WordTool) => (changed ? restart() : setView((v) => v && { ...v, tries: { ...v.tries, [tool]: (v.tries[tool] ?? 0) + 1 } }));
   const { page, counts, none, error, examples, distribution, collocations, ngrams, cancelRest } = useWord(projectId, view, listed && !corpusBlock(on.corpus), retry);
 
   /** Computes a word anew; what another word or range has not finished is cancelled. */
-  const start = (word: string, scope: Scope) => {
+  const start = (word: string, scope: Scope, order = view?.order ?? orderOf()) => {
     if (view && !(view.word === word && sameScope(view.scope, scope))) cancelRest();
-    setView({ word, scope, run: Date.now(), tries: {}, order: view?.order ?? orderOf(), scrolled: {} });
+    setView({ word, scope, run: Date.now(), tries: {}, order, scrolled: {} });
     setText(word);
   };
   const goTo = (word: string, scope: Scope, replace: boolean) => {
@@ -92,13 +92,14 @@ export default function Word() {
 
   const about = `${view?.word} · 整词 · ${name}`;
   const totals = distribution.stat?.totals;
+  // after that nothing of the page is asked for alone: it would be of another version than the rest
   const changed = !!page && !!on.corpus && String(page.index_version) !== String(on.corpus.index_version);
-  const restart = () => view && start(view.word, view.scope);
+  const restart = (order?: SearchOrder) => view && start(view.word, view.scope, order);
 
   /** Without a search, or without a hit, no card has anything to show. */
   const nothing = error ? (
     <Failed error={error}>
-      <button className="btn xs" type="button" onClick={restart}>
+      <button className="btn xs" type="button" onClick={() => restart()}>
         重试
       </button>
     </Failed>
@@ -175,7 +176,7 @@ export default function Word() {
               {changed && (
                 <>
                   <span className="basis-warn">语料已更新</span>
-                  <button className="btn xs ghost" type="button" onClick={restart}>
+                  <button className="btn xs ghost" type="button" onClick={() => restart()}>
                     重算
                   </button>
                 </>
@@ -262,7 +263,7 @@ export default function Word() {
                   {none && page && counts && <OtherSearches page={page} counts={counts} onOpen={openSearch} />}
                 </>
               ) : (
-                <Examples word={view.word} examples={examples} parallel={!!on.corpus?.parallel} order={view.order} onOrder={(order) => setView({ ...view, order })} />
+                <Examples word={view.word} examples={examples} parallel={!!on.corpus?.parallel} order={view.order} onOrder={(order) => (changed ? restart(order) : setView({ ...view, order }))} />
               )}
             </Card>
           </div>

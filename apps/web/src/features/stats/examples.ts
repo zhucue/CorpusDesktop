@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type SearchDefinition, type SearchOrder, type SearchRequest, type StatResult, type StatRow } from "../../api";
 import { orderBody } from "../search/chain";
@@ -38,39 +38,41 @@ export function rowExamples(stat: StatResult, row: StatRow): RowExamples {
 const SHOWN = 10;
 
 /** The first examples of a search, as the search page lists them in that order. Not kept among the recent searches.
- * Another `run` searches again. */
+ * Another `run` searches again, and what a run found stays as long as the tab is open. */
 export function useExamples(search: SearchDefinition | null, order: SearchOrder, run = 0) {
   const first: SearchRequest | null = search && { ...search, context: { unit: "word", size: 10 }, ...orderBody(order), page: 1, page_size: SHOWN };
-  const key = `${run} ${JSON.stringify(first)}`;
-  // once counted, the page is read again in its order
-  const [counted, setCounted] = useState<{ key: string; req: SearchRequest } | null>(null);
-  const [expired, setExpired] = useState<{ key: string; error: unknown } | null>(null);
-  const req = counted?.key === key ? counted.req : first;
+  const qc = useQueryClient();
+  const queryKey = ["examples", first, run];
+  const key = JSON.stringify(queryKey);
+  const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
+  const post = (body: SearchRequest | null) => api.post<SearchPage>("/search", body);
   const page = useQuery({
-    queryKey: ["examples", req, run],
-    queryFn: () => api.post<SearchPage>("/search", req),
-    enabled: !!req,
-    placeholderData: (prev) => (counted?.key === key ? prev : undefined),
+    queryKey,
+    queryFn: () => post(first),
+    enabled: !!first,
     staleTime: Infinity,
+    gcTime: run ? Infinity : undefined,
     retry: false,
   });
+  const fail = (error: unknown) => setFailed({ key, error });
   const { counts, error } = useCountPoll({
-    req,
+    req: first,
     result: page.data,
-    placeholder: page.isPlaceholderData,
-    post: (body) => api.post<SearchPage>("/search", body),
-    refetch: (next) => setCounted({ key, req: next }),
-    expired: (e) => setExpired({ key, error: e }),
+    placeholder: false,
+    post,
+    // the page keeps its final counts, and once counted it is read again in its order
+    settled: (_, counts) => qc.setQueryData<SearchPage>(queryKey, (p) => p && { ...p, counts }),
+    refetch: (next) => void post(next).then((p) => qc.setQueryData(queryKey, p), fail),
+    expired: fail,
     isExpired,
   });
   return {
     page: page.data,
     counts,
     loading: page.isPending,
-    error: (expired?.key === key ? expired.error : null) ?? page.error ?? error,
+    error: (failed?.key === key ? failed.error : null) ?? page.error ?? error,
     retry: () => {
-      setExpired(null);
-      setCounted(null);
+      setFailed(null);
       void page.refetch();
     },
   };

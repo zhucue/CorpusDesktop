@@ -15,14 +15,14 @@ import { type MethodDraft, queryErrorOf } from "./formParts";
 
 /**
  * Start a statistics job for `body` (once per distinct url, body and runKey), poll it, then load the StatResult.
- * Used by background page widgets such as the search page distribution bar.
+ * Used by background page widgets such as the search page distribution bar. `keep`: the same job as long as the tab is open.
  */
 export function useStatJob(
   method: StatMethod,
   body: object | null,
   projectId: string,
   runKey = 0,
-  opts: { quiet?: boolean | "mounted"; url?: string } = {},
+  opts: { quiet?: boolean | "mounted"; url?: string; keep?: boolean } = {},
 ) {
   const qc = useQueryClient();
   const jobCreated = useJobCreated();
@@ -32,7 +32,7 @@ export function useStatJob(
     queryFn: () => api.post<Job>(postUrl, body),
     enabled: !!body,
     staleTime: Infinity,
-    gcTime: 30 * 60 * 1000,
+    gcTime: opts.keep ? Infinity : 30 * 60 * 1000,
     retry: false,
     meta: { background: true },
   });

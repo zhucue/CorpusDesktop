@@ -1,5 +1,5 @@
 import { Input, InputNumber, Popover, Segmented } from "antd";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { CollocateCondition, SearchDefinition, SearchOrder, SearchSample, SearchSort } from "../../api";
 import { byNeighbour, joinQuery, orderOf, orderText, sampleText, type SentenceCondition, sentenceText, splitQuery } from "../../features/search/chain";
 import { windowText } from "../../lib/conditions";
@@ -41,6 +41,14 @@ export function Chain({
   const { main, conditions } = splitQuery(search.query);
   const near = search.collocate ?? null;
   const now = orderOf(order);
+  // the filter being checked, until its popover is closed or the filters are others
+  const checking = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      checking.current = null;
+    },
+    [open, search.query, JSON.stringify(near)], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const { sort, sort_mode, sample } = now;
 
   /** The filters with `next` in the place of one of them, or after them; null takes that one away. */
@@ -60,7 +68,9 @@ export function Chain({
       taken={!!near && at !== "window"}
       onApply={async (next) => {
         const filters = changed(at, next);
+        const mine = (checking.current = {});
         const why = await edit!.refuse(filters);
+        if (checking.current !== mine) return null;
         if (why) return why;
         setOpen(null);
         edit!.onFilters(filters);

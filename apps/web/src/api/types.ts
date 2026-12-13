@@ -441,6 +441,8 @@ export interface Job {
   /** Target and parameters in one line. */
   summary?: string | null;
   kind: JobKind;
+  /** Statistics: where it was submitted, which can be another place than where it is asked for again. */
+  origin?: StatOrigin | null;
   state: JobState;
   /** unit: what done/total count (字 / 个文件 / 篇), when the job reports it. */
   progress: { done: number; total: number | null; message: string; unit?: string };
@@ -1065,7 +1067,8 @@ export interface ToolCall {
   error_message?: string;
   /** A confirmed call: the proposal it carries out. */
   proposal_id?: string;
-  result_ref?: { kind: string; id: string };
+  /** What the call made or found; `order`: how the rows of a search were drawn. Not in conversations of before. */
+  result_ref?: { kind: string; id: string; order?: SearchOrder };
   duration_ms?: number;
   /** Confirm card text of a proposed write tool. */
   confirm?: { title: string; lines: string[] };

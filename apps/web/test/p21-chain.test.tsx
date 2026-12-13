@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "antd";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -50,7 +50,7 @@ function mockApi(more: Answer = () => undefined) {
     const path = new URL(String(input), "http://x").pathname.replace(/^\/api/, "");
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (body) calls.push({ path, body });
-    const own = more(path, body);
+    const own = await more(path, body);
     if (own !== undefined) return own instanceof Response ? own : json(own);
     if (path === "/auth/me") return json(OWNER);
     if (path === "/corpora") return json({ items: [CORPUS], total: 1 });
@@ -181,6 +181,31 @@ describe("the chain on the search page (contracts/p21.md 2.5, 2.7)", () => {
     expect((await within(form).findByRole("alert", {}, WAIT)).textContent).toBe("左右窗口只填一个词，不用通配符和符号");
     expect(searches(calls)).toHaveLength(1);
     expect(queryBox().value).toBe("water");
+  }, SLOW);
+
+  it("a filter still being checked is dropped once its popover is closed or another filter is taken away", async () => {
+    let answer: (() => void) | undefined;
+    const calls = mockApi((path, body) => (path === "/search/parse" && /clean|clear/.test(body.query) ? new Promise((r) => (answer = () => r({ ...WATER.parse, anchor: body.query }))) : undefined));
+    show(<Search />, searchHref("p1", { query: "water +policy", scope: EN }));
+    await lastSearch(calls, 1);
+    const check = async (word: string) => {
+      answer = undefined;
+      const form = await add("筛选");
+      type("同句条件", form, word);
+      apply();
+      await waitFor(() => expect(answer).toBeTruthy(), WAIT);
+      return form;
+    };
+    fireEvent.keyDown(await check("clean"), { key: "Escape" });
+    await act(async () => answer!());
+    expect(capsules()).toEqual(["water", "同句含 policy ×", "排序 右 3 词 · 频次"]);
+
+    await check("clear");
+    remove("同句含 policy");
+    expect(await lastSearch(calls, 2)).toMatchObject({ query: "water" });
+    await act(async () => answer!());
+    expect(capsules()).toEqual(["water", "排序 右 3 词 · 频次"]);
+    expect(searches(calls)).toHaveLength(2);
   }, SLOW);
 
   it("a sample keeps the seed it was drawn with: on its other pages, in the address, the history and the saved search", async () => {

@@ -20,11 +20,11 @@ import AssistantPanel, { HealthNotice, useRangeText } from "./AssistantPanel";
 import { resultText } from "./chain";
 import { detailKey, useSessions, type AgentPageContext, type ChatItem } from "./useAgentChat";
 
-/** A search as corpus.search was asked for it, on the range of its turn where it names none. */
-function citedSearch(projectId: string, args: ToolCall["args"], turn: Scope | null | undefined) {
+/** The search of a corpus.search call, on the range of its turn where it names none, with the rows it drew. */
+function citedSearch(projectId: string, { args, result_ref }: ToolCall, turn: Scope | null | undefined) {
   const { sort, sort_mode, seed, sample, context: _, ...asked } = args as SearchLink & SearchOrder & { context?: unknown };
   const scope = asked.scope ?? turn;
-  return searchTo(projectId, { ...asked, ...(scope ? { scope } : {}) }, { sort, sort_mode, seed, sample });
+  return searchTo(projectId, { ...asked, ...(scope ? { scope } : {}) }, result_ref?.order ?? { sort, sort_mode, seed, sample });
 }
 
 function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {
@@ -242,7 +242,7 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
         {cited.length === 0 && <div className="muted sm">暂无</div>}
         {cited.map((c, i) => {
           const href = refLink(projectId, c.result_ref);
-          const link = c.name === "corpus.search" ? citedSearch(projectId, c.args, c.turn) : href && { to: href };
+          const link = c.name === "corpus.search" ? citedSearch(projectId, c, c.turn) : href && { to: href };
           const result = resultText(c);
           return (
             <div className="ev" key={c.id}>
