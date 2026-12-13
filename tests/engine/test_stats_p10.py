@@ -359,6 +359,15 @@ def test_vocab_list_parse_and_chinese_profile():
             query.parse(r["search_query"])
 
 
+@pytest.mark.parametrize("language", ["en", "zh", "ja"])
+def test_off_list_case_variants(language):
+    doc = Doc("d", "文", language, {}, [[Word("Food"), Word("food")]])
+    table = vocab.profile([doc], {}, [], language)
+    assert table.rows[0]["values"]["types"] == 1
+    (item,) = table.totals["off_list"]
+    assert (item["item"], item["freq"]) == ("food", 2)
+
+
 def test_builtin_ngsl():
     entries, levels = vocab.builtin()
     assert len(entries) == 2809 and levels == [
@@ -372,6 +381,16 @@ def test_builtin_ngsl():
         and table["true"] == table["i"] == "频率排名 1–1000"
     )
     assert table["thirst"] == "频率排名 2001–2809"
+
+
+def test_sketch_collocate_spelling_tie():
+    sentences = [
+        [Word(form, head=2, deprel="compound"), Word("waste")]
+        for form in ("Food", "FOOD")
+    ]
+    (row,) = sketch.sketch([Doc("d", "文", "en", {}, sentences)], "waste").rows
+    assert row["values"]["collocate"] == "food"
+    assert row["search_query"] == '"food"{dep=compound} +"waste"'
 
 
 def test_sketch_queries_and_diff(mem):

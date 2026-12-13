@@ -252,7 +252,7 @@ def sketch_pairs(docs):
     out = []
     for doc in docs:
         for toks in sentence_words(doc):
-            lem = [w.lemma or w.form for w in toks]
+            lem = [(w.lemma or w.form).lower() for w in toks]
             for d, t in enumerate(toks):
                 if not t.head or not t.deprel:
                     continue
@@ -273,15 +273,15 @@ def sketch_pairs(docs):
                             ct.head == d + 1
                             and (ct.deprel or "").split(":")[0] == "case"
                         ):
-                            pairs.append(("pp:" + lem[c].lower(), h, d))
-                out += [(r, lem[n].lower(), lem[c]) for r, n, c in pairs]
+                            pairs.append(("pp:" + lem[c], h, d))
+                out += [(r, lem[n], lem[c]) for r, n, c in pairs]
     return out
 
 
 def word_sketch(docs, lemma, min_freq):
     pairs = sketch_pairs(docs)
     by_coll = Counter((r, c) for r, _, c in pairs)
-    mine = Counter((r, c) for r, n, c in pairs if n == lemma)
+    mine = Counter((r, c) for r, n, c in pairs if n == lemma.lower())
     per_rel = Counter()
     for (r, _), f in mine.items():
         per_rel[r] += f
@@ -294,7 +294,9 @@ def word_sketch(docs, lemma, min_freq):
                 "logdice": 14 + math.log2(2 * f / (per_rel[r] + by_coll[(r, c)])),
             }
     node = sum(
-        (w.lemma or w.form).lower() == lemma for doc in docs for w in words_of(doc)
+        (w.lemma or w.form).lower() == lemma.lower()
+        for doc in docs
+        for w in words_of(doc)
     )
     return {
         "lemma": lemma,

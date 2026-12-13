@@ -126,6 +126,9 @@ def profile(
             for word in sent:
                 k = _key(word, form_match)
                 level = entries.get(k, OFF_LIST)
+                # Off-list links are case-insensitive even for Latin words in Chinese or Japanese text.
+                if form_match and level == OFF_LIST:
+                    k = k.lower()
                 tokens[level][k] += 1
                 forms[level].setdefault(k, set()).add(word.form)
                 counts[level] += 1

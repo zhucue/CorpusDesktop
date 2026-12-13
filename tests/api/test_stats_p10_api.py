@@ -388,6 +388,63 @@ def test_word_sketch_english_system_dependencies(owner, en, project):
     )
 
 
+def test_sketch_merges_collocate_case(owner, project, monkeypatch, fake_engine):
+    from engine import nlp
+
+    def annotate(doc, progress=None):
+        fake_engine.annotate(doc)
+        for sentence in doc.sentences:
+            modifier, head = sentence.tokens
+            modifier.lemma, head.lemma = modifier.form, head.form
+            modifier.head, modifier.deprel = 2, "compound"
+            head.head, head.deprel = 0, "root"
+
+    monkeypatch.setattr(nlp, "annotate", annotate)
+    monkeypatch.setattr(
+        nlp, "annotate_many", lambda docs, progress=None: [annotate(d) for d in docs]
+    )
+    lines = ["Food waste", "food waste"] * 2 + [
+        "paper waste",
+        "Food loss",
+        "Food loss",
+        "food loss",
+    ]
+    corpus = make_corpus(
+        owner, project, "大小写", "en", {"case.txt": ("\n".join(lines), {})}
+    )
+    scope = {"corpus_id": corpus["id"]}
+    freq = run_stat(owner, "frequency", {"scope": scope, "unit": "lemma"})
+    food = next(r["values"] for r in freq["rows"] if r["key"] == "food")
+    assert (food["item"], food["freq"]) == ("Food", 7)
+
+    options = {"scope": scope, "min_freq": 3}
+    sketch = run_stat(owner, "word_sketch", {**options, "lemma": "waste"})
+    (row,) = sketch["rows"]
+    v = row["values"]
+    assert row["key"] == "compound\tfood"
+    assert v["collocate"] == food["item"]
+    assert (v["freq"], v["coll_freq"]) == (4, 7)
+    a, b = 14 + math.log2(8 / (5 + 7)), 14 + math.log2(6 / (3 + 7))
+    assert v["logdice"] == pytest.approx(a)
+    assert row["search"]["query"] == '"Food"{dep=compound} +"waste"'
+    assert search(owner, row["search"])["hits"] == 4
+
+    diff = run_stat(
+        owner, "sketch_diff", {**options, "lemma_a": "waste", "lemma_b": "loss"}
+    )
+    (row,) = diff["rows"]
+    v = row["values"]
+    assert (v["collocate"], v["group"], v["freq_a"], v["freq_b"]) == (
+        "Food",
+        "common",
+        4,
+        3,
+    )
+    assert (v["logdice_a"], v["logdice_b"], v["diff"]) == pytest.approx((a, b, a - b))
+    assert search(owner, row["search"])["hits"] == 4
+    assert search(owner, row["search_b"])["hits"] == 3
+
+
 def test_word_sketch_chinese_needs_a_dependency_layer(owner, project, zh, monkeypatch):
     from engine import nlp
     from tests.api.test_annotations import make_layer

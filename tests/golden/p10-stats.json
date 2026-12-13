@@ -904,7 +904,7 @@
      "coll_freq": 1,
      "logdice": 13.415037499278844
     },
-    "subject\tIranian": {
+    "subject\tiranian": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 12.415037499278844
@@ -939,7 +939,7 @@
      "coll_freq": 1,
      "logdice": 14.0
     },
-    "subject\tUS": {
+    "subject\tus": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 12.415037499278844
@@ -964,7 +964,7 @@
      "coll_freq": 2,
      "logdice": 13.415037499278844
     },
-    "subject\tPervez": {
+    "subject\tpervez": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 12.415037499278844
@@ -988,12 +988,12 @@
     "object": 1
    },
    "rows": {
-    "subject\tIran": {
+    "subject\tiran": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 11.678071905112638
     },
-    "subject\tPresident": {
+    "subject\tpresident": {
      "freq": 1,
      "coll_freq": 2,
      "logdice": 11.540568381362704
@@ -1013,7 +1013,7 @@
      "coll_freq": 1,
      "logdice": 14.0
     },
-    "subject\tAMS": {
+    "subject\tams": {
      "freq": 1,
      "coll_freq": 2,
      "logdice": 11.540568381362704
@@ -1028,7 +1028,7 @@
      "coll_freq": 1,
      "logdice": 11.678071905112638
     },
-    "subject\tNihad": {
+    "subject\tnihad": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 11.678071905112638
@@ -1043,7 +1043,7 @@
      "coll_freq": 15,
      "logdice": 10.830074998557688
     },
-    "subject\tAbu": {
+    "subject\tabu": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 11.678071905112638
@@ -1093,12 +1093,12 @@
      "coll_freq": 1,
      "logdice": 13.0
     },
-    "nmod\tFallujah": {
+    "nmod\tfallujah": {
      "freq": 2,
      "coll_freq": 9,
      "logdice": 12.415037499278844
     },
-    "pp:of\tFallujah": {
+    "pp:of\tfallujah": {
      "freq": 2,
      "coll_freq": 4,
      "logdice": 13.415037499278844
@@ -1118,7 +1118,7 @@
      "coll_freq": 1,
      "logdice": 13.0
     },
-    "amod\tIslamic": {
+    "amod\tislamic": {
      "freq": 1,
      "coll_freq": 9,
      "logdice": 11.415037499278844
@@ -1133,12 +1133,12 @@
      "coll_freq": 1,
      "logdice": 13.0
     },
-    "nmod\tCIA": {
+    "nmod\tcia": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 13.0
     },
-    "pp:in\tCIA": {
+    "pp:in\tcia": {
      "freq": 1,
      "coll_freq": 1,
      "logdice": 14.0

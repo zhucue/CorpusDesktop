@@ -11,8 +11,8 @@ lemma is looked up, collocate = the other side:
   conj         conj, both directions
   pp:<case>    obl / nmod dependent d with a `case` child p: node = h, collocate = d, one column per p's lemma
                (`with + N`)
-Lemmas: the word's lemma, else its form; the node matches case-insensitively (and its POS, when given, is one of
-the resolved tags).
+Lemmas: lemma or form, lower-cased for both sides. A collocate shows its most frequent spelling across the
+scope, as in the lemma frequency list. POS restricts the node only.
   f(n,r,c) = instances of relation r between node n and collocate c; f(n,r,*) = Σc; f(*,r,c) = instances of r with
   collocate c and any node; logDice = 14 + log₂(2 f(n,r,c) / (f(n,r,*) + f(*,r,c)))   (Rychlý 2008, per relation)
 Rows: per relation the collocates with f(n,r,c) ≥ min_freq, the `top` best by logDice (then frequency, lemma).
@@ -27,6 +27,7 @@ Sketch diff: per relation, collocates with f ≥ min_freq for either lemma; diff
 import math
 from collections import Counter, defaultdict
 
+from engine.antconc import _shown_spelling
 from engine.stats import Table, _col, _rank, _row
 
 MODIFIERS = ("amod", "advmod", "nmod", "compound")
@@ -95,6 +96,7 @@ def collect(docs, lemmas, pos_tags=None, check=None):
     """One pass: per looked-up lemma (lower-cased) node frequency and f(n,r,c) with what each row saw; f(*,r,c)."""
     targets = {lm.lower(): lm for lm in lemmas}
     node_freq = Counter()
+    spellings = defaultdict(Counter)
     pairs = {lm: defaultdict(Counter) for lm in targets}  # lemma → rel → coll → f
     seen = {lm: {} for lm in targets}  # lemma → (rel, coll) → _Seen
     background = defaultdict(Counter)  # rel → coll → f(*,r,c)
@@ -102,15 +104,18 @@ def collect(docs, lemmas, pos_tags=None, check=None):
         if check:
             check()
         for sent in doc.sentences:
-            keys = [_lemma(t) for t in sent]
-            for i, word in enumerate(sent):
-                k = keys[i].lower()
+            keys = []
+            for word in sent:
+                spelling = _lemma(word)
+                k = spelling.lower()
+                spellings[k][spelling] += 1
+                keys.append(k)
                 if k in targets and (not pos_tags or word.pos in pos_tags):
                     node_freq[k] += 1
             for rel, n, c, d, case in instances(sent):
                 coll = keys[c]
                 background[rel][coll] += 1
-                k = keys[n].lower()
+                k = keys[n]
                 if k not in targets or (pos_tags and sent[n].pos not in pos_tags):
                     continue
                 pairs[k][rel][coll] += 1
@@ -121,7 +126,10 @@ def collect(docs, lemmas, pos_tags=None, check=None):
                 s.deprels.add(sent[d].deprel)
                 if case is not None:
                     s.case_forms.add(sent[case].form)
-    return node_freq, pairs, seen, background
+    shown = {
+        c: _shown_spelling(c, spellings[c]) for rows in seen.values() for _, c in rows
+    }
+    return node_freq, pairs, seen, background, shown
 
 
 def _alts(forms):
@@ -154,6 +162,10 @@ def _query(dep_lemma, dep_forms, deprels, head_forms, case_forms=()):
 
 def row_queries(node_lemma, coll, s: _Seen, rel):
     """(search_query, search_query_reverse) of a row."""
+    # Case variants alone need one form, even if a token has no lemma.
+    coll_forms = {
+        coll if form.lower() == coll.lower() else form for form in s.coll_forms
+    }
     case = s.case_forms if rel.startswith("pp:") else ()
     out = []
     for side in ("coll", "node"):
@@ -161,9 +173,9 @@ def row_queries(node_lemma, coll, s: _Seen, rel):
             out.append(None)
             continue
         if side == "coll":
-            out.append(_query(coll, s.coll_forms, s.deprels, s.node_forms, case))
+            out.append(_query(coll, coll_forms, s.deprels, s.node_forms, case))
         else:
-            out.append(_query(node_lemma, s.node_forms, s.deprels, s.coll_forms, case))
+            out.append(_query(node_lemma, s.node_forms, s.deprels, coll_forms, case))
     first, second = out
     return (first, second) if first else (second, None)
 
@@ -189,7 +201,7 @@ def _scores(pairs, background, rel):
 def sketch(
     docs, lemma, pos_tags=None, min_freq=2, top=25, check=None, layer=None
 ) -> Table:
-    node_freq, pairs, seen, background = collect(docs, [lemma], pos_tags, check)
+    node_freq, pairs, seen, background, names = collect(docs, [lemma], pos_tags, check)
     k = lemma.lower()
     p, sn = pairs[k], seen[k]
     rels = {r: sum(cs.values()) for r, cs in p.items() if cs}
@@ -203,7 +215,7 @@ def sketch(
             {"key": rel, "label": label(rel), "freq": total, "rows": len(items[:top])}
         )
         for c in items[:top]:
-            q, rq = row_queries(lemma, c, sn[(rel, c)], rel)
+            q, rq = row_queries(lemma, names[c], sn[(rel, c)], rel)
             extra = {"search_query_reverse": rq} if rq else {}
             if layer:
                 extra["search_layers"] = {"dep": layer}
@@ -213,7 +225,7 @@ def sketch(
                     {
                         "relation": rel,
                         "relation_label": label(rel),
-                        "collocate": c,
+                        "collocate": names[c],
                         "freq": p[rel][c],
                         "coll_freq": background[rel][c],
                         "logdice": scores[c],
@@ -238,7 +250,7 @@ def diff(
 ) -> Table:
     if lemma_a.lower() == lemma_b.lower():
         raise ValueError("两个词元相同")
-    node_freq, pairs, seen, background = collect(
+    node_freq, pairs, seen, background, names = collect(
         docs, [lemma_a, lemma_b], pos_tags, check
     )
     ka, kb = lemma_a.lower(), lemma_b.lower()
@@ -273,8 +285,16 @@ def diff(
                     ::-1
                 ]  # rows of a relation read from most A-leaning to most B-leaning
             for c, fa, fb, la, lb, d in shown:
-                qa = row_queries(lemma_a, c, seen[ka][(rel, c)], rel)[0] if fa else None
-                qb = row_queries(lemma_b, c, seen[kb][(rel, c)], rel)[0] if fb else None
+                qa = (
+                    row_queries(lemma_a, names[c], seen[ka][(rel, c)], rel)[0]
+                    if fa
+                    else None
+                )
+                qb = (
+                    row_queries(lemma_b, names[c], seen[kb][(rel, c)], rel)[0]
+                    if fb
+                    else None
+                )
                 extra = {"search_query_b": qb}
                 if layer:
                     extra["search_layers"] = {"dep": layer}
@@ -284,7 +304,7 @@ def diff(
                         {
                             "relation": rel,
                             "relation_label": label(rel),
-                            "collocate": c,
+                            "collocate": names[c],
                             "freq_a": fa,
                             "freq_b": fb,
                             "logdice_a": la,
