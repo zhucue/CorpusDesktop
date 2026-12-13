@@ -264,6 +264,83 @@ def test_multi(owner, project, essay, member):  # noqa: F811
     assert raw[0]["rows"][0]["note"] == "乙"
 
 
+def check_raw_export(owner, ann, layer):
+    def raw(client):
+        job = ok(
+            client.post(
+                f"/api/layers/{layer['id']}/export",
+                json={"format": "json", "annotators": True},
+            )
+        )
+        content = download(client, job)[1]
+        if client is ann:
+            assert b"owner@example.edu" not in content
+        return json.loads(content)["layers"][0]["annotators"]
+
+    groups = {g["annotator_id"]: g for g in raw(owner)}
+    assert set(groups) == {owner.user_id, ann.user_id}
+    assert groups[owner.user_id]["rows"] and groups[ann.user_id]["rows"]
+    assert groups[ann.user_id]["email"] == "annotator@example.edu"
+    assert raw(ann) == [groups[ann.user_id]]
+
+
+def test_raw_relations(owner, project, essay, member):  # noqa: F811
+    ann = member("annotator")
+    base = span_layer(owner, project, essay, preannotate=False)
+    root = "/api/layers/" + base["id"]
+    x, y = (add(owner, root, essay["document_id"], w) for w in ("go", "have"))
+    layer = make_layer(
+        owner,
+        project,
+        kind="relation",
+        name="关系",
+        base_layer_id=base["id"],
+        label_set_id=label_set(owner, "error-correction")["id"],
+        preannotate=False,
+        mode="multi",
+        annotators=[owner.user_id, ann.user_id],
+    )
+    for client, a, b in [(owner, x, y), (ann, y, x)]:
+        ok(
+            client.post(
+                f"/api/layers/{layer['id']}/relations",
+                json={"from_span_id": a["id"], "to_span_id": b["id"], "label": "cause"},
+            )
+        )
+    check_raw_export(owner, ann, layer)
+
+
+def test_raw_alignments(owner, project, tmx, member):  # noqa: F811
+    ann = member("annotator")
+    layer = make_layer(
+        owner,
+        project,
+        kind="alignment",
+        name="对齐",
+        corpus_id=tmx["id"],
+        tgt_corpus_id=tmx["id"],
+        level="word",
+        mode="multi",
+        annotators=[owner.user_id, ann.user_id],
+        preannotate=False,
+    )
+    for client, token in [(owner, 1), (ann, 2)]:
+        ok(
+            client.post(
+                f"/api/layers/{layer['id']}/alignments",
+                json={
+                    "src_document_id": tmx["en"],
+                    "src_sentence_index": 1,
+                    "tgt_document_id": tmx["zh"],
+                    "tgt_sentence_index": 1,
+                    "src_tokens": [token],
+                    "tgt_tokens": [1],
+                },
+            )
+        )
+    check_raw_export(owner, ann, layer)
+
+
 def test_notes(owner, project, essay):  # noqa: F811
     doc = essay["document_id"]
     layer = span_layer(owner, project, essay, preannotate=False)

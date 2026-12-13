@@ -103,7 +103,7 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
         meta={
             "sample": {
                 "schema": SEARCH_SCHEMA,
-                "search": record,
+                "search": {**record, "sample": None},
                 "n": len(hits),
                 "seed": seed,
                 "created_at": now.isoformat(),

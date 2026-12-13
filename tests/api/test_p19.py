@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from engine.methods import filter_text
+from tests.api.conftest import drain, due_indexes
 from tests.api.test_p13_antconc_api import make_corpus, run_stat
 from tests.api.test_stats_evidence import bearer_client
 
@@ -93,6 +94,58 @@ def test_table_and_scope(owner, project, docs):
         {"filter": '{"year":{"gte":"abc"}}'},
     ):
         assert owner.get(url, params=args).status_code == 422
+
+
+def test_overview_while_rebuild_pending(owner, project, docs):
+    from services.api.db import transaction
+    from services.api.models import Job
+
+    url, (a, b, c) = docs
+    cid = url.split("/")[3]
+    ok(
+        owner.patch(
+            url, json={"field": "year", "values": [[a, 1990], [b, 1995], [c, 2001]]}
+        )
+    )
+    due_indexes()
+    drain()
+    sub = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/subcorpora",
+            json={
+                "corpus_id": cid,
+                "name": "九十年代",
+                "filter": {"year": {"gte": 1990, "lte": 1999}},
+            },
+        )
+    )
+    definition = {"scope": {"subcorpus_id": sub["id"]}, "query": "words"}
+
+    def submit(by="document"):
+        body = {"origin": "overview", "by": by, "search": {"definition": definition}}
+        return ok(owner.post("/api/stats/distribution", json=body))["id"]
+
+    def check_totals(job_id, hits, words):
+        page = ok(owner.post("/api/search", json=definition))
+        drain()
+        job = ok(owner.get("/api/jobs/" + job_id))
+        totals = ok(owner.get("/api/stats/" + job["result"]["stat_id"]))["totals"]
+        assert totals["hits"] == page["counts"]["hits"] == hits
+        assert totals["tokens"] == words
+
+    first = submit()
+    check_totals(first, 1, 5)
+    assert submit() == first
+    running = submit("position")
+    with transaction() as db:
+        db.get(Job, UUID(running)).state = "running"
+    assert submit("position") == running
+    ok(owner.patch(f"{url}/{c}", json={"set": {"year": 1998}, "base": {"year": 2001}}))
+    assert submit("position") != running
+    fresh = submit()
+    assert first != fresh != submit()
+    check_totals(fresh, 2, 7)
+    assert ok(owner.get("/api/corpora/" + cid))["status"] == "stale"
 
 
 def test_saved_filter_after_type_change(owner, project, docs):
@@ -294,6 +347,42 @@ def test_terms(owner, project, member):
     )
     assert listed({})["total"] == 2
     assert ok(owner.post(url + "/delete", json=ids)) == {"deleted": 2}
+
+
+def test_empty_term_fields(owner, project):
+    url = f"/api/projects/{project['id']}/kb/terms"
+    blank = {"domain": "", "definition": ""}
+    a = ok(owner.post(url, json={"term": "water", **blank}))
+    assert a["domain"] is a["definition"] is None
+    ok(owner.post(url, json={"term": "river"}))
+    ok(owner.post(url, json={"term": "dam", "domain": "水利", "definition": "坝"}))
+    path = "/api/kb/terms/" + a["id"]
+    saved = ok(
+        owner.patch(path, json={"base": blank, "domain": "资源", "definition": "水"})
+    )
+    assert saved["domain"] == "资源" and saved["definition"] == "水"
+    cleared = ok(
+        owner.patch(
+            path, json={**blank, "base": {"domain": "资源", "definition": "水"}}
+        )
+    )
+    assert cleared["domain"] is cleared["definition"] is None
+    for field in blank:
+        params = {"filter": json.dumps({field: [None]})}
+        assert {t["term"] for t in ok(owner.get(url, params=params))["items"]} == {
+            "water",
+            "river",
+        }
+    for sort in ("domain", "-domain"):
+        rows = ok(owner.get(url, params={"sort": sort}))
+        assert [t["domain"] for t in rows["items"]] == ["水利", None, None]
+        assert rows["domains"] == ["水利"]
+    batch = {"filter": {"domain": [None]}, "set": {"domain": "资源"}}
+    assert ok(owner.patch(url, json=batch)) == {"updated": 2}
+    clear = {"filter": {"domain": ["资源", None]}, "set": {"domain": ""}}
+    assert ok(owner.patch(url, json=clear)) == {"updated": 2}
+    assert ok(owner.patch(url, json=clear)) == {"updated": 0}
+    assert ok(owner.get(path))["domain"] is None
 
 
 def test_batch_permissions(owner, project, member, docs):

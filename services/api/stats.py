@@ -392,7 +392,7 @@ def _submit(
     exclude=(),
     others=(),
     message=None,
-    version=None,
+    corpus=None,
 ):
     """Queue a stats job; a stoplist_id becomes the snapshot params.stoplist (contracts/p13.md §5.2)."""
     project_id = _project_for(db, user, scope, body.project_id, others, message)
@@ -411,10 +411,13 @@ def _submit(
             db, body.stoplist_id, project_id, user
         )
     params.update(extra or {})
-    if version:
-        params["index_version"] = version
-        if params["origin"] == "overview":
-            existing = _overview_job(db, user.id, project_id, params, version)
+    if corpus and corpus.index_version:
+        params["index_version"] = corpus.index_version
+        # Metadata filters can change before the delayed rebuild updates the version.
+        if params["origin"] == "overview" and corpus.status == "ready":
+            existing = _overview_job(
+                db, user.id, project_id, params, corpus.index_version
+            )
             if existing:
                 return job_view(existing)
     job = enqueue(db, "stats", params, user.id, project_id)
@@ -460,7 +463,7 @@ def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
 def ngrams(body: NgramsInput, user: CurrentUser, db: Db):
     corpus = resolve_scope(db, body.scope, user)
     _check_pos(corpus, *(body.pos_pattern or []))
-    return _submit(db, user, "ngrams", body, body.scope, version=corpus.index_version)
+    return _submit(db, user, "ngrams", body, body.scope, corpus=corpus)
 
 
 @router.post("/stats/collocations")
@@ -473,7 +476,7 @@ def collocations(body: CollocationsInput, user: CurrentUser, db: Db):
         "collocations",
         body,
         body.search.definition.scope,
-        version=corpus.index_version,
+        corpus=corpus,
     )
 
 
@@ -539,7 +542,7 @@ def distribution(body: DistributionInput, user: CurrentUser, db: Db):
         "distribution",
         body,
         body.search.definition.scope,
-        version=corpus.index_version,
+        corpus=corpus,
     )
 
 

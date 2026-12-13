@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from engine import antconc, cwb, nlp, parsers
 from engine import model as em
 from engine.conllu import write_conllu
+from engine.docx_markdown import clean
 from engine.methods import local_time
 from engine.parsers import lines
 from engine.words import project
@@ -906,9 +907,11 @@ FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 def excel_safe(value):
     """Spreadsheet formula injection: text starting with = + - @, a tab or a carriage return gets a leading
     apostrophe so Excel shows it as text; numbers and other values are unchanged."""
-    if isinstance(value, str) and value.startswith(FORMULA_START):
-        return "'" + value
-    return value
+    if not isinstance(value, str):
+        return value
+    # Removing XML-invalid characters can expose a leading formula marker.
+    value = clean(value)
+    return "'" + value if value.startswith(FORMULA_START) else value
 
 
 def safe_rows(rows):

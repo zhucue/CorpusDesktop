@@ -6,11 +6,11 @@ and start extraction; editing, confirming, deleting and adding examples are cook
 
 import re
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
@@ -62,11 +62,18 @@ class Example(BaseModel):
     end_cp: int | None = Field(default=None, ge=0)
 
 
+def _empty_to_none(value):
+    return None if value == "" else value
+
+
+OptionalText = Annotated[str | None, BeforeValidator(_empty_to_none)]
+
+
 class TermFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     translations: list[Translation] | None = Field(default=None, max_length=20)
-    definition: str | None = Field(default=None, max_length=5000)
-    domain: str | None = Field(default=None, max_length=200)
+    definition: OptionalText = Field(default=None, max_length=5000)
+    domain: OptionalText = Field(default=None, max_length=200)
     examples: list[Example] | None = Field(default=None, max_length=MAX_EXAMPLES)
     source: Literal["manual", "corpus", "literature", "model"] | None = None
     status: Literal["draft", "confirmed"] | None = None
@@ -101,7 +108,7 @@ class Selection(BaseModel):
 class TermChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["confirmed", "draft"] | None = None
-    domain: str | None = Field(default=None, max_length=200)
+    domain: OptionalText = Field(default=None, max_length=200)
 
 
 class Batch(Selection):
@@ -256,7 +263,6 @@ def list_terms(
         .where(
             KbTerm.project_id == project_id,
             KbTerm.domain.is_not(None),
-            KbTerm.domain != "",
         )
         .distinct()
         .order_by(KbTerm.domain)
@@ -348,9 +354,11 @@ def patch_term(term_id: UUID, body: TermPatch, user: CurrentUser, db: Db):
     term, _ = _load(db, term_id, user, EDIT, lock=True)
     cookie_only(user)
     current = term_view(term)
-    check_base(
-        body.base, {k: current[k] for k in body.model_fields_set - {"base"}}, current
-    )
+    base = {
+        k: _empty_to_none(v) if k in ("domain", "definition") else v
+        for k, v in body.base.items()
+    }
+    check_base(base, {k: current[k] for k in body.model_fields_set - {"base"}}, current)
     _check_examples(db, user, body.examples, term.examples or [])
     fields = [
         k

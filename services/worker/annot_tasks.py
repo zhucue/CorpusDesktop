@@ -1253,7 +1253,7 @@ def _layer_entry(db, x, doc_ids):
 def _annotator_rows(db, x, doc_ids, user):
     """{annotator id: [rows]} of a multi-annotator layer: every row of each listed annotator, any status."""
     annotators = layer_annotators(x)
-    if x.kind == "span" and not can_adjudicate(db, x, user):
+    if not can_adjudicate(db, x, user):
         allowed = visible(db, x, user)
         annotators = [a for a in annotators if a in allowed]
     out = {a: [] for a in annotators}
