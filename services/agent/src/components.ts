@@ -136,7 +136,7 @@ export const JobStatus = defineComponent({
     job_id: z.string(),
     kind: z.string(),
     state: z.string(),
-    progress: z.object({ done: z.number(), total: z.number().nullable(), message: z.string() }),
+    progress: z.object({ done: z.number(), total: z.number().nullable().optional(), message: z.string() }),
   }),
   component: null,
 });

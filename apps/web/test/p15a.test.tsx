@@ -745,7 +745,7 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
   it("a row opens the search its result has for it by the key (contracts/p15-b.md 第八节)", async () => {
     mockApi(false, 1);
     const search = { query: "The", scope: { corpus_id: "en" }, match: "word", case_sensitive: true, script_variants: false, no_cross: false };
-    answer((path) => (path === "/stats/st1/rows/search" ? { search } : undefined));
+    answer((path) => (path === "/stats/st1/rows/search" ? { search } : path === "/stats/st1" ? { id: "st1", method: "frequency", params: {}, totals: {}, columns: [], rows: [] } : undefined));
     renderIn(
       <Routes>
         <Route
