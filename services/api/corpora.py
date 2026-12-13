@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from sqlalchemy import Text, and_, cast, func, or_, select, update
+from sqlalchemy import Text, and_, cast, func, literal_column, or_, select, update
 
 from engine.nlp import (
     SEGMENTATIONS,
@@ -703,8 +703,17 @@ def list_documents(
             "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         )
         stmt = stmt.where(Document.title.ilike(pattern))
+    # All documents in an import share the transaction timestamp. Sort digit runs as
+    # numbers before pagination; never change the index's ordering of documents.
+    title_parts = literal_column("""
+        ARRAY(SELECT CASE WHEN part[1] IS NULL THEN to_jsonb(lower(part[2]))
+                          ELSE to_jsonb(part[1]::numeric) END
+              FROM regexp_matches(documents.title, '([0-9]+)|([^0-9]+)', 'g') AS part)
+    """)
     return paging.run(
-        db, stmt.order_by(Document.created_at, Document.id), document_view
+        db,
+        stmt.order_by(Document.created_at, title_parts, Document.title, Document.id),
+        document_view,
     )
 
 

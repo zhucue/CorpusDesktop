@@ -1132,8 +1132,8 @@ def _counting_lines(method, s, p, totals, refs) -> list[str]:
         )
     if method == "collocations":
         lines.append(
-            f"- 窗口与列联表：节点每次命中各开左 {p['window_left']}、右 {p['window_right']} 词窗口"
-            "（跨句、跨标点，不越过文档首尾，不含命中本身，重叠窗口分别计数，节点自身可作搭配词）；"
+            f"- 窗口：文档内跨句、跨标点。节点每次命中各开左 {p['window_left']}、右 {p['window_right']} 词窗口"
+            "（不越过文档首尾，不含命中本身，重叠窗口分别计数，节点自身可作搭配词）；"
             f"2×2 列联表按窗口宽度 S = {totals['scale']} 放大"
             f"（R₁ = f(节点)·S，C₁ = f(搭配词)·S，N = 总词数·S；{refs.cite('evert2004')}），"
             "出现负数格或分母为 0 的行不列出"
@@ -1204,10 +1204,15 @@ def _stat_lines(sec, i, s, refs):
         lines.append(
             "- 离散度：首词位置 q 从 1 算，篇长 N，分入第 ⌊10q/N⌋ 段（0–9），末词计入命中数 f，不入段。各段命中数为 xᵢ，μ = f/10，σ = √(Σ(xᵢ − μ)²/10)，D = 1 − σ/(3μ)。"
         )
+    if method in ("word_sketch", "sketch_diff"):
+        lines.append("- 例句按同句查找，可能多于表中次数。")
+    if method == "compare" and "documents" in s.get("columns", []):
+        lines.append("- 总篇数为该项范围内的全部文档数，包括没有命中的文档。")
     diff = totals.get("comparison") or {}
     if diff.get("documents") == "same":
+        a, b = (item["label"] for item in p["items"])
         lines.append(
-            "- 同一批文档的频率比 = 甲的每百万词 ÷ 乙的每百万词，乙为 0 时不计算。"
+            f"- 同一批文档的频率比 = {a}的每百万词 ÷ {b}的每百万词，{b}为 0 时不计算。"
         )
     if diff.get("ll") is not None:
         lines.append(

@@ -392,6 +392,21 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     if (stat.method === 'distribution' && stat.params.by === 'document') {
       stat.params.sort = '按篇内离散度从高到低排序';
     }
+    if (stat.method === 'compare') {
+      const { test, comparison } = stat.totals;
+      if (test) {
+        const names: Record<string, string> = {
+          wilcoxon: 'Wilcoxon 符号秩检验', mann_whitney: 'Mann-Whitney U 检验', spearman: 'Spearman 秩相关',
+        };
+        if (test.method) test.method = names[test.method] ?? test.method;
+        if (test.zeros != null) test.note = `${test.zeros} 对差值为零，未计入检验`;
+        delete test.zeros;
+      }
+      if (comparison) {
+        const relations: Record<string, string> = { same: '同一批文档', disjoint: '文档互不重叠', overlap: '文档部分重叠' };
+        comparison.documents = relations[comparison.documents] ?? comparison.documents;
+      }
+    }
     const association = stat.method === 'collocations' || stat.method === 'keywords';
     if (association) {
       const specified = stat.method === 'keywords' && stat.params.sort === 'items';

@@ -213,7 +213,16 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
             raise not_found("统计结果")
         check_current(stat)
         if body.kind == "stat_row" and ref.row_key is not None:
-            extra["search"] = row_search(stat, ref.row_key).get("search")
+            row = row_search(stat, ref.row_key)
+            extra["search"] = row.get("search")
+            if stat.method == "compare" and (names := stat.params.get("item_scopes")):
+                # Ordinary rows are numbered by item, grouped rows cover all items.
+                name = (
+                    "、".join(dict.fromkeys(names))
+                    if "searches" in row
+                    else names[int(ref.row_key) - 1]
+                )
+                source = f"对比 · {name}"
     if (
         body.kind == "hit"
         and ref.document_id

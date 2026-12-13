@@ -340,8 +340,32 @@ def stat_outdated(stat):
     return is_outdated(p)
 
 
+def stat_columns(s):
+    # Saved results include the display labels in use when they were computed.
+    if s.method == "compare":
+        return [
+            {**col, "label": "总篇数"} if col["key"] == "documents" else col
+            for col in s.columns
+        ]
+    return s.columns
+
+
 def stat_summary(s):
     n = s.row_count
+    if s.method == "compare" and s.params.get("item_scopes"):
+        parts = []
+        for index, (item, name) in enumerate(
+            zip(s.params["items"], s.params["item_scopes"])
+        ):
+            label = item["label"]
+            if label == chr(ord("A") + index):
+                label = (
+                    item.get("search", {}).get("definition", {}).get("query")
+                    or item.get("query")
+                    or label
+                )
+            parts.append(label if label == name else f"{label}（{name}）")
+        return " / ".join(parts)
     if s.method == "frequency":
         unit = {
             "word": "词",
@@ -405,10 +429,12 @@ def stat_view(s, rows=None, *, user, role, creator=None):
         "totals": s.totals,
         "created_by": s.created_by,
         "created_at": s.created_at,
-        "columns": s.columns,
+        "columns": stat_columns(s),
         "row_count": s.row_count,
         "outdated": stat_outdated(s),
     }
+    if s.method in ("word_sketch", "sketch_diff"):
+        view["totals"] = {**s.totals, "examples": "sentence"}
     if s.method == "keywords":
         view["params"] = {
             **s.params,

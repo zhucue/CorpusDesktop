@@ -268,7 +268,7 @@ def table(items, by=None, numeric=False, test="none", *, parallel=False) -> Tabl
             _col("hits", "命中数"),
             _col("tokens", "词数"),
             _col("per_million", "每百万词"),
-            _col("documents", "文档数"),
+            _col("documents", "总篇数"),
             _col("doc_freq_pct", "文档频率 %"),
         ]
     else:

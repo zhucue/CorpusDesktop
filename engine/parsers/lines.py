@@ -247,14 +247,14 @@ def check(pair, files, metadata=None):
         if not text:
             issue(problems, "EMPTY_TEXT", f"{name} 没有正文")
         else:
-            problem = nlp.language_problem(text, language)
+            problem = nlp.language_problem(text, language, check_script=True)
             if not language and not any(c.isalpha() for c in text):
                 problem = nlp.NOT_DETECTED
             if problem:
                 issue(
                     problems,
                     "LANGUAGE_UNSUPPORTED",
-                    problem if language else "请选择语言",
+                    f"{label}：{problem}" if language else "请选择语言",
                 )
             elif not language:
                 language = nlp.detect_language(text)

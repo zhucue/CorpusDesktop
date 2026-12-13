@@ -217,15 +217,16 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
             dep=em.uses_dependencies(stat.method, p, columns),
         )
     else:
-        for index, item in enumerate(searches):
+        names = []
+        for item in searches:
             d = item["search"]["definition"]
-            name = corpora.scope(d["scope"], dep=_uses_dep(d))
-            if index == 0:
-                scope = name
+            names.append(corpora.scope(d["scope"], dep=_uses_dep(d)))
             label = item.get("label", "查询式")
-            conditions.append(
-                f"{label}：`{d['query']}`；{search_api.condition_text(corpora.db, d)}"
+            text = search_api.condition_text(
+                corpora.db, d, collocations=stat.method == "collocations"
             )
+            conditions.append(f"{label}：`{d['query']}`；{text}")
+        scope = "、".join(dict.fromkeys(names))
     return {
         "conditions": conditions,
         "method": stat.method,

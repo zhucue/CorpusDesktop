@@ -794,7 +794,7 @@ def resolve_scope(db, scope: Scope, user, position=False):
     return corpus
 
 
-def condition_text(db, definition: dict, searched=None):
+def condition_text(db, definition: dict, searched=None, *, collocations=False):
     """The same conditions in exported results, evidence and method appendices."""
     req = SearchDefinition.model_validate(definition)
     sc = req.scope
@@ -823,7 +823,9 @@ def condition_text(db, definition: dict, searched=None):
     parts = [
         f"匹配方式：{'按字符' if req.match == 'substring' else '整词'}",
         f"区分大小写：{'是' if req.case_sensitive else '否'}",
-        f"不跨句、不跨标点：{'是' if req.no_cross else '否'}",
+        ("检索：不跨句、不跨标点" if req.no_cross else "检索：允许跨句、跨标点")
+        if collocations
+        else f"不跨句、不跨标点：{'是' if req.no_cross else '否'}",
     ]
     variants = "是" if req.script_variants else "否"
     if searched and searched != req.query:

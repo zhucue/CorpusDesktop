@@ -226,3 +226,22 @@ test('P16: corpus.parse explains the server tokens, distinguishing POS, adjacenc
     '「go」且片段标签[时态]；同句含「he」');
   assert.equal(await parse('{lemma=go,pos=VERB}', [['attr', '{lemma=go,pos=VERB}']]), '词元为 go且作动词');
 });
+
+test('B114: explain zero differences, document relation and the test in Chinese', async () => {
+  const totals = {
+    comparison: { documents: 'same', ratio: 1.5, parallel: false },
+    test: { method: 'wilcoxon', zeros: 4, v: 6, p: 0.1, n: 8, reason: null },
+  };
+  const api = {
+    post: async () => ({ state: 'succeeded', result: { stat_id: 'one' } }),
+    get: async () => ({ method: 'compare', totals, rows: [] }),
+  } as unknown as ApiClient;
+  const result = await runConfirmed({ api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 1, jobPollMs: 1 },
+    'stats.compare', { items: ['a', 'b'].map(label => ({ label, search: { definition: { query: label } } })), test: 'groups' });
+  const data = (result.data as any).totals;
+  assert.doesNotMatch(JSON.stringify(data), /zeros|"same"|"wilcoxon"/);
+  assert.match(JSON.stringify(data), /4 对差值为零/);
+  assert.equal(data.comparison.documents, '同一批文档');
+  assert.equal(data.test.method, 'Wilcoxon 符号秩检验');
+  assert.deepEqual([data.comparison.ratio, data.test.v, data.test.p, data.test.n], [1.5, 6, 0.1, 8]);
+});

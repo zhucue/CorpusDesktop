@@ -199,13 +199,27 @@ def detect_language(text: str) -> str:
     return _detect(text)[0]
 
 
-def language_problem(text: str, language: str | None = None) -> str | None:
+def language_problem(
+    text: str, language: str | None = None, *, check_script: bool = False
+) -> str | None:
     """Why a text cannot be imported, None when it can. Without a language (auto): the detection problem
     (NOT_DETECTED, OTHER_SCRIPT, unsupported_message for it / pt / nl). A given language is trusted, except for a text mostly in other scripts
-    (Hangul, Arabic…), which fails with OTHER_SCRIPT."""
-    problem = _detect(text)[1]
+    (Hangul, Arabic…), which fails with OTHER_SCRIPT. Aligned imports also check the detected script."""
+    detected, problem = _detect(text)
     if language is None:
         return problem
+    if (
+        check_script
+        and problem is None
+        and detected != language
+        and any(c.isalpha() for c in text[:CHECK_CHARS])
+    ):
+        # Trust the choice between Latin alphabets and allow Japanese text in kanji alone.
+        latin = {"en", "fr", "de", "es"}
+        if not (
+            {detected, language} <= latin or (detected == "zh" and language == "ja")
+        ):
+            return OTHER_SCRIPT
     return OTHER_SCRIPT if problem == OTHER_SCRIPT else None
 
 

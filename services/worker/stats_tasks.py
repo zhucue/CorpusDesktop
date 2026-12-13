@@ -19,7 +19,7 @@ from openpyxl.styles import Font
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import aliased
 
-from engine import antconc, cwb, nlp, query, stats
+from engine import antconc, nlp, query, stats
 from engine.methods import METHODS, local_time
 from services.api import effective, reference_wordlists
 from services.api.db import session, transaction
@@ -52,6 +52,7 @@ from services.api.stats import (
     write_rows,
 )
 from services.api.storage import export_path, stats_path
+from services.api.views import stat_columns
 from services.worker.main import JobFailed
 from services.worker.reading import Reader, read, search_failures
 
@@ -727,29 +728,6 @@ def _sketch(reader, run, side, params):
         table = sketch.sketch(docs, p["lemma"].strip(), *options)
     else:
         table = sketch.diff(docs, p["lemma_a"].strip(), p["lemma_b"].strip(), *options)
-        # A dependency edge can only be approximated by a same-sentence search.
-        # Check each distinct query once before publishing either frequency link.
-        counts = {}
-        for row in table.rows:
-            for field, freq in (
-                ("search_query", "freq_a"),
-                ("search_query_b", "freq_b"),
-            ):
-                text = row[field]
-                if not text:
-                    continue
-                if text not in counts:
-                    definition = {"scope": p["scope"], "query": text}
-                    if dep:
-                        definition["layers"] = row["search_layers"]
-                    try:
-                        counts[text] = len(
-                            reader.hits(reader.plan({"definition": definition}))
-                        )
-                    except (ApiError, ValueError, cwb.TooManyHits):
-                        counts[text] = None
-                if counts[text] != row["values"][freq]:
-                    row[field] = None
     table.totals = {**stats.totals(side.seq), **table.totals}
     return table
 
@@ -860,11 +838,14 @@ def _conditions(method, p: dict, totals: dict, db) -> list[str]:
     if method == "ngrams":
         parts.append(f"n = {p['n']}")
     if method == "collocations":
-        parts.append(f"窗口 左 {p['window_left']} / 右 {p['window_right']}")
+        parts.append(
+            f"窗口：文档内跨句、跨标点，左 {p['window_left']} / 右 {p['window_right']}"
+        )
 
     def describe(search):
         d = search["definition"]
-        return f"查询式 {d['query']}；{condition_text(db, d)}"
+        text = condition_text(db, d, collocations=method == "collocations")
+        return f"查询式 {d['query']}；{text}"
 
     if "search" in p:
         parts.append(describe(p["search"]))
@@ -948,6 +929,8 @@ def _counted(method, p: dict, name: str, totals: dict) -> list[str]:
             f"目标：{name}，{totals['target_docs']:,} 篇，{totals['target_tokens']:,} 词（{WORDS}）",
             f"参照：{ref['name']}，{totals['ref_docs']:,} 篇，{totals['ref_tokens']:,} 词（{note}）",
         ]
+    if method == "compare" and p.get("item_scopes"):
+        name = "、".join(dict.fromkeys(p["item_scopes"]))
     docs = totals.get("docs", totals.get("documents"))
     line = f"范围：{name}" + (f"，{docs:,} 篇" if docs is not None else "")
     if "tokens" in totals:
@@ -1070,7 +1053,7 @@ def run_export_stats(run):
         if not stat:
             raise JobFailed("STAT_DELETED", "统计结果已删除")
         method, params = stat.method, stat.params
-        columns, path = stat.columns, Path(stat.rows_path)
+        columns, path = stat_columns(stat), Path(stat.rows_path)
         reference = params.get("reference") or {}
         corpora = [stat.scope.get("corpus_id"), reference.get("corpus_id")]
         notice = [*_head(stat, db), *source_notice(db, corpora)]
