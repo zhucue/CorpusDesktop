@@ -3,7 +3,9 @@ import { App, Dropdown, Form, Input, InputNumber, Modal, Select, type MenuProps 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import {
+  ApiError,
   api,
+  errorCode,
   errorText,
   type AlignedCondition,
   type BreakdownBy,
@@ -11,6 +13,7 @@ import {
   type Job,
   type LabelSet,
   type ParseResult,
+  type SearchRef,
   type SearchRequest,
   type SearchScope,
 } from "../../api";
@@ -20,8 +23,10 @@ import { Icon, type IconName } from "../../components/Icon";
 type MenuItem = NonNullable<MenuProps["items"]>[number];
 import { useJob, useJobCreated } from "../../lib/data";
 import { useQueueNotice } from "../../lib/jobWait";
+import { fmt } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
 import { useLabelSets } from "../annotate/data";
+import { useSearchText } from "./definition";
 import { fieldLabel } from "./fields";
 import { kindsRead } from "./links";
 
@@ -150,22 +155,25 @@ export function AlignedInput({
   );
 }
 
+/** The index changed, or the result is gone: the interface says which, and asks for a new search. */
+export const isExpired = (e: unknown) => errorCode(e) === "SEARCH_EXPIRED";
+
 /* ---------- 分解 / 统计译法: start a statistic and open its result on the stats page ---------- */
 
 /** POST /stats/{method}, wait for the job, then go to /stats?stat=<id>. */
-function useStatLaunch(projectId: string) {
+function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: string | undefined) => void) {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
   const [jobId, setJobId] = useState<string | null>(null);
   const job = useJob(jobId);
   const start = useMutation({
-    mutationFn: ({ method, body }: { method: string; body: object }) => api.post<Job>(`/stats/${method}`, body),
+    mutationFn: ({ method, body }: { method: string; body: object; searchId?: string }) => api.post<Job>(`/stats/${method}`, body),
     onSuccess: (j) => {
       setJobId(j.id);
       jobCreated(projectId);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e, { searchId }) => (isExpired(e) ? onExpired(e, searchId) : message.error(errorText(e))),
   });
   const state = job.data?.state;
   useEffect(() => {
@@ -175,13 +183,15 @@ function useStatLaunch(projectId: string) {
       navigate(`/p/${projectId}/stats?stat=${job.data.result.stat_id}`);
     } else if (state === "failed" || state === "cancelled") {
       setJobId(null);
-      message.error(job.data.error?.message ?? "统计失败");
+      const e = job.data.error;
+      if (e?.code === "SEARCH_EXPIRED") onExpired(new ApiError(409, e.code, e.message), start.variables?.searchId);
+      else message.error(e?.message ?? "统计失败");
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = start.isPending || (!!jobId && (state === undefined || state === "queued" || state === "running"));
   // the 分析 button only spins: a queued statistic says where it stands
   useQueueNotice(jobId ? job.data : null, start.variables?.method === "translations" ? "统计译法" : "分解");
-  return { busy, run: (method: string, body: object) => start.mutate({ method, body }) };
+  return { busy, run: (method: string, body: object, searchId?: string) => start.mutate({ method, body, searchId }) };
 }
 
 const BREAKDOWN: [BreakdownBy, string][] = [
@@ -202,18 +212,18 @@ export const POSITION_OFF = "文档位置区间仅用于查看例句";
 export const hasPosition = (scope: SearchScope | null | undefined) => !!scope && "position" in scope && !!scope.position;
 
 /** The query reads an annotation layer: `[标签]` always, `{pos=}` / `{dep=}` with a layer chosen. */
-export function usesLayer(req: Pick<SearchRequest, "query" | "layers">): boolean {
-  return kindsRead(req.query).some((k) => k === "span" || !!req.layers?.[k]);
+export function usesLayer(req: Pick<SearchRequest, "query" | "aligned" | "layers">): boolean {
+  return kindsRead(req.query, req.aligned).some((k) => k === "span" || !!req.layers?.[k]);
 }
 
 /**
- * Why 抽样编码, 分布, 分解, 统计译法 and 整洁数据 are off for a search: they do not take these conditions yet, and
- * counting without them would give other numbers. `crossDefault`: 不跨句、不跨标点 when left to the server.
+ * Why 分布, 分解, 统计译法 and 整洁数据 are off for a search: they do not take these conditions yet, and counting
+ * without them would give other numbers. `crossDefault`: 不跨句、不跨标点 when left to the server.
  */
 export function conditionOff(
   req: SearchRequest | null | undefined,
   crossDefault: boolean | null | undefined,
-  tool: "sample" | "distribution" | "breakdown" | "tidy",
+  tool: "distribution" | "breakdown" | "tidy",
 ): string | null {
   if (!req) return null;
   if (hasPosition(req.scope)) return POSITION_OFF;
@@ -221,7 +231,8 @@ export function conditionOff(
   if (req.match === "substring") return "按字符匹配时不可用";
   if (req.script_variants) return "打开简繁通查时不可用";
   if (req.no_cross != null && crossDefault != null && req.no_cross !== crossDefault) return "改过“不跨句、不跨标点”时不可用";
-  if (req.aligned && (tool === "breakdown" || tool === "tidy")) return ALIGNED_OFF;
+  if (req.case_sensitive && tool !== "breakdown") return "区分大小写时不可用";
+  if (req.aligned && tool !== "distribution") return ALIGNED_OFF;
   if (tool === "tidy" && usesLayer(req)) return LAYER_OFF;
   return null;
 }
@@ -239,24 +250,29 @@ export function AnalyzeMenu({
   statsOff,
   projectId,
   req,
+  result,
   fields,
   translations,
   sample,
   onSample,
+  onExpired,
 }: {
-  /** the search on screen has expired */
-  off?: boolean;
+  /** why the whole button is off (the search on screen has expired), shown on hover; else null */
+  off?: string | null;
   /** why 分解 and 统计译法 are off, else null */
   statsOff: string | null;
   projectId: string;
   req: SearchRequest | null;
+  /** the search on screen: a statistic on another index than its own is refused */
+  result: Pick<SearchRef, "search_id" | "index_version"> | undefined;
   fields: string[];
   translations: boolean;
-  /** 抽样编码: off until the count is complete, and for a document-position part; the title says why or what it does */
+  /** 抽样编码: off until the count is complete; the title says why or what it does */
   sample: { disabled: boolean; title: string };
   onSample: () => void;
+  onExpired: (e: unknown, searchId: string | undefined) => void;
 }) {
-  const launch = useStatLaunch(projectId);
+  const launch = useStatLaunch(projectId, onExpired);
   const blocked = !req || launch.busy || !!statsOff;
   const meta = fields.filter((f) => f !== "position");
   const items: MenuItem[] = [
@@ -272,18 +288,37 @@ export function AnalyzeMenu({
   const pick = (key: string) => {
     if (key === "sample") return onSample();
     if (!req) return;
-    const base = { project_id: projectId, scope: req.scope, query: req.query, ...(req.layers ? { layers: req.layers } : {}) };
-    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 });
-    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 });
+    const base = {
+      project_id: projectId,
+      scope: req.scope,
+      query: req.query,
+      ...(req.case_sensitive ? { case_sensitive: true } : {}),
+      ...(req.layers ? { layers: req.layers } : {}),
+      ...(result?.index_version ? { index_version: result.index_version } : {}),
+    };
+    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 }, result?.search_id);
+    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 }, result?.search_id);
   };
-  return (
-    <Dropdown trigger={["click"]} placement="bottomRight" disabled={off} menu={{ items, onClick: ({ key }) => pick(key) }}>
-      <button className="btn s" type="button" aria-haspopup="menu" disabled={off}>
+  const menu = (
+    <Dropdown trigger={["click"]} placement="bottomRight" disabled={!!off} menu={{ items, onClick: ({ key }) => pick(key) }}>
+      <button className="btn s" type="button" aria-haspopup="menu" disabled={!!off}>
         {launch.busy ? <span className="spin" /> : <Icon name="sigma" size={14} />}
         分析
         <Icon name="down" size={14} />
       </button>
     </Dropdown>
+  );
+  return <OffTip why={off}>{menu}</OffTip>;
+}
+
+/** A control that is off says why on hover; one that is on stays as it is. */
+export function OffTip({ why, children }: { why: string | null | undefined; children: React.ReactElement }) {
+  return why ? (
+    <Tip title={why}>
+      <span className="tip-host">{children}</span>
+    </Tip>
+  ) : (
+    children
   );
 }
 
@@ -337,13 +372,7 @@ export function ExportMenu({
       </button>
     </Dropdown>
   );
-  return offTip ? (
-    <Tip title={offTip}>
-      <span className="tip-host">{menu}</span>
-    </Tip>
-  ) : (
-    menu
-  );
+  return <OffTip why={offTip}>{menu}</OffTip>;
 }
 
 /* ---------- 抽样编码 (contracts/p8.md §五) ---------- */
@@ -372,18 +401,23 @@ export function labelsFromText(text: string): { id: string; name: string }[] {
 
 type SampleForm = { n: number; seed?: number | null; label_set_id?: string; new_set_name?: string; new_labels?: string; name: string };
 
+/** 抽样编码 draws from all hits of the search on screen, under all its conditions. */
 export function SampleDialog({
   open,
   onClose,
   projectId,
-  req,
+  search,
   hits,
+  onExpired,
+  onSearchAgain,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
-  req: SearchRequest | null;
+  search: SearchRef | null;
   hits: number | null;
+  onExpired: (e: unknown, searchId: string | undefined) => void;
+  onSearchAgain: () => void;
 }) {
   const [form] = Form.useForm<SampleForm>();
   const qc = useQueryClient();
@@ -402,10 +436,7 @@ export function SampleDialog({
         setId = s.id;
       }
       return api.post<SampleResult>(`/projects/${projectId}/samples`, {
-        scope: req!.scope,
-        query: req!.query,
-        ...(req!.aligned ? { aligned: req!.aligned } : {}),
-        ...(req!.layers ? { layers: req!.layers } : {}),
+        search,
         n: v.n,
         ...(v.seed != null ? { seed: v.seed } : {}),
         layer: { name: v.name.trim(), label_set_id: setId },
@@ -413,12 +444,20 @@ export function SampleDialog({
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["layers", projectId] });
-      message.success(`已抽取 ${r.sampled} 条（共 ${r.total} 条命中，随机种子 ${r.seed}）`);
+      message.success(`已抽取 ${fmt(r.sampled)} 条（共 ${fmt(r.total)} 条命中，种子 ${r.seed}）`);
       onClose();
       navigate(`/p/${projectId}/annotate?layer=${r.layer_id}`);
     },
+    onError: (e) => {
+      if (isExpired(e)) onExpired(e, search?.search_id);
+    },
   });
-  const shown = req?.query ?? "";
+  // a reopened dialog starts over
+  const { reset } = create;
+  useEffect(() => {
+    if (open) reset();
+  }, [open, reset]);
+  const text = useSearchText(projectId, search?.definition);
   return (
     <Modal
       title="抽样编码"
@@ -430,25 +469,28 @@ export function SampleDialog({
           <button className="btn" type="button" onClick={onClose}>
             取消
           </button>
-          <button className="btn p" type="button" disabled={create.isPending || !req} onClick={() => form.submit()}>
+          <button className="btn p" type="button" disabled={create.isPending || !search} onClick={() => form.submit()}>
             {create.isPending && <span className="spin" />}
             抽样并开始编码
           </button>
         </div>
       }
     >
-      {req && (
+      {search && (
         <Form<SampleForm>
           form={form}
           layout="vertical"
           requiredMark={false}
-          initialValues={{ n: Math.min(100, hits ?? 100), name: `抽样 · ${shown}`.slice(0, 200) }}
+          initialValues={{ n: Math.min(100, hits ?? 100), name: `抽样 · ${search.definition.query}`.slice(0, 200) }}
           onFinish={(v) => create.mutate(v)}
         >
-          <div className="small muted" style={{ marginBottom: 12 }}>
-            {shown}
-            {req.aligned ? ` · 译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : ""}
-            {hits != null ? ` · ${hits} 条命中` : ""}
+          <div className="sample-of">
+            <span className="grow">{text}</span>
+            {hits != null && (
+              <span className="sample-all">
+                全部命中 <b className="num">{fmt(hits)}</b>
+              </span>
+            )}
           </div>
           <div className="row" style={{ gap: 12 }}>
             <Form.Item name="n" label="抽取条数" rules={[{ required: true, message: "请输入条数" }]} style={{ flex: 1 }}>
@@ -496,7 +538,20 @@ export function SampleDialog({
           <Form.Item name="name" label="层名" rules={[{ required: true, whitespace: true, message: "请输入层名" }]}>
             <Input maxLength={200} />
           </Form.Item>
-          <ErrorAlert error={create.error ?? labelSets.error} />
+          <ErrorAlert error={create.error ?? labelSets.error}>
+            {isExpired(create.error) && (
+              <button
+                className="btn xs"
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSearchAgain();
+                }}
+              >
+                重新检索
+              </button>
+            )}
+          </ErrorAlert>
         </Form>
       )}
     </Modal>

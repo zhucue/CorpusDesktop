@@ -65,6 +65,7 @@ import { queryExample } from "../src/features/search/examples";
 import Search from "../src/features/search/Search";
 import Stats from "../src/features/stats/Stats";
 import { notifiedJobs, quietJobs, submittedJobs } from "../src/lib/data";
+import { ran } from "./searchMock";
 
 const WAIT = { timeout: 10_000 };
 const SLOW = 30_000;
@@ -264,6 +265,7 @@ function searchReply(path: string, init: RequestInit | undefined, bodies: Record
   const page = Number(b.page ?? 1);
   return json({
     search_id: "sid-1",
+    ...ran(b),
     no_cross: b.no_cross ?? false,
     parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
     counts: { hits: 75, documents: 12, complete: true },
@@ -799,7 +801,7 @@ describe("search state kept for a return", () => {
     await screen.findByText("知识库", {}, WAIT);
   };
   const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-  const EXPIRED = () => apiErr(409, "SEARCH_EXPIRED", "检索结果已失效");
+  const EXPIRED = () => apiErr(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索");
   const exportHits = async () => {
     fireEvent.click([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("导出") && !b.disabled)!);
     fireEvent.click(await screen.findByText(/命中.*CSV/i, {}, WAIT));
@@ -913,6 +915,7 @@ describe("search state kept for a return", () => {
       if (b.search_id) return EXPIRED();
       return json({
         search_id: "s1",
+        ...ran(b),
         page: 1,
         page_size: 50,
         sort_applied: true,
@@ -940,6 +943,7 @@ describe("search state kept for a return", () => {
       calls.push(b);
       return json({
         search_id: "s1",
+        ...ran(b),
         page: 1,
         page_size: 50,
         sort_applied: true,

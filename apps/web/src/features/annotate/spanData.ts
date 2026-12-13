@@ -12,6 +12,7 @@ import {
   type Member,
   type Page,
   type Relation,
+  type SearchDefinition,
   type SentencePair,
   type SentenceSpans,
   type Span,
@@ -371,13 +372,13 @@ export function useAnnotatorView(layer: Layer, canManage: boolean, projectId: st
 
 /** layer.meta.sample of a sample layer (types.ts has no `meta` yet; kept here until merged). */
 export interface SampleMeta {
-  query: string;
-  scope: Record<string, unknown>;
-  aligned: { op: "+" | "-"; query: string } | null;
   n: number;
   seed: number;
-  total_hits: number;
   created_at: string;
+  /** Layers of before words were counted this way name their search here, without its count. */
+  query?: string;
+  scope?: SearchDefinition["scope"];
+  aligned?: SearchDefinition["aligned"] | null;
 }
 
 export function sampleOf(layer: Layer): SampleMeta | null {
@@ -396,34 +397,49 @@ export interface SampleItem {
   aligned: { language: string; text: string }[];
 }
 
+/** One label: its hits in the sample, and the hits of the whole search they stand for (contracts/p15-a.md §4). */
 export interface SampleSummaryRow {
   label: string;
   name: string;
   count: number;
-  /** Proportions 0–1 of the coded hits (rejected excluded); null before anything is coded. */
+  /** Share 0–1 of the valid hits with its 95% interval; null without valid ones. */
   pct: number | null;
   ci_low: number | null;
   ci_high: number | null;
+  /** Hits of the whole search, by the reviewed ones; null until all drawn are reviewed. */
   estimate: number | null;
+  estimate_low: number | null;
+  estimate_high: number | null;
 }
 
 export interface SampleSummary {
-  total_hits: number;
+  /** null: sampled before words were counted this way. */
+  total_hits: number | null;
   sampled: number;
-  coded: number;
+  /** valid + rejected */
+  reviewed: number;
+  valid: number;
   rejected: number;
   seed: number | null;
-  /** Sampled before words were counted this way: total_hits cannot be estimated from. */
+  /** Every hit of the search was drawn and reviewed: the numbers are counts, not estimates. */
+  exhaustive: boolean;
+  estimate_valid: number | null;
   outdated?: boolean;
   labels: SampleSummaryRow[];
+}
+
+/** The hits drawn and the search they were drawn from (null for a layer of before). */
+export interface SampleItems {
+  items: SampleItem[];
+  search: SearchDefinition | null;
 }
 
 export function useSampleItems(layerId: string) {
   return useQuery({
     queryKey: ["sample-items", layerId],
-    queryFn: async () => {
-      const r = await api.get<{ items: SampleItem[] }>(`/layers/${layerId}/sample-items`);
-      return r.items.map((x) => ({ ...x, span: { ...x.span, id: String(x.span.id) } }));
+    queryFn: async (): Promise<SampleItems> => {
+      const r = await api.get<{ items: SampleItem[]; search?: SearchDefinition | null }>(`/layers/${layerId}/sample-items`);
+      return { items: r.items.map((x) => ({ ...x, span: { ...x.span, id: String(x.span.id) } })), search: r.search ?? null };
     },
     staleTime: Infinity,
   });
@@ -437,13 +453,13 @@ export function useSampleSummary(layerId: string) {
   });
 }
 
-/** Coding a sample hit: modify to a label, confirm, or reject; the item list updates at once, the summary after. */
+/** Coding a sample hit: modify to a label, confirm, or exclude; the item list updates at once, the summary after. */
 export function useSampleActions(layerId: string, projectId: string) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const refresh = useRefresh([layerId], projectId);
   const put = (span: SampleItem["span"]) =>
-    qc.setQueryData<SampleItem[]>(["sample-items", layerId], (d) => d?.map((x) => (x.span.id === span.id ? { ...x, span: { ...x.span, ...span } } : x)));
+    qc.setQueryData<SampleItems>(["sample-items", layerId], (d) => d && { ...d, items: d.items.map((x) => (x.span.id === span.id ? { ...x, span: { ...x.span, ...span } } : x)) });
   return async function act(item: SampleItem, body: SpanPatch): Promise<boolean> {
     put({ ...item.span, ...patchedSpan(item.span, body) });
     try {

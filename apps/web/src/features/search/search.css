@@ -17,6 +17,18 @@
 .pos-pick { width: 340px; display: flex; flex-direction: column; gap: 6px; }
 .pos-pick-h { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .pos-pick-all { max-height: 200px; overflow: auto; }
+/* a range with every switch below 1440: one line, the parse is cut short (its whole text on hover) */
+.q-tools.tight { flex-wrap: nowrap; }
+.q-tools.tight > * { flex-shrink: 0; }
+.q-tools.tight > .parse { flex: 1 1 0; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 26px; }
+.q-tools.tight > .parse > * { margin-right: 6px; vertical-align: middle; }
+.q-tools.tight > .parse > .row { display: inline-flex; flex-wrap: nowrap; }
+.q-tools.tight > .parse > .q { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; line-height: 20px; }
+/* a refused query: its message gives way, the rewritten query beside it stays */
+.q-tools.tight > .parse:has(> .bad) { display: flex; flex-wrap: nowrap; }
+.q-tools.tight > .parse:has(> .bad) > * { flex: none; margin-right: 0; }
+.q-tools.tight > .parse:has(> .bad) > .bad { display: block; flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; }
+.q-tools.tight > .parse:has(> .bad) > .bad .ic { vertical-align: -2px; margin-right: 4px; }
 .parse { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; min-height: 26px; }
 .parse .ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .parse .bad { color: var(--error); display: inline-flex; align-items: center; gap: 4px; }
@@ -97,14 +109,20 @@
 /* parse line: the query chips keep an edge on the dark surface */
 :root[data-theme="dark"] .parse .q { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
-/* 匹配方式 and 不跨句、不跨标点 at the right of the chip row */
+/* 匹配方式, 不跨句、不跨标点, 区分大小写 and 简繁通查 at the right of the chip row */
 .q-match { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.q-match .pos-toggle { gap: 6px; white-space: nowrap; }
 .q-match .ant-checkbox-wrapper { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.q-match > :last-child .ant-checkbox-label { padding-inline-end: 0; }
 /* the results are not those of the card any more (expired, or the range or query was changed); the notice stays plain */
 .res-off > .inspector, .res-off > .card > :not(.alert) { opacity: .45 !important; }
 /* 「為」另有 35 条 [打开简繁通查] under the counts */
 .sum-hint { display: flex; align-items: center; gap: 10px; padding: 6px 18px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--text-2); }
 .sum-hint .grow { flex: none; }
+/* 抽样编码: the search drawn from, and how many hits it has */
+.sample-of { display: flex; align-items: baseline; gap: 16px; margin-bottom: 16px; line-height: 1.6; }
+.sample-of .grow { min-width: 0; overflow-wrap: anywhere; }
+.sample-all { flex: none; white-space: nowrap; }
 .sort-pop { display: flex; flex-direction: column; gap: 2px; min-width: 196px; }
 .sort-pop-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .sort-pop-item:hover, .sort-pop-item:focus-visible { background: var(--fill-hover); color: var(--text); }

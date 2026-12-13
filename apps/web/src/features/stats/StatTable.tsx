@@ -1,33 +1,14 @@
 import { useNavigate } from "react-router";
-import type { AlignedCondition, CollocateCondition, EvidenceInput, SearchScope, StatColumn, StatResult, StatRow } from "../../api";
+import type { AlignedCondition, EvidenceInput, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
 import { Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
-import { countedLayers, type LayerChoice, searchLink } from "../search/links";
+import { rowSearch, type RowSearch, searchHref } from "../search/links";
 import { columnTip, fmtStat, num, rowLabel } from "./columns";
-import { effectLabel, noLinkTip, statEffect } from "./measures";
+import { effectLabel, NO_SEARCH, statEffect } from "./measures";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
-
-/** URL of the search page for a stat row (回到例句): its query, range and, when the row has them, its annotation
- * layers, translation condition and window condition. */
-export function rowSearchHref(
-  projectId: string,
-  query: string,
-  scope: SearchScope | null | undefined,
-  layers?: LayerChoice,
-  aligned?: AlignedCondition | null,
-  collocate?: CollocateCondition | null,
-): string {
-  return `/p/${projectId}/search?${searchLink({
-    query,
-    scope,
-    layers,
-    aligned: aligned ?? undefined,
-    collocate: collocate ?? undefined,
-  })}`;
-}
 
 /** The stat's annotation layers (params.layers), without empty entries. */
 export function statLayers(stat: StatResult): { pos?: string; dep?: string; span?: string } | undefined {
@@ -41,8 +22,12 @@ export function statLayers(stat: StatResult): { pos?: string; dep?: string; span
 /** The stat's translation condition (params.aligned). */
 export const statAligned = (stat: StatResult) => (stat.params as { aligned?: AlignedCondition | null } | null)?.aligned ?? null;
 
-/** The layers the hits of a row's query were counted on: the row's own, else those of the whole result. */
-export const rowLayers = (stat: StatResult, query: string, own?: LayerChoice | null) => countedLayers(query, own ?? statLayers(stat));
+/** URL of the search page for a stat row (回到例句): the search of the row, on the annotation layers and with the
+ * translation condition of the whole result where the row names none. null: no search lists its hits. */
+export function rowHref(projectId: string, stat: StatResult, row: RowSearch): string | null {
+  const s = rowSearch({ ...row, search_layers: row.search_layers ?? statLayers(stat), search_aligned: row.search_aligned ?? statAligned(stat) });
+  return s && searchHref(projectId, s);
+}
 
 /** Column whose number links to the examples (frequency-like). */
 function linkColumn(stat: StatResult): string | undefined {
@@ -62,6 +47,8 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
     source: `${methodLabels[stat.method]} · ${stat.scope.name}`,
   };
 }
+
+const LINKED = new Set<StatMethod>(["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown", "translations"]);
 
 /** Columns kept for export & check only (frontend-design.md 4.16.5, 4.16.6). */
 const EXPORT_ONLY = new Set(["target_norm_range", "ref_norm_range", "freq_scaled"]);
@@ -113,18 +100,10 @@ export function StatTable({
   const navigate = useNavigate();
   const link = linkColumn(stat);
   const barMax = cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1;
-  const go = (row: StatRow) =>
-    row.search_query &&
-    navigate(
-      rowSearchHref(
-        projectId,
-        row.search_query,
-        row.search_scope,
-        rowLayers(stat, row.search_query, row.search_layers),
-        row.search_aligned ?? statAligned(stat),
-        row.search_collocate,
-      ),
-    );
+  const go = (row: RowSearch) => {
+    const href = rowHref(projectId, stat, row);
+    if (href) navigate(href);
+  };
   /** P10 compare rows with by: hits_{i} opens item i's search narrowed to the row's value. */
   const itemSearch = (key: string, row: StatRow) => {
     const m = /^hits_(\d+)$/.exec(key);
@@ -133,6 +112,8 @@ export function StatTable({
   };
   const columns = shownColumns(stat);
   const firstStr = stat.columns.find((x) => x.type === "string");
+  // results of these methods have a search per row, except the odd row that cannot be put into one
+  const linked = LINKED.has(stat.method);
   // a rank column (名次) numbers the rows already
   const numbered = !stat.columns.some((c) => c.key === "rank");
 
@@ -162,7 +143,6 @@ export function StatTable({
       <tbody className="stagger">
         {stat.rows.map((row, i) => {
           const isSel = selectedKey != null ? row.key === selectedKey : selected === i;
-          const noLink = row.search_query ? undefined : noLinkTip(stat, rowLabel(stat, row));
           const rowCls = [isSel ? "sel" : "", row.hidden ? "row-hidden" : ""].filter(Boolean).join(" ") || undefined;
           return (
             <tr key={`${row.key}-${row.order ?? i}`} style={{ ["--i" as string]: i }} className={rowCls}>
@@ -189,7 +169,7 @@ export function StatTable({
                         type="button"
                         onClick={() => {
                           const s = itemSearch(c.key, row)!;
-                          navigate(rowSearchHref(projectId, s.search_query!, s.search_scope, rowLayers(stat, s.search_query!, s.search_layers ?? row.search_layers)));
+                          go({ ...s, search_layers: s.search_layers ?? row.search_layers });
                         }}
                       >
                         <Cell col={c} value={v} stat={stat} />
@@ -223,8 +203,8 @@ export function StatTable({
                       回到例句
                       <Icon name="right" size={14} />
                     </button>
-                  ) : noLink ? (
-                    <Tip title={noLink}>
+                  ) : linked ? (
+                    <Tip title={NO_SEARCH}>
                       <span className="tip-host">
                         <button className="back" type="button" disabled>
                           回到例句
@@ -232,7 +212,7 @@ export function StatTable({
                         </button>
                       </span>
                     </Tip>
-                  ) : null /* an item no search can find has no examples to open */}
+                  ) : null}
                   <PinButton input={rowEvidence(stat, row)} />
                 </span>
               </td>

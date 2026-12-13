@@ -231,7 +231,7 @@ export default function AssistantPanel({
                 disabled={disabled}
                 data-slash={compact ? undefined : true}
                 placeholder={
-                  disabled ? "助手不可用" : compact ? (context?.query ? "针对当前结果提问" : `针对「${scopeLabel || "当前范围"}」提问`) : "向助手提问，Enter 发送，Shift+Enter 换行"
+                  disabled ? "助手不可用" : compact ? (context?.search ? "针对当前结果提问" : `针对「${scopeLabel || "当前范围"}」提问`) : "向助手提问，Enter 发送，Shift+Enter 换行"
                 }
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {

@@ -73,9 +73,12 @@ export function filterText(filter: Record<string, unknown>, position?: ScopePosi
     }
     return `${fieldLabel(k)} = ${String(v)}`;
   });
-  if (position) {
-    const pct = (k: number) => Number(((100 * k) / position.bins).toPrecision(6));
-    parts.push(`文档位置 ${pct(position.bin)}–${pct(position.bin + 1)}%`);
-  }
+  if (position) parts.push(positionText(position));
   return parts.join("，");
+}
+
+/** 文档位置 10–20%. */
+export function positionText(p: ScopePosition): string {
+  const pct = (k: number) => Number(((100 * k) / p.bins).toPrecision(6));
+  return `文档位置 ${pct(p.bin)}–${pct(p.bin + 1)}%`;
 }

@@ -12,11 +12,8 @@ import { SEMANTIC_MAX_TEXT, useSemanticIndex, type SemanticHit, type SemanticReq
 
 const TOP = 50;
 
-/** Evidence of a semantic hit: the whole sentence; no query to go back to (the text is not a query). */
-function semanticEvidence(hit: SemanticHit, scope: SearchScope, corpusName: string) {
-  const ev = hitEvidence(hit, "", scope, corpusName);
-  return { ...ev, ref: { ...ev.ref, search_query: undefined } };
-}
+/** Evidence of a semantic hit: the whole sentence; no search to go back to (the text is not a query). */
+const semanticEvidence = (hit: SemanticHit, corpusName: string) => hitEvidence(hit, null, corpusName);
 
 /** One similar sentence: similarity (number and bar), the whole sentence, its source, then 上下文 and 钉住. */
 function SemanticRow({ hit, i, selected, onSelect, evidence }: { hit: SemanticHit; i: number; selected: boolean; onSelect: () => void; evidence: ReturnType<typeof semanticEvidence> }) {
@@ -186,7 +183,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
                       i={i}
                       selected={selected === h.hit_id}
                       onSelect={() => setSelected(h.hit_id)}
-                      evidence={semanticEvidence(h, req!.scope, corpusName)}
+                      evidence={semanticEvidence(h, corpusName)}
                     />
                   ))}
                 </ol>
@@ -196,7 +193,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
           <ContextInspector
             hit={selectedHit}
             terms={[]}
-            evidence={selectedHit && req ? semanticEvidence(selectedHit, req.scope, corpusName) : null}
+            evidence={selectedHit && req ? semanticEvidence(selectedHit, corpusName) : null}
             projectId={projectId}
             parallel={!!corpus?.parallel}
             onClose={() => setSelected(null)}

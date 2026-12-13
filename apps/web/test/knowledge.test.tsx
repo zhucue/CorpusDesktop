@@ -286,11 +286,20 @@ describe("P4 OpenUI components", () => {
     const [b] = uiBlocks(TERM);
     expect(b.component).toBe("TermCard");
     expect(blockMarkdown(b, "p1")).toContain("**文化负载词**（culture-loaded words、culturemes）");
-    const kwic = blockMarkdown(
-      { component: "KwicTable", props: { query: "翻译/v", scope_name: "UD", rows: [{ hit_id: "h", left: "已经被", match: "翻译", right: "成", source: "zh#1" }] } },
-      "p1",
-    );
+    const card = { query: "翻译/v", scope_name: "UD", rows: [{ hit_id: "h", left: "已经被", match: "翻译", right: "成", source: "zh#1" }] };
+    const definition = { query: "翻译/v", scope: { corpus_id: "c9" }, match: "word", case_sensitive: true, no_cross: true, aligned: { op: "+", query: "translate" } };
+    const kwic = blockMarkdown({ component: "KwicTable", props: { ...card, definition } }, "p1");
+    expect(kwic).toContain("**KWIC** `翻译/v` · 区分大小写 · 不跨句、不跨标点 · 译文含 translate · UD");
     expect(kwic).toContain("| 已经被 | 翻译 | 成 | zh#1 |");
-    expect(kwic).toContain("[打开完整结果](/p/p1/search?q=");
+    const to = new URLSearchParams(/\[打开完整结果\]\(\/p\/p1\/search\?([^)]+)\)/.exec(kwic)![1]);
+    expect([to.get("q"), to.get("cs"), to.get("nc"), to.get("scope"), to.get("aligned")]).toEqual([
+      "翻译/v",
+      "1",
+      "1",
+      '{"corpus_id":"c9"}',
+      '{"op":"+","query":"translate"}',
+    ]);
+    // a card of before has no search to open
+    expect(blockMarkdown({ component: "KwicTable", props: card }, "p1")).not.toContain("打开完整结果");
   });
 });

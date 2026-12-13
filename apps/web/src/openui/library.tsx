@@ -18,8 +18,14 @@ import { CompareChartCard, SketchDiffCard, WordSketchCard } from "./sketchCards"
 import { BreakdownTableCard, TranslationTableCard } from "./statCards";
 
 /** The search of a statistics row, copied as the row has it; null: no search lists the same hits. */
-const searchQuery = z.string().nullable().optional();
-const searchScope = z.record(z.string(), z.unknown()).optional();
+const rowSearch = {
+  search_query: z.string().nullable().optional(),
+  search_scope: z.record(z.string(), z.unknown()).optional(),
+  search_case_sensitive: z.boolean().optional(),
+  search_no_cross: z.boolean().optional(),
+  search_layers: z.record(z.string(), z.string()).optional(),
+};
+const searchCollocate = z.record(z.string(), z.unknown()).optional();
 
 // Names, prop order and schemas mirror services/agent/src/components.ts (positional OpenUI Lang args).
 export const KwicTable = defineComponent({
@@ -43,9 +49,8 @@ export const KwicTable = defineComponent({
     ),
     total: z.number(),
     mode: z.enum(["query", "semantic"]).optional(),
-    match: z.enum(["word", "substring"]).optional(),
-    no_cross: z.boolean().optional(),
-    script_variants: z.boolean().optional(),
+    definition: z.record(z.string(), z.unknown()).optional(),
+    index_version: z.string().optional(),
   }),
   component: ({ props }) => <KwicTableCard {...props} />,
 });
@@ -57,10 +62,9 @@ export const FreqChart = defineComponent({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
-    rows: z.array(
-      z.object({ label: z.string(), value: z.number(), per_million: z.number().optional(), search_query: searchQuery, search_scope: searchScope }),
-    ),
+    rows: z.array(z.object({ label: z.string(), value: z.number(), per_million: z.number().optional(), ...rowSearch })),
     top: z.number(),
+    total: z.number().optional(),
   }),
   component: ({ props }) => <FreqChartCard {...props} />,
 });
@@ -79,11 +83,11 @@ export const CollocationTable = defineComponent({
         collocate: z.string(),
         freq: z.number(),
         score: z.number(),
-        search_query: searchQuery,
-        search_collocate: z.record(z.string(), z.unknown()).optional(),
-        search_scope: searchScope,
+        ...rowSearch,
+        search_collocate: searchCollocate,
       }),
     ),
+    total: z.number().optional(),
   }),
   component: ({ props }) => <CollocationTableCard {...props} />,
 });
@@ -102,10 +106,10 @@ export const KeywordTable = defineComponent({
         target_freq: z.number(),
         reference_freq: z.number(),
         score: z.number(),
-        search_query: searchQuery,
-        search_scope: searchScope,
+        ...rowSearch,
       }),
     ),
+    total: z.number().optional(),
   }),
   component: ({ props }) => <KeywordTableCard {...props} />,
 });
@@ -240,8 +244,8 @@ export const BreakdownTable = defineComponent({
         hits: z.number(),
         pct: z.number(),
         per_million: z.number(),
-        search_query: z.string().nullable().optional(),
-        search_scope: z.record(z.string(), z.unknown()).optional(),
+        ...rowSearch,
+        search_collocate: searchCollocate,
       }),
     ),
   }),
@@ -261,9 +265,8 @@ export const TranslationTable = defineComponent({
         cooc: z.number(),
         pct: z.number(),
         score: z.number(),
-        search_query: z.string().nullable().optional(),
+        ...rowSearch,
         search_aligned: z.object({ op: z.enum(["+", "-"]), query: z.string() }).optional(),
-        search_scope: z.record(z.string(), z.unknown()).optional(),
       }),
     ),
   }),

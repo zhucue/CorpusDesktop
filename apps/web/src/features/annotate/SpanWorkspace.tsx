@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Input, Popconfirm, Popover, Select, Tabs } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { LabelDef, Layer, Relation, SentenceSpans, Span } from "../../api";
+import type { LabelDef, Layer, Relation, SearchDefinition, SentenceSpans, Span } from "../../api";
 import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
 import { SpanText, type FlowPiece } from "../../components/annot/SpanText";
 import { cpLength, cpSlice } from "../../components/annot/spans";
@@ -10,6 +10,7 @@ import { Empty, ErrorAlert, OutdatedNote, Skeleton, Tip } from "../../components
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtFixed } from "../../lib/format";
+import { useSearchText } from "../search/definition";
 import { AgreementTab } from "./Agreement";
 import { useLabelSets, useLayerDocs } from "./data";
 import { LabelPanel } from "./LabelPanel";
@@ -925,13 +926,19 @@ function SpanDiffTab({ layer, docId, keep, onOpen }: { layer: Layer; docId: stri
 
 /* ---------- sample mode (contracts/p8.md §五) ---------- */
 
-const pctText = (v: number | null | undefined) => (v == null ? "—" : `${fmtFixed(v * 100, 1)}%`);
+const pctText = (v: number) => `${fmtFixed(v * 100, 1)}%`;
+
+/** 已审阅 13 / 20（有效 11，排除 2）; once all are reviewed only their number where `short`. */
+function reviewedText(s: Pick<SampleSummary, "sampled" | "reviewed" | "valid" | "rejected">, short = false): string {
+  const of = short && s.reviewed > 0 && s.reviewed === s.sampled ? fmt(s.reviewed) : `${fmt(s.reviewed)} / ${fmt(s.sampled)}`;
+  return `已审阅 ${of}${s.reviewed ? `（有效 ${fmt(s.valid)}，排除 ${fmt(s.rejected)}）` : ""}`;
+}
 
 function sampleStateView(item: SampleItem, labels: LabelDef[] | undefined): { text: string; cls: string } {
   const st = sampleState(item.span);
-  if (st === "rejected") return { text: "拒绝", cls: "t-err" };
+  if (st === "rejected") return { text: "排除", cls: "t-err" };
   if (st === "coded") return { text: labelName(labels, item.span.label), cls: "t-ok" };
-  return { text: item.span.label ? `${labelName(labels, item.span.label)}?` : "未编码", cls: "t-gray" };
+  return { text: item.span.label ? `${labelName(labels, item.span.label)}?` : "未审阅", cls: "t-gray" };
 }
 
 /** Sample layer: hits one by one in sampling order (hit sentence and its translation), label keys, summary with 95% Wilson intervals. */
@@ -944,7 +951,10 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
   const labelSets = useLabelSets(projectId);
   const set = labelSets.data?.find((x) => x.id === layer.label_set_id);
   const labels = useMemo(() => set?.labels ?? [], [set]);
-  const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
+  const items = useMemo(() => itemsQ.data?.items ?? [], [itemsQ.data]);
+  // a layer of before has its search only in its own record
+  const own: SearchDefinition | null = sample.query && sample.scope ? { query: sample.query, scope: sample.scope, aligned: sample.aligned ?? undefined } : null;
+  const searchText = useSearchText(projectId, itemsQ.data?.search ?? own);
   const act = useSampleActions(layer.id, projectId);
   const [filter, setFilter] = useState<"todo" | "all">("all");
   const [method, setMethod] = useState(false);
@@ -953,9 +963,10 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
   const nParam = Number(params.get("n") || 0);
   const firstTodo = items.find((x) => sampleState(x.span) === "todo")?.n;
   const cur = items.find((x) => x.n === (nParam || firstTodo)) ?? items[0];
-  const coded = items.filter((x) => sampleState(x.span) === "coded").length;
+  const valid = items.filter((x) => sampleState(x.span) === "coded").length;
   const rejected = items.filter((x) => sampleState(x.span) === "rejected").length;
-  const shown = filter === "todo" ? items.filter((x) => sampleState(x.span) === "todo" || x.n === cur?.n) : items;
+  const allDone = items.length > 0 && valid + rejected === items.length;
+  const shown = filter === "all" ? items : allDone ? [] : items.filter((x) => sampleState(x.span) === "todo" || x.n === cur?.n);
 
   function go(n: number) {
     setHint(null);
@@ -976,7 +987,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
     const next = items[Math.max(0, Math.min(items.length - 1, i + delta))];
     if (next) go(next.n);
   }
-  /** After coding: the next uncoded hit after the current one (wrapping), else the next one. */
+  /** After coding: the next unreviewed hit after the current one (wrapping), else the next one. */
   function advance() {
     if (!cur) return;
     const i = items.findIndex((x) => x.n === cur.n);
@@ -1002,18 +1013,18 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
     if (cur.span.status === "suggested" || cur.span.status === "rejected") void act(cur, { action: "confirm" });
     advance();
   }
-  function reject() {
+  function exclude() {
     if (!cur || !canAnnotate) return;
     if (cur.span.status !== "rejected") void act(cur, { action: "reject" });
     advance();
   }
   function run(cmd: SampleCommand) {
-    // demo visitor: confirm, reject and label keys answer like a click on 确认 / 拒绝 (no 修改 button here)
+    // demo visitor: confirm, reject and label keys answer like a click on 确认 / 排除 (no 修改 button here)
     if (isDemo && cmd.type !== "move" && promptDemo(cmd.type === "reject" ? "annot-reject" : "annot-confirm")) return;
     if (cmd.type === "move") move(cmd.delta);
     else if (cmd.type === "label") pick(cmd.label);
     else if (cmd.type === "confirm") confirm();
-    else reject();
+    else exclude();
   }
   const runRef = useRef(run);
   runRef.current = run;
@@ -1045,7 +1056,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
         <h2>抽样命中</h2>
         <div className="seg-mini" role="tablist" aria-label="命中范围">
           <button type="button" role="tab" aria-selected={filter === "todo"} onClick={() => setFilter("todo")}>
-            未编码
+            未审阅
           </button>
           <button type="button" role="tab" aria-selected={filter === "all"} onClick={() => setFilter("all")}>
             全部
@@ -1056,7 +1067,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
         {itemsQ.isPending ? (
           <Skeleton rows={5} />
         ) : shown.length === 0 ? (
-          <Empty icon="circlecheck" text={filter === "todo" ? "已全部编码" : "没有抽样命中"} />
+          <Empty icon="circlecheck" text={filter === "todo" ? "已全部审阅" : "没有抽样命中"} />
         ) : (
           shown.map((x) => {
             const on = x.n === cur?.n;
@@ -1086,14 +1097,9 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
     <section className="card ed-card" aria-label="抽样编码">
       <div className="card-head">
         <h2>抽样编码</h2>
-        <span className="small">
-          已编码 <b className="num">{fmt(coded)}</b> / 抽样 <b className="num">{fmt(items.length || sample.n)}</b>
-          {rejected > 0 ? ` · 拒绝 ${fmt(rejected)}` : ""}
-        </span>
-        <div className="grow" />
-        <span className="mono small muted ellipsis" style={{ maxWidth: 260 }} title={sample.query}>
-          {sample.query}
-          {sample.aligned ? ` · 译文${sample.aligned.op === "+" ? "含" : "不含"} ${sample.aligned.query}` : ""}
+        <span className="sample-n">{reviewedText({ sampled: items.length || sample.n, reviewed: valid + rejected, valid, rejected })}</span>
+        <span className="sample-q ellipsis" title={searchText}>
+          {searchText}
         </span>
       </div>
       <div className="card-pad col gap-12">
@@ -1131,7 +1137,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 {al.text}
               </p>
             ))}
-            {/* one row: 确认 / 拒绝 share the width, 上一条 / 下一条 stay compact on the right */}
+            {/* one row: 确认 / 排除 share the width, 上一条 / 下一条 stay compact on the right */}
             <div className="act sample">
               <DemoGuard action="annotate">
                 <button className="btn ok" type="button" data-demo-key="annot-confirm" disabled={!canAnnotate && !isDemo} onClick={confirm}>
@@ -1140,9 +1146,9 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
                 </button>
               </DemoGuard>
               <DemoGuard action="annotate">
-                <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={reject}>
+                <button className="btn danger" type="button" data-demo-key="annot-reject" disabled={!canAnnotate && !isDemo} onClick={exclude}>
                   <Icon name="x" size={14} />
-                  拒绝<span className="kbd">X</span>
+                  排除<span className="kbd">X</span>
                 </button>
               </DemoGuard>
               <button className="btn s ghost" type="button" onClick={() => move(-1)}>
@@ -1205,17 +1211,24 @@ function HitSnippet({ item }: { item: SampleItem }) {
   );
 }
 
+/** 全部命中 1,000 · 抽样 100 · 已审阅 100（有效 50，排除 50）· 估计有效命中约 500 条 (contracts/p15-a.md §2.5). */
+export function summaryLine(s: SampleSummary): string {
+  const valid = s.exhaustive ? `有效命中 ${fmt(s.valid)} 条` : s.estimate_valid != null ? `估计有效命中约 ${fmt(s.estimate_valid)} 条` : null;
+  const parts = [s.total_hits != null ? `全部命中 ${fmt(s.total_hits)}` : null, `抽样 ${fmt(s.sampled)}`, reviewedText(s, true)].filter(Boolean).join(" · ");
+  return valid ? `${parts}· ${valid}` : parts;
+}
+
+/** The labels of a sample, first as a share of its valid hits; with all drawn hits reviewed also as hits of the whole
+ * search: estimated with an interval, or counted when nothing was left out of the sample. */
 function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSummary | undefined; error: unknown; pending: boolean; onMethod: () => void }) {
+  const done = !!data && data.reviewed > 0 && data.reviewed === data.sampled;
+  const whole = done && !data.outdated;
+  const interval = whole && !data.exhaustive;
+  const shareOf = data?.reviewed ? `（共 ${fmt(data.valid)} 条${done ? "" : `，基于已审阅 ${fmt(data.reviewed)} / ${fmt(data.sampled)} 条`}）` : "";
   return (
     <section className="card" aria-label="抽样汇总">
       <div className="card-head">
         <h2>汇总</h2>
-        {data && (
-          <span className="small muted">
-            总命中 <b className="num">{fmt(data.total_hits)}</b> · 已编码 <b className="num">{fmt(data.coded)}</b> · 拒绝 <b className="num">{fmt(data.rejected)}</b>
-            {data.seed != null ? ` · 随机种子 ${data.seed}` : ""}
-          </span>
-        )}
         <div className="grow" />
         <DemoGuard action="methods">
           <button className="btn s" type="button" onClick={onMethod}>
@@ -1225,32 +1238,50 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
         </DemoGuard>
       </div>
       <ErrorAlert error={error} style={{ margin: 16 }} />
-      {data?.outdated && <OutdatedNote style={{ margin: 16 }} />}
+      {data?.outdated && <OutdatedNote style={{ margin: "16px 16px 0" }} />}
       {pending ? (
         <Skeleton rows={3} />
       ) : data ? (
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>标签</th>
-              <th className="r">条数</th>
-              <th className="r">比例</th>
-              <th className="r">95% 区间（Wilson）</th>
-              {!data.outdated && <th className="r">估计命中数</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {data.labels.map((r) => (
-              <tr key={r.label}>
-                <td>{r.name}</td>
-                <td className="r num">{fmt(r.count)}</td>
-                <td className="r num">{pctText(r.pct)}</td>
-                <td className="r num">{r.ci_low == null ? "—" : `${pctText(r.ci_low)}–${pctText(r.ci_high)}`}</td>
-                {!data.outdated && <td className="r num">{r.estimate == null ? "—" : `≈ ${fmt(r.estimate)}`}</td>}
+        <>
+          <p className="sample-sum">{summaryLine(data)}</p>
+          <table className="tbl sample-tbl">
+            <thead>
+              <tr>
+                <th>标签</th>
+                <th className="r">条数</th>
+                <th className="r">
+                  占有效例句<span className="of">{shareOf}</span>
+                  {interval && <span className="ci">95% 区间</span>}
+                </th>
+                {whole && (
+                  <th className="r">
+                    {data.exhaustive ? "全库条数" : "估计全库条数"}
+                    {!data.exhaustive && <span className="of">（按已审阅 {fmt(data.reviewed)} 条推算）</span>}
+                    {interval && <span className="ci">95% 区间</span>}
+                  </th>
+                )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.labels.map((r) => (
+                <tr key={r.label}>
+                  <td>{r.name}</td>
+                  <td className="r num">{fmt(r.count)}</td>
+                  <td className="r num">
+                    {r.pct == null ? "—" : pctText(r.pct)}
+                    {interval && r.ci_low != null && r.ci_high != null && `（${pctText(r.ci_low)}–${pctText(r.ci_high)}）`}
+                  </td>
+                  {whole && (
+                    <td className="r num">
+                      {r.estimate == null ? "—" : data.exhaustive ? fmt(r.estimate) : `约 ${fmt(r.estimate)}`}
+                      {interval && r.estimate_low != null && r.estimate_high != null && `（${fmt(r.estimate_low)}–${fmt(r.estimate_high)}）`}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       ) : null}
     </section>
   );

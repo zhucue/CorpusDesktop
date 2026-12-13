@@ -4,9 +4,9 @@ import { Fragment, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api } from "../../api";
 import { ErrorAlert, QueryChip, Skeleton, Tip } from "../../components/common";
-import { searchHref } from "../../components/global/CommandPalette";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
+import { searchHref } from "../search/links";
 import {
   ERROR_ROWS,
   FORMAT_ROWS,
@@ -87,7 +87,7 @@ function Example({ q, projectId }: { q: string; projectId?: string }) {
       </Tip>
       {projectId && (
         <Tip title="在检索页打开">
-          <button type="button" className="btn ghost icon xs" aria-label={`检索 ${q}`} onClick={() => navigate(searchHref(projectId, q))}>
+          <button type="button" className="btn ghost icon xs" aria-label={`检索 ${q}`} onClick={() => navigate(searchHref(projectId, { query: q }))}>
             <Icon name="search" size={14} />
           </button>
         </Tip>

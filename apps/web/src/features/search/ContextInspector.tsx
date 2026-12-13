@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { api, type ContextResult, type EvidenceInput, type Hit, type Layer } from "../../api";
+import { api, type ContextResult, type EvidenceInput, type Hit, type Layer, type SearchRef } from "../../api";
 import { AlignGraph } from "../../components/annot/AlignGraph";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
@@ -36,11 +36,12 @@ function readableUrl(u: string): string {
 }
 
 /** The server stores a pinned hit as its own sentence with the aligned translation (services/api/evidence.py);
- * text and source here are what the basket shows until it answers. */
-export function hitEvidence(hit: Hit, query: string, scope: EvidenceInput["ref"]["scope"], corpusName: string): EvidenceInput {
+ * text and source here are what the basket shows until it answers. `search`: the search it was found by, as returned;
+ * null for a hit of the semantic search, which no query finds. */
+export function hitEvidence(hit: Hit, search: SearchRef | null, corpusName: string): EvidenceInput {
   return {
     kind: "hit",
-    ref: { hit_id: hit.hit_id, document_id: hit.document_id, start_cp: hit.start_cp, end_cp: hit.end_cp, sentence_index: hit.sentence_index, search_query: query, scope },
+    ref: { hit_id: hit.hit_id, document_id: hit.document_id, start_cp: hit.start_cp, end_cp: hit.end_cp, sentence_index: hit.sentence_index, ...(search ? { search } : {}) },
     text: `${hit.left}${hit.match}${hit.right}`.replace(/\s+/g, " ").trim(),
     source: `${hit.document_title} · 句 ${hit.sentence_index + 1} · ${corpusName}`,
   };

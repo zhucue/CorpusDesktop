@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Modal } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, type KbDocument, type Page, type Scope, type SearchScope, type Term } from "../../api";
+import { api, type KbDocument, type Page, type Scope, type Term } from "../../api";
 import { useIsDemo } from "../../features/demo/demo";
 import { knowledgeHref } from "../../features/knowledge/data";
-import { savedQueryLink, searchLink, type SearchLink } from "../../features/search/links";
+import { savedQueryLink } from "../../features/search/links";
 import { corpusState } from "../../lib/corpusReady";
 import { listOf, useCorpora, useProjects, useSavedQueries, useSubcorpora } from "../../lib/data";
 import { useDebounced } from "../../lib/useDebounced";
@@ -29,10 +29,6 @@ interface Item {
   remote?: boolean;
   run: () => void;
 }
-
-/** The search page with a query, its range and conditions. */
-export const searchHref = (projectId: string, query: string, scope?: SearchScope | null, conditions?: Omit<SearchLink, "query" | "scope">) =>
-  `/p/${projectId}/search?${searchLink({ query, scope, ...conditions }).toString()}`;
 
 export default function CommandPalette({
   open,

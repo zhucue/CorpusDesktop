@@ -81,8 +81,8 @@ function DemoDrawer({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Each question carries the page context (page, label, scope; on the search page also the query, search_id
- * and selected hits); a session keeps its own scope, and a mismatch with the page is shown.
+ * Each question carries the page context (page, label, scope; on the search page the search on screen and the selected
+ * hits); a session keeps its own scope, and a mismatch with the page is shown.
  */
 function MemberDrawer({ onClose }: { onClose: () => void }) {
   const shell = useShell();
@@ -95,7 +95,8 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
   const sessions = useSessions(shell.projectId);
   // The page context counts only while it is about the scope the page shows: after the breadcrumb switches
   // corpus with no new search, the old search is not sent and the session mismatch shows (B16).
-  const ctx = shell.assistantContext && scopeKey(shell.assistantContext.scope) === scopeKey(shell.scope) ? shell.assistantContext : null;
+  const on = shell.assistantContext;
+  const ctx = on?.scope && scopeKey(on.scope) === scopeKey(shell.scope) ? on : null;
   const scope = shell.scope;
   const label = ctx?.label ?? shell.scopeInfo.name;
   const nameOf = (s: Scope | null) => describeScope(s, corpora.data?.items ?? [], subs.data?.items ?? []).name || "未选择范围";
@@ -104,11 +105,11 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
   const context = useMemo<AgentPageContext | null>(() => {
     if (!page) return null;
     const base: AgentPageContext = { page, label: label || nameOf(scope), scope };
-    if (page !== "search" || !ctx?.query) return base;
+    if (page !== "search" || !ctx) return base;
     return {
       ...base,
-      query: ctx.query,
-      ...(ctx.search_id ? { search_id: ctx.search_id } : {}),
+      scope: ctx.scope,
+      ...(ctx.search ? { search: ctx.search } : {}),
       ...(ctx.hit_ids?.length ? { hit_ids: ctx.hit_ids.slice(0, MAX_HITS) } : {}),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

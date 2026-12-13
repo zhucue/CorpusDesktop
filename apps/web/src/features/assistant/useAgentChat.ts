@@ -1,19 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { agentApi, ApiError, buildInit, errorFromResponse, type AgentHealth, type AgentSession, type AgentSessionDetail, type Page, type Scope } from "../../api";
+import { agentApi, ApiError, buildInit, errorFromResponse, type AgentHealth, type AgentSession, type AgentSessionDetail, type Page, type Scope, type SearchRef, type SearchScope } from "../../api";
 import { TOOL_INVALIDATES } from "../../components/global/tools";
 import { applyEvent, fromMessage, markStopped, newChain, type ChainMessage } from "./chain";
 import { readSse } from "./sse";
 
-/** `context` of POST /agent/sessions/{id}/messages (contracts/p7.md §三): seen by the model, not shown. */
+/** `context` of POST /agent/sessions/{id}/messages (contracts/p15-a.md §七): seen by the model, not shown. */
 export interface AgentPageContext {
   page: "search" | "stats" | "annotate" | "knowledge" | "corpora";
   label: string;
-  query?: string;
-  search_id?: string;
+  /** The range on the page; on the search page the one searched, with its temporary filter. */
+  scope: SearchScope | null;
+  /** The search on screen, as it was returned. */
+  search?: SearchRef;
   /** At most 20. */
   hit_ids?: string[];
-  scope: Scope | null;
 }
 
 /**

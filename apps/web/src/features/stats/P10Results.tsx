@@ -5,11 +5,11 @@ import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGrou
 import { Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
-import { countedLayers } from "../search/links";
+import { rowSearch, searchHref } from "../search/links";
 import { COLUMN_TIPS, columnDigits, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
 import { fieldLabel } from "./formParts";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
-import { rowLayers, rowSearchHref } from "./StatTable";
+import { rowHref } from "./StatTable";
 
 type Ref = React.Ref<EChartHandle>;
 
@@ -213,7 +213,7 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
               {w.item}
             </span>
             {w.search_query ? (
-              <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope, countedLayers(w.search_query!)))}>
+              <button className="numlink" type="button" onClick={() => navigate(searchHref(projectId, rowSearch({ search_scope: scope, ...w })!))}>
                 {colText("freq", w.freq)}
               </button>
             ) : (
@@ -386,7 +386,10 @@ function collocateOf(stat: StatResult, r: StatRow): string {
 
 function useGo(stat: StatResult, projectId: string) {
   const navigate = useNavigate();
-  return (r: StatRow, q: string | null | undefined = r.search_query) => q && navigate(rowSearchHref(projectId, q, r.search_scope, rowLayers(stat, q, r.search_layers)));
+  return (r: StatRow, q: string | null | undefined = r.search_query) => {
+    const href = rowHref(projectId, stat, { ...r, search_query: q });
+    if (href) navigate(href);
+  };
 }
 
 /** The collocate, a link to its examples when the relation has an equivalent query (sketch diff B: search_query_b). */

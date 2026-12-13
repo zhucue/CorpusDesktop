@@ -541,6 +541,7 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .ou-ic svg { width: 14px; height: 14px; }
 .ou-title { font-weight: 600; white-space: nowrap; }
 .ou-meta { color: var(--text-3); font-size: 12px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ou-cond { font-family: var(--font); white-space: pre; }
 .ou-body { padding: 12px 14px; }
 .ou .tbl td, .ou .tbl th { padding: 7px 8px; font-size: 13px; }
 .ou-foot { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line-soft); background: var(--surface-2); }

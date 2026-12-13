@@ -9,6 +9,8 @@ const done: SearchCounts = { hits: 5, sentences: 4, documents: 2, complete: true
 
 function page(o: Partial<SearchPage> = {}): SearchPage {
   return {
+    definition: { query: "", scope: { corpus_id: "c1" } },
+    index_version: "v1",
     search_id: "s1",
     parse: {} as SearchPage["parse"],
     counts: pending,

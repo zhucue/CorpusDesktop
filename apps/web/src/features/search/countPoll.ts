@@ -35,8 +35,8 @@ export function useCountPoll(o: {
   post: (body: SearchRequest) => Promise<SearchPage>;
   /** fetch this request again (the page on screen, now counted) */
   refetch: (req: SearchRequest) => void;
-  /** the search_id expired: run this request again without it */
-  expired: (req: SearchRequest) => void;
+  /** the search expired */
+  expired: (e: unknown) => void;
   /** the count of this search finished (complete or failed): kept with its cached pages */
   settled?: (searchId: string, counts: SearchCounts, otherScript: SearchResult["other_script"]) => void;
   isExpired: (e: unknown) => boolean;
@@ -76,7 +76,7 @@ export function useCountPoll(o: {
         if (r.counts.failed) return;
       } catch (e) {
         if (stopped) return;
-        if (cb.current.isExpired(e)) cb.current.expired(body);
+        if (cb.current.isExpired(e)) cb.current.expired(e);
         else setError({ id, error: e });
         return;
       }

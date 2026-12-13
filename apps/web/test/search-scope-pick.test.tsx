@@ -22,6 +22,7 @@ vi.mock("../src/components/shell/AppShell", async (importOriginal) => {
 import { ShellProvider } from "../src/components/shell/shell";
 import Search from "../src/features/search/Search";
 import { resetScopeStore, setProjectScope } from "../src/lib/scope";
+import { ran } from "./searchMock";
 
 const CORPUS = { id: "c1", project_id: "p1", name: "作文", language: "zh", parallel: false, status: "ready", index_version: "v1", stats: { documents: 2, sentences: 5, tokens: 20 }, meta: {} };
 
@@ -45,7 +46,7 @@ function mockApi() {
     if (p === "/api/projects/p1/subcorpora" || p === "/api/projects/p1/layers" || p === "/api/label-sets") return json({ items: [], total: 0 });
     if (p === "/api/search/parse") return json({ ok: true, error: null, anchor: body?.query ?? "", conditions: [], tokens: [] });
     if (p === "/api/search")
-      return json({ search_id: "s1", parse: { ok: true, error: null, anchor: "语言", conditions: [], tokens: [] }, counts: { hits: 3, sentences: 3, documents: 1, complete: true }, sort_applied: true, items: [], page: 1, page_size: 50 });
+      return json({ search_id: "s1", ...ran(body), parse: { ok: true, error: null, anchor: "语言", conditions: [], tokens: [] }, counts: { hits: 3, sentences: 3, documents: 1, complete: true }, sort_applied: true, items: [], page: 1, page_size: 50 });
     if (p === "/api/corpora/c1/metadata-fields") return json([]);
     return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: `unexpected ${method} ${p}` } }), { status: 404 });
   });

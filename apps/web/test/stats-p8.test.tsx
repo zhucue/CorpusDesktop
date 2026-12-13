@@ -37,7 +37,8 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { rowSearchHref, StatTable } from "../src/features/stats/StatTable";
+import { searchHref } from "../src/features/search/links";
+import { StatTable } from "../src/features/stats/StatTable";
 import Stats from "../src/features/stats/Stats";
 
 const WAIT = { timeout: 10_000 };
@@ -148,11 +149,11 @@ afterEach(() => {
 
 describe("stats rows → search with the translation condition", () => {
   it("adds ?aligned= as JSON {op, query}", () => {
-    const url = rowSearchHref("p1", "翻译", { corpus_id: "c2" }, undefined, { op: "+", query: '"translate"' });
+    const url = searchHref("p1", { query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
     const p = new URLSearchParams(url.split("?")[1]);
     expect(p.get("q")).toBe("翻译");
     expect(JSON.parse(p.get("aligned")!)).toEqual({ op: "+", query: '"translate"' });
-    expect(new URLSearchParams(rowSearchHref("p1", "x", { corpus_id: "c1" }).split("?")[1]).has("aligned")).toBe(false);
+    expect(new URLSearchParams(searchHref("p1", { query: "x", scope: { corpus_id: "c1" } }).split("?")[1]).has("aligned")).toBe(false);
   });
 
   it("回到例句 and the co-occurrence number carry search_aligned", () => {

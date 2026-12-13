@@ -1,0 +1,445 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "antd";
+import { useSyncExternalStore } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Scope, SearchDefinition } from "../src/api";
+
+/** The session's range at the start: never the one of the searches under test. */
+const OTHER = { corpus_id: "other" };
+const listeners = new Set<() => void>();
+const shell = {
+  projectId: "p1",
+  scope: OTHER as Scope,
+  setScope: (s: Scope) => {
+    shell.scope = s;
+    listeners.forEach((l) => l());
+  },
+  pickScope: (s: Scope) => shell.setScope(s),
+  scopePicks: 0,
+  scopeInfo: { corpus: null, subcorpus: null, name: "别的语料" },
+  assistantOpen: false,
+  setAssistantOpen: () => {},
+  assistantContext: null as { search?: unknown; scope: unknown } | null,
+  setAssistantContext: (c: { search?: unknown; scope: unknown } | null) => {
+    shell.assistantContext = c;
+  },
+  openPalette: () => {},
+  openKeys: () => {},
+};
+function useMockShell() {
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => JSON.stringify(shell.scope),
+  );
+  return shell;
+}
+vi.mock("../src/components/shell/shell", () => ({ useShell: useMockShell, useOptionalShell: useMockShell }));
+vi.mock("../src/components/shell/AppShell", () => ({
+  PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
+    <header>
+      <h1>{title}</h1>
+      {actions}
+    </header>
+  ),
+}));
+
+import fixture from "../../../tests/fixtures/p15/searches.json";
+import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { z } from "zod";
+import { EvidenceProvider } from "../src/components/global/evidence";
+import { CollocationTableCard, FreqChartCard, KeywordTableCard, KwicTableCard, ResultContext } from "../src/components/results/cards";
+import { conditionText } from "../src/features/search/definition";
+import { searchHref } from "../src/features/search/links";
+import Search from "../src/features/search/Search";
+import { library } from "../src/openui/library";
+import { ran } from "./searchMock";
+
+const WAIT = { timeout: 10_000 };
+const SLOW = 30_000;
+const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+const EXPIRED = "语料已更新，请重新检索";
+const OUTDATED = "旧版本结果，请重新检索或重算";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+  shell.assistantContext = null;
+  shell.scope = OTHER;
+});
+
+const CORPORA = [
+  ["zh", "语言样例", "zh", false],
+  ["en", "大小写样例", "en", false],
+  ["parallel", "平行语料", "en", true],
+  ["other", "别的语料", "en", false],
+].map(([id, name, language, parallel]) => ({ id, project_id: "p1", name, language, parallel, status: "ready", index_version: "v1", stats: { documents: 2, sentences: 5, tokens: 20 }, meta: parallel ? { languages: ["en", "zh"] } : {} }));
+const LAYERS = Object.entries(fixture.layers).map(([kind, l]) => ({ id: kind, project_id: "p1", corpus_id: l.corpus, name: l.name, kind, status: "ready", label_set_id: "ls1", progress: {}, documents: {}, created_at: "2026-12-13T00:00:00Z", meta: {} }));
+
+type Call = { path: string; body: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** The server for one search: `hits` of it, and SEARCH_EXPIRED from the paths in `gone`. */
+function mockApi(crossDefault: boolean, hits: number, gone: string[] = []) {
+  const calls: Call[] = [];
+  let n = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://x").pathname.replace(/^\/api/, "");
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body) calls.push({ path, body });
+    if (body && gone.includes(path)) return json({ error: { code: "SEARCH_EXPIRED", message: EXPIRED } }, 409);
+    if (path === "/corpora") return json({ items: CORPORA, total: CORPORA.length });
+    if (path === "/projects/p1") return json({ id: "p1", name: "联调", role: "owner" });
+    if (path === "/projects/p1/layers") return json({ items: LAYERS, total: LAYERS.length });
+    if (path === "/label-sets") return json({ items: [{ id: "ls1", project_id: "p1", name: "用法", kind: "span", language: null, labels: [{ id: "a", name: "甲" }] }], total: 1 });
+    if (path.endsWith("/metadata-fields")) return json([]);
+    if (path === "/search/parse") return json({ ok: true, error: null, anchor: body.query, conditions: [], tokens: [], no_cross_default: crossDefault });
+    if (path === "/search") {
+      n += 1;
+      return json({
+        search_id: `s${n}`,
+        ...ran(body, crossDefault),
+        no_cross: body.no_cross ?? crossDefault,
+        parse: { ok: true, error: null, anchor: body.query, conditions: [], tokens: [], no_cross_default: crossDefault },
+        counts: { hits, sentences: hits, documents: 1, complete: true },
+        sort_applied: true,
+        items: [{ hit_id: "d1:0-2", document_id: "d1", document_title: "样例", sentence_index: 0, left: "", match: "命中", right: " 之后", start_cp: 0, end_cp: 2, metadata: {}, aligned: [] }],
+        page: 1,
+        page_size: 50,
+      });
+    }
+    if (path === "/projects/p1/samples") return json({ layer_id: "L9", total: hits, sampled: hits, seed: 7 }, 201);
+    if (path === "/projects/p1/evidence" && body) return json({ id: "e1", project_id: "p1", ...body, created_at: "2026-12-13T00:00:00Z" }, 201);
+    if (path === "/projects/p1/evidence/lookup" || path === "/projects/p1/evidence") return json({ items: [], total: 0 });
+    return json({ items: [], total: 0 });
+  });
+  return calls;
+}
+
+const renderIn = (node: React.ReactNode, at: string) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App>
+        <EvidenceProvider projectId="p1">
+          <MemoryRouter initialEntries={[at]}>{node}</MemoryRouter>
+        </EvidenceProvider>
+      </App>
+    </QueryClientProvider>,
+  );
+const card = (node: React.ReactNode) => renderIn(<ResultContext.Provider value={{ projectId: "p1", scope: shell.scope }}>{node}</ResultContext.Provider>, "/p/p1/assistant");
+const page = (at: string) =>
+  renderIn(
+    <Routes>
+      <Route path="/p/:projectId/search" element={<Search />} />
+      <Route path="/p/:projectId/annotate" element={<div data-testid="coding" />} />
+    </Routes>,
+    at,
+  );
+
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label)!;
+const entry = (name: string): [boolean, string | null] => {
+  const item = screen.getByRole("menuitem", { name: new RegExp(name) });
+  return [item.getAttribute("aria-disabled") === "true", item.querySelector("[title]")?.getAttribute("title") ?? null];
+};
+const tipOf = async (el: Element) => {
+  fireEvent.mouseEnter(el.closest(".tip-host")!);
+  return (await screen.findByRole("tooltip", undefined, WAIT)).textContent;
+};
+const pins = () => document.querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')!;
+
+interface Case {
+  name: string;
+  definition: SearchDefinition;
+  hits: number;
+  conditions: string;
+  cross: boolean;
+}
+const SHARED: Case[] = fixture.searches.map((s) => {
+  const d = s.definition as SearchDefinition;
+  return { ...s, definition: d, cross: d.no_cross ?? !!d.aligned };
+});
+/** Two conditions of §2.1 the shared file has no search for. */
+const MORE: Case[] = [
+  { name: "no_cross", definition: { scope: { corpus_id: "en" }, query: "cat the", no_cross: true }, hits: 1, conditions: "不跨句、不跨标点", cross: false },
+  { name: "position", definition: { scope: { corpus_id: "en", position: { bin: 1, bins: 10 } }, query: "the" }, hits: 1, conditions: "文档位置 10–20%", cross: false },
+];
+const CASES = [...SHARED, ...MORE];
+
+/** §2.2: why 分布, 分解 and 整洁数据 are off under each condition (null: they work); 抽样编码 always works. */
+const OFF: Record<string, [string | null, string | null, string | null]> = {
+  word: [null, null, null],
+  cross: [null, null, null],
+  substring: ["按字符匹配时不可用", "按字符匹配时不可用", "按字符匹配时不可用"],
+  variants: ["打开简繁通查时不可用", "打开简繁通查时不可用", "打开简繁通查时不可用"],
+  collocate: ["含搭配条件时不可用", "含搭配条件时不可用", "含搭配条件时不可用"],
+  pos: [null, null, "用到标注层时不可用"],
+  span: [null, null, "用到标注层时不可用"],
+  aligned: [null, "含译文条件时不可用", "含译文条件时不可用"],
+  case: ["区分大小写时不可用", null, "区分大小写时不可用"],
+  no_cross: ["改过“不跨句、不跨标点”时不可用", "改过“不跨句、不跨标点”时不可用", "改过“不跨句、不跨标点”时不可用"],
+  position: ["文档位置区间仅用于查看例句", "文档位置区间仅用于查看例句", "文档位置区间仅用于查看例句"],
+};
+
+describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", () => {
+  it.each(CASES)("$name: 打开完整结果, 抽样编码 and 钉住 keep the whole search", async ({ name, definition, hits, conditions, cross }) => {
+    const whole = ran(definition, cross).definition;
+    expect(conditionText(whole, LAYERS)).toBe(conditions);
+    const line = [definition.query, conditions].filter(Boolean).join(" · ");
+    const calls = mockApi(cross, hits);
+
+    // the assistant's card: its conditions, and the link with them and its own range
+    const shown = card(
+      <KwicTableCard
+        search_id="s0"
+        query={definition.query}
+        scope_name="样例"
+        counts={{ hits, sentences: hits, documents: 1 }}
+        rows={[{ hit_id: "d1:0-2", left: "", match: "命中", right: " 之后", source: "样例" }]}
+        total={hits}
+        mode="query"
+        definition={whole as unknown as Record<string, unknown>}
+        index_version="v0"
+      />,
+    );
+    await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe(line), WAIT);
+    await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
+    fireEvent.click(pins());
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
+    const cardRef = calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref;
+    expect(cardRef).toEqual({ hit_id: "d1:0-2", search: { definition: whole, search_id: "s0", index_version: "v0" } });
+    const href = screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!;
+    shown.unmount();
+    calls.length = 0;
+
+    // the page it opens runs that search
+    page(href);
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    const searches = () => calls.filter((c) => c.path === "/search");
+    expect(searches()).toHaveLength(1);
+    expect(ran(searches()[0].body, cross).definition).toEqual(whole);
+    // and tells the assistant about it
+    await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope: whole.scope, search: { definition: whole, search_id: "s1", index_version: "v1" } }), WAIT);
+
+    const [dist, breakdown, tidy] = OFF[name];
+    expect(button("计算").disabled).toBe(dist != null);
+    fireEvent.click(button("导出"));
+    await screen.findByRole("menuitem", { name: /命中 CSV/ }, WAIT);
+    expect(entry("整洁数据 CSV")).toEqual([tidy != null, tidy]);
+    expect(entry("命中 CSV")[0]).toBe(false);
+    fireEvent.click(button("分析"));
+    await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
+    expect(entry("分解")).toEqual([breakdown != null, breakdown ?? "命中频次分解，结果在统计页"]);
+    if (definition.scope && "corpus_id" in definition.scope && definition.scope.corpus_id === "parallel") expect(entry("统计译法")[0]).toBe(breakdown != null);
+    expect(entry("抽样编码")[0]).toBe(false);
+
+    // 钉住 a row of the page
+    fireEvent.click(pins());
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
+    const ref = calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref;
+    expect(ref.search).toEqual({ definition: whole, search_id: "s1", index_version: "v1" });
+    expect(ref).not.toHaveProperty("scope");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /抽样编码/ }));
+    const dialog = await screen.findByRole("dialog", undefined, WAIT);
+    expect(await within(dialog).findByText(line, {}, WAIT)).toBeTruthy();
+    expect(dialog.querySelector(".sample-all")!.textContent!.replace(/\s/g, "")).toBe(`全部命中${hits}`);
+    fireEvent.mouseDown(dialog.querySelector(".ant-select-selector")!);
+    fireEvent.click(await screen.findByTitle("用法", {}, WAIT));
+    fireEvent.click(within(dialog).getByRole("button", { name: /抽样并开始编码/ }));
+    expect(await screen.findByTestId("coding", {}, WAIT)).toBeTruthy();
+    expect(calls.find((c) => c.path === "/projects/p1/samples")!.body).toEqual({
+      search: { definition: whole, search_id: "s1", index_version: "v1" },
+      n: hits,
+      layer: { name: `抽样 · ${definition.query}`, label_set_id: "ls1" },
+    });
+    expect(searches()).toHaveLength(1);
+  }, SLOW);
+
+  it("a temporary filter of the card's range is opened with it", async () => {
+    const scope = { corpus_id: "en", filter: { year: [2020] } };
+    card(
+      <KwicTableCard search_id="s0" query="the" scope_name="样例" counts={{ hits: 1, sentences: 1, documents: 1 }} rows={[]} total={1} definition={{ query: "the", scope }} index_version="v0" />,
+    );
+    const href = screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!;
+    expect(JSON.parse(new URLSearchParams(href.split("?")[1]).get("scope")!)).toEqual(scope);
+    cleanup();
+
+    const calls = mockApi(false, 1);
+    page(href);
+    await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope, search: { definition: { scope } } }), WAIT);
+    // the breadcrumb goes to the corpus of the search; the filter is shown, and cleared in that corpus
+    expect(shell.scope).toEqual({ corpus_id: "en" });
+    expect(screen.getByText(/临时筛选 · 年份 = 2020/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/search")).toHaveLength(2), WAIT);
+    expect(calls.filter((c) => c.path === "/search")[1].body.scope).toEqual({ corpus_id: "en" });
+  }, SLOW);
+
+  it("区分大小写: 分解 and 统计译法 count with it", async () => {
+    const calls = mockApi(true, 2);
+    page(searchHref("p1", { query: "Meaning", scope: { corpus_id: "parallel" }, case_sensitive: true }));
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    fireEvent.click(button("分析"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /统计译法/ }, WAIT));
+    await waitFor(() => expect(calls.some((c) => c.path === "/stats/translations")).toBe(true), WAIT);
+    expect(calls.find((c) => c.path === "/stats/translations")!.body).toMatchObject({ query: "Meaning", case_sensitive: true, index_version: "v1", scope: { corpus_id: "parallel" } });
+  }, SLOW);
+});
+
+describe("the index changed since the search (contracts/p15-a.md §2.2)", () => {
+  const open = async (path: string) => {
+    const calls = mockApi(false, 3, [path]);
+    // 统计译法 is offered on a parallel corpus
+    page(searchHref("p1", { query: "the", scope: { corpus_id: path === "/stats/translations" ? "parallel" : "en" } }));
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    return calls;
+  };
+  const readOnly = async () => {
+    expect((await screen.findAllByText(EXPIRED, {}, WAIT)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(button("分析").disabled).toBe(true), WAIT);
+    expect([button("导出").disabled, button("计算").disabled, pins().disabled]).toEqual([true, true, true]);
+    expect(document.querySelector<HTMLButtonElement>('button[aria-label="排序"]')!.disabled).toBe(true);
+    expect(await tipOf(button("分析"))).toBe(EXPIRED);
+  };
+  const menuPick = async (menu: string, item: string) => {
+    fireEvent.click(button(menu));
+    fireEvent.click(await screen.findByRole("menuitem", { name: new RegExp(item) }, WAIT));
+  };
+
+  it.each([
+    ["钉住", "/projects/p1/evidence", async () => void fireEvent.click(pins())],
+    ["计算分布", "/stats/distribution", async () => void fireEvent.click(button("计算"))],
+    ["整洁数据", "/stats/tidy_export", () => menuPick("导出", "整洁数据 CSV")],
+    ["命中导出", "/search/export", () => menuPick("导出", "命中 CSV")],
+    ["统计译法", "/stats/translations", () => menuPick("分析", "统计译法")],
+    [
+      "分解",
+      "/stats/breakdown",
+      async () => {
+        fireEvent.click(button("分析"));
+        fireEvent.mouseEnter(await screen.findByRole("menuitem", { name: /分解/ }, WAIT));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "按词形" }, WAIT));
+      },
+    ],
+  ])("%s refused: the rows stay, every tool is off with the sentence the server gave", async (_, path, act) => {
+    const calls = await open(path);
+    await act();
+    await waitFor(() => expect(calls.some((c) => c.path === path)).toBe(true), WAIT);
+    await readOnly();
+    expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy();
+  }, SLOW);
+
+  it("抽样 refused: the dialog says so and offers 重新检索, which runs the search again", async () => {
+    const calls = await open("/projects/p1/samples");
+    await menuPick("分析", "抽样编码");
+    const dialog = await screen.findByRole("dialog", undefined, WAIT);
+    fireEvent.mouseDown(dialog.querySelector(".ant-select-selector")!);
+    fireEvent.click(await screen.findByTitle("用法", {}, WAIT));
+    fireEvent.click(within(dialog).getByRole("button", { name: /抽样并开始编码/ }));
+    expect(await within(dialog).findByText(EXPIRED, {}, WAIT)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "重新检索" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/search")).toHaveLength(2), WAIT);
+    expect(calls.filter((c) => c.path === "/search")[1].body).not.toHaveProperty("search_id");
+    await waitFor(() => expect(button("分析").disabled).toBe(false), WAIT);
+
+    // opened again after another search, it starts from that search
+    const field = (id: string) => document.querySelector<HTMLInputElement>(`.ant-modal #${id}`)?.value;
+    fireEvent.change(screen.getByLabelText("查询式"), { target: { value: "cat" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: /^检索$/ }) as HTMLButtonElement).disabled).toBe(false), WAIT);
+    fireEvent.click(screen.getByRole("button", { name: /^检索$/ }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/search")).toHaveLength(3), WAIT);
+    await waitFor(() => expect(button("分析").disabled).toBe(false), WAIT);
+    await menuPick("分析", "抽样编码");
+    await waitFor(() => expect([field("n"), field("name")]).toEqual(["3", "抽样 · cat"]), WAIT);
+  }, SLOW);
+});
+
+/** The agent's catalog as it is written; the web has no types of Node. */
+async function agentCatalog(): Promise<string> {
+  const fs = (await import("node:fs" as string)) as { readFileSync: (path: string, encoding: "utf8") => string };
+  return fs.readFileSync("../../services/agent/src/components.ts", "utf8");
+}
+
+describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
+  const rows = [{ hit_id: "d1:0-2", left: "", match: "命中", right: " 之后", source: "样例" }];
+  const counts = { hits: 3, sentences: 3, documents: 1 };
+
+  it("a search card of before: 打开完整结果 and 钉住 are off and say why", async () => {
+    mockApi(false, 3);
+    card(<KwicTableCard search_id="s0" query="the" scope_name="样例" counts={counts} rows={rows} total={3} />);
+    expect(screen.queryByRole("link", { name: /打开完整结果/ })).toBeNull();
+    expect(button("打开完整结果").disabled).toBe(true);
+    expect(await tipOf(button("打开完整结果"))).toBe(OUTDATED);
+    await waitFor(() => expect(pins()?.disabled).toBe(true), WAIT);
+  });
+
+  it("a semantic card pins its sentence without a search or a range", async () => {
+    const calls = mockApi(false, 3);
+    card(<KwicTableCard search_id="" query="我喜欢读书" scope_name="样例" counts={counts} rows={[{ ...rows[0], score: 0.8 }]} total={3} mode="semantic" />);
+    await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
+    fireEvent.click(pins());
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
+    expect(calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref).toEqual({ hit_id: "d1:0-2" });
+  });
+
+  it("says how many rows of the result it shows", () => {
+    const freq = Array.from({ length: 20 }, (_, i) => ({ label: `词${i}`, value: 40 - i, search_query: null }));
+    const of = (node: React.ReactNode) => {
+      const { container, unmount } = card(node);
+      const text = container.textContent!;
+      unmount();
+      return text;
+    };
+    expect(of(<FreqChartCard stat_id="" title="词频" unit="频次" rows={freq} top={20} total={37} />)).toContain("前 20 项，共 37 项");
+    const words = Array.from({ length: 20 }, (_, i) => ({ collocate: `c${i}`, word: `w${i}`, freq: 9, target_freq: 9, reference_freq: 1, score: 5, search_query: null }));
+    expect(of(<CollocationTableCard stat_id="" node="the" window_left={5} window_right={5} measure="mi" rows={words} total={37} />)).toContain("前 20 项，共 37 项");
+    expect(of(<KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll" rows={words} total={20} />)).toMatch(/(?<!前 )20 项/);
+  });
+
+  it("a row opens its own search, with case and 不跨句、不跨标点 as the row has them", async () => {
+    mockApi(false, 1);
+    renderIn(
+      <Routes>
+        <Route
+          path="/p/:projectId/assistant"
+          element={
+            <ResultContext.Provider value={{ projectId: "p1", scope: shell.scope }}>
+              <FreqChartCard
+                stat_id=""
+                title="词频"
+                unit="频次"
+                rows={[{ label: "The", value: 2, search_query: "The", search_scope: { corpus_id: "en" }, search_case_sensitive: true, search_no_cross: false }]}
+                top={20}
+              />
+            </ResultContext.Provider>
+          }
+        />
+        <Route path="/p/:projectId/search" element={<Search />} />
+      </Routes>,
+      "/p/p1/assistant",
+    );
+    fireEvent.click((await screen.findByText("The")).closest('[role="button"]')!);
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    expect((screen.getByRole("checkbox", { name: "区分大小写" }) as HTMLInputElement).checked).toBe(true);
+    await waitFor(() => expect(shell.assistantContext?.search).toBeTruthy(), WAIT);
+    expect(shell.assistantContext).toMatchObject({ search: { definition: { query: "The", scope: { corpus_id: "en" }, case_sensitive: true, no_cross: false } } });
+  }, SLOW);
+
+  it("the component catalog is the agent's, parameter by parameter (§三, openui/library.tsx)", async () => {
+    const catalog = await agentCatalog();
+    // the agent's file up to its list of components is plain JavaScript over zod
+    const body = catalog.slice(catalog.indexOf("const searchQuery"), catalog.indexOf("export const COMPONENTS")).replace(/^export /gm, "");
+    const names = [...body.matchAll(/^const (\w+) = defineComponent/gm)].map((m) => m[1]);
+    const theirs = new Function("z", "defineComponent", `${body}; return [${names.join(",")}];`)(z, defineComponent) as Parameters<typeof createLibrary>[0]["components"];
+    expect(names.length).toBeGreaterThan(15);
+    const shape = (c: { props: unknown }) => JSON.stringify(z.toJSONSchema(c.props as z.ZodType));
+    for (const c of theirs) {
+      const ours = library.components[c.name];
+      expect(ours, c.name).toBeTruthy();
+      expect(shape(ours), c.name).toBe(shape(c));
+    }
+  });
+});

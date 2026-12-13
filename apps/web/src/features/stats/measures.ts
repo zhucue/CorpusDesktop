@@ -50,17 +50,8 @@ export function statEffect(stat: Pick<StatResult, "method" | "params" | "totals"
 /** Decimals of a measure on the page: ΔP values are small. */
 export const measureDigits = (effect: unknown) => (String(effect).startsWith("delta_p") ? 4 : 3);
 
-/** POS tags that only mark punctuation: no word has them. */
-const PUNCT_TAGS = new Set(["PUNCT", "w"]);
-
-/** Why a row (by its item) has no example link: a search merges upper and lower case, and a POS finds the tags below it
- * (n: nr, ns…). Undefined where the row has nothing to say. */
-export function noLinkTip(stat: Pick<StatResult, "params">, item: string): string | undefined {
-  const p = stat.params as { case_sensitive?: unknown; unit?: unknown; by?: unknown } | null;
-  if (p?.case_sensitive === true) return "检索不分大小写，命中会多于本行，不能回到例句";
-  if (p?.unit !== "pos" && p?.by !== "pos") return undefined;
-  return item.split(" ").some((tag) => PUNCT_TAGS.has(tag)) ? "标点不算词，不能检索" : "检索这个词性会连同下级词性一起查到，命中会多于本行";
-}
+/** Why a row has no example link (contracts/p15-a.md §2.7): tags of punctuation, neighbours across a sentence end… */
+export const NO_SEARCH = "这一行写不成检索式，不能回到例句";
 
 /** 共现 of a collocation table: its number opens a search, which counts in another way. */
 export const COOC_TIP = "按搭配词计次；同一处命中在例句里只列一次，所以点开的条数可能较少";

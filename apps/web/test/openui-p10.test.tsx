@@ -157,7 +157,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
 
   it("KwicTable without mode stays the query KWIC card", async () => {
     const lang =
-      'root = KwicTable("s1", "翻译", "UD 中文", {hits: 3, sentences: 3, documents: 1}, [{hit_id: "d1:3-5", left: "已经被", match: "翻译", right: "成英文。", source: "文档 1"}], 3)';
+      'root = KwicTable("s1", "翻译", "UD 中文", {hits: 3, sentences: 3, documents: 1}, [{hit_id: "d1:3-5", left: "已经被", match: "翻译", right: "成英文。", source: "文档 1"}], 3, "query", {query: "翻译", scope: {corpus_id: "c1"}}, "v1")';
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("KWIC")).toBeTruthy();
     expect(screen.getByText("3 命中")).toBeTruthy();
@@ -168,7 +168,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
   it("a card counted on the index says so in its links: the search page would put in the corpus's own layer", async () => {
     const full = () => new URL(screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!, "http://x").searchParams;
     const kwic = (query: string) =>
-      `root = KwicTable("s1", "${query}", "UD 中文", {hits: 6, sentences: 6, documents: 1}, [{hit_id: "d1:3-5", left: "", match: "他", right: "来了。", source: "文档 1"}], 6)`;
+      `root = KwicTable("s1", "${query}", "UD 中文", {hits: 6, sentences: 6, documents: 1}, [{hit_id: "d1:3-5", left: "", match: "他", right: "来了。", source: "文档 1"}], 6, "query", {query: "${query}", scope: {corpus_id: "c1"}}, "v1")`;
     const { unmount } = wrap(<UiBlock lang={kwic("{dep=nsubj}")} />);
     expect(await screen.findByText("KWIC")).toBeTruthy();
     expect(JSON.parse(full().get("layers")!)).toEqual({ dep: null });

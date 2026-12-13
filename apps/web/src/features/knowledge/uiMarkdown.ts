@@ -1,8 +1,10 @@
 import { createParser } from "@openuidev/react-lang";
-import type { MessagePart } from "../../api";
+import type { MessagePart, SearchDefinition } from "../../api";
 import { fmtValue } from "../../lib/format";
 import { library } from "../../openui/library";
 import { parseJsonBlock } from "../../openui/UiBlock";
+import { conditionText } from "../search/definition";
+import { countedSearch, searchHref } from "../search/links";
 import { knowledgeHref, locatorText } from "./data";
 
 type Block = { component: string; props: Record<string, unknown> };
@@ -33,24 +35,24 @@ function table(head: string[], rows: unknown[][]): string {
   return [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.map(cell).join(" | ")} |`)].join("\n");
 }
 
-function searchLink(projectId: string, q: string): string {
-  return `/p/${projectId}/search?${new URLSearchParams({ q }).toString()}`;
-}
-
 /** Text table or link standing in for one result component in a note. */
 export function blockMarkdown(b: Block, projectId: string): string {
   const p = b.props ?? {};
   const statLink = p.stat_id ? `\n\n[在统计中打开](/p/${projectId}/stats?stat=${encodeURIComponent(s(p.stat_id))})` : "";
   switch (b.component) {
-    case "KwicTable":
-      return `**KWIC** \`${s(p.query)}\` · ${s(p.scope_name)}\n\n${table(
+    case "KwicTable": {
+      // a card without its search (an old conversation, a semantic search) has no result page to open
+      const d = p.mode === "semantic" ? undefined : (p.definition as SearchDefinition | undefined);
+      const of = [`\`${s(p.query)}\``, d && conditionText(d), s(p.scope_name)].filter(Boolean).join(" · ");
+      return `**KWIC** ${of}\n\n${table(
         ["左语境", "命中", "右语境", "出处"],
         rowsOf(p.rows).map((r) => [r.left, r.match, r.right, r.source]),
-      )}\n\n[打开完整结果](${searchLink(projectId, s(p.query))})`;
+      )}${d ? `\n\n[打开完整结果](${searchHref(projectId, countedSearch(d))})` : ""}`;
+    }
     case "FreqChart":
       return `**${s(p.title) || "频次"}**（${s(p.unit)}）\n\n${table(["项", "值", "每百万"], rowsOf(p.rows).map((r) => [r.label, r.value, r.per_million]))}${statLink}`;
     case "CollocationTable":
-      return `**搭配** ${s(p.node)} · ±${s(p.window)} · ${s(p.measure)}\n\n${table(["搭配词", "共现", s(p.measure) || "分值"], rowsOf(p.rows).map((r) => [r.collocate, r.freq, r.score]))}${statLink}`;
+      return `**搭配** ${s(p.node)} · 左 ${s(p.window_left)} — 右 ${s(p.window_right)} · ${s(p.measure)}\n\n${table(["搭配词", "共现", s(p.measure) || "分值"], rowsOf(p.rows).map((r) => [r.collocate, r.freq, r.score]))}${statLink}`;
     case "KeywordTable":
       return `**关键词** ${s(p.target)} 对 ${s(p.reference)}\n\n${table(["词", "目标", "参照", s(p.measure) || "分值"], rowsOf(p.rows).map((r) => [r.word, r.target_freq, r.reference_freq, r.score]))}${statLink}`;
     case "DistributionChart":

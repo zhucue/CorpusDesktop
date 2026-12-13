@@ -1,11 +1,10 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { Empty } from "../components/common";
-import { Card, ResultContext, RowLink, type RowSearch, useNoLinkTip, useOpenRow } from "../components/results/cards";
+import { Card, ResultContext, RowLink, useNoLinkTip, useOpenRow } from "../components/results/cards";
+import type { RowSearch } from "../features/search/links";
 import { Icon } from "../components/Icon";
 import { fmt, fmtFixed } from "../lib/format";
-
-type Aligned = { op: "+" | "-"; query: string };
 
 export function StatFoot({ statId }: { statId: string }) {
   const { projectId } = useContext(ResultContext);
@@ -56,7 +55,7 @@ export function BreakdownTableCard(p: BreakdownTableProps) {
                   <td className="r num">{fmtFixed(r.pct, 3)}</td>
                   <td className="r num">{fmtFixed(r.per_million, 3)}</td>
                   <td className="r">
-                    <RowLink row={r} tip={noLink(r.item)} onOpen={() => open(r)} />
+                    <RowLink row={r} tip={noLink} onOpen={() => open(r)} />
                   </td>
                 </tr>
               ))}
@@ -73,7 +72,7 @@ export interface TranslationTableProps {
   stat_id: string;
   query: string;
   measure: string;
-  rows: ({ item: string; cooc: number; pct: number; score: number; search_aligned?: Aligned } & RowSearch)[];
+  rows: ({ item: string; cooc: number; pct: number; score: number } & RowSearch)[];
 }
 
 /** A translation row opens the search page with its search_query plus search_aligned; a row without both has no 例句 link. */
@@ -110,8 +109,8 @@ export function TranslationTableCard(p: TranslationTableProps) {
                   <td className="r">
                     <RowLink
                       row={{ ...r, search_query: r.search_aligned?.query ? r.search_query : null }}
-                      tip={noLink(r.item)}
-                      onOpen={() => open(r, { aligned: r.search_aligned })}
+                      tip={noLink}
+                      onOpen={() => open(r)}
                     />
                   </td>
                 </tr>

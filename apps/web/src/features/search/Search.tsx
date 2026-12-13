@@ -16,6 +16,7 @@ import {
   type Project,
   type SavedQuery,
   type Scope,
+  type SearchDefinition,
   type SearchRequest,
   type SearchScope,
   type SearchSort,
@@ -27,6 +28,7 @@ import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, shownAt, type KwicMark, type KwicRow } from "../../components/results/Kwic";
 import { labelColor } from "../../components/annot/spans";
+import { useEvidence } from "../../components/global/evidence";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
@@ -44,6 +46,7 @@ import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
 import { sentenceNumbers, useLaterSentences } from "./crossSentences";
+import { searchRef } from "./definition";
 import { conditionNames, loadHistory, pushHistory, sameHistoryEntry, type HistoryEntry } from "./history";
 import { savedSearchView, saveSearchView } from "./lastSearch";
 import { queryExample, wordExample } from "./examples";
@@ -59,6 +62,8 @@ import {
   conditionOff,
   ExportMenu,
   hasPosition,
+  isExpired,
+  OffTip,
   parseAlignedParam,
   parseErrorText,
   parseCollocateParam,
@@ -77,8 +82,10 @@ const PAGE_SIZE = 50;
 /** Syntax chips: up to five show on the query card after 词性 ▾, the rest sit under 更多语法 ▾. */
 const CHIPS_SHOWN = 5;
 /** What the second row of the query card needs besides those chips (a chip takes about 50): the rest of the syntax, a
- * usual parse line and 不跨句、不跨标点; for Chinese also 简繁通查 and 匹配方式; 标注层 when folded. */
-const ROW_WIDTH = { base: 640, chinese: 290, layers: 80 };
+ * usual parse line and 不跨句、不跨标点; 区分大小写; for Chinese also 匹配方式 and 简繁通查; 标注层 when folded. */
+const ROW_WIDTH = { base: 640, cased: 100, chinese: 290, layers: 80 };
+/** Below this viewport a range in Chinese and other languages, which shows every switch, keeps no chips on the card. */
+const WIDE = 1440;
 const EXACT = '"精确"';
 const CHIPS: [string, string, string][] = [
   ["词/n", "/n", "词 + 词性"],
@@ -105,9 +112,10 @@ const SORTS: [SearchSort, string][] = [
 
 type CtxMode = "word" | "char" | "sentence" | "paragraph";
 
-/** Why row actions and the hits export are off: the rows are the previous search's page, or the search expired. */
+/** Why row actions and the hits export are off: the rows are the previous search's page. */
 const PENDING_OFF = "检索完成后可用";
-const EXPIRED_OFF = "检索结果已失效，请重新检索";
+const COUNT_FAILED = "计数失败，请缩小范围或加条件";
+const CASE_TIP = "查询式、搭配词和“译文含”区分；+、- 条件和“译文不含”不区分";
 const CHANGED_OFF = "范围或查询式已改，请重新检索";
 const CROSS_SENTENCE_OFF = "命中跨句，术语例句和证据篮只收单句";
 
@@ -117,17 +125,21 @@ const NOT_SUBSTRING = "按字符匹配只用于单个、不带通配符的中文
 const byNeighbour = (s: SearchSort) => s === "right3" || s === "left3";
 const contextOf = (m: CtxMode): SearchRequest["context"] => (m === "word" ? { unit: "word", size: 10 } : { unit: m, size: 40 });
 
-/** Corpus has Chinese text (document languages from the index profile, else its declared language). */
-function zhCorpus(c: { language?: string; meta?: { languages?: string[] } } | null | undefined): boolean {
-  const langs = c?.meta?.languages?.length ? c.meta.languages : [c?.language ?? ""];
-  return langs.some((l) => /^(zh|cmn|zho|chi)\b/i.test(l ?? ""));
-}
+type WithLanguages = { language?: string; meta?: { languages?: string[] } } | null | undefined;
+const isZh = (l: string) => /^(zh|cmn|zho|chi)\b/i.test(l ?? "");
+/** Languages of the documents from the index profile, else the corpus's declared one. */
+const languagesOf = (c: WithLanguages) => (c?.meta?.languages?.length ? c.meta.languages : [c?.language ?? ""]);
+/** Corpus has Chinese text. */
+const zhCorpus = (c: WithLanguages) => languagesOf(c).some(isZh);
+/** Corpus has text in other languages than Chinese, which has upper and lower case. */
+const casedCorpus = (c: WithLanguages) => languagesOf(c).some((l) => !isZh(l));
 
 /** What a link or a history entry sets on the query card besides the query and its range. */
 interface Conditions {
   match: "word" | "substring";
   noCross: boolean | null;
   variants: boolean;
+  caseSensitive: boolean;
   sort: SearchSort;
   sortMode: "freq" | "alpha";
   collocate: CollocateCondition | null;
@@ -141,6 +153,7 @@ function conditionsOf(p: URLSearchParams): Conditions {
     match: p.get("match") === "substring" ? "substring" : "word",
     noCross: nc === "1" ? true : nc === "0" ? false : null,
     variants: p.get("variants") === "1",
+    caseSensitive: p.get("cs") === "1",
     sort: sort === "left3" || sort === "position" || sort === "random" ? sort : "right3",
     sortMode: p.get("sort_mode") === "alpha" ? "alpha" : "freq",
     collocate: parseCollocateParam(p.get("collocate")),
@@ -165,7 +178,6 @@ function exportConditions(r: SearchRequest) {
 /** Spans of a KWIC page's sentences, one request per page (POST /search/span-marks). */
 type SpanMarks = { items: { document_id: string; sentence_index: number; spans: Pick<Span, "start_cp" | "end_cp" | "label" | "status">[] }[] };
 
-const isExpired = (e: unknown) => e instanceof ApiError && e.code === "SEARCH_EXPIRED";
 /** Insert `snippet` at the caret; "" and [] place the caret inside, {k=} before the brace. */
 export function insertAt(value: string, start: number, end: number, snippet: string): { value: string; caret: number } {
   const next = value.slice(0, start) + snippet + value.slice(end);
@@ -384,8 +396,9 @@ function PosPicker({ info, word, onInsert }: { info: ParseCorpus | undefined; /*
   );
 }
 
-/** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. */
-function useChipsShown(rest: number) {
+/** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. `full`: the range
+ * shows every switch; below 1440 the row then keeps no chips and does not wrap (`tight`). */
+function useChipsShown(rest: number, full: boolean) {
   const [width, setWidth] = useState(Infinity);
   const observer = useRef<ResizeObserver | null>(null);
   const row = useCallback((el: HTMLElement | null) => {
@@ -395,13 +408,15 @@ function useChipsShown(rest: number) {
     observer.current = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
     observer.current.observe(el);
   }, []);
-  return { row, shown: Math.max(0, Math.min(CHIPS_SHOWN, Math.floor((width - rest) / 50))) };
+  // a change of the viewport changes the row's width too
+  const tight = full && window.innerWidth < WIDE;
+  return { row, tight, shown: tight ? 0 : Math.max(0, Math.min(CHIPS_SHOWN, Math.floor((width - rest) / 50))) };
 }
 
-/** 更多语法 ▾: the syntax chips beyond those on the card, each with what it does. */
 /** What a chip does, by the language searched: only Chinese words are converted between scripts. */
 const chipTip = (label: string, tip: string, zh: boolean) => (label === EXACT && !zh ? '"the" 与 the 相同，不区分大小写' : tip);
 
+/** 更多语法 ▾: the syntax chips beyond those on the card, each with what it does. */
 function MoreSyntax({ from, zh, onInsert }: { from: number; zh: boolean; onInsert: (snippet: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
@@ -690,7 +705,12 @@ function parseScopeParam(s: string | null): SearchScope | null {
 }
 
 /** The search a distribution describes: its query, range and the conditions that decide its hits. */
-type DistBase = Pick<SearchRequest, "query" | "scope" | "match" | "no_cross" | "script_variants" | "aligned" | "layers" | "collocate">;
+type DistBase = SearchDefinition;
+/** A distribution asked for: its field, and the index of the search it describes. */
+interface DistRun {
+  field: string;
+  version: string;
+}
 type LayerPick = LayerChoice & {
   corpus: string | null;
   /** The index was asked for by a link, for its query only: the user's next query takes the default layer again. */
@@ -703,6 +723,7 @@ interface Switches {
   match: "word" | "substring";
   noCross: boolean | null;
   variants: boolean;
+  caseSensitive: boolean;
   layerPick: LayerPick;
 }
 
@@ -721,6 +742,7 @@ interface SearchView {
   match: "word" | "substring";
   noCross: boolean | null;
   variants: boolean;
+  caseSensitive: boolean;
   query: string;
   mode: "query" | "semantic";
   tempScope: SearchScope | null;
@@ -737,7 +759,7 @@ interface SearchView {
   distBase: DistBase | null;
   picked: number | null;
   distPick: string | null;
-  distRuns: Record<string, string>;
+  distRuns: Record<string, DistRun>;
   alignedOp: "+" | "-";
   alignedQuery: string;
   layerPick: LayerPick;
@@ -772,6 +794,7 @@ export default function Search() {
   // 不跨句、不跨标点: null until the user changes it, the server's default for the query meanwhile
   const [noCross, setNoCross] = useState<boolean | null>(restored?.noCross ?? null);
   const [variants, setVariants] = useState(restored?.variants ?? false);
+  const [caseSensitive, setCaseSensitive] = useState(restored?.caseSensitive ?? false);
   const [query, setQuery] = useState(restored?.query ?? "");
   const [mode, setMode] = useState<"query" | "semantic">(restored?.mode ?? "query");
   const [tempScope, setTempScope] = useState<SearchScope | null>(restored?.tempScope ?? null); // filtered scope from stats links
@@ -801,7 +824,7 @@ export default function Search() {
   const [distBase, setDistBase] = useState<DistBase | null>(restored?.distBase ?? null);
   const [picked, setPicked] = useState<number | null>(restored?.picked ?? null);
   const [distPick, setDistPick] = useState<string | null>(restored?.distPick ?? null); // field chosen in the select
-  const [distRuns, setDistRuns] = useState<Record<string, string>>(restored?.distRuns ?? {}); // search (query + scope) → computed field
+  const [distRuns, setDistRuns] = useState<Record<string, DistRun>>(restored?.distRuns ?? {}); // by search (its definition)
   const [expanded, setExpanded] = useState<string | null>(null);
   const [alignedOp, setAlignedOp] = useState<"+" | "-">(restored?.alignedOp ?? "+");
   const [alignedQuery, setAlignedQuery] = useState(restored?.alignedQuery ?? "");
@@ -826,6 +849,8 @@ export default function Search() {
   const allSubs = subcorpora.data?.items ?? [];
   const info = describeScope(scope, allCorpora, allSubs);
   const zh = zhCorpus(info.corpus);
+  // 区分大小写 is for text that has case; chosen, it stays in sight whatever the range
+  const caseShown = caseSensitive || casedCorpus(info.corpus);
   const parallel = !!info.corpus?.parallel;
   const block = corpusBlock(info.corpus);
   // a document-position part (B06): search and its CSV / XLSX export only; the other tools are off
@@ -851,7 +876,10 @@ export default function Search() {
   // a layer other than the corpus default (latest ready layer) counts as set
   const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
   const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
-  const chips = useChipsShown(ROW_WIDTH.base + (zh ? ROW_WIDTH.chinese : 0) + (layerKinds.length > 0 && !showLayers ? ROW_WIDTH.layers : 0));
+  const chips = useChipsShown(
+    ROW_WIDTH.base + (caseShown ? ROW_WIDTH.cased : 0) + (zh ? ROW_WIDTH.chinese : 0) + (layerKinds.length > 0 && !showLayers ? ROW_WIDTH.layers : 0),
+    zh && caseShown,
+  );
   // the folded tag names the layers in effect on hover
   const layerNames = layerKinds
     .map((k) => corpusLayers.find((l) => l.id === pickLayer(k)))
@@ -949,6 +977,7 @@ export default function Search() {
       JSON.stringify(collocate ?? null) !== JSON.stringify(base.collocate ?? null) ||
       (!!held &&
         ((zhCorpus(corpusOf(base.scope)) && (match !== held.match || variants !== held.variants)) ||
+          caseSensitive !== held.caseSensitive ||
           crossOf(noCross) !== crossOf(held.noCross) ||
           JSON.stringify(layersFor(base.scope)) !== JSON.stringify(layersFor(base.scope, held.layerPick)))));
   const shownReqRef = useRef<SearchRequest | null>(null);
@@ -973,7 +1002,7 @@ export default function Search() {
       setRunId((k) => k + 1);
       setReq(next);
     },
-    expired: () => setExpired(new ApiError(409, "SEARCH_EXPIRED", "检索结果已失效")),
+    expired: setExpired,
     // the final count joins the cached pages of its search, so a return to 检索 shows it without counting again
     settled: (id, final, other) =>
       qc.setQueriesData<SearchPage>({ queryKey: ["search"] }, (old) => (old && old.search_id === id ? { ...old, counts: final, other_script: other } : old)),
@@ -997,6 +1026,7 @@ export default function Search() {
     match: r.match,
     ...(r.no_cross != null ? { no_cross: r.no_cross } : {}),
     ...(r.script_variants ? { script_variants: true } : {}),
+    ...(r.case_sensitive ? { case_sensitive: true } : {}),
     sort: r.sort,
     sort_mode: r.sort_mode ?? null,
     seed: r.sort === "random" ? (seed ?? null) : null,
@@ -1025,8 +1055,10 @@ export default function Search() {
   const distFields = useMemo(() => distributionFields(fields.data ?? []), [fields.data]);
   const distSelected = distPick && distFields.includes(distPick) ? distPick : distFields[0];
   const distKey = distBase ? JSON.stringify(distBase) : "";
-  // Re-paging keeps distBase, so the same computed field (and the cached stat) is reused.
-  const distField = distBase ? (distRuns[distKey] ?? null) : null;
+  // Re-paging keeps distBase, so the same computed field (and the cached stat) is reused. Searched again after the
+  // index changed, the search has a distribution to compute anew.
+  const distRun = distRuns[distKey];
+  const distField = distBase && distRun && (picked != null || distRun.version === result?.index_version) ? distRun.field : null;
   const distBody =
     distBase && distField
       ? {
@@ -1037,10 +1069,14 @@ export default function Search() {
           project_id: projectId,
           ...(distBase.aligned ? { aligned: distBase.aligned } : {}),
           ...(distBase.layers ? { layers: distBase.layers } : {}),
+          index_version: distRun.version,
         }
       : null;
   const dist = useStatJob("distribution", distBody, projectId, 0, { quiet: true });
   const dRows = useMemo(() => (dist.stat ? distRows(dist.stat) : undefined), [dist.stat]);
+  useEffect(() => {
+    if (distField && resultFresh && isExpired(dist.error)) setExpired(dist.error);
+  }, [distField, resultFresh, dist.error]);
 
   /* ---------- actions ---------- */
   function insert(snippet: string) {
@@ -1059,6 +1095,7 @@ export default function Search() {
     match?: "word" | "substring";
     noCross?: boolean | null;
     variants?: boolean;
+    caseSensitive?: boolean;
     ctxMode?: CtxMode;
     sort?: SearchSort;
     sortMode?: "freq" | "alpha";
@@ -1100,6 +1137,7 @@ export default function Search() {
       match: scZh ? (opts?.match ?? match) : "word",
       ...(cross != null ? { no_cross: cross } : {}),
       ...(scZh && (opts?.variants ?? variants) ? { script_variants: true } : {}),
+      ...((opts?.caseSensitive ?? caseSensitive) ? { case_sensitive: true } : {}),
       ...(al && (!corpus || corpus.parallel) ? { aligned: al } : {}),
       ...(near ? { collocate: near } : {}),
       ...(lay ? { layers: lay } : {}),
@@ -1125,8 +1163,8 @@ export default function Search() {
     if (!opts?.sameSearch) {
       distOrigin.current = null;
       setPicked(null);
-      const { match: m, no_cross, script_variants, aligned, layers, collocate: c } = next;
-      setDistBase({ query: q, scope: sc, match: m, no_cross, script_variants, aligned, layers, collocate: c });
+      const { match: m, no_cross, script_variants, case_sensitive, aligned, layers, collocate: c } = next;
+      setDistBase({ query: q, scope: sc, match: m, no_cross, script_variants, case_sensitive, aligned, layers, collocate: c });
       const p = searchLink({ ...next, layers: chosenLayers(sc, pick) });
       lastParams.current = p.toString();
       setParams(p, { replace: true });
@@ -1154,7 +1192,7 @@ export default function Search() {
   /** A condition switch on the card. The results on screen are searched again with it, unless the query or range on
    * the card is not theirs any more: then it only waits for 检索. */
   function switchTo(set: () => void, opts?: Parameters<typeof run>[0]) {
-    if (stale && !held) setHeld({ match, noCross, variants, layerPick });
+    if (stale && !held) setHeld({ match, noCross, variants, caseSensitive, layerPick });
     set();
     if (!stale && opts) rerun(opts);
   }
@@ -1164,6 +1202,7 @@ export default function Search() {
     setMatch(c.match);
     setNoCross(c.noCross);
     setVariants(c.variants);
+    setCaseSensitive(c.caseSensitive);
     setSort(c.sort);
     setSortMode(c.sortMode);
     setCollocate(c.collocate);
@@ -1171,13 +1210,15 @@ export default function Search() {
     setAlignedQuery(c.aligned?.query ?? "");
   }
 
-  /** Sets the shell range for a replay (link, history, saved query) without clearing the conditions restored with it. */
-  function setReplayScope(sc: Scope) {
-    const norm = "subcorpus_id" in sc && sc.subcorpus_id ? { subcorpus_id: sc.subcorpus_id } : { corpus_id: (sc as { corpus_id: string }).corpus_id };
+  /** Sets the range for a replay (link, history, saved query) without clearing the conditions restored with it: the
+   * shell shows the corpus or subcorpus, a filter or a document position in it is a temporary filter. */
+  function setReplayScope(sc: SearchScope) {
+    const norm: Scope = "subcorpus_id" in sc && sc.subcorpus_id ? { subcorpus_id: sc.subcorpus_id } : { corpus_id: (sc as { corpus_id: string }).corpus_id };
     const key = `${JSON.stringify(norm)}#${shell.scopePicks ?? 0}`;
     // an unchanged range fires no change to skip
     replayScope.current = key === shellScopeKey ? null : key;
-    shell.setScope(sc);
+    shell.setScope(norm);
+    setTempScope(("filter" in sc && sc.filter) || hasPosition(sc) ? sc : null);
   }
 
   // Open from a link: ?q=…&scope=… (stats "回到例句", saved queries, palette). Waits for the corpora, which tell whether
@@ -1188,15 +1229,12 @@ export default function Search() {
     const s = params.toString();
     if (s === lastParams.current) return;
     const q = params.get("q");
-    if (q && (!listed || ((params.get("layers") || kindsRead(q).length > 0) && layersQ.isPending))) return;
+    if (q && (!listed || ((params.get("layers") || kindsRead(q, parseAlignedParam(params.get("aligned"))).length > 0) && layersQ.isPending))) return;
     lastParams.current = s;
     const sc = parseScopeParam(params.get("scope"));
     // ?scope= alone (corpus or subcorpus links) sets the range without searching.
-    if (sc && "filter" in sc) setTempScope(sc);
-    else {
-      setTempScope(null);
-      if (sc) setReplayScope(sc as Scope);
-    }
+    if (sc) setReplayScope(sc);
+    else setTempScope(null);
     if (!q) return;
     const effective = sc ?? shell.scope;
     const c = conditionsOf(params);
@@ -1240,6 +1278,7 @@ export default function Search() {
     match,
     noCross,
     variants,
+    caseSensitive,
     query,
     mode,
     tempScope,
@@ -1304,7 +1343,7 @@ export default function Search() {
     if (sameCtx && sameSort && sameLayers) return;
     // a random order keeps its seed when only the context changes
     const seed = sameSort && req.sort === "random" ? req.seed : undefined;
-    const same = { match: req.match, noCross, variants: !!req.script_variants, seed };
+    const same = { match: req.match, noCross, variants: !!req.script_variants, caseSensitive: !!req.case_sensitive, seed };
     // another layer finds other hits: a search of its own
     if (!sameLayers) {
       rerun(same);
@@ -1358,6 +1397,7 @@ export default function Search() {
       match: o.match ?? "word",
       noCross,
       variants: !!o.script_variants,
+      caseSensitive: !!o.case_sensitive,
       sort: o.sort,
       sortMode: o.sort_mode ?? "freq",
       collocate: o.collocate ?? null,
@@ -1380,6 +1420,16 @@ export default function Search() {
   // marks the page expired only when it belongs to this search.
   const liveSearchId = useRef<string | null>(null);
   liveSearchId.current = resultFresh ? result.search_id : null;
+  /** A tool of the search `sid` found it expired: the page is, unless it shows another search by now. */
+  function expire(e: unknown, sid: string | undefined) {
+    if (sid && liveSearchId.current === sid) setExpired(e);
+    else message.error(errorText(e));
+  }
+  // the basket shows why a hit was not pinned itself
+  const pinExpired = useEvidence()?.expired;
+  useEffect(() => {
+    if (pinExpired && liveSearchId.current === pinExpired.searchId) setExpired(pinExpired.error);
+  }, [pinExpired]);
   // The export is bound to the search on screen (its search_id and seed, contracts/p13.md §4.7).
   const exportAs = (format: "csv" | "xlsx") => {
     if (!req || !result || !resultFresh) return;
@@ -1408,7 +1458,18 @@ export default function Search() {
   // 导出整洁数据 (contracts/p10.md §三): one row per document of the current scope, hit columns for the current query
   const tidyExport = (format: "csv" | "xlsx") =>
     resultFresh &&
-    exporter.start({ url: "/stats/tidy_export", body: { project_id: projectId, scope: req!.scope, queries: [req!.query], format }, label: `整洁数据 ${format.toUpperCase()}` });
+    exporter.start(
+      {
+        url: "/stats/tidy_export",
+        body: { project_id: projectId, scope: req!.scope, queries: [req!.query], index_version: result.index_version, format },
+        label: `整洁数据 ${format.toUpperCase()}`,
+      },
+      {
+        onError: (e) => {
+          if (isExpired(e) && liveSearchId.current === result.search_id) setExpired(e);
+        },
+      },
+    );
 
   // what a saved query has no place for
   const notSaved = [alignedText && "译文条件", scope && chosenLayers(scope) && "选定的标注层"].filter((x) => !!x);
@@ -1422,6 +1483,7 @@ export default function Search() {
         match: effMatch,
         no_cross: noCross,
         script_variants: effVariants,
+        case_sensitive: caseSensitive,
         sort,
         ...(byNeighbour(sort) ? { sort_mode: sortMode } : {}),
         ...(activeSeed != null ? { seed: activeSeed } : {}),
@@ -1450,24 +1512,24 @@ export default function Search() {
 
   /* ---------- assistant drawer context ---------- */
   const { setAssistantContext } = shell;
+  // the search on screen counts while the page is on its range: after a switch of the corpus the old one is not sent
+  const onRange = !!base && rangeKey(scope) === rangeKey(base.scope);
   useEffect(() => {
-    const sc = req && !("filter" in req.scope) ? (req.scope as Scope) : shell.scope;
+    const search = onRange && resultFresh ? searchRef(result) : undefined;
+    const sc = search?.definition.scope ?? scope;
     setAssistantContext(
-      req
+      sc
         ? {
-            label: counts?.complete ? `当前检索 · ${fmt(counts.hits)} 命中` : describeScope(sc, allCorpora, allSubs).name,
+            label: search && counts?.complete ? `当前检索 · ${fmt(counts.hits)} 命中` : describeScope(sc, allCorpora, allSubs).name,
             scope: sc,
-            query: req.query,
-            search_id: result?.search_id,
-            hit_ids: selected ? [selected] : undefined,
+            ...(search ? { search } : {}),
+            ...(search && selected ? { hit_ids: [selected] } : {}),
           }
-        : sc
-          ? { label: describeScope(sc, allCorpora, allSubs).name, scope: sc }
-          : null,
+        : null,
     );
     return () => setAssistantContext(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counts?.complete, counts?.hits, req, shell.scope, result?.search_id, selected]);
+  }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, selected, corpora.data, subcorpora.data]);
 
   /* ---------- rows ---------- */
   const terms = conditionTerms(result?.parse.conditions);
@@ -1480,7 +1542,7 @@ export default function Search() {
         ? { message: search.error.message, suggestion: search.error.details.suggestion }
         : null;
   // Why everything on the results is off: the search expired, or the card asks for another one.
-  const resultsOff = expired ? EXPIRED_OFF : stale ? CHANGED_OFF : null;
+  const resultsOff = expired ? errorText(expired) : stale ? CHANGED_OFF : null;
   // Row actions stay off while the rows are the previous search's page, too.
   const rowsOff = resultsOff ?? (!resultFresh ? PENDING_OFF : null);
   const hitCorpusId = req ? corpusOf(req.scope)?.id : undefined;
@@ -1499,7 +1561,7 @@ export default function Search() {
       tokens: h.tokens,
       textMap: h.text_map,
       span: [h.start_cp, h.end_cp],
-      evidence: shownReq ? hitEvidence(h, shownReq.query, shownReq.scope, corpusName) : undefined,
+      evidence: result ? hitEvidence(h, searchRef(result), corpusName) : undefined,
       // a phrase may run across a sentence end; the server says so per hit
       actionsOff: rowsOff ?? (h.cross_sentence ? CROSS_SENTENCE_OFF : null),
       hit: h,
@@ -1584,7 +1646,8 @@ export default function Search() {
   const distOff = (picked == null && offFor("distribution")) || undefined;
   const statsOff = offFor("breakdown");
   const tidyOff = offFor("tidy");
-  const sampleOff = offFor("sample");
+  // 抽样编码 takes every condition: it only waits for the count
+  const sampleOff = !resultFresh ? PENDING_OFF : counts?.failed ? COUNT_FAILED : !counts?.complete ? "计数完成后可抽样" : !counts.hits ? "没有命中" : null;
   // the hits export is bound to the page on screen (it carries its search_id)
   const exportOff = !resultFresh ? PENDING_OFF : null;
   const otherScriptHint = otherScript && (
@@ -1636,6 +1699,7 @@ export default function Search() {
             match: h.match ?? "word",
             noCross: h.no_cross ?? null,
             variants: !!h.script_variants,
+            caseSensitive: !!h.case_sensitive,
             sort: h.sort ?? "right3",
             sortMode: h.sort_mode ?? "freq",
             collocate: h.collocate ?? null,
@@ -1643,11 +1707,7 @@ export default function Search() {
           };
           setQuery(h.query);
           fill(c);
-          if ("filter" in h.scope) setTempScope(h.scope);
-          else {
-            setTempScope(null);
-            setReplayScope(h.scope as Scope);
-          }
+          setReplayScope(h.scope);
           const cid = corpusOf(h.scope)?.id;
           const pick: LayerPick = h.layers && cid ? { corpus: cid, ...h.layers, linked: true } : ownPick();
           setLayerPick(pick);
@@ -1708,7 +1768,7 @@ export default function Search() {
               </span>
             </Tip>
           </form>
-          <div className="row wrap q-tools" ref={chips.row}>
+          <div className={`row wrap q-tools ${chips.tight ? "tight" : ""}`} ref={chips.row}>
             <span className="small muted" style={{ marginRight: 2 }}>
               插入
             </span>
@@ -1729,23 +1789,17 @@ export default function Search() {
             )}
             {/* 繁体 stays a tag; 简繁混合 is said on the 简繁通查 switch when there is one */}
             {(script === "traditional" || (script === "mixed" && !zh)) && <span className="tag t-gray">{scriptLabel[script]}</span>}
-            {zh && (
-              <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
-                <span className="pos-toggle">
-                  <button
-                    className="switch"
-                    type="button"
-                    role="switch"
-                    aria-checked={variants}
-                    aria-label="简繁通查"
-                    onClick={() => switchTo(() => setVariants(!variants), { variants: !variants })}
-                  />
-                  <span>简繁通查</span>
-                </span>
-              </Tip>
-            )}
             {zh && queryText && <span className="q-sep" aria-hidden />}
-            <div className="parse" aria-live="polite">
+            <div
+              className="parse"
+              aria-live="polite"
+              // cut short in a tight row: the whole of it on hover
+              onMouseEnter={(e) => {
+                const el = e.currentTarget;
+                const parts = [...el.children].map((c) => c.textContent?.trim()).filter(Boolean);
+                el.title = el.scrollWidth > el.clientWidth || [...el.children].some((c) => c.scrollWidth > c.clientWidth) ? parts.join(" ") : "";
+              }}
+            >
               <ParseLine
                 query={queryText}
                 parse={parseShown}
@@ -1780,6 +1834,33 @@ export default function Search() {
               >
                 不跨句、不跨标点
               </Checkbox>
+              {caseShown && (
+                <Tip title={CASE_TIP}>
+                  <span>
+                    <Checkbox
+                      checked={caseSensitive}
+                      onChange={(e) => switchTo(() => setCaseSensitive(e.target.checked), { caseSensitive: e.target.checked })}
+                    >
+                      区分大小写
+                    </Checkbox>
+                  </span>
+                </Tip>
+              )}
+              {zh && (
+                <Tip title={`${script === "mixed" ? "简繁混合语料 · " : ""}汉字串同时检索简体与繁体写法`}>
+                  <span className="pos-toggle">
+                    <button
+                      className="switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={variants}
+                      aria-label="简繁通查"
+                      onClick={() => switchTo(() => setVariants(!variants), { variants: !variants })}
+                    />
+                    <span>简繁通查</span>
+                  </span>
+                </Tip>
+              )}
             </div>
           </div>
           {showLayers && (
@@ -1839,7 +1920,7 @@ export default function Search() {
             <div className="row wrap" style={{ gap: 8 }}>
               {tempScope && (
                 <span className="filter-chip">
-                  临时筛选 · {"filter" in tempScope ? filterText(tempScope.filter, tempScope.position) : ""}
+                  临时筛选 · {filterText(("filter" in tempScope && tempScope.filter) || {}, "position" in tempScope ? tempScope.position : undefined)}
                   <button
                     type="button"
                     aria-label="清除筛选"
@@ -1902,7 +1983,7 @@ export default function Search() {
                       onRun={() => {
                         // another distribution describes the search before the pick: an open part is undone first
                         if (picked != null) pickDist(null);
-                        setDistRuns((r) => ({ ...r, [distKey]: distSelected }));
+                        setDistRuns((r) => ({ ...r, [distKey]: { field: distSelected, version: result.index_version } }));
                       }}
                       field={distField}
                       running={dist.running}
@@ -1915,11 +1996,11 @@ export default function Search() {
               )}
               {result && otherScriptHint && counts!.hits !== 0 && <div className="sum-hint">{otherScriptHint}</div>}
               {distField && (result || picked != null) && (
-                <DistributionRow field={distField} rows={dRows} running={dist.running} error={dist.error} picked={picked} onPick={pickDist} disabled={!!resultsOff} />
+                <DistributionRow field={distField} rows={dRows} running={dist.running} error={isExpired(dist.error) ? null : dist.error} picked={picked} onPick={pickDist} disabled={!!resultsOff} />
               )}
               <div className="card-head kwic-head">
                 <SegmentedCtx value={ctxShown} onChange={setCtxPick} disabled={!!resultsOff} />
-                <SortMenu value={sort} sortMode={sortMode} onChange={setSort} onSortModeChange={setSortMode} disabled={!!resultsOff} />
+                <SortMenu value={sort} sortMode={sortMode} onChange={setSort} onSortModeChange={setSortMode} off={resultsOff} />
                 <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
                   <Select
                     size="small"
@@ -1971,17 +2052,16 @@ export default function Search() {
                 )}
                 <DemoGuard action="analyze">
                   <AnalyzeMenu
-                    off={!!resultsOff}
+                    off={resultsOff}
                     projectId={projectId}
                     req={req}
+                    result={resultFresh ? result : undefined}
                     statsOff={statsOff}
                     fields={distFields}
                     translations={parallel || !!req?.aligned}
-                    sample={{
-                      disabled: !counts?.complete || !counts.hits || !!sampleOff,
-                      title: sampleOff ?? (!counts?.complete ? "计数完成后可抽样" : counts.hits ? "从全部命中中抽样并逐条编码" : "没有命中"),
-                    }}
+                    sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
                     onSample={() => setSampling(true)}
+                    onExpired={expire}
                   />
                 </DemoGuard>
                 <DemoGuard action="export">
@@ -2018,7 +2098,7 @@ export default function Search() {
               {counts?.failed && (
                 <div className="alert warn" role="alert" style={{ margin: 16 }}>
                   <Icon name="info" size={14} />
-                  <span className="grow">{counts.message || "计数失败，请缩小范围或加条件"}</span>
+                  <span className="grow">{counts.message || COUNT_FAILED}</span>
                 </div>
               )}
               {search.isFetching && !result ? (
@@ -2112,7 +2192,9 @@ export default function Search() {
                     {fmt(from)}–{fmt(from + result.items.length - 1)} / {total != null ? fmt(total) : <span className="unit">{shownCounts?.failed ? "未完成" : "计算中"}</span>}
                   </span>
                   <div className="grow" />
-                  <Pager page={result.page} pages={pages} onChange={changePage} disabled={!!resultsOff} />
+                  <OffTip why={resultsOff}>
+                    <Pager page={result.page} pages={pages} onChange={changePage} disabled={!!resultsOff} />
+                  </OffTip>
                 </div>
               )}
             </div>
@@ -2132,13 +2214,23 @@ export default function Search() {
         )}
       </div>
 
-      <SampleDialog open={sampling} onClose={() => setSampling(false)} projectId={projectId} req={req} hits={counts?.complete ? counts.hits : null} />
+      {/* a new search starts the form over: its number of hits and its query are the defaults */}
+      <SampleDialog
+        key={result?.search_id}
+        open={sampling}
+        onClose={() => setSampling(false)}
+        projectId={projectId}
+        search={result ? searchRef(result) : null}
+        hits={counts?.complete ? counts.hits : null}
+        onExpired={expire}
+        onSearchAgain={() => submit()}
+      />
 
       <Modal title="保存查询" open={saving} footer={null} onCancel={() => setSaving(false)} destroyOnHidden>
         <div className="col" style={{ marginBottom: 12, gap: 6 }}>
           <div className="row wrap" style={{ gap: 6 }}>
             <QueryChip q={query.trim()} />
-            {conditionNames({ match: effMatch, no_cross: noCross, script_variants: effVariants }).map((t) => (
+            {conditionNames({ match: effMatch, no_cross: noCross, script_variants: effVariants, case_sensitive: caseSensitive }).map((t) => (
               <span key={t} className="tag t-gray">
                 {t}
               </span>
@@ -2219,17 +2311,28 @@ function SortMenu({
   sortMode,
   onChange,
   onSortModeChange,
-  disabled,
+  off,
 }: {
   value: SearchSort;
   sortMode: "freq" | "alpha";
   onChange: (v: SearchSort) => void;
   onSortModeChange: (m: "freq" | "alpha") => void;
-  disabled?: boolean;
+  /** why the order cannot be changed now, shown on hover; else null */
+  off?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const currentLabel = SORTS.find(([k]) => k === value)![1];
   const suffix = byNeighbour(value) && sortMode === "alpha" ? "（按字母）" : "";
+  const button = (
+    <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open} disabled={!!off}>
+      <span>
+        排序：{currentLabel}
+        {suffix}
+      </span>
+      <Icon name="down" size={12} />
+    </button>
+  );
+  if (off) return <OffTip why={off}>{button}</OffTip>;
   return (
     <Popover
       open={open}
@@ -2269,13 +2372,7 @@ function SortMenu({
         </div>
       }
     >
-      <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open} disabled={disabled}>
-        <span>
-          排序：{currentLabel}
-          {suffix}
-        </span>
-        <Icon name="down" size={12} />
-      </button>
+      {button}
     </Popover>
   );
 }

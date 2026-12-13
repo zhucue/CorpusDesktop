@@ -112,6 +112,18 @@
 .act.sample { display: flex; align-items: center; }
 .sample-al { margin: -4px 0 0; font-size: 15px; line-height: 1.7; color: var(--text-2); }
 .sample-al b { color: var(--text-3); font-weight: 600; }
+/* 抽样编码: 已审阅 at the left of the head, the search drawn from at the right */
+.ed-card > .card-head > .sample-n { font-size: 13px; color: var(--text-2); }
+.ed-card > .card-head > .sample-q { flex: 1 1 0; min-width: 0; text-align: right; font-size: 13px; color: var(--text-2); }
+/* 汇总: one line of counts, then the labels; the last two heads say on a second line that the brackets are intervals */
+.sample-sum { margin: 0; padding: 12px 16px; line-height: 1.6; color: var(--text); }
+.sample-tbl { border-top: 1px solid var(--line-soft); }
+.sample-tbl th { white-space: normal; vertical-align: top; line-height: 1.5; }
+.sample-tbl th > .of { display: inline-block; white-space: nowrap; }
+.sample-tbl th > .ci { display: block; }
+.sample-tbl th:nth-child(2) { white-space: nowrap; }
+.sample-tbl td.num { font-family: var(--font); white-space: nowrap; }
+.sample-tbl td:first-child { min-width: 80px; }
 .act.sample > .btn:not(.s) { flex: 1 1 0; min-width: 0; }
 .act.sample > .btn.s { flex-direction: row; height: 30px; gap: 6px; }
 .btn.ok { color: var(--success); }

@@ -33,6 +33,8 @@ describe("UiBlock", () => {
         counts: { hits: 1284, sentences: 1190, documents: 7 },
         rows: [{ hit_id: "d1:3-5", left: "这本书已经被", match: "翻译", right: "成三十多种语言。", source: "zh#1120394", aligned: "The book has been translated." }],
         total: 1284,
+        definition: { query: "翻译/v", scope: { corpus_id: "c1" }, match: "word", no_cross: true, case_sensitive: false, script_variants: false },
+        index_version: "v1",
       },
     });
     wrap(<UiBlock lang={block} />);
@@ -41,7 +43,7 @@ describe("UiBlock", () => {
     expect(screen.getByTestId("kwic-match").textContent).toBe("翻译");
     expect(screen.getByText(/The book has been translated/)).toBeTruthy();
     const link = screen.getByRole("link", { name: /打开完整结果/ });
-    expect(decodeURIComponent(link.getAttribute("href")!).replace(/\+/g, " ")).toBe('/p/p1/search?q=翻译/v&scope={"corpus_id":"c1"}');
+    expect(decodeURIComponent(link.getAttribute("href")!).replace(/\+/g, " ")).toBe('/p/p1/search?q=翻译/v&scope={"corpus_id":"c1"}&nc=1');
   });
 
   it("reports unknown components", () => {

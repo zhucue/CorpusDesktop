@@ -34,7 +34,7 @@ export const QUERY_ROWS: QueryRow[] = [
   { examples: ["研究 $3 方法", "研究 $2-5 方法"], meaning: "词距：间隔 0 至 3 个词；$2-5 为 2 至 5 个。标点和数字不占位" },
   { examples: ["语言|语法"], meaning: "或（同一个词位）" },
   { examples: ["研究 +语言", "研究 -语言"], meaning: "同句含 / 不含。以主查询为锚计数" },
-  { examples: ['"the"'], meaning: "与 the 相同，不区分大小写；打开简繁通查时，引号内的词不转换" },
+  { examples: ['"the"'], meaning: "与 the 相同，不区分大小写；打开简繁通查时，引号内的词不转换。要区分大小写，勾选“区分大小写”" },
   { examples: ["the *", "语?"], meaning: "* 任意词；? 任意一个字符" },
   {
     examples: ["{dep=nsubj}", "学生{dep=nsubj}", "{pos=VERB,dep=root}", "{lemma=go}"],
@@ -139,7 +139,7 @@ export const ERROR_ROWS: ErrorRow[] = [
   { code: "QUERY_NOT_WORD", meaning: "查询式里有标点、数字或符号，不计为词", fix: "用提示中改写好的查询式，或分开写" },
   { code: "INVALID_LAYER", meaning: "查询要用的标注层不存在（{dep=}、{lemma=}、[标签]）", fix: "先在标注页建对应的层，或换语料" },
   { code: "CORPUS_NOT_READY", meaning: "语料库还在导入或建索引", fix: "等任务完成后再检索" },
-  { code: "SEARCH_EXPIRED", meaning: "结果集已过期", fix: "重新检索" },
+  { code: "SEARCH_EXPIRED", meaning: "语料已更新，或结果已过期", fix: "重新检索" },
   { code: "TOO_MANY_HITS", meaning: "命中超过上限", fix: "加条件或缩小范围" },
   { code: "TIMEOUT", meaning: "检索或统计超时", fix: "缩小范围或加条件" },
   { code: "PARSE_ERROR", meaning: "文件解析失败（编码、缺列、无文字层、解压后过大）", fix: "按错误中的文件名与原因修改后重试" },

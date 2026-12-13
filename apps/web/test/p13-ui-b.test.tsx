@@ -67,13 +67,14 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { searchHref } from "../src/components/global/CommandPalette";
+import { searchHref } from "../src/features/search/links";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { loadHistory, pushHistory } from "../src/features/search/history";
 import { savedQueryLink } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import Stats from "../src/features/stats/Stats";
 import { notifiedJobs, quietJobs, submittedJobs } from "../src/lib/data";
+import { ran } from "./searchMock";
 
 const WAIT = { timeout: 10_000 };
 const SLOW = 30_000;
@@ -811,6 +812,7 @@ function mockWorkspace(
   answer: (b: Record<string, unknown>) => Response = (b) =>
     json({
       search_id: `sid-${bodies.length}`,
+      ...ran(b),
       no_cross: b.no_cross ?? false,
       parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
       counts: { hits: 190, sentences: 185, documents: 42, complete: true },
@@ -910,6 +912,7 @@ function zeroOrPage(bodies: Record<string, unknown>[], expirePage2: { on: boolea
     if (b.query === "能源" && b.match === "word") {
       return json({
         search_id: "sid-zero",
+        ...ran(b),
         parse: { ok: true, error: null, anchor: "能源", conditions: [], tokens: [] },
         counts: { hits: 0, sentences: 0, documents: 0, complete: true, substring_hits: 42 },
         sort_applied: true,
@@ -920,6 +923,7 @@ function zeroOrPage(bodies: Record<string, unknown>[], expirePage2: { on: boolea
     }
     return json({
       search_id: `sid-${bodies.length}`,
+      ...ran(b),
       no_cross: b.no_cross ?? false,
       parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
       counts: { hits: 75, sentences: 70, documents: 12, complete: true },
@@ -995,6 +999,7 @@ describe("P13 UI B — Search", () => {
     mockWorkspace([], bodies, (b) =>
       json({
         search_id: `sid-${bodies.length}`,
+        ...ran(b, true),
         no_cross: true,
         parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [], no_cross_default: true },
         counts: { hits: b.script_variants ? 37 : 0, sentences: 30, documents: 9, complete: true },
@@ -1082,7 +1087,9 @@ describe("P13 UI B — Search", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /抽样并开始编码/ }));
     expect(await screen.findByTestId("coding", {}, WAIT)).toBeTruthy();
     expect(samples).toHaveLength(1);
-    expect(samples[0]).toMatchObject({ query: "waste", layer: { label_set_id: "ls1" } });
+    // the sample is drawn from the search on screen, sent back as /search returned it
+    const { page: _page, ...search } = bodies.at(-1)!;
+    expect(samples[0]).toMatchObject({ search: { ...ran(search), search_id: "sid-1" }, n: 100, layer: { label_set_id: "ls1" } });
     // the layer list has come back with the new layer by now
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.getByTestId("coding")).toBeTruthy();
@@ -1128,7 +1135,7 @@ describe("P13 UI B — Search", () => {
     renderWorkspace("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     fireEvent.click(await screen.findByRole("button", { name: "下一页" }, WAIT));
-    expect(await screen.findByText("检索结果已失效", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("检索结果已失效，请重新检索", {}, WAIT)).toBeTruthy();
     expect(bodies).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "重新检索" }));
     await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
@@ -1165,7 +1172,9 @@ describe("P13 UI B — history and saved queries", () => {
   });
 
   it("links saved queries with their criteria", () => {
-    const href = searchHref("p1", "waste", { corpus_id: "c-en" }, {
+    const href = searchHref("p1", {
+      query: "waste",
+      scope: { corpus_id: "c-en" },
       match: "substring",
       no_cross: false,
       sort: "left3",
@@ -1193,6 +1202,7 @@ describe("P13 UI B — history and saved queries", () => {
       (b) =>
         json({
           search_id: "sid-h",
+          ...ran(b),
           no_cross: b.no_cross ?? false,
           parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
           counts: { hits: 10, sentences: 10, documents: 5, complete: true },
@@ -1208,7 +1218,9 @@ describe("P13 UI B — history and saved queries", () => {
         return json({ id: "sq-1", project_id: "p1", ...b, created_at: "2026-12-09T03:00:00Z" });
       },
     );
-    const href = searchHref("p1", "waste", { corpus_id: "c-en" }, {
+    const href = searchHref("p1", {
+      query: "waste",
+      scope: { corpus_id: "c-en" },
       match: "word",
       sort: "left3",
       sort_mode: "alpha",
@@ -1231,6 +1243,7 @@ describe("P13 UI B — history and saved queries", () => {
       // left to the default, as no one changed it
       no_cross: null,
       script_variants: false,
+      case_sensitive: false,
       sort: "left3",
       sort_mode: "alpha",
       collocate: { word: "food", window_left: 5, window_right: 5 },
@@ -1276,7 +1289,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     await settled();
     // paging finds the search expired: the hits export is off, only 重新检索 is offered
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    expect(await screen.findByText("检索结果已失效", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("检索结果已失效，请重新检索", {}, WAIT)).toBeTruthy();
     await expectExportExpired();
     fireEvent.click(exportBtn());
     expect(document.querySelector(".ant-dropdown:not(.ant-dropdown-hidden)")).toBeNull();
@@ -1298,7 +1311,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     mockWorkspace([], bodies, zeroOrPage(bodies, { on: false }), (path, init) => {
       if (path === "/api/search/export") {
         exports.push(JSON.parse(String(init?.body)));
-        return exportExpired ? apiErr(409, "SEARCH_EXPIRED", "检索结果已失效") : json(queued);
+        return exportExpired ? apiErr(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索") : json(queued);
       }
       if (path === "/api/jobs/j-exp") return json(queued);
       return undefined;
@@ -1361,6 +1374,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
       (b) =>
         json({
           search_id: "sid-x",
+          ...ran(b),
           parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
           counts: { hits: 3, documents: 2, complete: true },
           sort_applied: true,
@@ -1401,7 +1415,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
       return json({ id: "sq-2", project_id: "p1", ...b, created_at: "2026-12-09T03:00:00Z" });
     });
     const collocate = { word: "政策", window_left: 5, window_right: 5 };
-    renderWorkspace(searchHref("p1", "环保", { corpus_id: "c-zh" }, { match: "word", sort: "right3", sort_mode: "freq", collocate }));
+    renderWorkspace(searchHref("p1", { query: "环保", scope: { corpus_id: "c-zh" }, match: "word", sort: "right3", sort_mode: "freq", collocate }));
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "环保", scope: { corpus_id: "c-zh" }, collocate });
     // the shared range follows the replay without dropping the restored condition
@@ -1513,6 +1527,7 @@ function distSearch(bodies: Record<string, unknown>[]) {
     const part = !!(b.scope as { position?: unknown }).position;
     return json({
       search_id: `sid-${bodies.length}`,
+      ...ran(b),
       no_cross: b.no_cross ?? false,
       parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
       script_variants: b.script_variants === true,
@@ -1673,9 +1688,9 @@ describe("P13 UI B — results bound to the search they came from", () => {
     expect(bodies[1]).toMatchObject({ query: "supply" });
     await settled();
 
-    await act(async () => answer(apiErr(409, "SEARCH_EXPIRED", "检索结果已失效")));
+    await act(async () => answer(apiErr(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")));
     // only a notice: the search on screen is not the one the export was started from
-    await waitFor(() => expect(document.querySelector(".ant-message")?.textContent).toContain("检索结果已失效"), WAIT);
+    await waitFor(() => expect(document.querySelector(".ant-message")?.textContent).toContain("检索结果已失效，请重新检索"), WAIT);
     // the submission has settled (the menu opens again) before the page is judged
     await waitFor(() => expect(exportBtn().disabled).toBe(false), WAIT);
     expect(retryBtn()).toBeUndefined();
@@ -1767,9 +1782,10 @@ describe("P13 UI B — fixes after the browser test", () => {
       const spy = mockWorkspace(
         [],
         bodies,
-        () =>
+        (b) =>
           json({
             search_id: "sid-role",
+            ...ran(b),
             parse: { ok: true, error: null, anchor: "waste", conditions: [], tokens: [] },
             counts: { hits: 2, documents: 1, complete: true },
             sort_applied: true,
@@ -1826,7 +1842,7 @@ describe("P13 UI B — fixes after the browser test", () => {
     await waitFor(() => expect(line()).toContain("可检索"), WAIT);
 
     // the command palette opens the saved Chinese query on this English search
-    act(() => navigateTo(searchHref("p1", "佛得", { corpus_id: "c-zh" }, { match: "substring", sort: "random", seed: 830232689 })));
+    act(() => navigateTo(searchHref("p1", { query: "佛得", scope: { corpus_id: "c-zh" }, match: "substring", sort: "random", seed: 830232689 })));
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
     expect(bodies[1]).toMatchObject({ query: "佛得", match: "substring", sort: "random", seed: 830232689, scope: { corpus_id: "c-zh" } });
     await waitFor(() => expect(parses.some((b) => b.query === "佛得")).toBe(true), WAIT);
@@ -1971,6 +1987,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
   const page = (b: Record<string, unknown>, n: number, hits = 190) =>
     json({
       search_id: `sid-${n}`,
+      ...ran(b, crossDefault(b.query)),
       no_cross: b.no_cross ?? crossDefault(b.query),
       parse: parsed(b.query),
       counts: { hits, sentences: hits, documents: 2, complete: true },
@@ -2193,7 +2210,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     mockWorkspace(
       [],
       bodies,
-      (b) => json({ search_id: "s1", no_cross: false, parse: parsed(b.query), counts: { hits: 2, sentences: 2, documents: 1, complete: true }, sort_applied: true, items: [cross, { ...KWIC_ITEM, aligned: [{ language: "zh", text: "减少厨余。" }] }], page: 1, page_size: 50 }),
+      (b) => json({ search_id: "s1", ...ran(b), no_cross: false, parse: parsed(b.query), counts: { hits: 2, sentences: 2, documents: 1, complete: true }, sort_applied: true, items: [cross, { ...KWIC_ITEM, aligned: [{ language: "zh", text: "减少厨余。" }] }], page: 1, page_size: 50 }),
       withLayers([], (path, init) => {
         if (path.startsWith(docs)) asked.push(path.slice(docs.length));
         if (path === `${docs}/17`) return json({ document_id: "d1", sentence_index: 17, text: "The plan changed in 2019.", start_cp: 36, end_cp: 61, tokens: [] });

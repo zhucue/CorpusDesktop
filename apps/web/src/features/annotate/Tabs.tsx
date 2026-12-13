@@ -7,7 +7,7 @@ import { Icon } from "../../components/Icon";
 import { EChart, type ChartTokens } from "../../components/results/EChart";
 import { fmt } from "../../lib/format";
 import { hbarOption } from "../stats/StatChart";
-import { rowSearchHref } from "../stats/StatTable";
+import { searchHref } from "../search/links";
 import { Link } from "react-router";
 import { useProjectId } from "../../lib/data";
 import { diffTokens } from "./model";
@@ -103,9 +103,9 @@ const UNIT_NAMES: Record<Layer["kind"], string> = { pos: "词数", dep: "词数"
 export function labelSearchHref(projectId: string, layer: Pick<Layer, "id" | "kind" | "corpus_id">, label: string): string | null {
   if (!/^[\p{L}\p{N}_.-]+$/u.test(label)) return null;
   const scope = { corpus_id: layer.corpus_id };
-  if (layer.kind === "span") return rowSearchHref(projectId, `[${label}]`, scope, { span: layer.id });
-  if (layer.kind === "pos") return rowSearchHref(projectId, `{pos=${label}}`, scope, { pos: layer.id });
-  if (layer.kind === "dep") return rowSearchHref(projectId, `{dep=${label}}`, scope, { dep: layer.id });
+  if (layer.kind === "span") return searchHref(projectId, { query: `[${label}]`, scope, layers: { span: layer.id } });
+  if (layer.kind === "pos") return searchHref(projectId, { query: `{pos=${label}}`, scope, layers: { pos: layer.id } });
+  if (layer.kind === "dep") return searchHref(projectId, { query: `{dep=${label}}`, scope, layers: { dep: layer.id } });
   return null;
 }
 

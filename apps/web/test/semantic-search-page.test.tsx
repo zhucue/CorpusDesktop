@@ -27,6 +27,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 }));
 
 import Search from "../src/features/search/Search";
+import { ran } from "./searchMock";
 
 const CORPUS = { id: "c1", project_id: "p1", name: "作文", language: "zh", parallel: false, status: "ready", index_version: "v1", stats: { documents: 2, sentences: 5, tokens: 20 }, meta: {} };
 
@@ -48,7 +49,7 @@ function mockApi() {
       return json({ corpus_id: "c1", status: "ready", error: null, sentences: 5, indexed: 5, searchable: true, model: "m", built_at: null, estimate_seconds: 1, max_sentences: 300000, can_build: true, job: null });
     if (p === "/api/search") {
       const hits = body?.scope?.position ? 7 : 60;
-      return json({ search_id: "s1", parse: { ok: true, error: null, anchor: "语言", conditions: [], tokens: [] }, counts: { hits, sentences: hits, documents: 1, complete: true }, sort_applied: true, items: [], page: 1, page_size: 50 });
+      return json({ search_id: "s1", ...ran(body), parse: { ok: true, error: null, anchor: "语言", conditions: [], tokens: [] }, counts: { hits, sentences: hits, documents: 1, complete: true }, sort_applied: true, items: [], page: 1, page_size: 50 });
     }
     if (p === "/api/corpora/c1/metadata-fields") return json([]);
     if (p === "/api/stats/tidy_export")
@@ -104,7 +105,7 @@ describe("search page modes", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^导出/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "整洁数据 XLSX" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/stats/tidy_export")).toBe(true));
-    expect(calls.find((c) => c.path === "/api/stats/tidy_export")?.body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, queries: ["语言"], format: "xlsx" });
+    expect(calls.find((c) => c.path === "/api/stats/tidy_export")?.body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, queries: ["语言"], format: "xlsx", index_version: "v1" });
   });
 
   it("a document-position part (B06): chip to clear it, the tools that would refuse it are off", async () => {
@@ -114,10 +115,10 @@ describe("search page modes", () => {
     expect(await screen.findByText(/临时筛选 · 文档位置 10–20%/)).toBeTruthy();
     await waitFor(() => expect(calls.find((c) => c.path === "/api/search")?.body).toMatchObject({ scope, query: "语言" }));
     const off = "文档位置区间仅用于查看例句";
-    // 分析 ▾: 分解 and 抽样编码 are off, with the reason on hover
+    // 分析 ▾: 分解 is off, with the reason on hover; 抽样编码 draws from the hits of the part (contracts/p15-a.md §2.2)
     fireEvent.click(await screen.findByRole("button", { name: /分析/ }));
     await waitFor(() => expect(entryState(/分解/)).toEqual([true, off]));
-    expect(entryState(/抽样编码/)[0]).toBe(true);
+    expect(entryState(/抽样编码/)[0]).toBe(false);
     // 导出 ▾: the tidy data is off, with the reason
     fireEvent.click(screen.getByRole("button", { name: /^导出/ }));
     expect(entryState("整洁数据 XLSX")).toEqual([true, off]);

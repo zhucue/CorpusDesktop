@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { Scope } from "../../api";
+import type { Scope, SearchRef, SearchScope } from "../../api";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
 import { useProjectScope } from "../../lib/scope";
@@ -22,10 +22,10 @@ export const useMainNarrow = () => useContext(MainNarrowContext);
 /** What the assistant drawer should know about the page it was opened from. */
 export interface AssistantContext {
   label: string; // e.g. "当前检索 · 1,284 命中"
-  scope: Scope | null;
-  /** Search page: the current query, its search_id and the selected hits (sent to the agent as page context). */
-  query?: string;
-  search_id?: string;
+  /** The range searched, with its temporary filter. */
+  scope: SearchScope | null;
+  /** Search page: the search on screen and the selected hits (sent to the agent as page context). */
+  search?: SearchRef;
   hit_ids?: string[];
 }
 

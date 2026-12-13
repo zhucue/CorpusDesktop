@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { App, Modal, Radio, Spin } from "antd";
 import { useState } from "react";
 import { Link } from "react-router";
-import { api, buildInit, errorFromResponse } from "../../api";
+import { api, buildInit, errorFromResponse, type SearchRef } from "../../api";
 import { knowledgeHref } from "../../features/knowledge/data";
 import { NotePicker, writeToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
 import { ErrorAlert } from "../common";
@@ -11,16 +11,10 @@ import { Icon } from "../Icon";
 import { DemoGuard } from "../../features/demo/demo";
 
 /** 方法附录对话框（contracts/p8.md 第六节）：预览、复制、下载 DOCX、保存为笔记。 */
-export interface MethodAppendixSearch {
-  query: string;
-  scope: Record<string, unknown>;
-  aligned?: { op: "+" | "-"; query: string } | null;
-}
-
 export interface MethodAppendixProps {
   projectId: string;
   statIds?: string[];
-  searches?: MethodAppendixSearch[];
+  searches?: SearchRef[];
   layerIds?: string[];
   evidence?: boolean;
   onClose: () => void;

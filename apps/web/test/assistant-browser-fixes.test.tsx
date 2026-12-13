@@ -154,7 +154,7 @@ describe("B16 drawer follows the corpus picked on the page", () => {
         return json({});
       });
       // the search page still holds the old Tatoeba search; the breadcrumb already set EWT
-      shell.assistantContext = { label: "当前检索 · 84 命中", scope: { corpus_id: "c1" }, query: "翻译", search_id: "x1" };
+      shell.assistantContext = { label: "当前检索 · 84 命中", scope: { corpus_id: "c1" }, search: { definition: { query: "翻译", scope: { corpus_id: "c1" } }, search_id: "x1", index_version: "v1" } };
       shell.scope = { corpus_id: "c2" };
       wrap("/p/p1/search", <AssistantDrawer onClose={() => {}} />);
       expect(await screen.findByText("会话范围：Tatoeba 中文侧；当前页面：UD 英文 EWT", {}, WAIT)).toBeTruthy();

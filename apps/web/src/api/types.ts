@@ -165,14 +165,33 @@ export interface CollocateCondition {
 
 export type SearchSort = "right3" | "left3" | "position" | "random";
 
-export interface SearchRequest {
+/** The conditions that decide which hits a search finds (contracts/p15-a.md §3.1). */
+export interface SearchDefinition {
+  scope: SearchScope;
+  /** As typed, without the other Chinese spellings. */
+  query: string;
   match?: "word" | "substring";
-  /** 不跨句、不跨标点; left out = the server's default for the query. */
-  no_cross?: boolean | null;
   /** 简繁通查. */
   script_variants?: boolean;
-  scope: SearchScope;
-  query: string;
+  /** 区分大小写. */
+  case_sensitive?: boolean;
+  /** 不跨句、不跨标点; left out = the server's default for the query. */
+  no_cross?: boolean | null;
+  /** P8: keep only hits whose aligned sentence contains (+) / lacks (-) a match of `query` (parallel corpora). */
+  aligned?: AlignedCondition;
+  /** P3: resolve {pos=} / {dep=} and [标签] against these annotation layers' effective values. */
+  layers?: { pos?: string; dep?: string; span?: string };
+  collocate?: CollocateCondition;
+}
+
+/** A search already run, as POST /search returned it: sampling, evidence and method appendices send it back unchanged. */
+export interface SearchRef {
+  definition: SearchDefinition;
+  search_id?: string;
+  index_version?: string;
+}
+
+export interface SearchRequest extends SearchDefinition {
   context: { unit: "word" | "char" | "sentence" | "paragraph"; size?: number };
   sort: SearchSort;
   sort_mode?: "freq" | "alpha";
@@ -182,11 +201,6 @@ export interface SearchRequest {
   search_id?: string;
   /** Adds Hit.tokens for POS colouring. */
   include_tokens?: boolean;
-  /** P3: resolve {pos=} / {dep=} against these annotation layers' effective values. */
-  layers?: { pos?: string; dep?: string; span?: string };
-  /** P8: keep only hits whose aligned sentence contains (+) / lacks (-) a match of `query` (parallel corpora). */
-  aligned?: AlignedCondition;
-  collocate?: CollocateCondition;
 }
 
 /** P8 译文条件 (contracts/p8.md §四); also the stats row `search_aligned`. */
@@ -260,6 +274,9 @@ export interface Counts {
 
 export interface SearchResult {
   search_id: string;
+  /** The search as run: defaults filled in, only the annotation layers it reads. */
+  definition: SearchDefinition;
+  index_version: string;
   parse: ParseResult;
   /** The query as searched: with 简繁通查, each Han word in both spellings. */
   searched_query?: string;
@@ -291,6 +308,7 @@ export interface SavedQuery {
   match?: "word" | "substring";
   no_cross?: boolean | null;
   script_variants?: boolean;
+  case_sensitive?: boolean;
   sort?: SearchSort;
   sort_mode?: "freq" | "alpha" | null;
   seed?: number | null;
@@ -598,7 +616,10 @@ export interface StatRow {
   /** The search that lists exactly the hits counted in the row; null when no query does. */
   search_query: string | null;
   search_scope: SearchScope;
-  /** Collocation rows: the window condition of the search. */
+  search_case_sensitive?: boolean;
+  /** Left out: the default for the query. */
+  search_no_cross?: boolean;
+  /** Collocation rows and neighbouring words: the window condition of the search. */
   search_collocate?: CollocateCondition | null;
   /** Hidden by the stoplist. */
   hidden?: boolean;
@@ -709,6 +730,8 @@ export interface StatResult {
 export type EvidenceKind = "hit" | "stat_row" | "text";
 
 export interface EvidenceRef {
+  /** Pinned hits: the search they were found by; the server keeps its counts. A hit of the semantic search has none. */
+  search?: SearchRef;
   search_query?: string;
   scope?: SearchScope;
   hit_id?: string;

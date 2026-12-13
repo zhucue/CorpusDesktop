@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Tooltip } from "antd";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { MAX_PAGE_SIZE, api, errorText, type Evidence, type EvidenceInput, type Job, type Page, type Project } from "../../api";
+import { MAX_PAGE_SIZE, api, errorCode, errorText, type Evidence, type EvidenceInput, type Job, type Page, type Project } from "../../api";
 import { knowledgeHref } from "../../features/knowledge/data";
 import { DemoGuard, useIsDemo } from "../../features/demo/demo";
 import { EVIDENCE_MIME, NotePicker, basketNoteText, evidenceMarkdown, writeEvidenceToNote, type NoteTarget } from "../../features/knowledge/NotePicker";
@@ -31,6 +31,8 @@ interface EvidenceState {
   error: unknown;
   /** Whether the current project member may pin evidence (owner / editor / annotator, or demo visitors via DemoGuard). */
   canPin: boolean;
+  /** The search of the last hit refused because the index had changed since: its page asks for a new search. */
+  expired: { searchId: string; error: unknown } | null;
   /** A mounted pin button's key (pinKey); the provider looks such keys up while the basket is partly loaded. */
   watch: (key: string) => () => void;
 }
@@ -168,6 +170,7 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
     void qc.invalidateQueries({ queryKey: ["evidence", projectId] });
   }, [items.length, qc, projectId]);
 
+  const [expired, setExpired] = useState<EvidenceState["expired"]>(null);
   const add = useMutation({
     mutationFn: (input: EvidenceInput) => api.post<Evidence & { existing?: boolean }>(`/projects/${projectId}/evidence`, input),
     onSuccess: (ev) => {
@@ -183,7 +186,11 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
       qc.setQueriesData<Evidence[]>({ queryKey: [...key, "lookup"] }, (old) => old && put(old));
       setBump((n) => n + 1);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e, input) => {
+      message.error(errorText(e));
+      const searchId = input.ref.search?.search_id;
+      if (searchId && errorCode(e) === "SEARCH_EXPIRED") setExpired({ searchId, error: e });
+    },
   });
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/evidence/${id}`),
@@ -213,7 +220,7 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
     [find, add, del, message],
   );
 
-  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), basketRef, bump, error: list.error, canPin: allowPin, watch };
+  const value: EvidenceState = { items, total, loadMore, loading: list.isFetching, find, toggle, remove: (id) => del.mutate(id), basketRef, bump, error: list.error, canPin: allowPin, expired, watch };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

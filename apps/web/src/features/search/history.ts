@@ -12,6 +12,7 @@ export interface HistoryEntry {
   /** Only a choice of the user; left out = the default for the query. */
   no_cross?: boolean | null;
   script_variants?: boolean;
+  case_sensitive?: boolean;
   sort?: SearchSort;
   sort_mode?: "freq" | "alpha" | null;
   seed?: number | null;
@@ -76,7 +77,7 @@ export function loadHistory(owner: HistoryOwner | undefined, projectId: string):
   return legacy;
 }
 
-type Conditions = Pick<HistoryEntry, "query" | "scope" | "match" | "no_cross" | "script_variants" | "collocate" | "aligned" | "layers">;
+type Conditions = Pick<HistoryEntry, "query" | "scope" | "match" | "no_cross" | "script_variants" | "case_sensitive" | "collocate" | "aligned" | "layers">;
 
 export function sameHistoryEntry(a: Conditions, b: Conditions): boolean {
   return (
@@ -85,6 +86,7 @@ export function sameHistoryEntry(a: Conditions, b: Conditions): boolean {
     (a.match ?? "word") === (b.match ?? "word") &&
     (a.no_cross ?? null) === (b.no_cross ?? null) &&
     !!a.script_variants === !!b.script_variants &&
+    !!a.case_sensitive === !!b.case_sensitive &&
     JSON.stringify(a.collocate ?? null) === JSON.stringify(b.collocate ?? null) &&
     JSON.stringify(a.aligned ?? null) === JSON.stringify(b.aligned ?? null) &&
     JSON.stringify(a.layers ?? null) === JSON.stringify(b.layers ?? null)
@@ -92,9 +94,10 @@ export function sameHistoryEntry(a: Conditions, b: Conditions): boolean {
 }
 
 /** The conditions of an entry besides its query, as shown beside its range. */
-export function conditionNames(e: Pick<HistoryEntry, "match" | "no_cross" | "script_variants" | "collocate" | "aligned" | "layers">): string[] {
+export function conditionNames(e: Pick<HistoryEntry, "match" | "no_cross" | "script_variants" | "case_sensitive" | "collocate" | "aligned" | "layers">): string[] {
   return [
     e.match === "substring" ? "按字符匹配" : "",
+    e.case_sensitive ? "区分大小写" : "",
     e.no_cross == null ? "" : e.no_cross ? "不跨句、不跨标点" : "可跨句、跨标点",
     e.script_variants ? "简繁通查" : "",
     e.collocate?.word ? `搭配「${e.collocate.word}」` : "",

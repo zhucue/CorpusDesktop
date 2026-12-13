@@ -1,8 +1,9 @@
 import { useCallback } from "react";
 import type { StatResult, StatRow } from "../api";
 import { Empty } from "../components/common";
-import { Card, type RowSearch, useOpenRow } from "../components/results/cards";
+import { Card, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
+import type { RowSearch } from "../features/search/links";
 import { num } from "../features/stats/columns";
 import { sideOf } from "../features/stats/P10Results";
 import { statLayers } from "../features/stats/StatTable";
@@ -42,7 +43,7 @@ export interface WordSketchProps {
 /** One column per dependency relation: collocate, co-occurrence count, logDice; a row opens its examples. */
 export function WordSketchCard(p: WordSketchProps) {
   const openRow = useOpenRow();
-  const open = (r: RowSearch) => openRow(r, { layers: p.layers });
+  const open = (r: RowSearch) => openRow({ ...r, search_layers: p.layers });
   const relations = (p.relations ?? []).filter((r) => r.rows?.length);
   return (
     <Card
@@ -112,7 +113,9 @@ export function diffSides(stat: StatResult): Sides {
     freq_b: num(r.values.freq_b) ?? 0,
     diff: diff(r),
     search_query: b ? (r.search_query_b ?? r.search_query) : r.search_query,
-    ...(r.search_scope ? { search_scope: r.search_scope as Record<string, unknown> } : {}),
+    ...(r.search_scope ? { search_scope: r.search_scope } : {}),
+    ...(r.search_case_sensitive == null ? {} : { search_case_sensitive: r.search_case_sensitive }),
+    ...(r.search_no_cross == null ? {} : { search_no_cross: r.search_no_cross }),
   });
   return {
     a: [...sides.a].sort((x, y) => diff(y) - diff(x)).map((r) => row(r, false)),
@@ -132,7 +135,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
   const sides: Sides = stored ? diffSides(stored) : { a: p.a ?? [], common: p.common ?? [], b: p.b ?? [] };
   const layers = stored ? ((stored.rows.find((r) => r.search_layers)?.search_layers ?? statLayers(stored)) as Layers | undefined) : p.layers;
   const openRow = useOpenRow();
-  const open = (r: RowSearch) => openRow(r, { layers });
+  const open = (r: RowSearch) => openRow({ ...r, search_layers: layers });
   const columns: [string, DiffRow[]][] = [
     [`偏 ${p.lemma_a}`, sides.a],
     ["共同", sides.common],
