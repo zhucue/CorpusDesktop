@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorText, type Job, type Layer, type LayerDocument, type LayerKind } from "../../api";
 import { Empty, ErrorAlert, exportTip, Skeleton, Tip } from "../../components/common";
+import { QdpxExport } from "../../components/global/QdpxExport";
 import { Icon } from "../../components/Icon";
 import { layerIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
@@ -165,6 +166,7 @@ export default function Annotate() {
   const jobCreated = useJobCreated();
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
+  const [qdpx, setQdpx] = useState(false);
   useOpenRequest({ layer: () => setCreating(true) });
   const [layersCollapsed, setCollapsedState] = useState(() => {
     try {
@@ -361,9 +363,10 @@ export default function Annotate() {
                           }),
                         },
                         ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
+                        ...(layer.kind === "span" ? [{ type: "divider" as const }, { key: "qdpx", label: "质性分析软件（.qdpx）…" }] : []),
                       ]
                     : [],
-                  onClick: ({ key }) => layer && exportLayer(layer.id, key === "json+annotators" ? "json" : key, key === "json+annotators"),
+                  onClick: ({ key }) => (key === "qdpx" ? setQdpx(true) : layer && exportLayer(layer.id, key === "json+annotators" ? "json" : key, key === "json+annotators")),
                 }}
               >
                 <BarLabel label="导出">
@@ -441,6 +444,7 @@ export default function Annotate() {
           selectLayer(l.id);
         }}
       />
+      {qdpx && layer && <QdpxExport projectId={projectId} corpusId={layer.corpus_id} layerId={layer.id} exporter={exporter} onClose={() => setQdpx(false)} />}
     </>
   );
 }

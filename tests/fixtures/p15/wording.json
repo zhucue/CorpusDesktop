@@ -59,8 +59,26 @@
       "engine/compare.py",
       "services/agent/src/tools.ts"
     ],
-    "MAXQDA": [],
-    "NVivo": [],
+    "MAXQDA": [
+      "README.md",
+      "apps/web/src/components/global/QdpxExport.tsx",
+      "apps/web/src/features/help/content.ts"
+    ],
+    "NVivo": [
+      "README.md",
+      "apps/web/src/components/global/QdpxExport.tsx",
+      "apps/web/src/features/help/content.ts"
+    ],
+    "ATLAS.ti": [
+      "README.md",
+      "apps/web/src/components/global/QdpxExport.tsx",
+      "apps/web/src/features/help/content.ts"
+    ],
+    "QualCoder": [
+      "README.md",
+      "apps/web/src/components/global/QdpxExport.tsx",
+      "apps/web/src/features/help/content.ts"
+    ],
     "Excel": []
   },
   "exempt": [

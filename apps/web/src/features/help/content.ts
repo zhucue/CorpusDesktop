@@ -15,6 +15,7 @@ export const SECTIONS: HelpSection[] = [
   { id: "query", title: "查询语法" },
   { id: "counting", title: "计数规则" },
   { id: "import", title: "导入格式" },
+  { id: "export", title: "标注导出" },
   { id: "metrics", title: "统计指标" },
   { id: "roles", title: "角色与权限" },
   { id: "privacy", title: "数据与隐私" },
@@ -154,6 +155,27 @@ export const IMPORT_LIMITS: [string, string][] = [
   ["单次上传", "不超过 500 MB"],
   ["解压后", "DOCX、XLSX、.bz2 解压后不超过 500 MB；PDF 不超过 5000 页"],
   ["资料", "PDF / DOCX / MD / TXT 每个不超过 50 MB，一次最多 20 个；网页只能是公网地址，不超过 10 MB"],
+];
+
+/** 导出到其他质性分析软件 (contracts/p18.md 2.3, 3.2). */
+export const QDPX_NOTES = [
+  "在标注页选一个片段层，点“导出”，再选“质性分析软件（.qdpx）”；只要语料不要标注，在语料页点开语料，点“导出 .qdpx”。先选用哪款软件打开，再选文档和标注层，完成后自动下载。",
+  "已用 QualCoder 4.0 核对，MAXQDA、NVivo、ATLAS.ti 未核对。在其他软件里继续编的码带不回平台。",
+  "打开后先看一篇的第一段和最后一段。片段逐段错位时，“用哪款软件打开”改选“其他”再导出；已经选的是 NVivo 或“其他”，就改选 MAXQDA。",
+  "带过去的有正文、标题、元数据，标签的上下级与说明，已确认、已修改的片段及其属性。抽样层带已编码的，多人层带各人一致或已仲裁的。",
+];
+export const QDPX_LOST: [string, string][] = [
+  ["未校对的建议、已拒绝的片段、没编码或已排除的抽样", "先校对、编码，再导出"],
+  ["词性、依存、分词、句子的起止", "导出 CoNLL-U 或 JSON"],
+  ["译文与原文的对齐", "导出 TMX 或 JSON；.qdpx 里两边各为一篇文档"],
+  ["关系标注", "导出 Standoff（.ann）或 JSON"],
+  ["谁标的、各标注者的原始标注、一致性与仲裁", "导出“JSON · 另附各标注者原始标注”"],
+  ["原文件的版式", "平台只存正文"],
+];
+export const QDPX_OPENED: [string, string][] = [
+  ["QualCoder", "编码颜色换成相近的；多种语言的语料，每种语言成为文档的一个属性"],
+  ["MAXQDA", "据其说明：编码说明超过 511 个字符会截短，一篇文档只归入一个文档组"],
+  ["NVivo", "据其说明：编码颜色要在转换时勾选才导入，编码的次序不保留"],
 ];
 
 export interface MetricGroup {

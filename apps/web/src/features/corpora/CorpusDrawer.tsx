@@ -4,8 +4,11 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api, errorText, type Doc, type DocSentence, type Job, type MetadataField, type Page } from "../../api";
 import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
+import { QdpxExport } from "../../components/global/QdpxExport";
 import { Icon } from "../../components/Icon";
 import { canEdit, useCorpus, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
+import { useExportJob } from "../../lib/exportJob";
+import { DemoGuard } from "../demo/demo";
 import { rowIndexField } from "../search/fields";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
 import { fmt, fmtCount, fmtRelative, fmtTime, fmtVersion, metadataText } from "../../lib/format";
@@ -26,7 +29,10 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
   const project = useProject();
   const me = useMe();
   const projectId = useProjectId();
+  const exporter = useExportJob(projectId);
+  const [qdpx, setQdpx] = useState(false);
   const c = corpus.data;
+  const noExport = c?.status === "importing" ? "正在导入，完成后可导出" : c && !c.stats.documents ? "还没有文档" : null;
   const editable = !!c && ((canEdit(project.data) && c.project_id !== null) || (c.project_id === null && !!me.data?.is_admin));
 
   return (
@@ -100,7 +106,20 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
               )}{" "}
               · 创建于 {fmtTime(c.created_at)}
             </span>
+            {projectId && (
+              <DemoGuard action="export">
+                <Tip title={noExport}>
+                  <span className="tip-host">
+                    <button className="btn s" type="button" disabled={!!noExport || exporter.busy} onClick={() => setQdpx(true)}>
+                      <Icon name="download" size={14} />
+                      导出 .qdpx
+                    </button>
+                  </span>
+                </Tip>
+              </DemoGuard>
+            )}
           </div>
+          {qdpx && <QdpxExport projectId={projectId} corpusId={c.id} exporter={exporter} onClose={() => setQdpx(false)} />}
           {c.description && <p className="sm sub">{c.description}</p>}
           <CorpusMetaList meta={c.meta} />
           {(c.status === "ready" || c.status === "stale") && <SemanticIndexPanel corpusId={c.id} projectId={projectId} />}

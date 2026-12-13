@@ -23,6 +23,9 @@ import {
   POS_NOTES,
   POS_ROWS,
   PRIVACY_ROWS,
+  QDPX_LOST,
+  QDPX_NOTES,
+  QDPX_OPENED,
   QUERY_NOTES,
   QUERY_ROWS,
   ROLE_ROWS,
@@ -324,6 +327,17 @@ export function MetricTable({ group, metrics }: { group: MetricGroup; metrics: H
   );
 }
 
+function ExportSection() {
+  return (
+    <>
+      <h3>导出到其他质性分析软件</h3>
+      <RuleList rules={QDPX_NOTES} />
+      <KvTable rows={QDPX_LOST} head={["带不过去的", "怎么办"]} />
+      <KvTable rows={QDPX_OPENED} head={["软件", "打开后的不同"]} />
+    </>
+  );
+}
+
 function MetricsSection() {
   const [style, setStyle] = useState<Style>("gbt7714");
   const metrics = useHelpMetrics(style);
@@ -409,6 +423,7 @@ function HelpBody({ projectId }: { projectId?: string }) {
     query: <QuerySection />,
     counting: <CountingSection />,
     import: <ImportSection />,
+    export: <ExportSection />,
     metrics: <MetricsSection />,
     roles: <KvTable rows={ROLE_ROWS} head={["角色", "权限"]} />,
     privacy: (
