@@ -15,6 +15,7 @@ export const SECTIONS: HelpSection[] = [
   { id: "query", title: "查询语法" },
   { id: "counting", title: "计数规则" },
   { id: "import", title: "导入格式" },
+  { id: "annotate", title: "标注" },
   { id: "export", title: "标注导出" },
   { id: "metrics", title: "统计指标" },
   { id: "roles", title: "角色与权限" },
@@ -155,6 +156,18 @@ export const IMPORT_LIMITS: [string, string][] = [
   ["单次上传", "不超过 500 MB"],
   ["解压后", "DOCX、XLSX、.bz2 解压后不超过 500 MB；PDF 不超过 5000 页"],
   ["资料", "PDF / DOCX / MD / TXT 每个不超过 50 MB，一次最多 20 个；网页只能是公网地址，不超过 10 MB"],
+];
+
+/** 抽样编码 (contracts/p19.md §2.4). */
+export const SAMPLE_NOTES = [
+  "只有创建者能给抽样层编码，其他成员可以查看。要两人各自独立编同一份、计算 κ，请新建多人标注层。",
+  "全部审阅后才估计全库条数。写备注不算已审阅。",
+];
+export const SAMPLE_KEYS: [string, string][] = [
+  ["1–9，第 10 个标签起为 A–Z", "给当前行选编码，光标到下一条未编码；当前行已是这个编码时，取消编码"],
+  ["X、Del", "排除，光标到下一条未编码"],
+  ["Enter、↓、J / ↑、K", "下一行 / 上一行"],
+  ["Tab", "写备注，Enter 保存后回到这一行"],
 ];
 
 /** 导出到其他质性分析软件 (contracts/p18.md 2.3, 3.2). */

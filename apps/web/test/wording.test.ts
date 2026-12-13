@@ -45,7 +45,17 @@ beforeAll(async () => {
   read("README.md");
 });
 
+/** contracts/p19.md §2.5: a term not confirmed yet is 待确认; tests/api/test_p19.py says the same of the server. */
+const DRAFTS = /草稿术语|术语草稿|条草稿/;
+
 describe("names in what users read", () => {
+  it("terms are 待确认, not 草稿", () => {
+    const found = sources.flatMap(([file, source]) =>
+      (file.endsWith(".md") ? source.split(/\r?\n/).map((text, i): [number, string] => [i + 1, text]) : texts(file, source)).flatMap(([line, text]) => (DRAFTS.test(text) ? [`${file}:${line}: ${text}`] : [])),
+    );
+    expect(found).toEqual([]);
+  });
+
   it("only those of the list, where the list allows them", () => {
     const errors = sources.flatMap(([file, source]) => {
       const lines: [number, string][] = file.endsWith(".md")

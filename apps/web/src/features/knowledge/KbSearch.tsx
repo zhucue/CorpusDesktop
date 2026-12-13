@@ -146,7 +146,7 @@ export function KbHits({ projectId, q, result }: { projectId: string; q: string;
             {terms.map((t) => (
               <button key={t.id} type="button" className="chip ui" onClick={() => navigate(knowledgeHref(projectId, { tab: "terms", term: t.id, tq: t.term }))}>
                 {termLabel(t)}
-                {t.status === "draft" && <span className="small muted">草稿</span>}
+                {t.status === "draft" && <span className="small muted">待确认</span>}
               </button>
             ))}
           </div>

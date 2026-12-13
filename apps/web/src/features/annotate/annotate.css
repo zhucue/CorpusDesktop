@@ -14,8 +14,6 @@
 .ws-center:not(.wide) > .panel-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card > .card-pad { flex: 1 1 0; min-height: 0; overflow: auto; }
-/* sampling: the code card keeps its height, the summary below takes its own height (scrolls when longer) */
-.ws-center:not(.wide) > .ed-card ~ .card { flex: 0 1 auto; min-height: 0; overflow: auto; }
 /* the dependency canvas fills the editor body (DepCanvas: short sentences scaled and centred, long ones in one row
    scrolling sideways with the overview strip under it; no scroll bar, no scroll shadows) */
 .ed-card > .card-pad:has(> .depcanvas) { display: flex; flex-direction: column; }
@@ -68,10 +66,6 @@
 .sent .st { flex-shrink: 0; margin-top: 3px; color: var(--ok); }
 .sent .dot { color: var(--accent); margin-top: 7px; flex-shrink: 0; }
 .sent.done { color: var(--text-3); }
-/* sampling hits: the hit in its sentence (two lines at most), state tag on the right */
-.sent .hit-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.sent .hit { padding: 0; background: none; font-weight: 600; color: var(--accent-text); }
-.sent.done .hit { color: inherit; }
 .sent > .tag { flex-shrink: 0; margin-top: 1px; }
 /* scrolling lists fade at the edges instead of cutting a row in half */
 .stream, .ws-left .layer-list { padding-block: 6px; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
@@ -110,24 +104,6 @@
 .act.two { grid-template-columns: 1fr 1fr; }
 .act .btn { flex-direction: column; height: 58px; gap: 2px; font-size: 13px; }
 .act .btn .kbd { font-size: 10px; }
-/* 抽样编码: 确认 / 拒绝 grow, 上一条 / 下一条 keep the 30 px row button form */
-.act.sample { display: flex; align-items: center; }
-.sample-al { margin: -4px 0 0; font-size: 15px; line-height: 1.7; color: var(--text-2); }
-.sample-al b { color: var(--text-3); font-weight: 600; }
-/* 抽样编码: 已审阅 at the left of the head, the search drawn from at the right */
-.ed-card > .card-head > .sample-n { font-size: 13px; color: var(--text-2); }
-.ed-card > .card-head > .sample-q { flex: 1 1 0; min-width: 0; text-align: right; font-size: 13px; color: var(--text-2); }
-/* 汇总: one line of counts, then the labels; the last two heads say on a second line that the brackets are intervals */
-.sample-sum { margin: 0; padding: 12px 16px; line-height: 1.6; color: var(--text); }
-.sample-tbl { border-top: 1px solid var(--line-soft); }
-.sample-tbl th { white-space: normal; vertical-align: top; line-height: 1.5; }
-.sample-tbl th > .of { display: inline-block; white-space: nowrap; }
-.sample-tbl th > .ci { display: block; }
-.sample-tbl th:nth-child(2) { white-space: nowrap; }
-.sample-tbl td.num { font-family: var(--font); white-space: nowrap; }
-.sample-tbl td:first-child { min-width: 80px; }
-.act.sample > .btn:not(.s) { flex: 1 1 0; min-width: 0; }
-.act.sample > .btn.s { flex-direction: row; height: 30px; gap: 6px; }
 .btn.ok { color: var(--success); }
 /* 本句 N 处待确认 stays on one line; the buttons follow it, or move to a second line (right) when the column is narrow */
 .remain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; border-top: 1px solid var(--line-soft); padding-top: 12px; }

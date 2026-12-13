@@ -27,7 +27,7 @@ export function TermCardView(p: TermCardProps) {
       icon="booka"
       title="术语"
       meta={p.domain || undefined}
-      right={p.status === "confirmed" ? <span className="tag t-ok">已确认</span> : <span className="tag t-gray">草稿</span>}
+      right={p.status === "confirmed" ? <span className="tag t-ok">已确认</span> : <span className="tag t-gray">待确认</span>}
       foot={
         p.term_id ? (
           <Link className="btn xs" to={knowledgeHref(projectId, { tab: "terms", term: p.term_id, tq: p.term })}>

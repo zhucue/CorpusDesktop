@@ -33,7 +33,8 @@ export interface Section {
   items?: SubItem[];
 }
 
-const LAYERS_SHOWN = 8;
+/** Layers the sidebar names; with more it has 全部. */
+export const LAYERS_SHOWN = 8;
 
 const KNOWLEDGE: [KnowledgeTab, string, IconName][] = [
   ["lit", "文献", kbIcon.literature],

@@ -10,6 +10,7 @@ import { layerIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
 import { useOpenRequest } from "../../components/shell/openRequest";
 import { BarLabel } from "../../components/shell/barLabel";
+import { LAYERS_SHOWN } from "../../components/shell/sections";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJob, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
@@ -21,6 +22,8 @@ import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
 import { KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import { scrollWithin } from "./Stream";
 import AlignWorkspace from "./AlignWorkspace";
+import SampleTable from "./SampleTable";
+import { sampleOf } from "./spanData";
 import SpanWorkspace from "./SpanWorkspace";
 import Workspace from "./Workspace";
 import { DemoGuard, useIsDemo } from "../demo/demo";
@@ -38,6 +41,9 @@ export const EXPORT_SCOPE: Record<LayerKind, string> = {
 };
 const FORMAT_NOTE: Record<string, string> = { conllu: "sent_id = 文档名-句号", tmx: "词对序号从 1 起", brat: "码点偏移" };
 const COLLAPSE_KEY = "annotate.layers.collapsed";
+
+/** The question before a layer is deleted. */
+const deleteText = (layer: Layer) => ({ title: `删除标注层「${layer.name}」？`, text: "该层的全部标注一并删除。" });
 
 export function ProgressRing({ pct, ok }: { pct: number; ok?: boolean }) {
   return (
@@ -145,7 +151,7 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
         </div>
       )}
       {canManage && (
-        <Popconfirm title={`删除标注层「${layer.name}」？`} description="该层的全部标注一并删除。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={onDelete}>
+        <Popconfirm title={deleteText(layer).title} description={deleteText(layer).text} okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={onDelete}>
           <button className="btn ghost icon xs danger layer-del" type="button" aria-label={`删除 ${layer.name}`}>
             <Icon name="trash" size={14} />
           </button>
@@ -162,7 +168,7 @@ export default function Annotate() {
   const corpora = useCorpora(projectId);
   const layers = useLayers(projectId);
   const qc = useQueryClient();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const jobCreated = useJobCreated();
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
@@ -314,13 +320,32 @@ export default function Annotate() {
   const canAnnotate = !!layer && canWriteLayer(layer, me.data?.id, role);
   const readOnlyNote = canAnnotateRole ? "只有创建者和名单内的标注者可以修改此层" : "查看者只读";
 
+  // A layer of 抽样编码 is a page of its own, without the list of layers: 全部 in the sidebar, which leads here without
+  // one, has the list to choose from.
+  const sample = !!layer && !!sampleOf(layer);
+  const choosing = sample && !layerParam && !probe && list.length > LAYERS_SHOWN;
+  const coding = sample && !choosing;
+
   return (
     <>
       <PageHeader
-        title="标注"
+        title={
+          coding ? (
+            <span className="title-path">
+              <span className="muted">标注</span>
+              <Icon name="right" size={14} />
+              <span className="name ellipsis" title={layer.name}>
+                {layer.name}
+              </span>
+            </span>
+          ) : (
+            "标注"
+          )
+        }
         actions={
           <>
             {canManage &&
+              !sample &&
               (layer?.mode === "multi" ? (
                 // Every annotator gets the same suggestions: agreement measured afterwards is no longer independent.
                 <Popconfirm
@@ -389,10 +414,27 @@ export default function Annotate() {
                 </BarLabel>
               </DemoGuard>
             )}
+            {coding && canManage && (
+              <Dropdown
+                trigger={["click"]}
+                placement="bottomRight"
+                menu={{
+                  items: [{ key: "delete", label: "删除标注层", danger: true }],
+                  onClick: () => {
+                    const { title, text } = deleteText(layer);
+                    modal.confirm({ title, content: text, okText: "删除", okButtonProps: { danger: true }, cancelText: "取消", onOk: () => del.mutate(layer.id) });
+                  },
+                }}
+              >
+                <button className="btn s icon" type="button" aria-label="更多操作">
+                  <Icon name="more" size={14} />
+                </button>
+              </Dropdown>
+            )}
           </>
         }
       />
-      <div className="content">
+      <div className={coding ? "content fill" : "content"}>
         <ErrorAlert error={layers.error} />
         {layers.isPending || probing ? (
           <div className="card">
@@ -422,6 +464,10 @@ export default function Annotate() {
               )}
             </div>
           </section>
+        ) : choosing ? (
+          <div className="layer-page">{layerList}</div>
+        ) : layer && coding ? (
+          <SampleTable key={layer.id} layer={layer} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={canAnnotateRole ? "只有创建者可以编码" : "查看者只读"} />
         ) : layer ? (
           layer.kind === "span" || layer.kind === "relation" ? (
             <SpanWorkspace key={layer.id} layer={layer} layers={list} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} canManage={canManage} leftTop={layerList} />

@@ -15,7 +15,8 @@ interface EditBase {
   /** How editing starts: a click on the cell, or, when a click there does something else (the document title opens the
    * text), a pencil on hover. */
   trigger?: "cell" | "pencil";
-  /** Where Enter goes after saving: the next row (default), or back to the table, for a table with its own row keys. */
+  /** Where Enter goes after saving: the next row (default), or, as Tab then does too, back to the table, for a table
+   * with its own row keys. */
   enter?: "next" | "stay";
   /** The reason a value cannot be saved, shown below the cell without a request; null when it can. */
   check?: (value: unknown) => string | null;
@@ -49,6 +50,8 @@ export interface ColumnFilter {
   field?: string;
   options?: Option[];
   empty?: boolean;
+  /** The page has its own control for it (segments above the table): no funnel, no chip. */
+  hidden?: boolean;
   /** What the condition looks at when it is not the cell's value; an array meets it with any item. */
   value?: (row: never) => unknown;
 }
@@ -61,8 +64,8 @@ export interface EditColumn<T> {
   width: number;
   /** Takes the width the other columns leave over; `width` is then the least. */
   grow?: boolean;
-  /** Stays in place while the table scrolls sideways. */
-  fixed?: boolean;
+  /** Stays in place while the table scrolls sideways: the first columns at the left, or the last ones at the right. */
+  fixed?: boolean | "right";
   /** right for numbers: monospaced digits, flush right. */
   align?: "right";
   /** The content may take several lines; otherwise one line, cut off with …, in full on hover. */
@@ -75,6 +78,8 @@ export interface EditColumn<T> {
   render?: (row: T, value: unknown) => ReactNode;
   /** Editing; null for a read-only cell. */
   edit?: Edit | ((row: T) => Edit | null);
+  /** A click opens the editor of this other column: two columns that show one value (译名, 译名语言). */
+  opens?: string;
   /** The column's name in `sort`, e.g. "meta:年份"; without it the column does not sort. */
   sort?: string;
   filter?: ColumnFilter;
@@ -111,6 +116,10 @@ export interface Selection {
 export interface EditTableHandle {
   /** Opens a cell for editing, e.g. the note of the current row on Tab. */
   edit: (rowId: string, columnKey: string) => void;
+  /** Saves a value a button of the cell stands for (确认), in turn with the other changes of its row. */
+  save: (rowId: string, columnKey: string, value: unknown) => void;
+  /** The focus to the table itself, for a page with its own row keys. */
+  focus: () => void;
 }
 
 export interface EditTableProps<T> {
@@ -161,8 +170,8 @@ export interface EditTableProps<T> {
   actions?: ReactNode;
   /** In place of the rows when there are none at all. */
   empty: ReactNode;
-  /** None meets the conditions: 没有符合条件的文档. */
-  noMatch: string;
+  /** With `view`, when none meets the conditions: 没有符合条件的文档. */
+  noMatch?: string;
 
   /** The row the page works on: light blue and scrolled into view. */
   currentRow?: string | null;

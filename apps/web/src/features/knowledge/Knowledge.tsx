@@ -107,7 +107,7 @@ export default function Knowledge() {
           )
         }
       />
-      <div className="content kb">
+      <div className={`content kb${tab === "terms" ? " fill" : ""}`}>
         <KbSearch projectId={projectId} />
         <div className="tabs" role="tablist" aria-label="分区" ref={tabsRef}>
           {TABS.map(([k, label, icon]) => (
@@ -117,7 +117,7 @@ export default function Knowledge() {
               type="button"
               aria-selected={tab === k}
               aria-controls={`kb-p-${k}`}
-              onClick={() => set({ tab: k, doc: null, chunk: null, term: null, tq: null })}
+              onClick={() => set({ tab: k, doc: null, chunk: null, term: null, tq: null, q: null, filter: null, sort: null, page: null, size: null })}
             >
               <Icon name={icon} size={14} /> {label} <span className="num muted small">{fmt(counts[k])}</span>
             </button>
@@ -138,13 +138,11 @@ export default function Knowledge() {
           />
         )}
         {tab === "terms" && (
-          <div role="tabpanel" id="kb-p-terms">
+          <div role="tabpanel" id="kb-p-terms" className="term-panel">
             <TermsTab
               projectId={projectId}
-              editable={editable}
               docs={all}
               openTermId={params.get("term")}
-              initialQ={params.get("tq") ?? ""}
               onOpenTerm={(id) => set({ tab: "terms", term: id })}
             />
           </div>

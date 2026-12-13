@@ -1,4 +1,4 @@
-import type { Alignment, AlignmentPatch, AnnotStatus, LabelDef, PairToken, Relation, SentenceSpans, Span, SpanPatch } from "../../api";
+import type { Alignment, AlignmentPatch, AnnotStatus, LabelDef, PairToken, Relation, SamplePatch, SentenceSpans, Span, SpanPatch } from "../../api";
 import type { DiffToken } from "../../components/annot/DiffRows";
 import type { FlowRelation, FlowSpan } from "../../components/annot/SpanText";
 import { labelColor } from "../../components/annot/spans";
@@ -201,23 +201,25 @@ export function kappaBand(v: number | null | undefined): { text: string; cls: ""
   return { text: "一致性低", cls: "low" };
 }
 
-/* ---------- sample coding (contracts/p8.md §五) ---------- */
+/* ---------- sample coding (contracts/p19.md §2.4) ---------- */
 
-export type SampleCommand = { type: "label"; label: string } | { type: "confirm" } | { type: "reject" } | { type: "move"; delta: 1 | -1 };
+export type SampleCommand = { type: "label"; label: string } | { type: "reject" } | { type: "move"; delta: 1 | -1 } | { type: "note" };
 
-/** Sample mode keys: digits / letters pick a label, Enter confirms, X / Del rejects, J / K or ↓ / ↑ move. */
+/** Keys of the coding table: digits / letters give the current row a label, X / Del excludes it, Enter, ↓, J and ↑, K
+ * move, Tab opens its note. */
 export function sampleKeyCommand(e: KeyLike, labels: LabelDef[]): SampleCommand | null {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null;
   switch (e.key) {
     case "Enter":
-      return { type: "confirm" };
-    case "Delete":
-    case "Backspace":
-      return { type: "reject" };
     case "ArrowDown":
       return { type: "move", delta: 1 };
     case "ArrowUp":
       return { type: "move", delta: -1 };
+    case "Tab":
+      return { type: "note" };
+    case "Delete":
+    case "Backspace":
+      return { type: "reject" };
   }
   const k = e.key.toLowerCase();
   if (k === "x") return { type: "reject" };
@@ -231,4 +233,10 @@ export function sampleKeyCommand(e: KeyLike, labels: LabelDef[]): SampleCommand 
 export function sampleState(s: { label: string; status: AnnotStatus }): "todo" | "coded" | "rejected" {
   if (s.status === "rejected") return "rejected";
   return s.label !== "" && s.status !== "suggested" ? "coded" : "todo";
+}
+
+/** A hit as the server leaves it after a code was given or taken back. */
+export function codedSpan<S extends Pick<Span, "label" | "status">>(s: S, body: Exclude<SamplePatch, { action: "note" }>): S {
+  if (body.action === "modify") return { ...s, label: body.label, status: "modified" };
+  return body.action === "reject" ? { ...s, status: "rejected" } : { ...s, label: "", status: "suggested" };
 }

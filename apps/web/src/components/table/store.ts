@@ -36,6 +36,7 @@ export interface StoreConfig<T> {
   onRow?: (row: T) => void;
   onPasteLines?: (cell: { row: T; key: string }, text: string) => void;
   guard?: (cell: ReactElement) => ReactElement;
+  onRowClick?: (row: T) => void;
   /** A change failed in a row that is no longer on the page. */
   onLost: (text: string) => void;
 }
@@ -47,6 +48,9 @@ const cellId = (id: string, key: string) => `${id}\n${key}`;
 export const plainText = (v: unknown): string => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 export const textOf = <T>(c: EditColumn<T>, v: unknown): string => (c.text ?? plainText)(v);
 export const editOf = <T>(c: EditColumn<T>, row: T): Edit | null => (typeof c.edit === "function" ? c.edit(row) : c.edit) ?? null;
+
+/** Why a change was not saved, as the line below its cell says it. */
+export const notSaved = (error: unknown): string => (error instanceof ApiError && error.code === "UNAVAILABLE" ? "没有保存，请重试" : errorText(error));
 
 const clip = (text: string) => (Array.from(text).length > 40 ? `${Array.from(text).slice(0, 40).join("")}…` : text);
 
@@ -75,6 +79,7 @@ export class EditStore<T> {
   private rowQueue = new Map<string, Promise<void>>();
   private left = new Map<string, unknown>();
   private listeners = new Set<() => void>();
+  private index: { rows: T[]; byId: Map<string, T> } | null = null;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -92,9 +97,16 @@ export class EditStore<T> {
     else if (this.focused === cell) this.focused = null;
   };
 
+  /** The row as it is now: each cell reads its own, so that a changed row draws its cells and not the table. */
+  rowAt = (id: string): T | undefined => {
+    const { rows, rowId } = this.config;
+    if (this.index?.rows !== rows) this.index = { rows, byId: new Map(rows.map((r) => [rowId(r), r])) };
+    return this.index.byId.get(id);
+  };
+
   private find(id: string, key: string) {
-    const { rows, columns, rowId } = this.config;
-    const row = rows.find((r) => rowId(r) === id);
+    const { columns } = this.config;
+    const row = this.rowAt(id);
     const column = columns.find((c) => c.key === key);
     return row !== undefined && column ? { row, column, edit: editOf(column, row) } : null;
   }
@@ -111,6 +123,18 @@ export class EditStore<T> {
     const draft = mark?.state === "failed" ? mark.draft : isText(cell.edit) ? plainText(shown) : shown;
     this.editing = { id, key, edit: cell.edit, draft, shown, chained: saving, reason: mark?.reason };
     this.refocus = null;
+    this.changed();
+  }
+
+  /** A change made by a button in the cell, without an editor. */
+  set(id: string, key: string, value: unknown) {
+    if (this.editing) this.commit("none");
+    const cell = this.config.editable ? this.find(id, key) : null;
+    if (!cell) return;
+    const mark = this.markAt(id, key);
+    const chained = mark?.state === "saving";
+    const shown = chained ? mark.value : (cell.column.value(cell.row) ?? null);
+    this.send(cell.row, cell.column, { id, key, edit: { type: "custom", editor: () => null }, draft: value, shown, chained }, value);
     this.changed();
   }
 
@@ -131,13 +155,11 @@ export class EditStore<T> {
     this.changed();
   }
 
-  /** The open row left the page (filter, sort, another page). */
-  prune() {
+  /** The page has other rows, or others of their values; the open row may have left it (filter, sort, another page). */
+  rowsChanged() {
     const e = this.editing;
-    if (e && !this.find(e.id, e.key)) {
-      this.editing = null;
-      this.changed();
-    }
+    if (e && !this.find(e.id, e.key)) this.editing = null;
+    this.changed();
   }
 
   commit(move: Move) {
@@ -189,7 +211,7 @@ export class EditStore<T> {
           // both made the same change: nothing left to save
           if (same(e.edit, theirs, value)) this.left.set(id, theirs);
           else reason = textOf(column, theirs) ? `别人刚把它改为“${clip(textOf(column, theirs))}”` : "别人刚把它清空了";
-        } else reason = error instanceof ApiError && error.code === "UNAVAILABLE" ? "没有保存，请重试" : errorText(error);
+        } else reason = notSaved(error);
       }
       // a later change of the same cell took over
       if (this.marks.get(id) !== mark) return;
@@ -209,8 +231,8 @@ export class EditStore<T> {
   }
 
   private fail(row: T, e: Editing, mark: Mark, reason: string) {
-    const { rows, rowId, rowName, onLost } = this.config;
-    if (!rows.some((r) => rowId(r) === e.id)) {
+    const { rowName, onLost } = this.config;
+    if (!this.rowAt(e.id)) {
       this.marks.delete(cellId(e.id, e.key));
       onLost(`「${rowName(row)}」没有保存：${reason}`);
       return;

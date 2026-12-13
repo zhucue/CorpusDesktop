@@ -586,4 +586,30 @@ describe("抽样编码表与术语表要用的", () => {
     expect(sent(onSave)).toEqual([["d1", "language", "zh", "en"]]);
     await waitFor(() => expect(cell(1, "语言").textContent).toBe("中文"));
   });
+
+  it("空着的下拉格：Tab 走过去不选第一项，打了字才选", async () => {
+    // newer browsers answer scrollIntoView with a promise, which an effect must not give back to React
+    const scroll = vi.fn(() => Promise.resolve());
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true });
+    const language: EditColumn<Doc> = {
+      key: "language",
+      title: "语言",
+      width: 80,
+      value: (d) => d.metadata.language ?? null,
+      edit: { type: "select", options: [{ value: "zh", label: "中文" }, { value: "en", label: "英文" }] },
+    };
+    const { user, onSave } = open({ columns: [language, ...columns] });
+    // the choice Enter and Tab take is the highlighted one; jsdom's select does not answer these keys itself
+    const highlighted = () => document.querySelector(".ant-select-item-option-active")?.textContent;
+    await user.click(cell(1, "语言"));
+    await waitFor(() => expect(document.querySelector('.ant-select-item-option[title="中文"]')).toBeTruthy());
+    expect(highlighted()).toBeUndefined();
+    await user.keyboard("英");
+    await waitFor(() => expect(highlighted()).toBe("英文"));
+    await user.keyboard("{Tab}");
+    expect(input("标题").value).toBe("news_001");
+    expect(sent(onSave)).toEqual([]);
+    expect(scroll).toHaveBeenCalled();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
 });

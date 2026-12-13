@@ -71,7 +71,7 @@ function resultText(j: Job): React.ReactNode {
     return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.sentences ?? 0))} 句 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
   }
   if (j.kind === "index" && j.result.documents != null) return `${fmt(Number(j.result.documents))} 篇 · ${fmt(Number(j.result.tokens ?? 0))} 词`;
-  if (j.kind === "kb_extract") return `新增 ${fmt(Number(j.result.created ?? 0))} 条草稿，跳过 ${fmt(Number(j.result.skipped ?? 0))} 条`;
+  if (j.kind === "kb_extract") return `新增 ${fmt(Number(j.result.created ?? 0))} 条待确认，跳过 ${fmt(Number(j.result.skipped ?? 0))} 条`;
   if (j.kind === "stats" && j.result.stat_id) return <Link to={`/p/${j.project_id}/stats?stat=${j.result.stat_id}`} onClick={(e) => e.stopPropagation()}>查看结果</Link>;
   return null;
 }

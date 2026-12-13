@@ -14,13 +14,15 @@ import {
   type Relation,
   type SearchDefinition,
   type SentencePair,
+  type SamplePatch,
   type SentenceSpans,
   type Span,
   type SpanPatch,
 } from "../../api";
+import { notSaved } from "../../components/table";
 import { useMe } from "../../lib/data";
 import { fmt, personName } from "../../lib/format";
-import { effectiveAlignPatch, effectiveSpanPatch, patchedSpan } from "./spanModel";
+import { codedSpan, effectiveAlignPatch, effectiveSpanPatch, patchedSpan } from "./spanModel";
 
 export const SPAN_PAGE = 20;
 
@@ -399,6 +401,8 @@ export interface SampleItem {
   sentence_end_index: number | null;
   /** Parallel corpora: the sentences aligned to them (as in search hits). */
   aligned: { language: string; text: string }[];
+  /** Why the last code was not saved. */
+  reason?: string;
 }
 
 /** One label: its hits in the sample, and the hits of the whole search they stand for (contracts/p15-a.md §4). */
@@ -462,25 +466,43 @@ export function useSampleSummary(layerId: string) {
   });
 }
 
-/** Coding a sample hit: modify to a label, confirm, or exclude; the item list updates at once, the summary after. */
+/** Coding and noting the hits of a sample. A code shows at once and the summary after it was saved; not saved, the
+ * code of before is back with the reason beside it. */
 export function useSampleActions(layerId: string, projectId: string) {
   const qc = useQueryClient();
-  const { message } = App.useApp();
   const refresh = useRefresh([layerId], projectId);
-  const put = (span: SampleItem["span"]) =>
-    qc.setQueryData<SampleItems>(["sample-items", layerId], (d) => d && { ...d, items: d.items.map((x) => (x.span.id === span.id ? { ...x, span: { ...x.span, ...span } } : x)) });
-  return async function act(item: SampleItem, body: SpanPatch): Promise<boolean> {
-    put({ ...item.span, ...patchedSpan(item.span, body) });
-    try {
-      const r = await api.patch<Span>(`/layers/${layerId}/spans/${item.span.id}`, body);
-      put({ ...item.span, ...r, id: String(r.id) });
-      qc.invalidateQueries({ queryKey: ["sample-summary", layerId] });
-      refresh();
-      return true;
-    } catch (e) {
-      message.error(errorText(e));
-      qc.invalidateQueries({ queryKey: ["sample-items", layerId] });
-      return false;
-    }
-  };
+  const put = (id: string, change: (x: SampleItem) => SampleItem) =>
+    qc.setQueryData<SampleItems>(["sample-items", layerId], (d) => d && { ...d, items: d.items.map((x) => (x.span.id === id ? change(x) : x)) });
+  const send = (id: string, body: SamplePatch) => api.patch<Span>(`/layers/${layerId}/spans/${id}`, body);
+  // codes on their way: those of one hit go out one after the other, and only the last answer is shown
+  const coding = useRef(new Map<string, { saved: Span; changes: number; last: Promise<void> }>());
+
+  function code(item: SampleItem, body: Exclude<SamplePatch, { action: "note" }>) {
+    const { id } = item.span;
+    const own = coding.current.get(id) ?? { saved: item.span, changes: 0, last: Promise.resolve() };
+    coding.current.set(id, own);
+    const change = ++own.changes;
+    put(id, (x) => ({ ...x, span: codedSpan(x.span, body), reason: undefined }));
+    own.last = own.last.then(async () => {
+      let reason: string | undefined;
+      try {
+        own.saved = await send(id, body);
+        qc.invalidateQueries({ queryKey: ["sample-summary", layerId] });
+        refresh();
+      } catch (e) {
+        reason = notSaved(e);
+      }
+      if (change !== own.changes) return;
+      coding.current.delete(id);
+      put(id, (x) => ({ ...x, span: { ...x.span, ...own.saved, id, note: x.span.note }, reason }));
+    });
+  }
+
+  /** Resolves with the hit of the answer; the table keeps a note that was not saved. */
+  async function note(item: SampleItem, text: string | null): Promise<SampleItem> {
+    const saved = await send(item.span.id, { action: "note", note: text });
+    return { ...item, span: { ...item.span, note: saved.note } };
+  }
+  const putNote = (item: SampleItem) => put(item.span.id, (x) => ({ ...x, span: { ...x.span, note: item.span.note } }));
+  return { code, note, putNote };
 }

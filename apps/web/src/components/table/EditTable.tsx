@@ -1,6 +1,6 @@
 import { App, Pagination, Table } from "antd";
 import type { ColumnType, TableProps } from "antd/es/table";
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { meetsCondition } from "../../lib/conditions";
 import { fmt } from "../../lib/format";
 import { Empty, ErrorAlert, Skeleton } from "../common";
@@ -13,6 +13,16 @@ import { PAGE_SIZES } from "./view";
 import "./table.css";
 
 const CHECK_WIDTH = 40;
+const NONE: string[] = [];
+
+/** The rows as the library gets them: the same array while the same rows stand in the same order. It draws all of them
+ * for a new one, while the cells of a changed row draw themselves (Cell). */
+function useSettled<T>(rows: T[] | undefined, same: (a: T, b: T) => boolean): T[] | undefined {
+  const last = useRef(rows);
+  const before = last.current;
+  if (before !== rows && !(before && rows && before.length === rows.length && rows.every((row, i) => row === before[i] || same(row, before[i])))) last.current = rows;
+  return last.current;
+}
 
 /**
  * A table edited in place; types.ts describes the columns and props. The page gives it a box of definite height: the
@@ -23,11 +33,14 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
   const { onSave, onRow, onPasteLines, guard, batch, selectable, toolbar, actions, empty, noMatch, currentRow, onRowClick } = props;
   const { message } = App.useApp();
   const root = useRef<HTMLDivElement>(null);
+  const own = useRef(props);
+  own.current = props;
   const [store] = useState(() => new EditStore<T>());
-  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, onPasteLines, guard, onLost: (text) => void message.error(text) };
+  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, onPasteLines, onRowClick, guard, onLost: (text) => void message.error(text) };
 
-  useImperativeHandle(props.ref, () => ({ edit: (id, key) => store.open(id, key) }), [store]);
-  useLayoutEffect(() => store.prune(), [store, rows]);
+  useImperativeHandle(props.ref, () => ({ edit: (id, key) => store.open(id, key), save: (id, key, value) => store.set(id, key, value), focus: () => root.current?.focus({ preventScroll: true }) }), [store]);
+  useLayoutEffect(() => store.rowsChanged(), [store, rows]);
+  const settled = useSettled(rows, (a, b) => rowId(a) === rowId(b) && rowName(a) === rowName(b) && selectable?.(a) === selectable?.(b));
 
   // an editor with `enter: "stay"` closed: the keys of the page's rows work again
   const closed = useSyncExternalStore(store.subscribe, () => store.refocus === "root");
@@ -37,16 +50,12 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
     root.current?.focus({ preventScroll: true });
   }, [closed, store]);
 
-  useEffect(() => {
-    if (currentRow != null) root.current?.querySelector("tr.et-current")?.scrollIntoView?.({ block: "nearest" });
-  }, [currentRow, rows]);
-
   /* ---------- selection: kept across pages, gone with other conditions ---------- */
   const scope = JSON.stringify([view?.q ?? "", view?.filter ?? {}]);
   const [chosen, setChosen] = useState<{ scope: string; all: boolean; ids: string[] }>({ scope, all: false, ids: [] });
-  const { all, ids } = chosen.scope === scope ? chosen : { all: false, ids: [] as string[] };
+  const { all, ids } = chosen.scope === scope ? chosen : { all: false, ids: NONE };
   const choose = (next: { all?: boolean; ids?: string[] }) => setChosen({ scope, all: next.all ?? false, ids: next.ids ?? [] });
-  const pageIds = (rows ?? []).filter((r) => selectable?.(r) ?? true).map(rowId);
+  const pageIds = useMemo(() => (settled ?? []).filter((r) => own.current.selectable?.(r) ?? true).map((r) => own.current.rowId(r)), [settled]);
   const checks = !!batch && editable;
   const selection: Selection = { all, ids, count: all ? total : ids.length, clear: () => choose({}) };
   const pageFull = !all && pageIds.length > 0 && total > ids.length && pageIds.every((id) => ids.includes(id));
@@ -73,50 +82,6 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
     onView?.({ page });
   };
 
-  const antColumns = columns.map((c): ColumnType<T> => {
-    const field = filterField(c);
-    return {
-      key: c.key,
-      title: c.title,
-      width: c.grow ? undefined : c.width,
-      minWidth: c.width,
-      fixed: c.fixed ? "left" : undefined,
-      align: c.align,
-      className: c.align === "right" ? "num-col" : undefined,
-      render: (_, row) => <Cell row={row} name={c.key} />,
-      shouldCellUpdate: (row, before) => row !== before,
-      ...(c.sort && view && { sorter: true, sortOrder: c.sort === sortKey ? (descending ? "descend" : "ascend") : null }),
-      ...(c.filter &&
-        view && {
-          filtered: field in filter,
-          filterIcon: (
-            <span role="img" aria-label={`筛选${columnLabel(c)}`}>
-              <Icon name="filter" size={12} />
-            </span>
-          ),
-          filterDropdown: ({ visible, close }) => (
-            <FilterForm
-              filter={c.filter!}
-              label={columnLabel(c)}
-              open={visible}
-              value={filter[field]}
-              onApply={(condition) => {
-                close();
-                onView?.({ filter: withCondition(filter, field, condition) });
-              }}
-            />
-          ),
-        }),
-    };
-  });
-
-  const onChange: TableProps<T>["onChange"] = (_page, _filters, sorter, { action }) => {
-    if (action !== "sort") return;
-    const { columnKey, order } = Array.isArray(sorter) ? sorter[0] : sorter;
-    const sort = columns.find((c) => c.key === columnKey)?.sort;
-    onView?.({ sort: order && sort ? (order === "descend" ? `-${sort}` : sort) : null });
-  };
-
   const first = rows?.[0];
   const entryId = first && editable ? rowId(first) : null;
   const entryKey = first && editable ? columns.find((c) => editOf(c, first))?.key : null;
@@ -126,6 +91,125 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
     () => ({ store, columns, entry: entryId && entryKey ? { id: entryId, key: entryKey } : null, editable, guarded }) as unknown as TableContext<never>,
     [store, columns, entryId, entryKey, editable, guarded],
   );
+
+  // The library is asked again only when what it lays out changed: not for another current row, a value saved, or
+  // whatever else the page draws while the user goes through the rows.
+  const clickable = !!onRowClick;
+  const none = settled?.length ? null : empty;
+  const table = useMemo(() => {
+    const antColumns = columns.map((c): ColumnType<T> => {
+      const field = filterField(c);
+      return {
+        key: c.key,
+        title: c.title,
+        width: c.grow ? undefined : c.width,
+        minWidth: c.width,
+        fixed: c.fixed === true ? "left" : c.fixed,
+        align: c.align,
+        className: c.align === "right" ? "num-col" : undefined,
+        render: (_, row) => <Cell id={own.current.rowId(row)} name={c.key} />,
+        shouldCellUpdate: (row, before) => row !== before,
+        ...(c.sort && view && { sorter: true, sortOrder: c.sort === sortKey ? (descending ? "descend" : "ascend") : null }),
+        ...(c.filter &&
+          !c.filter.hidden &&
+          view && {
+            filtered: field in filter,
+            filterIcon: (
+              <span role="img" aria-label={`筛选${columnLabel(c)}`}>
+                <Icon name="filter" size={12} />
+              </span>
+            ),
+            filterDropdown: ({ visible, close }) => (
+              <FilterForm
+                filter={c.filter!}
+                label={columnLabel(c)}
+                open={visible}
+                value={filter[field]}
+                onApply={(condition) => {
+                  close();
+                  own.current.onView?.({ filter: withCondition(filter, field, condition) });
+                }}
+              />
+            ),
+          }),
+      };
+    });
+
+    const onChange: TableProps<T>["onChange"] = (_page, _filters, sorter, { action }) => {
+      if (action !== "sort") return;
+      const { columnKey, order } = Array.isArray(sorter) ? sorter[0] : sorter;
+      const sort = columns.find((c) => c.key === columnKey)?.sort;
+      own.current.onView?.({ sort: order && sort ? (order === "descend" ? `-${sort}` : sort) : null });
+    };
+
+    return (
+      <Table<T>
+        className="et-table"
+        aria-label={label}
+        rowKey={(row) => own.current.rowId(row)}
+        dataSource={settled}
+        columns={antColumns}
+        loading={{ spinning: !!loading, delay: 200 }}
+        pagination={false}
+        showSorterTooltip={false}
+        tableLayout="fixed"
+        scroll={{ x: columns.reduce((sum, c) => sum + c.width, checks ? CHECK_WIDTH : 0), y: "100%" }}
+        locale={{
+          emptyText: filtered ? (
+            <Empty icon="search" text={noMatch}>
+              <button type="button" className="btn s" onClick={() => own.current.onView?.({ q: "", filter: {} })}>
+                清除筛选
+              </button>
+            </Empty>
+          ) : (
+            none
+          ),
+        }}
+        onRow={
+          clickable
+            ? (row) => ({
+                onClick: () => {
+                  const id = own.current.rowId(row);
+                  own.current.onRowClick!(store.rowAt(id) ?? row);
+                },
+              })
+            : undefined
+        }
+        onChange={onChange}
+        rowSelection={
+          checks
+            ? {
+                fixed: true,
+                columnWidth: CHECK_WIDTH,
+                preserveSelectedRowKeys: true,
+                selectedRowKeys: all ? pageIds : ids,
+                onChange: (keys) => choose({ ids: keys as string[] }),
+                getTitleCheckboxProps: () => ({ "aria-label": "选择本页" }) as object,
+                getCheckboxProps: (row) => ({ "aria-label": `选择「${own.current.rowName(row)}」`, disabled: own.current.selectable?.(row) === false }) as object,
+              }
+            : undefined
+        }
+      />
+    );
+    // the page's functions are read from `own` when they are needed
+  }, [settled, columns, view, filtered, loading, label, noMatch, none, clickable, checks, scope, all, ids, pageIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the current row: marked by hand, the others need not be drawn for it; in view also when the table gets lower
+  useLayoutEffect(() => {
+    const tr = currentRow == null ? null : root.current?.querySelector(`tr[data-row-key=${JSON.stringify(currentRow)}]`);
+    if (!tr) return;
+    tr.classList.add("et-current");
+    tr.setAttribute("aria-current", "true");
+    const show = () => tr.scrollIntoView?.({ block: "nearest" });
+    show();
+    const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
+    sized?.observe(root.current!);
+    return () => {
+      sized?.disconnect();
+      tr.classList.remove("et-current");
+      tr.removeAttribute("aria-current");
+    };
+  }, [currentRow, table, error]);
 
   return (
     <div className="et" ref={root} tabIndex={-1}>
@@ -171,48 +255,7 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
         </div>
       ) : (
         <Context.Provider value={context}>
-          <Table<T>
-            className="et-table"
-            aria-label={label}
-            rowKey={rowId}
-            dataSource={rows}
-            columns={antColumns}
-            loading={{ spinning: !!loading, delay: 200 }}
-            pagination={false}
-            showSorterTooltip={false}
-            tableLayout="fixed"
-            scroll={{ x: columns.reduce((sum, c) => sum + c.width, checks ? CHECK_WIDTH : 0), y: "100%" }}
-            locale={{
-              emptyText: filtered ? (
-                <Empty icon="search" text={noMatch}>
-                  <button type="button" className="btn s" onClick={() => onView?.({ q: "", filter: {} })}>
-                    清除筛选
-                  </button>
-                </Empty>
-              ) : (
-                empty
-              ),
-            }}
-            rowClassName={(row) => (currentRow != null && rowId(row) === currentRow ? "et-current" : "")}
-            onRow={(row) => ({
-              onClick: onRowClick && (() => onRowClick(row)),
-              "aria-current": currentRow != null && rowId(row) === currentRow ? true : undefined,
-            })}
-            onChange={onChange}
-            rowSelection={
-              checks
-                ? {
-                    fixed: true,
-                    columnWidth: CHECK_WIDTH,
-                    preserveSelectedRowKeys: true,
-                    selectedRowKeys: all ? pageIds : ids,
-                    onChange: (keys) => choose({ ids: keys as string[] }),
-                    getTitleCheckboxProps: () => ({ "aria-label": "选择本页" }) as object,
-                    getCheckboxProps: (row) => ({ "aria-label": `选择「${rowName(row)}」`, disabled: selectable?.(row) === false }) as object,
-                  }
-                : undefined
-            }
-          />
+          {table}
           {view && total > 0 && (
             <div className="et-foot">
               <Pagination

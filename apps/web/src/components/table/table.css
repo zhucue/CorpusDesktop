@@ -46,7 +46,9 @@ tr:is(:hover, :focus-within) .et-hover { opacity: 1; }
 tr:hover .et-cell:has(> .et-pencil) { padding-right: 34px; }
 
 /* why a cell was not saved: the row grows by one line, the text may run under the neighbours' empty space */
-.et-table td:has(.et-reason, .et-area) { z-index: 1; }
+.et-table td:has(.et-reason) { z-index: 1; }
+/* over the fixed columns too */
+.et-table.ant-table-wrapper td:has(.et-area) { z-index: 3; }
 .et-reason { position: relative; height: 22px; font-size: 12px; line-height: 20px; color: var(--error); font-family: var(--font); text-align: left; }
 .et-reason > div { position: absolute; top: 0; padding: 0 12px; white-space: nowrap; }
 

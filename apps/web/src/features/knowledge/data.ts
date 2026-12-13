@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import {
   MAX_PAGE_SIZE,
   api,
@@ -8,6 +9,8 @@ import {
   type KbStatus,
   type Page,
   type Term,
+  type TermExample,
+  type TermPage,
 } from "../../api";
 import { listOf, pageOf } from "../../lib/data";
 
@@ -110,15 +113,55 @@ export function useTerms(projectId: string | undefined, f: TermFilter = {}, enab
   });
 }
 
-/** After a term changes: replace it in every cached list, then refetch in the background. */
-export function useTermUpdated() {
+/** The pages of the terms table; every list of terms has a key of "kb-terms" and the project. */
+export const termPages = (projectId: string) => ["kb-terms", projectId, "table"];
+
+/** A term changed on the server: the same row in every page kept. The rows stay where they are; a list opened later, or
+ * the table with other conditions, is read again. */
+export function usePutTerm(projectId: string) {
   const qc = useQueryClient();
   return (t: Term) => {
-    qc.setQueriesData<Page<Term>>({ queryKey: ["kb-terms"] }, (old) =>
-      old ? { ...old, items: old.items.map((x) => (x.id === t.id ? t : x)) } : old,
-    );
-    void qc.invalidateQueries({ queryKey: ["kb-terms"] });
+    qc.setQueryData(["kb-term", t.id], t);
+    qc.setQueriesData<TermPage>({ queryKey: termPages(projectId) }, (page) => {
+      const before = page?.items.find((x) => x.id === t.id);
+      if (!page || !before) return page;
+      const counts = { ...page.counts };
+      counts[before.status]--;
+      counts[t.status]++;
+      return { ...page, counts, items: page.items.map((x) => (x.id === t.id ? t : x)) };
+    });
+    void qc.invalidateQueries({ queryKey: ["kb-terms", projectId], refetchType: "none" });
   };
+}
+
+/** What makes two examples the same: the place in the corpus, else the text. */
+export const placeOf = (x: Pick<TermExample, "text" | "document_id" | "start_cp" | "end_cp">) => (x.document_id && x.start_cp != null ? `${x.document_id}:${x.start_cp}-${x.end_cp}` : x.text);
+
+/** One term, as the table and the drawer last saw it. */
+export const termQuery = (id: string | null | undefined) => ({ queryKey: ["kb-term", id], queryFn: () => api.get<Term>(`/kb/terms/${id}`), enabled: !!id });
+
+/* ---------- 去检索里选: the term the rows of 检索 add their examples to, until the terms are open again ---------- */
+
+interface ExampleTerm {
+  projectId: string;
+  id: string;
+  term: string;
+}
+let exampleTerm: ExampleTerm | null = null;
+const watching = new Set<() => void>();
+const watchExampleTerm = (changed: () => void) => {
+  watching.add(changed);
+  return () => void watching.delete(changed);
+};
+
+export function setExampleTerm(t: ExampleTerm | null) {
+  exampleTerm = t;
+  for (const changed of watching) changed();
+}
+
+export function useExampleTerm(projectId: string): ExampleTerm | null {
+  const t = useSyncExternalStore(watchExampleTerm, () => exampleTerm);
+  return t?.projectId === projectId ? t : null;
 }
 
 /* ---------- writes shared with other pages ---------- */

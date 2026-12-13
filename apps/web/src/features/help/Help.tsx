@@ -29,6 +29,8 @@ import {
   QUERY_NOTES,
   QUERY_ROWS,
   ROLE_ROWS,
+  SAMPLE_KEYS,
+  SAMPLE_NOTES,
   SECTIONS,
   SYNTAX_HEAD,
   SYNTAX_READ,
@@ -327,6 +329,16 @@ export function MetricTable({ group, metrics }: { group: MetricGroup; metrics: H
   );
 }
 
+function AnnotateSection() {
+  return (
+    <>
+      <h3>抽样编码</h3>
+      <RuleList rules={SAMPLE_NOTES} />
+      <KvTable rows={SAMPLE_KEYS} head={["键", "作用"]} />
+    </>
+  );
+}
+
 function ExportSection() {
   return (
     <>
@@ -423,6 +435,7 @@ function HelpBody({ projectId }: { projectId?: string }) {
     query: <QuerySection />,
     counting: <CountingSection />,
     import: <ImportSection />,
+    annotate: <AnnotateSection />,
     export: <ExportSection />,
     metrics: <MetricsSection />,
     roles: <KvTable rows={ROLE_ROWS} head={["角色", "权限"]} />,

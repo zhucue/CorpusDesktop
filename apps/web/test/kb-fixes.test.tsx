@@ -22,7 +22,7 @@ describe("摘录 quoted in a note (contracts/p17.md 2.8)", () => {
 describe("small fixes", () => {
   it("says why extracted terms were skipped (Q63)", () => {
     expect(extractSummary({ created: 0, skipped: 1, candidates: 1, skipped_existing: ["文化差异"], pool: 1 })).toBe(
-      "抽取完成：新增 0 条草稿；跳过 1 条（术语表中已有：文化差异）",
+      "抽取完成：新增 0 条待确认；跳过 1 条（术语表中已有：文化差异）",
     );
     expect(extractSummary({ created: 0, skipped: 0, candidates: 0, skipped_existing: [], pool: 0, min_freq: 2 })).toContain("没有出现 2 次及以上");
   });

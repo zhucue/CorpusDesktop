@@ -111,6 +111,7 @@ export function withCondition(filter: TableFilter, field: string, condition: Tab
 export function FilterChips<T>({ filter, columns, onFilter }: { filter: TableFilter; columns: EditColumn<T>[]; onFilter: (filter: TableFilter) => void }) {
   return Object.entries(filter).map(([field, condition]) => {
     const column = columns.find((c) => c.filter && filterField(c) === field);
+    if (column?.filter?.hidden) return null;
     const options = column?.filter?.options;
     const text = `${column ? columnLabel(column) : field} ${conditionValue(condition, (v) => (v === null ? "空" : (options?.find((o) => o.value === v)?.label ?? String(v))))}`;
     return (

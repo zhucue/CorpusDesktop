@@ -59,7 +59,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () =
 import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { TableMappingFields, useTableMapping } from "../src/features/corpora/TableMapping";
 import NewLayerDialog from "../src/features/annotate/NewLayerDialog";
-import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
+import SampleTable from "../src/features/annotate/SampleTable";
 import GuidelinesTab from "../src/features/knowledge/Guidelines";
 import { queryExample } from "../src/features/search/examples";
 import Search from "../src/features/search/Search";
@@ -193,7 +193,7 @@ describe("new span layer", () => {
 /* ---------------------------------------------------- 3 translation in sample coding */
 
 describe("sample coding of a parallel corpus", () => {
-  it("shows the aligned translation under the sentence", async () => {
+  it("shows the aligned translation beside the sentence", async () => {
     const layer = {
       id: "S1",
       project_id: "p1",
@@ -238,14 +238,14 @@ describe("sample coding of a parallel corpus", () => {
       <QueryClientProvider client={qc}>
         <App>
           <MemoryRouter initialEntries={["/p/p1/annotate?layer=S1"]}>
-            <SpanWorkspace layer={layer} layers={[layer]} projectId="p1" canAnnotate canManage />
+            <SampleTable layer={layer} projectId="p1" canAnnotate />
           </MemoryRouter>
         </App>
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(document.querySelector("mark")?.textContent).toBe("书"), WAIT);
-    const al = document.querySelector(".sample-al")!;
-    expect(al.textContent).toBe("EN · I translate books.");
+    await waitFor(() => expect(document.querySelector(".smp-text > b")?.textContent).toBe("书"), WAIT);
+    expect(document.querySelector(".ant-table-header th:nth-child(3)")?.textContent).toBe("译文");
+    expect(document.querySelector(".smp-text[lang=en]")?.textContent).toBe("EN · I translate books.");
   }, SLOW);
 });
 

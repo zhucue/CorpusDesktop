@@ -10,7 +10,7 @@ import { locatorText } from "../src/features/knowledge/data";
 import { snippetParts } from "../src/features/knowledge/highlight";
 import { KbHits } from "../src/features/knowledge/KbSearch";
 import { NoteEditor } from "../src/features/knowledge/Notes";
-import { TermDrawer } from "../src/features/knowledge/Terms";
+import { TermDrawer } from "../src/features/knowledge/TermDrawer";
 import { blockMarkdown, uiBlocks } from "../src/features/knowledge/uiMarkdown";
 import { COMPONENTS } from "../src/openui/library";
 import UiBlock from "../src/openui/UiBlock";
@@ -118,7 +118,7 @@ describe("knowledge base search results", () => {
   });
 });
 
-describe("term confirm flow", () => {
+describe("examples of a term", () => {
   const DRAFT: Term = {
     id: "t9",
     project_id: "p1",
@@ -141,26 +141,13 @@ describe("term confirm flow", () => {
     return <TermDrawer term={t} editable onClose={() => setT(null)} onChange={setT} />;
   }
 
-  it("confirms a draft with PATCH {status: confirmed} and can withdraw it", async () => {
-    const calls = mockFetch((c) => ({ ...DRAFT, ...(c.body as object), confirmed_by: (c.body as Term).status === "confirmed" ? "u1" : null }));
-    wrap(<Host />);
-    expect(await screen.findByText("草稿")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /确认/ }));
-    await waitFor(() => expect(screen.getByText("已确认")).toBeTruthy());
-    expect(calls).toEqual([{ method: "PATCH", path: "/api/kb/terms/t9", body: { status: "confirmed" } }]);
-
-    fireEvent.click(screen.getByRole("button", { name: /撤回确认/ }));
-    await waitFor(() => expect(screen.getByText("草稿")).toBeTruthy());
-    expect(calls[1]).toEqual({ method: "PATCH", path: "/api/kb/terms/t9", body: { status: "draft" } });
-  });
-
   it("takes an example from 摘录: the sentence as it stands in the corpus, with its place (contracts/p17.md 2.8)", async () => {
     const calls = mockFetch((c) => (c.path.endsWith("/excerpts") ? { items: EXCERPTS, total: EXCERPTS.length } : DRAFT));
     wrap(<Host />);
-    fireEvent.mouseDown(await screen.findByRole("combobox", { name: "摘录里的例句" }));
-    await waitFor(() => expect([...document.querySelectorAll(".ant-select-item-option")].map((o) => o.textContent)).toEqual(["Language is a system. · a · 句 1 · 作文"]));
-    fireEvent.click(document.querySelector(".ant-select-item-option")!);
-    fireEvent.click(screen.getByRole("button", { name: "加入例句" }));
+    fireEvent.click(await screen.findByRole("button", { name: "从摘录选" }));
+    await waitFor(() => expect([...document.querySelectorAll(".term-pick label")].map((o) => o.textContent)).toEqual(["Language is a system.a · 句 1 · 作文"]));
+    fireEvent.click(document.querySelector(".term-pick input")!);
+    fireEvent.click(screen.getByRole("button", { name: "加入 1 条" }));
     const { hit_id, document_id, start_cp, end_cp } = EXAMPLE.ref;
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST")).toEqual({

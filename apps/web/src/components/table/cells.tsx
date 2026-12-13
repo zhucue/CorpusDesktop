@@ -19,12 +19,19 @@ export const Context = createContext<TableContext<never> | null>(null);
  * keydown after compositionend, with keyCode 229 only. */
 export const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.keyCode === 229;
 
+/** The whole cell in view when it opens, also clear of the columns fixed at both ends (scroll-padding). */
+function bringIn(el: HTMLElement | null) {
+  // gives back nothing: scrollIntoView returns a promise in newer browsers, and an effect must not
+  el?.closest("td")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 /** Keeps an absolutely placed box inside the scrolling table: flush right with its cell where it would run over. */
 function useFit(on: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!on || !el) return;
+    bringIn(el);
     el.style.left = "0";
     el.style.right = "auto";
     const edge = el.closest(".ant-table-body, .ant-table-content")?.getBoundingClientRect().right;
@@ -47,14 +54,22 @@ function Reason({ children }: { children: ReactNode }) {
 }
 
 /** Draws again when its row, its own editing state or the columns change, not with every change of the table. */
-export function Cell<T>({ row, name: key }: { row: T; name: string }) {
+export function Cell({ id, name }: { id: string; name: string }) {
+  const { store } = useContext(Context)!;
+  const row = useSyncExternalStore(store.subscribe, () => store.rowAt(id));
+  return row === undefined ? null : <RowCell id={id} row={row} name={name} />;
+}
+
+function RowCell<T>({ id, row, name: key }: { id: string; row: T; name: string }) {
   const { store, columns, entry, editable, guarded } = useContext(Context) as unknown as TableContext<T>;
-  const { rowId, rowName, guard } = store.config;
-  const id = rowId(row);
+  const { rowName, guard } = store.config;
   const column = columns.find((c) => c.key === key)!;
   const editing = useSyncExternalStore(store.subscribe, () => store.editingAt(id, key));
   const mark = useSyncExternalStore(store.subscribe, () => store.markAt(id, key));
-  const edit = editable ? editOf(column, row) : null;
+  const own = editable ? editOf(column, row) : null;
+  // a column that shows the value of another opens that one's editor
+  const target = column.opens ?? key;
+  const edit = own ?? (editable && column.opens ? editOf(columns.find((c) => c.key === target)!, row) : null);
   const box = useRef<HTMLDivElement>(null);
 
   // the editor closed with Enter or Esc: the focus stays at this cell
@@ -68,12 +83,13 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
 
   if (editing) return <Editor key={`${id} ${key}`} row={row} column={column} editing={editing} />;
 
-  const value = mark ? mark.value : (column.value(row) ?? null);
+  // a button stands for the next value: after a failed change it is there to be pressed again
+  const value = mark && (own || mark.state === "saving") ? mark.value : (column.value(row) ?? null);
   const text = textOf(column, value);
   const content = column.render ? column.render(row, value) : text;
   const byCell = !!edit && edit.trigger !== "pencil";
   const open = () => {
-    if (!guarded) store.open(id, key);
+    if (!guarded) store.open(id, target);
   };
   const pencil = edit?.trigger === "pencil" && (
     <button
@@ -93,7 +109,7 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
     <div
       ref={box}
       className={`et-cell${byCell ? " can" : ""}${column.wrap ? " wrap" : ""}${mark ? ` ${mark.state}` : ""}`}
-      tabIndex={edit ? (entry?.id === id && entry.key === key ? 0 : -1) : undefined}
+      tabIndex={own ? (entry?.id === id && entry.key === key ? 0 : -1) : undefined}
       role={byCell ? "button" : undefined}
       aria-label={byCell ? `${rowName(row)}，${columnLabel(column)}：${text || "空"}` : undefined}
       onMouseDown={
@@ -109,7 +125,7 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
       onClick={byCell ? open : undefined}
       onClickCapture={
         // a click on a title that was not saved goes on editing it instead of opening the document
-        !byCell && mark?.state === "failed"
+        own && !byCell && mark?.state === "failed"
           ? (e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -120,10 +136,10 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
       onFocus={(e) => e.target === e.currentTarget && store.setFocus(id, key, true)}
       onBlur={() => store.setFocus(id, key, false)}
       onKeyDown={
-        edit
+        own || mark?.state === "failed"
           ? (e) => {
-              if (e.target !== e.currentTarget || composing(e)) return;
-              if (e.key === "Enter") open();
+              if ((own && e.target !== e.currentTarget) || composing(e)) return;
+              if (own && e.key === "Enter") open();
               else if (e.key === "Escape" && mark?.state === "failed") store.restore(id, key);
               else return;
               e.preventDefault();
@@ -180,17 +196,21 @@ function Editor<T>({ row, column, editing }: { row: T; column: EditColumn<T>; ed
     };
   }, [leave]);
 
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => bringIn(box.current), []);
+
   const act = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       if (edit.type === "textarea" && e.shiftKey) return;
       store.commit(edit.enter === "stay" ? "stay" : "down");
-    } else if (e.key === "Tab") store.commit(e.shiftKey ? "left" : "right");
+    } else if (e.key === "Tab") store.commit(edit.enter === "stay" ? "stay" : e.shiftKey ? "left" : "right");
     else return;
     e.preventDefault();
   };
 
   return (
     <div
+      ref={box}
       className={`et-edit ${edit.type}${editing.reason ? " failed" : ""}`}
       onMouseDown={() => (pressed.current = true)}
       onFocus={() => (focused.current = true)}
@@ -288,7 +308,19 @@ function Field<T>({
       if (!byKey.current) store.commit("none");
     };
     if (edit.type === "select")
-      return <Select {...shared} showSearch optionFilterProp="label" value={draft ?? undefined} options={edit.options.map((o) => ({ value: o.value, label: o.label ?? String(o.value) }))} onSelect={pick} />;
+      return (
+        <Select
+          {...shared}
+          showSearch
+          optionFilterProp="label"
+          // in an empty cell Tab goes on without taking the first choice; what is typed is taken by Enter and Tab
+          defaultActiveFirstOption={typed}
+          onSearch={(q) => setTyped(!!q)}
+          value={draft ?? undefined}
+          options={edit.options.map((o) => ({ value: o.value, label: o.label ?? String(o.value) }))}
+          onSelect={pick}
+        />
+      );
     const options = edit.type === "text" ? edit.options! : [];
     return (
       <AutoComplete

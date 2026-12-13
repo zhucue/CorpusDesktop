@@ -1,327 +1,26 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Table } from "antd";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
-import { api, errorText, type Job, type KbDocument, type Scope, type Term, type TermTranslation } from "../../api";
-import { ErrorAlert } from "../../components/common";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, InputNumber, Modal, Popconfirm, Radio, Select } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { api, errorText, type Job, type KbDocument, type Scope, type Term, type TermBatch, type TermPage, type TermPatch, type TermSelection } from "../../api";
+import { Empty, ErrorAlert } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
-import { useAllExcerpts } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
+import { EditTable, TableSearch, useTableView, viewQuery, withCondition, type CellChange, type EditColumn, type EditTableHandle, type Selection } from "../../components/table";
 import { scopeBlock } from "../../lib/corpusReady";
-import { useCorpora, useJob, useJobCreated, useSubcorpora } from "../../lib/data";
-import { fmt, fmtShortTime } from "../../lib/format";
+import { canEdit, canWriteTerms, useCorpora, useJob, useJobCreated, useMe, useProject, useSubcorpora } from "../../lib/data";
+import { fmt } from "../../lib/format";
 import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
+import { languageOptions } from "../corpora/CorpusMeta";
 import { DemoGuard, useIsDemo } from "../demo/demo";
-import { useDebounced } from "../../lib/useDebounced";
-import { languageOptions, languageText } from "../corpora/CorpusMeta";
-import { useTermUpdated, useTerms } from "./data";
+import { setExampleTerm, termPages, termQuery, usePutTerm } from "./data";
 import { SendNotice, useModelHost } from "./SendNotice";
+import TermDomain from "./TermDomain";
+import { TermDrawer } from "./TermDrawer";
+import { FIRST, languageName, TranslationsEditor, type Place } from "./TermTranslations";
 
-const PAGE = 50;
-
-export const termSourceLabels: Record<Term["source"], string> = { manual: "手工", corpus: "语料", literature: "文献", model: "模型" };
-
-export function TermStatusTag({ status }: { status: Term["status"] }) {
-  return status === "confirmed" ? <span className="tag t-ok">已确认</span> : <span className="tag t-gray">草稿</span>;
-}
-
-function useTermPatch(onDone?: (t: Term) => void) {
-  const updated = useTermUpdated();
-  const { message } = App.useApp();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Partial<Term> }) => api.patch<Term>(`/kb/terms/${id}`, body),
-    onSuccess: (t) => {
-      updated(t);
-      onDone?.(t);
-    },
-    onError: (e) => message.error(errorText(e)),
-  });
-}
-
-/* ---------- term card drawer ---------- */
-
-export function TermDrawer({
-  term,
-  editable,
-  onClose,
-  onChange,
-}: {
-  term: Term | null;
-  editable: boolean;
-  onClose: () => void;
-  onChange: (t: Term) => void;
-}) {
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const [tr, setTr] = useState<TermTranslation[]>([]);
-  const [definition, setDefinition] = useState("");
-  const [domain, setDomain] = useState("");
-  const [picked, setPicked] = useState<string | undefined>();
-  const [picking, setPicking] = useState(false);
-  const excerpts = useAllExcerpts(term?.project_id, picking);
-  const id = term?.id;
-
-  useEffect(() => {
-    setTr(term?.translations?.length ? term.translations : [{ language: "en", text: "" }]);
-    setDefinition(term?.definition ?? "");
-    setDomain(term?.domain ?? "");
-    // Reset only when another term opens; saves come back through `term`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-
-  const patch = useTermPatch(onChange);
-  const addExample = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.post<Term>(`/kb/terms/${id}/examples`, body),
-    onSuccess: (t) => {
-      onChange(t);
-      void qc.invalidateQueries({ queryKey: ["kb-terms"] });
-      setPicked(undefined);
-      message.success("已加入例句");
-    },
-    onError: (e) => message.error(errorText(e)),
-  });
-  const del = useMutation({
-    mutationFn: () => api.del(`/kb/terms/${id}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["kb-terms"] });
-      message.success("已删除");
-      onClose();
-    },
-    onError: (e) => message.error(errorText(e)),
-  });
-
-  const examples = (excerpts.data ?? []).flatMap((x) => (x.kind === "example" ? [x] : []));
-  const cleanTr = tr.map((t) => ({ language: t.language.trim(), text: t.text.trim() })).filter((t) => t.text);
-  const dirty =
-    !!term &&
-    (definition !== (term.definition ?? "") || domain !== (term.domain ?? "") || JSON.stringify(cleanTr) !== JSON.stringify(term.translations ?? []));
-
-  return (
-    <Drawer
-      open={!!term}
-      onClose={onClose}
-      width={560}
-      destroyOnHidden
-      title={term && <span>术语</span>}
-      extra={
-        term &&
-        editable && (
-          <Popconfirm title="删除这条术语？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => del.mutate()}>
-            <button className="btn s danger quiet" type="button">
-              <Icon name="trash" size={14} />
-              删除
-            </button>
-          </Popconfirm>
-        )
-      }
-    >
-      {term && (
-        <article className="col gap-16 term-big" data-testid="term-card">
-          <div className="row" style={{ alignItems: "flex-start" }}>
-            <div className="grow">
-              <h2>{term.term}</h2>
-              <div className="sub small" style={{ marginTop: 2 }}>
-                {languageText(term.language)} · {termSourceLabels[term.source] ?? term.source}
-              </div>
-            </div>
-            {term.domain && <span className="tag t-gray">{term.domain}</span>}
-            <TermStatusTag status={term.status} />
-          </div>
-          {editable && (
-            <div className="row">
-              {term.status === "draft" ? (
-                <button
-                  className="btn s p"
-                  type="button"
-                  disabled={patch.isPending}
-                  onClick={() => patch.mutate({ id: term.id, body: { status: "confirmed" } })}
-                >
-                  <Icon name="check" size={14} />
-                  确认
-                </button>
-              ) : (
-                <button className="btn s" type="button" disabled={patch.isPending} onClick={() => patch.mutate({ id: term.id, body: { status: "draft" } })}>
-                  <Icon name="retry" size={14} />
-                  撤回确认
-                </button>
-              )}
-              <div className="grow" />
-              <button
-                className={`btn s ${dirty ? "p" : ""}`}
-                type="button"
-                disabled={!dirty || patch.isPending}
-                onClick={() => patch.mutate({ id: term.id, body: { translations: cleanTr, definition: definition.trim(), domain: domain.trim() } })}
-              >
-                保存修改
-              </button>
-            </div>
-          )}
-
-          <div className="col gap-4">
-            <span className="label">译名</span>
-            {editable ? (
-              <div className="col" style={{ gap: 6 }}>
-                {tr.map((t, i) => (
-                  <div className="row" key={i}>
-                    <Select
-                      size="small"
-                      style={{ width: 110 }}
-                      value={t.language}
-                      options={languageOptions}
-                      onChange={(v) => setTr(tr.map((x, k) => (k === i ? { ...x, language: v } : x)))}
-                      aria-label="译名语言"
-                    />
-                    <Input size="small" value={t.text} onChange={(e) => setTr(tr.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} aria-label="译名" />
-                    <button className="btn ghost icon" type="button" aria-label="删除译名" onClick={() => setTr(tr.filter((_, k) => k !== i))}>
-                      <Icon name="x" size={14} />
-                    </button>
-                  </div>
-                ))}
-                <button className="btn xs" type="button" style={{ alignSelf: "flex-start" }} onClick={() => setTr([...tr, { language: "en", text: "" }])}>
-                  <Icon name="plus" size={14} />
-                  添加译名
-                </button>
-              </div>
-            ) : (
-              <div className="row wrap">
-                {(term.translations ?? []).map((t, i) => (
-                  <span key={i} className={`tag ${i ? "t-line" : "t-accent-line"}`}>
-                    {t.text}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="col gap-4">
-            <span className="label">定义</span>
-            {editable ? (
-              <Input.TextArea rows={3} value={definition} onChange={(e) => setDefinition(e.target.value)} aria-label="定义" />
-            ) : (
-              <p style={{ lineHeight: 1.8 }}>{term.definition || <span className="muted">—</span>}</p>
-            )}
-          </div>
-
-          <div className="col gap-4">
-            <span className="label">领域</span>
-            {editable ? <Input value={domain} onChange={(e) => setDomain(e.target.value)} aria-label="领域" /> : <span>{term.domain || "—"}</span>}
-          </div>
-
-          <div className="col" style={{ gap: 8 }}>
-            <span className="label">语料例句 · {fmt(term.examples?.length ?? 0)}</span>
-            {(term.examples ?? []).map((x, i) => (
-              <div className="ex" key={i}>
-                {x.text}
-                <span className="small muted"> {x.source}</span>
-                {editable && (
-                  <button
-                    className="pin-btn"
-                    type="button"
-                    aria-label="移除例句"
-                    style={{ float: "right" }}
-                    onClick={() => patch.mutate({ id: term.id, body: { examples: term.examples.filter((_, k) => k !== i) } })}
-                  >
-                    <Icon name="x" />
-                  </button>
-                )}
-              </div>
-            ))}
-            {editable && (
-              <div className="row">
-                <Select
-                  size="small"
-                  className="grow"
-                  placeholder="从摘录选例句"
-                  value={picked}
-                  onChange={setPicked}
-                  onOpenChange={(open) => open && setPicking(true)}
-                  loading={excerpts.isFetching}
-                  notFoundContent={excerpts.error ? errorText(excerpts.error) : excerpts.data ? "摘录里没有例句" : "正在读取…"}
-                  options={examples.map((x) => ({ value: x.id, label: `${x.content.sentence.slice(0, 40)} · ${x.source}` }))}
-                  aria-label="摘录里的例句"
-                />
-                <button
-                  className="btn xs"
-                  type="button"
-                  disabled={!picked || addExample.isPending}
-                  onClick={() => {
-                    const x = examples.find((e) => e.id === picked);
-                    if (x)
-                      addExample.mutate({
-                        hit_id: x.ref.hit_id,
-                        document_id: x.ref.document_id,
-                        start_cp: x.ref.start_cp,
-                        end_cp: x.ref.end_cp,
-                        text: x.content.sentence,
-                        source: x.source,
-                      });
-                  }}
-                >
-                  <Icon name="plus" size={14} />
-                  加入例句
-                </button>
-              </div>
-            )}
-          </div>
-        </article>
-      )}
-    </Drawer>
-  );
-}
-
-/* ---------- dialogs ---------- */
-
-function NewTermDialog({ projectId, open, onClose, onCreated }: { projectId: string; open: boolean; onClose: () => void; onCreated: (t: Term) => void }) {
-  const qc = useQueryClient();
-  const [form] = Form.useForm();
-  const create = useMutation({
-    mutationFn: (v: { term: string; language: string; tr_language: string; tr_text?: string; definition?: string; domain?: string }) =>
-      api.post<Term>(`/projects/${projectId}/kb/terms`, {
-        term: v.term.trim(),
-        language: v.language,
-        translations: v.tr_text?.trim() ? [{ language: v.tr_language, text: v.tr_text.trim() }] : [],
-        definition: v.definition?.trim() ?? "",
-        domain: v.domain?.trim() ?? "",
-        source: "manual",
-      }),
-    onSuccess: (t) => {
-      void qc.invalidateQueries({ queryKey: ["kb-terms"] });
-      form.resetFields();
-      onCreated(t);
-      onClose();
-    },
-  });
-  return (
-    <Modal title="新建术语" open={open} onCancel={onClose} okText="创建" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ loading: create.isPending }} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ language: "zh", tr_language: "en" }} onFinish={(v) => create.mutate(v)}>
-        <div className="row" style={{ alignItems: "flex-start" }}>
-          <Form.Item name="term" label="术语" className="grow" rules={[{ required: true, whitespace: true, message: "请输入术语" }]}>
-            <Input maxLength={200} autoFocus />
-          </Form.Item>
-          <Form.Item name="language" label="语言">
-            <Select options={languageOptions} style={{ width: 120 }} />
-          </Form.Item>
-        </div>
-        <div className="row" style={{ alignItems: "flex-start" }}>
-          <Form.Item name="tr_text" label="译名" className="grow">
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item name="tr_language" label="译名语言">
-            <Select options={languageOptions} style={{ width: 120 }} />
-          </Form.Item>
-        </div>
-        <Form.Item name="definition" label="定义">
-          <Input.TextArea rows={3} />
-        </Form.Item>
-        <Form.Item name="domain" label="领域">
-          <Input maxLength={100} />
-        </Form.Item>
-        <ErrorAlert error={create.error} />
-      </Form>
-    </Modal>
-  );
-}
+/* ---------- 抽取术语, 导出 ---------- */
 
 function ExtractDialog({
   projectId,
@@ -384,7 +83,7 @@ function ExtractDialog({
             </div>
             <div className="field">
               <span className="label">候选数</span>
-              <InputNumber min={1} max={1000} value={top} onChange={(v) => setTop(v ?? 100)} />
+              <InputNumber min={1} max={500} value={top} onChange={(v) => setTop(v ?? 100)} />
             </div>
           </>
         ) : (
@@ -410,10 +109,10 @@ function ExtractDialog({
   );
 }
 
-/** 抽取完成 message with why drafts were skipped or none came out (kb_extract result). */
+/** 抽取完成 message with why terms were skipped or none came out (kb_extract result). */
 export function extractSummary(r: Record<string, unknown>): string {
   const n = (k: string) => Number(r[k] ?? 0);
-  const parts = [`新增 ${fmt(n("created"))} 条草稿`];
+  const parts = [`新增 ${fmt(n("created"))} 条待确认`];
   const existing = Array.isArray(r.skipped_existing) ? (r.skipped_existing as string[]) : [];
   if (n("skipped")) parts.push(`跳过 ${fmt(n("skipped"))} 条（术语表中已有${existing.length ? `：${existing.slice(0, 5).join("、")}${existing.length > 5 ? " 等" : ""}` : ""}）`);
   if (r.pool === 0) parts.push(`范围内没有出现 ${fmt(n("min_freq") || 2)} 次及以上的词性模式组合`);
@@ -424,10 +123,11 @@ export function extractSummary(r: Record<string, unknown>): string {
   return `抽取完成：${parts.join("；")}`;
 }
 
-/** Watches an extraction job; toasts the result and refreshes the term lists. */
-function ExtractWatcher({ jobId, onDone }: { jobId: string; onDone: () => void }) {
+/** Watches an extraction job and tells its result, with 查看 for the terms it added. */
+function ExtractWatcher({ jobId, onDone, onAdded, onShow }: { jobId: string; onDone: () => void; onAdded: () => void; onShow: () => void }) {
   const job = useJob(jobId, 1500);
-  const qc = useQueryClient();
+  const show = useRef(onShow);
+  show.current = onShow;
   const { message } = App.useApp();
   const state = job.data?.state;
   useEffect(() => {
@@ -435,9 +135,26 @@ function ExtractWatcher({ jobId, onDone }: { jobId: string; onDone: () => void }
     if (state === "succeeded") {
       const r = job.data?.result ?? {};
       const text = extractSummary(r);
-      if (Number(r.created ?? 0) > 0) message.success(text, 6);
+      const key = `extract-${jobId}`;
+      const open = () => {
+        show.current();
+        message.destroy(key);
+      };
+      if (Number(r.created ?? 0) > 0)
+        message.success({
+          key,
+          duration: 8,
+          content: (
+            <>
+              {text}
+              <button type="button" className="btn xs" style={{ marginLeft: 12 }} onClick={open}>
+                查看
+              </button>
+            </>
+          ),
+        });
       else message.warning(text, 8);
-      void qc.invalidateQueries({ queryKey: ["kb-terms"] });
+      onAdded();
     } else if (state === "failed") message.error(`抽取失败：${job.data?.error?.message ?? ""}`);
     onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -484,154 +201,441 @@ export function useTermExport(projectId: string) {
   return m;
 }
 
-/* ---------- tab ---------- */
+/* ---------- the table ---------- */
 
-export default function TermsTab({
-  projectId,
-  editable,
-  docs,
-  openTermId,
-  initialQ,
-  onOpenTerm,
-}: {
-  projectId: string;
-  editable: boolean;
-  docs: KbDocument[];
-  openTermId: string | null;
-  initialQ: string;
-  onOpenTerm: (id: string | null) => void;
-}) {
-  const [q, setQ] = useState(initialQ);
-  const [status, setStatus] = useState<string>("");
-  const [language, setLanguage] = useState<string | undefined>();
-  const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState(false);
+/** A row added here and not saved yet: it becomes a term once 术语 is filled. */
+const isNew = (t: Term) => t.id.startsWith("new-");
+const newRow = (id: string, projectId: string): Term => ({
+  id,
+  project_id: projectId,
+  term: "",
+  language: "",
+  translations: [],
+  definition: null,
+  domain: null,
+  examples: [],
+  source: "manual",
+  status: "draft",
+  created_by: "",
+  confirmed_by: null,
+  created_at: "",
+  updated_at: "",
+});
+
+const NONE: Term[] = [];
+/** Whether a condition on the status leaves one status alone. */
+const only = (condition: unknown, status: Term["status"]) => Array.isArray(condition) && condition.length === 1 && condition[0] === status;
+
+const STATUS: [Term["status"] | null, string][] = [
+  [null, "全部"],
+  ["draft", "待确认"],
+  ["confirmed", "已确认"],
+];
+
+/** 术语 (contracts/p19.md §2.5): the terms of the project as a table edited in place. */
+export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { projectId: string; docs: KbDocument[]; openTermId: string | null; onOpenTerm: (id: string | null) => void }) {
+  const qc = useQueryClient();
+  const { message, modal } = App.useApp();
+  const demo = useIsDemo();
+  const project = useProject();
+  const me = useMe();
+  // visitors of the demo project see the controls and are told to sign in
+  const may = canWriteTerms(project.data) || demo;
+  const mayDeleteAll = canEdit(project.data) || demo;
+  const jobCreated = useJobCreated();
+  const [creating, setCreating] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractJob, setExtractJob] = useState<string | null>(null);
-  const [current, setCurrent] = useState<Term | null>(null);
-  const jobCreated = useJobCreated();
-  const isDemo = useIsDemo();
-  const dq = useDebounced(q.trim(), 300);
-  useEffect(() => setQ(initialQ), [initialQ]);
-  useEffect(() => setPage(1), [dq, status, language]);
-  const terms = useTerms(projectId, { q: dq, status: status || undefined, language, page, page_size: PAGE });
-  const patch = useTermPatch();
-  const items = terms.data?.items ?? [];
+  const [domainFor, setDomainFor] = useState<Selection | null>(null);
+  const table = useRef<EditTableHandle>(null);
 
-  // Open the term named in the URL once it is in the list.
+  const [view, setView] = useTableView();
+  // a link to a term names it: the table shows its row behind the drawer
+  const [params, setParams] = useSearchParams();
+  const named = params.get("tq");
   useEffect(() => {
-    if (!openTermId) return setCurrent(null);
-    const t = items.find((x) => x.id === openTermId);
-    if (t) setCurrent(t);
-  }, [openTermId, items]);
+    if (named === null) return;
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        for (const k of ["tq", "filter", "sort", "page"]) next.delete(k);
+        next.set("q", named);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [named, setParams]);
+  useEffect(() => setExampleTerm(null), []);
+
+  const query = viewQuery(view);
+  const terms = useQuery({
+    queryKey: [...termPages(projectId), query],
+    queryFn: () => api.get<TermPage>(`/projects/${projectId}/kb/terms`, query),
+    placeholderData: (before: TermPage | undefined) => before,
+    enabled: named === null,
+  });
+  const data = terms.data;
+  const items = data?.items;
+
+  /* ---------- rows added here: at the top until other conditions are chosen ---------- */
+  const at = JSON.stringify(query);
+  const [fresh, setFresh] = useState<{ at: string; rows: Term[] }>({ at, rows: NONE });
+  const added = fresh.at === at ? fresh.rows : NONE;
+  const changeAdded = (change: (rows: Term[]) => Term[]) => setFresh((now) => ({ at, rows: change(now.at === at ? now.rows : NONE) }));
+  // a row keeps its key when the term is saved and gets an id: the cells next to it may be open
+  const keys = useRef(new Map<string, string>());
+  const rowId = useCallback((t: Term) => keys.current.get(t.id) ?? t.id, []);
+  const rows = useMemo(() => items && [...added, ...items.filter((t) => !added.some((a) => a.id === t.id))], [added, items]);
+  const numbered = useRef(0);
+  const create = () => {
+    const open = added.find(isNew);
+    const id = open?.id ?? `new-${++numbered.current}`;
+    if (!open) changeAdded((list) => [newRow(id, projectId), ...list]);
+    setCreating(id);
+  };
+  useEffect(() => {
+    if (!creating) return;
+    setCreating(null);
+    table.current?.edit(creating, "term");
+  }, [creating]);
+
+  // every row seen, for what is chosen on other pages
+  const seen = useRef(new Map<string, Term>());
+  for (const t of rows ?? []) seen.current.set(rowId(t), t);
+
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / view.pageSize));
+  useEffect(() => {
+    if (data && !terms.isPlaceholderData && view.page > pages) setView({ page: pages });
+  }, [data, terms.isPlaceholderData, view.page, pages, setView]);
+
+  /** Terms were added, or are gone or changed together: everything is read again, a row not saved yet stays. */
+  const reread = () => {
+    changeAdded((list) => list.filter(isNew));
+    void qc.invalidateQueries({ queryKey: ["kb-terms", projectId] });
+  };
+
+  /* ---------- one cell ---------- */
+  const putTerm = usePutTerm(projectId);
+  const putRow = (t: Term) => {
+    changeAdded((list) => list.map((x) => (rowId(x) === rowId(t) ? t : x)));
+    putTerm(t);
+  };
+  const save = async ({ row, key, value, base }: CellChange<Term>): Promise<Term> => {
+    if (isNew(row)) {
+      if (key !== "term") throw new Error("请先填好术语");
+      const t = await api.post<Term>(`/projects/${projectId}/kb/terms`, { term: value });
+      keys.current.set(t.id, row.id);
+      // counted here: reading the page again would move the rows edited on it
+      if (!view.q && Object.keys(view.filter).every((k) => k === "status") && !only(view.filter.status, "confirmed"))
+        qc.setQueryData<TermPage>([...termPages(projectId), query], (p) => p && { ...p, total: p.total + 1, counts: { ...p.counts, draft: p.counts.draft + 1 } });
+      void qc.invalidateQueries({ queryKey: ["kb-terms", projectId], predicate: (q) => q.queryKey[2] !== "table" });
+      return t;
+    }
+    // what the server filled in for a term added here was not on the page when its next cell opened
+    const before = keys.current.has(row.id) ? row[key as keyof Term] : base;
+    return api.patch<Term>(`/kb/terms/${row.id}`, { [key]: value, base: { [key]: before } } as TermPatch);
+  };
+
+  const remove = useMutation({
+    mutationFn: (t: Term) => api.del(`/kb/terms/${t.id}`),
+    onSuccess: () => {
+      reread();
+      message.success("已删除");
+    },
+    onError: (e) => message.error(errorText(e)),
+  });
+
+  /* ---------- chosen rows ---------- */
+  const chosenTerms = (s: Selection) => s.ids.flatMap((id) => seen.current.get(id) ?? []);
+  const search = view.q ? { q: view.q } : {};
+  const selectionOf = (s: Selection): TermSelection => (s.all ? { filter: view.filter, ...search } : { term_ids: chosenTerms(s).map((t) => t.id) });
+  const draftsIn = (s: Selection) => (!s.all ? chosenTerms(s).filter((t) => t.status === "draft").length : only(view.filter.status, "confirmed") ? 0 : (data?.counts.draft ?? 0));
+  const change = (chosen: TermSelection, set: TermBatch["set"]) => api.patch<{ updated: number }>(`/projects/${projectId}/kb/terms`, { ...chosen, set });
+  const confirm = useMutation({
+    mutationFn: (s: Selection) =>
+      change(s.all ? { filter: { ...view.filter, status: ["draft"] }, ...search } : { term_ids: chosenTerms(s).flatMap((t) => (t.status === "draft" ? [t.id] : [])) }, { status: "confirmed" }),
+    onSuccess: ({ updated }, s) => {
+      message.success(`已确认 ${fmt(updated)} 条`);
+      s.clear();
+      reread();
+    },
+    onError: (e) => message.error(errorText(e)),
+  });
+  const deleteChosen = (s: Selection) =>
+    modal.confirm({
+      title: `删除 ${fmt(s.count)} 条术语？`,
+      content: "例句会一并删除。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          const { deleted } = await api.post<{ deleted: number }>(`/projects/${projectId}/kb/terms/delete`, selectionOf(s));
+          message.success(`已删除 ${fmt(deleted)} 条`);
+          s.clear();
+          reread();
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
+
+  /* ---------- columns ---------- */
+  const start = useRef<Place>(FIRST);
+  // the columns stay the same while the page draws: what their buttons do is read when pressed
+  const acts = { open: onOpenTerm, remove: remove.mutate, drop: (t: Term) => changeAdded((list) => list.filter((x) => x.id !== t.id)) };
+  const act = useRef(acts);
+  act.current = acts;
+  const inUse = [...new Set([...(data?.domains ?? []), ...(rows ?? []).flatMap((t) => t.domain ?? [])])].sort((a, b) => a.localeCompare(b, "zh")).join("\n");
+  const domains = useMemo(() => (inUse ? inUse.split("\n") : []), [inUse]);
+  const meId = me.data?.id;
+  const columns = useMemo<EditColumn<Term>[]>(
+    () => [
+      {
+        key: "term",
+        title: "术语",
+        width: 200,
+        fixed: true,
+        sort: "term",
+        value: (t) => t.term || null,
+        render: (_, v) => <span className="term-name">{String(v ?? "")}</span>,
+        edit: { type: "text", maxLength: 200, check: (v) => (v ? null : "请填写术语") },
+      },
+      {
+        key: "language",
+        title: "语言",
+        width: 80,
+        value: (t) => t.language || null,
+        text: (v) => (v ? languageName(String(v)) : ""),
+        edit: { type: "select", options: languageOptions },
+        filter: { type: "values", options: languageOptions, empty: false },
+      },
+      {
+        key: "translations",
+        title: "译名",
+        width: 220,
+        value: (t) => t.translations,
+        text: (v) => ((v ?? []) as Term["translations"]).map((t) => t.text).join("；"),
+        render: (_, v) =>
+          ((v ?? []) as Term["translations"]).map((t, line) => (
+            <span key={line} onMouseDown={() => (start.current = { line, field: "text" })}>
+              {line > 0 && "；"}
+              {t.text}
+            </span>
+          )),
+        edit: (t) => ({ type: "custom", editor: ({ draft, setDraft }) => <TranslationsEditor draft={draft} setDraft={setDraft} language={t.language} start={start} /> }),
+      },
+      {
+        key: "translation_language",
+        title: "译名语言",
+        width: 104,
+        opens: "translations",
+        value: (t) => t.translations.map((x) => x.language),
+        text: (v) => [...new Set(v as string[])].map(languageName).join("；"),
+        render: (_, v) =>
+          [...new Set(v as string[])].map((code, i) => (
+            <span key={code} onMouseDown={() => (start.current = { line: (v as string[]).indexOf(code), field: "language" })}>
+              {i > 0 && "；"}
+              {languageName(code)}
+            </span>
+          )),
+        filter: { type: "values", options: languageOptions },
+      },
+      {
+        key: "domain",
+        title: "领域",
+        width: 120,
+        sort: "domain",
+        value: (t) => t.domain,
+        edit: { type: "text", options: domains, maxLength: 200 },
+        filter: domains.length && domains.length <= 20 ? { type: "values", options: domains.map((value) => ({ value })) } : { type: "text" },
+      },
+      { key: "definition", title: "定义", width: 280, grow: true, value: (t) => t.definition, edit: { type: "textarea", maxLength: 5000, minWidth: 360 }, filter: { type: "text" } },
+      {
+        key: "status",
+        title: "状态",
+        width: 96,
+        fixed: "right",
+        wrap: true,
+        value: (t) => t.status,
+        filter: { type: "values", hidden: true },
+        render: (t, v) => {
+          if (isNew(t)) return null;
+          const done = v === "confirmed";
+          if (!may) return <span className={`tag ${done ? "t-ok" : "t-gray"}`}>{done ? "已确认" : "待确认"}</span>;
+          return (
+            <DemoGuard action="knowledge">
+              <button
+                type="button"
+                className={done ? "tag t-ok term-done" : "btn xs"}
+                aria-label={done ? `「${t.term}」已确认，改回待确认` : `确认「${t.term}」`}
+                title={done ? "改回待确认" : undefined}
+                // the second click of a double click would take it back
+                onClick={(e) => e.detail < 2 && table.current?.save(rowId(t), "status", done ? "draft" : "confirmed")}
+              >
+                {done ? "已确认" : "确认"}
+              </button>
+            </DemoGuard>
+          );
+        },
+      },
+      {
+        key: "examples",
+        title: "例句",
+        width: 64,
+        fixed: "right",
+        align: "right",
+        value: (t) => t.examples.length,
+        render: (t, v) =>
+          !isNew(t) && (
+            <button type="button" className="linkish term-n" aria-label={`「${t.term}」的例句，${fmt(v as number)} 条`} onClick={() => act.current.open(t.id)}>
+              {fmt(v as number)}
+            </button>
+          ),
+      },
+      ...(may
+        ? [
+            {
+              key: "delete",
+              title: "",
+              label: "删除",
+              width: 44,
+              fixed: "right" as const,
+              value: () => null,
+              render: (t: Term) => {
+                if (!isNew(t) && !mayDeleteAll && t.created_by !== meId) return null;
+                const icon = (
+                  <button
+                    type="button"
+                    className="btn ghost icon xs danger et-hover"
+                    aria-label={t.term ? `删除术语「${t.term}」` : "删除空行"}
+                    title={t.term ? "删除术语" : "删除空行"}
+                    onClick={isNew(t) ? () => act.current.drop(t) : undefined}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                );
+                if (isNew(t)) return icon;
+                if (demo) return <DemoGuard action="knowledge">{icon}</DemoGuard>;
+                return (
+                  <Popconfirm title="删除这条术语？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" placement="topRight" onConfirm={() => act.current.remove(t)}>
+                    {icon}
+                  </Popconfirm>
+                );
+              },
+            },
+          ]
+        : []),
+    ],
+    [domains, may, mayDeleteAll, meId, demo, rowId],
+  );
+
+  /* ---------- the term in the address ---------- */
+  const one = useQuery({ ...termQuery(openTermId), placeholderData: () => rows?.find((t) => t.id === openTermId) });
+
+  const status = only(view.filter.status, "draft") ? "draft" : only(view.filter.status, "confirmed") ? "confirmed" : null;
+  const counts = data?.counts;
+  const count = (key: Term["status"] | null) => counts && fmt(key ? counts[key] : counts.draft + counts.confirmed);
 
   return (
-    <section className="card">
-      <div className="card-head" style={{ flexWrap: "wrap", gap: 8, paddingTop: 10, paddingBottom: 10 }}>
-        <input className="input s" style={{ width: 200 }} placeholder="筛选术语" aria-label="筛选术语" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="seg-mini" role="tablist" aria-label="状态">
-          {[
-            ["", "全部"],
-            ["draft", "草稿"],
-            ["confirmed", "已确认"],
-          ].map(([v, l]) => (
-            <button key={v} type="button" role="tab" aria-selected={status === v} onClick={() => setStatus(v)}>
-              {l}
-            </button>
-          ))}
-        </div>
-        <Select size="small" allowClear placeholder="语言" style={{ width: 110 }} value={language} onChange={setLanguage} options={languageOptions} aria-label="语言" />
-        <div className="grow" />
-        {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} />}
-        {(editable || isDemo) && (
+    <section className="card term-tab" aria-label="术语">
+      <EditTable<Term>
+        ref={table}
+        label="术语"
+        unit="条"
+        columns={columns}
+        rows={rows}
+        total={total}
+        rowId={rowId}
+        rowName={(t) => t.term || "新术语"}
+        loading={terms.isFetching}
+        error={data ? null : terms.error}
+        onReload={() => {
+          changeAdded((list) => list.filter(isNew));
+          void terms.refetch().then((r) => r.data && r.error && message.error(errorText(r.error)));
+        }}
+        view={view}
+        onView={setView}
+        meetsSearch={(t, q) => [t.term, ...t.translations.map((x) => x.text)].some((text) => text.toLowerCase().includes(q.toLowerCase()))}
+        editable={may}
+        onSave={save}
+        onRow={putRow}
+        guard={demo ? (cell) => <DemoGuard action="knowledge">{cell}</DemoGuard> : undefined}
+        selectable={(t) => !isNew(t)}
+        batch={(s) => (
           <>
+            {draftsIn(s) > 0 && (
+              <DemoGuard action="knowledge">
+                <button type="button" className="btn s p" disabled={confirm.isPending} onClick={() => confirm.mutate(s)}>
+                  确认 {fmt(draftsIn(s))} 条
+                </button>
+              </DemoGuard>
+            )}
             <DemoGuard action="knowledge">
-              <button className="btn s" type="button" onClick={() => setExtracting(true)} disabled={!!extractJob}>
-                <Icon name="spark" size={14} />
-                抽取
+              <button type="button" className="btn s" onClick={() => setDomainFor(s)}>
+                改领域
               </button>
             </DemoGuard>
             <DemoGuard action="knowledge">
-              <button className="btn s" type="button" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={14} />
-                新建术语
+              <button type="button" className="btn s danger" onClick={() => deleteChosen(s)}>
+                删除 {fmt(s.count)} 条
               </button>
             </DemoGuard>
           </>
         )}
-      </div>
-      <ErrorAlert error={terms.error} style={{ margin: 16 }} />
-      <Table<Term>
-        rowKey="id"
-        size="middle"
-        loading={terms.isPending}
-        dataSource={items}
-        locale={{ emptyText: dq || status || language ? "没有匹配的术语" : editable || isDemo ? "还没有术语，可新建或从语料、文献抽取" : "还没有术语" }}
-        onRow={(t) => ({ onClick: () => onOpenTerm(t.id), style: { cursor: "pointer" } })}
-        pagination={
-          (terms.data?.total ?? 0) > PAGE
-            ? { current: page, pageSize: PAGE, total: terms.data?.total, showSizeChanger: false, onChange: setPage }
-            : false
+        toolbar={
+          <>
+            <TableSearch placeholder="术语或译名包含" value={view.q} onSearch={(q) => setView({ q })} />
+            <div className="seg-mini" role="tablist" aria-label="状态">
+              {STATUS.map(([key, label]) => (
+                <button key={label} type="button" role="tab" aria-selected={status === key} onClick={() => setView({ filter: withCondition(view.filter, "status", key ? [key] : undefined) })}>
+                  {label} {count(key)}
+                </button>
+              ))}
+            </div>
+          </>
         }
-        columns={[
-          {
-            title: "术语",
-            key: "term",
-            render: (_, t) => (
-              <span className="row" style={{ gap: 6 }}>
-                <b style={{ fontWeight: 600 }}>{t.term}</b>
-                <span className="small muted">{languageText(t.language)}</span>
-              </span>
-            ),
-          },
-          {
-            title: "译名",
-            key: "tr",
-            width: "30%",
-            render: (_, t) =>
-              t.translations?.length ? (
-                <span className="row wrap" style={{ gap: 4 }}>
-                  {t.translations.slice(0, 3).map((x, i) => (
-                    <span key={i} className={`tag ${i ? "t-line" : "t-accent-line"}`}>
-                      {x.text}
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="muted">—</span>
-              ),
-          },
-          { title: "领域", key: "domain", width: 160, render: (_, t) => t.domain || <span className="muted">—</span> },
-          { title: "来源", key: "source", width: 72, render: (_, t) => termSourceLabels[t.source] ?? t.source },
-          { title: "例句", key: "ex", width: 64, align: "right", className: "num-col", render: (_, t) => fmt(t.examples?.length ?? 0) },
-          { title: "更新", key: "updated", width: 112, className: "num-col", render: (_, t) => <span className="small muted nowrap">{fmtShortTime(t.updated_at)}</span> },
-          {
-            title: "状态",
-            key: "status",
-            width: 140,
-            render: (_, t) => (
-              <span className="row" style={{ gap: 6 }}>
-                <TermStatusTag status={t.status} />
-                {editable && t.status === "draft" && (
-                  <button
-                    className="btn xs"
-                    type="button"
-                    disabled={patch.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      patch.mutate({ id: t.id, body: { status: "confirmed" } });
-                    }}
-                  >
-                    确认
+        actions={
+          <>
+            {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} onAdded={reread} onShow={() => setView({ q: "", filter: { status: ["draft"] }, sort: null })} />}
+            {may && (
+              <>
+                <DemoGuard action="knowledge">
+                  <button className="btn s" type="button" onClick={() => setExtracting(true)} disabled={!!extractJob}>
+                    抽取术语
                   </button>
-                )}
-              </span>
-            ),
-          },
-        ]}
+                </DemoGuard>
+                <DemoGuard action="knowledge">
+                  <button className="btn s p" type="button" onClick={create} disabled={!rows}>
+                    新建术语
+                  </button>
+                </DemoGuard>
+              </>
+            )}
+          </>
+        }
+        empty={<Empty icon="term" text={may ? "还没有术语，可新建或从语料、文献抽取" : "还没有术语"} />}
+        noMatch="没有匹配的术语"
       />
-      <TermDrawer term={current} editable={editable} onClose={() => onOpenTerm(null)} onChange={setCurrent} />
-      <NewTermDialog projectId={projectId} open={creating} onClose={() => setCreating(false)} onCreated={(t) => { setCurrent(t); onOpenTerm(t.id); }} />
+      <TermDrawer open={!!openTermId} term={openTermId ? (one.data ?? null) : null} error={one.error} editable={may} onClose={() => onOpenTerm(null)} onChange={putRow} />
+      {domainFor && (
+        <TermDomain
+          projectId={projectId}
+          domains={domains}
+          count={domainFor.count}
+          chosen={domainFor.all ? null : chosenTerms(domainFor)}
+          view={view}
+          onApply={(domain) => change(selectionOf(domainFor), { domain })}
+          onDone={(updated) => {
+            message.success(`已修改 ${fmt(updated)} 条`);
+            domainFor.clear();
+            setDomainFor(null);
+            reread();
+          }}
+          onClose={() => setDomainFor(null)}
+        />
+      )}
       <ExtractDialog
         projectId={projectId}
         open={extracting}

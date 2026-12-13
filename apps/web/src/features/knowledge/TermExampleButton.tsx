@@ -1,19 +1,22 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Popover, Select } from "antd";
 import { useState } from "react";
 import { api, errorText, type Hit, type Term } from "../../api";
 import { Icon } from "../../components/Icon";
 import { useDebounced } from "../../lib/useDebounced";
 import { DemoGuard } from "../demo/demo";
-import { useTerms } from "./data";
+import { placeOf, setExampleTerm, termQuery, useExampleTerm, useTerms } from "./data";
 
-/** KWIC row action: pick a term and add the hit as one of its corpus examples. */
+/** KWIC row action: pick a term and add the hit as one of its corpus examples. After 去检索里选 the term is known:
+ * one click adds. */
 export default function TermExampleButton({ projectId, hit, source }: { projectId: string; hit: Hit; source: string }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [termId, setTermId] = useState<string | undefined>();
+  const target = useExampleTerm(projectId);
+  const term = useQuery({ ...termQuery(target?.id), staleTime: 60_000 });
   const dq = useDebounced(q.trim(), 250);
   const terms = useTerms(projectId, { q: dq, page_size: 20 }, open);
   const add = useMutation({
@@ -34,12 +37,53 @@ export default function TermExampleButton({ projectId, hit, source }: { projectI
     },
     onSuccess: (t) => {
       void qc.invalidateQueries({ queryKey: ["kb-terms"] });
-      message.success(`已加入术语「${t.term}」的例句`);
+      qc.setQueryData(termQuery(t.id).queryKey, t);
+      message.success({
+        key: "term-example",
+        content: (
+          <>
+            已加入术语「{t.term}」的例句
+            {target && (
+              <button
+                type="button"
+                className="btn xs"
+                style={{ marginLeft: 12 }}
+                onClick={() => {
+                  setExampleTerm(null);
+                  message.destroy("term-example");
+                }}
+              >
+                换一个术语
+              </button>
+            )}
+          </>
+        ),
+      });
       setOpen(false);
       setTermId(undefined);
     },
     onError: (e) => message.error(errorText(e)),
   });
+  if (target) {
+    const place = placeOf({ ...hit, text: "" });
+    const added = !!term.data?.examples.some((x) => placeOf(x) === place);
+    const label = `${added ? "已" : ""}加入术语「${target.term}」的例句`;
+    return (
+      <button
+        className="pin-btn"
+        type="button"
+        aria-label={label}
+        title={label}
+        disabled={added || add.isPending}
+        onClick={(e) => {
+          e.stopPropagation();
+          add.mutate(target.id);
+        }}
+      >
+        <Icon name={added ? "check" : "term"} size={14} />
+      </button>
+    );
+  }
   return (
     <Popover
       open={open}
