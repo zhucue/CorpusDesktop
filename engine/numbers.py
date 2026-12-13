@@ -3,6 +3,19 @@
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
+EFFECTS = {
+    "dice": "Dice",
+    "log_ratio": "Log Ratio",
+    "pct_diff": "%DIFF",
+    "odds_ratio": "Odds Ratio",
+    "mi": "MI",
+    "mi3": "MI3",
+    "t": "T",
+    "z": "Z",
+    "logdice": "LogDice",
+    "delta_p_node": "ΔP 搭配词→节点",
+    "delta_p_coll": "ΔP 节点→搭配词",
+}
 COUNTS = {
     "rank",
     "freq",
@@ -45,7 +58,7 @@ PAGED = {
 SHARES = {"sample_pct", "ci_low", "ci_high"}
 
 
-def fmt_stat(key, value, method=None, effect=None):
+def fmt_stat(key, value, method=None, effect=None, params=None):
     if value is None:
         return "—" if method == "sample" else ""
     if isinstance(value, bool) or value == "":
@@ -60,6 +73,12 @@ def fmt_stat(key, value, method=None, effect=None):
     if percent:
         n *= 100
         places = 1
+    elif (
+        method == "distribution"
+        and (params or {}).get("by") == "document"
+        and key in ("per_million", "dispersion")
+    ):
+        places = 3
     elif key == "value":
         places = 10
     elif key in COUNTS or re.fullmatch(r"hits_\d+", key):
@@ -81,8 +100,21 @@ def fmt_stat(key, value, method=None, effect=None):
     return ("−" if n < 0 and rounded else "") + text + ("%" if percent else "")
 
 
+def display_value(method, params, key, value):
+    """The sketch side stored as a/b/common is shown as the lemma or 共同."""
+    if method == "sketch_diff" and key == "group":
+        return {
+            "a": params.get("lemma_a", "A"),
+            "b": params.get("lemma_b", "B"),
+            "common": "共同",
+        }.get(value, value)
+    return value
+
+
 def cell(key, value, ref):
-    if key in (
+    params = ref.get("params") or {}
+    value = display_value(ref.get("method"), params, key, value)
+    if (key == "group" and ref.get("method") == "sketch_diff") or key in (
         "item",
         "name",
         "label",
@@ -96,9 +128,7 @@ def cell(key, value, ref):
         "collocate",
     ):
         return "" if value is None else str(value)
-    effect = (ref.get("totals") or {}).get("effect") or (ref.get("params") or {}).get(
-        "effect"
-    )
+    effect = (ref.get("totals") or {}).get("effect") or params.get("effect")
     return fmt_stat(
-        key, value, "sample" if "sample" in ref else ref.get("method"), effect
+        key, value, "sample" if "sample" in ref else ref.get("method"), effect, params
     )

@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from engine import methods as em
-from engine.numbers import cell
+from engine.numbers import EFFECTS, cell
 from services.api import methods, samples, search, stats
 from services.api.access import (
     WRITE,
@@ -395,6 +395,26 @@ def stat_source(ref):
     return " · ".join(parts)
 
 
+def column_label(method, key, label, params, totals):
+    """Freeze the header displayed by StatTable.columnLabel."""
+    if key == "likelihood":
+        return "LL"
+    if key == "effect":
+        effect = (
+            totals.get("effect")
+            or params.get("effect")
+            or ("mi" if method == "collocations" else "dice")
+        )
+        return EFFECTS.get(effect, effect)
+    if key == {
+        "text_metrics": "group",
+        "compare": "value",
+        "vocab_profile": "item",
+    }.get(method):
+        return em.FIELD_LABELS.get(label, label)
+    return label
+
+
 def stat_table(db, project_id, body):
     stat, ref = stat_ref(db, project_id, body.stat_id)
     if bool(body.row_key) == bool(body.row_keys):
@@ -404,7 +424,12 @@ def stat_table(db, project_id, body):
         ref.update(
             row_key=body.row_key, search=stats.expand_row(stat, rows[0]).get("search")
         )
-    labels = {c["key"]: c["label"] for c in stat.columns}
+    labels = {
+        c["key"]: column_label(
+            stat.method, c["key"], c["label"], stat.params, stat.totals
+        )
+        for c in stat.columns
+    }
     first = next((c["key"] for c in stat.columns if c["key"] != "rank"), None)
     return (
         ref,

@@ -95,5 +95,23 @@
     "key": "freq",
     "value": null,
     "expected": ""
+  },
+  {
+    "method": "distribution",
+    "key": "per_million",
+    "params": {
+      "by": "document"
+    },
+    "value": 4252.734,
+    "expected": "4,252.734"
+  },
+  {
+    "method": "distribution",
+    "key": "dispersion",
+    "params": {
+      "by": "document"
+    },
+    "value": 0.695,
+    "expected": "0.695"
   }
 ]

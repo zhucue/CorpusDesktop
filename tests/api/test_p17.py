@@ -13,13 +13,15 @@ from docx import Document
 from docx.shared import Cm
 from openpyxl import load_workbook
 
-from tests.api import test_p8_samples, test_stats_evidence
+from tests.api import test_p8_samples, test_stats_evidence, test_stats_p10_api
 from tests.api.conftest import drain, upload
 from tests.api.test_p8_samples import items, sample
 from tests.api.test_stats_evidence import bearer_client, run_stat
 
 span_set = test_p8_samples.span_set
 corpus = test_stats_evidence.corpus
+real = test_stats_p10_api.real
+en = test_stats_p10_api.en
 
 API = json.loads(
     (Path(__file__).parents[1] / "fixtures/p17/api.json").read_text("utf8")
@@ -384,3 +386,104 @@ def test_mine_half_width_and_word_characters(owner, member, url, corpus):
     assert "Language & 语料😀" in text
     assert ok(editor.delete(url + "?mine=true")) == {"deleted": 2}
     assert owner.get(f"/api/excerpts/{chart['id']}/image").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (Path(__file__).parents[1] / "fixtures/p17/labels.json").read_text("utf8")
+    ),
+)
+def test_column_label(case):
+    from services.api.excerpts import column_label
+
+    assert (
+        column_label(
+            case["method"], case["key"], case["label"], case["params"], case["totals"]
+        )
+        == case["expected"]
+    )
+
+
+def stat_excerpt(owner, url, stat, columns):
+    return add(
+        owner,
+        url,
+        "table",
+        stat_id=stat["id"],
+        columns=columns,
+        row_keys=[r["key"] for r in stat["rows"]],
+    )
+
+
+def test_document_decimals(owner, corpus, url):
+    stat = test_stats_p10_api.run_stat(
+        owner,
+        "distribution",
+        {"scope": {"corpus_id": corpus["id"]}, "query": "language", "by": "document"},
+    )
+    keys = ["document", "per_million", "dispersion"]
+    item = stat_excerpt(owner, url, stat, keys)
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    expected = [
+        [r["values"]["document"], *(f"{r['values'][k]:,.3f}" for k in keys[1:])]
+        for r in stat["rows"]
+    ]
+    assert expected
+    assert [[c.text for c in row.cells] for row in doc.tables[0].rows[1:]] == expected
+
+
+def sheet_rows(raw, fmt):
+    if fmt == "csv":
+        return list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    return list(load_workbook(io.BytesIO(raw), read_only=True).active.values)
+
+
+def test_sketch_side_exports(owner, en, url):
+    from tests.api.test_p15_stats_api import download
+
+    stat = test_stats_p10_api.run_stat(
+        owner,
+        "sketch_diff",
+        {
+            "scope": {"corpus_id": en["id"]},
+            "lemma_a": "make",
+            "lemma_b": "take",
+            "min_freq": 1,
+        },
+    )
+    labels = {"a": "make", "b": "take", "common": "共同"}
+    expected = [labels[r["values"]["group"]] for r in stat["rows"]]
+    assert set(expected) == set(labels.values())
+    item = stat_excerpt(owner, url, stat, ["relation_label", "collocate", "group"])
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    assert [c.text for c in doc.tables[0].columns[2].cells] == ["偏向", *expected]
+    for fmt in ("csv", "xlsx"):
+        raw = download(
+            owner, owner.post(f"/api/stats/{stat['id']}/export", json={"format": fmt})
+        )
+        rows = sheet_rows(raw, fmt)
+        header = next(i for i, row in enumerate(rows) if "偏向" in row)
+        index = rows[header].index("偏向")
+        assert [row[index] for row in rows[header + 1 :]] == expected
+
+
+def test_snapshot_headers(owner, corpus, url):
+    from tests.api.test_p15_stats_api import exported
+
+    stat = test_stats_p10_api.run_stat(
+        owner,
+        "collocations",
+        {
+            "scope": {"corpus_id": corpus["id"]},
+            "node": "language",
+            "threshold": "all",
+            "effect": "t",
+        },
+    )
+    item = stat_excerpt(owner, url, stat, ["collocate", "likelihood", "effect"])
+    expected = ["搭配词", "LL", "T"]
+    assert [c["label"] for c in item["content"]["columns"]] == expected
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    assert [c.text for c in doc.tables[0].rows[0].cells] == expected
+    assert [c["label"] for c in stat["columns"]] in exported(owner, stat)

@@ -21,6 +21,7 @@ from sqlalchemy.orm import aliased
 
 from engine import antconc, nlp, query, stats
 from engine.methods import METHODS, local_time
+from engine.numbers import EFFECTS, display_value
 from services.api import effective, reference_wordlists
 from services.api.db import session, transaction
 from services.api.errors import ApiError
@@ -68,19 +69,6 @@ UNITS = {
 }
 BY = {**UNITS, "left1": "左一词", "right1": "右一词"}
 LIKELIHOODS = {"ll4": "四项式对数似然", "ll2": "二项式对数似然"}
-EFFECTS = {
-    "dice": "Dice",
-    "log_ratio": "Log Ratio",
-    "pct_diff": "%DIFF",
-    "odds_ratio": "Odds Ratio",
-    "mi": "MI",
-    "mi3": "MI3",
-    "t": "T",
-    "z": "Z",
-    "logdice": "LogDice",
-    "delta_p_node": "ΔP 搭配词→节点",
-    "delta_p_coll": "ΔP 节点→搭配词",
-}
 THRESHOLDS = {
     "all": "全部显示",
     "p05": "p < 0.05",
@@ -1064,7 +1052,7 @@ def run_export_stats(run):
     if method not in PAGED:
         header.append("查询式")
         data = json.loads(path.read_text(encoding="utf-8"))["rows"]
-        rows = [_plain_row(keys, expand_row(stat, r)) for r in data]
+        rows = [_plain_row(keys, expand_row(stat, r), method, params) for r in data]
         _finish_export(run, name, header, rows, notice=notice)
         return
     plot = method == "distribution" and params["by"] == "document"
@@ -1114,13 +1102,13 @@ def run_export_stats(run):
         run.succeed(db, {"rows": exported, "filename": filename})
 
 
-def _plain_row(keys, row) -> list:
+def _plain_row(keys, row, method, params) -> list:
     """Values of a row that is not paged, then its query: decimals at 2 places, 4 for FINE."""
     from services.worker.tasks import _cell
 
     out = []
     for k in keys:
-        v = _cell(row["values"].get(k))
+        v = _cell(display_value(method, params, k, row["values"].get(k)))
         out.append(round(v, 4 if k in FINE else 2) if isinstance(v, float) else v)
     search = row.get("search") or {}
     out.append(search.get("query"))

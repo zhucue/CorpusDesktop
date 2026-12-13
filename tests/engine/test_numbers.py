@@ -13,6 +13,12 @@ CASES = json.loads(
 @pytest.mark.parametrize("case", CASES)
 def test_p17_number_display(case):
     assert (
-        fmt_stat(case["key"], case["value"], case.get("method"), case.get("effect"))
+        fmt_stat(
+            case["key"],
+            case["value"],
+            case.get("method"),
+            case.get("effect"),
+            case.get("params"),
+        )
         == case["expected"]
     )

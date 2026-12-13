@@ -1,7 +1,9 @@
 """P16: cross-page results, counted searches and private job administration."""
 
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
+
+import pytest
 
 from tests.api.conftest import drain, upload
 from tests.api.test_stats_evidence import bearer_client, corpus, run_stat  # noqa: F401
@@ -265,22 +267,40 @@ def test_summaries():
     )
 
 
-def test_migration_roundtrip(database):
+def test_migration_roundtrip(database, monkeypatch):
     from alembic import command
     from alembic.config import Config
-    from sqlalchemy import inspect
-
-    from services.api.db import engine
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.pool import NullPool
 
     config = Config("services/api/alembic.ini")
     fields = {"name", "saved_by", "saved_at", "origin"}
+    url = make_url(database).set(database=f"p17_roundtrip_{uuid4().hex}")
+    admin = create_engine(
+        url.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    engine = create_engine(url, poolclass=NullPool)
 
     def columns():
-        return {c["name"] for c in inspect(engine()).get_columns("stat_results")}
+        return {c["name"] for c in inspect(engine).get_columns("stat_results")}
 
-    try:
-        command.downgrade(config, "0017")
-        assert fields.isdisjoint(columns())
-    finally:
-        command.upgrade(config, "head")
-    assert fields <= columns()
+    with admin.connect() as conn:
+        conn.exec_driver_sql(f'CREATE DATABASE "{url.database}"')
+        try:
+            monkeypatch.setenv(
+                "DATABASE_URL", url.render_as_string(hide_password=False)
+            )
+            command.upgrade(config, "0018")
+            assert fields <= columns()
+            command.downgrade(config, "0017")
+            assert fields.isdisjoint(columns())
+            command.upgrade(config, "0018")
+            assert fields <= columns()
+            command.upgrade(config, "head")
+            with pytest.raises(
+                RuntimeError, match="^旧版无法保存表和图，请还原升级前的备份$"
+            ):
+                command.downgrade(config, "0018")
+        finally:
+            conn.exec_driver_sql(f'DROP DATABASE "{url.database}"')
