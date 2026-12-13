@@ -6,9 +6,10 @@ const query = Type.String({ minLength: 1, maxLength: 1000 });
 const position = Type.Optional(Type.Object({
   bin: Type.Integer({ minimum: 0, maximum: 99 }), bins: Type.Integer({ minimum: 1, maximum: 100 }),
 }, strict));
+const document_id = Type.Optional(id);
 export const SearchScope = Type.Union([
-  Type.Object({ corpus_id: id, filter: Type.Optional(Type.Record(Type.String(), Type.Unknown())), position }, strict),
-  Type.Object({ subcorpus_id: id, position }, strict),
+  Type.Object({ corpus_id: id, filter: Type.Optional(Type.Record(Type.String(), Type.Unknown())), document_id, position }, strict),
+  Type.Object({ subcorpus_id: id, document_id, position }, strict),
 ]);
 export const AlignedArg = Type.Optional(Type.Object({
   op: Type.Union([Type.Literal('+'), Type.Literal('-')], { description: '+ 对齐句含该译文，- 不含' }),
@@ -32,6 +33,11 @@ export const QueryArgs = {
   }, strict)),
 };
 export const SearchArgs = { ...QueryArgs, aligned: AlignedArg, layers: SearchLayers };
+export const DefinitionArg = Type.Object(SearchArgs, strict);
+export const StatSearchArg = Type.Object({
+  definition: DefinitionArg,
+  index_version: Type.Optional(Type.String({ minLength: 1 })),
+}, { ...strict, description: '已有检索时原样复制 definition 和 index_version，不传 search_id。新查询只需 definition.query，省略范围用会话范围。' });
 export const SearchRefArg = Type.Object({
   definition: Type.Object({ ...SearchArgs, scope: SearchScope }, strict),
   search_id: id,
@@ -56,6 +62,7 @@ export function conditionText(d: SearchDefinition, names: Record<string, string>
   if (layers.length) parts.push('标注层：' + layers.join('、'));
   const c = d.collocate;
   if (c) parts.push(`搭配${c.unit === 'lemma' ? '词元' : '词'}「${c.word}${c.pos ? '/' + c.pos : ''}」· 左 ${c.window_left} — 右 ${c.window_right}`);
+  if (d.scope.document_id) parts.push('文档 ' + (names[d.scope.document_id] ?? d.scope.document_id));
   const p = d.scope.position;
   if (p) {
     const pct = (n: number) => Number((100 * n / p.bins).toPrecision(6));

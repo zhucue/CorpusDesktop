@@ -10,7 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
-import { AlignedArg, conditionText, QueryArgs, SearchArgs, SearchLayers, SearchRefArg, type SearchDefinition } from './search.ts';
+import { AlignedArg, conditionText, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -58,11 +58,10 @@ const LayersArg = Type.Optional(Type.Object({
   pos: Type.Optional(Type.String()), dep: Type.Optional(Type.String()),
   span: Type.Optional(Type.String()), relation: Type.Optional(Type.String()),
 }, { additionalProperties: false, description: '指定标注层的 layer_id，一般省略' }));
-const CountArgs = {
-  min_freq: positiveInt(), min_range: positiveInt(), case_sensitive: Type.Optional(Type.Boolean()),
-};
+const MinCounts = { min_freq: positiveInt(), min_range: positiveInt() };
+const CaseArg = { case_sensitive: Type.Optional(Type.Boolean()) };
 const WordArgs = {
-  ...CountArgs, stoplist_id: Type.Optional(Type.String()), unit: oneOf(['word', 'lemma']),
+  ...MinCounts, stoplist_id: Type.Optional(Type.String()), unit: oneOf(['word', 'lemma']),
 };
 const AssociationArgs = {
   ...WordArgs,
@@ -74,12 +73,7 @@ const countBody = (args: { min_freq?: number; min_range?: number; case_sensitive
 });
 type AlignedInput = { op: '+' | '-'; query: string } | undefined;
 const alignedBody = (aligned: AlignedInput) => aligned ? { aligned: { op: aligned.op, query: aligned.query } } : {};
-/** Scope compared for stat row links: null fields dropped, keys sorted. */
-const scopeKey = (scope: unknown) => JSON.stringify(Object.fromEntries(
-  Object.entries((scope ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => a.localeCompare(b))));
-/** Methods whose rows the assistant opens in the search page: rows carry their search link fields. */
-const PAGED_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords', 'breakdown']);
-const ROW_LINK_METHODS = new Set([...PAGED_METHODS, 'translations', 'vocab_profile', 'compare', 'word_sketch', 'sketch_diff']);
+const PAGED_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords', 'breakdown', 'distribution']);
 /** Word sketch: collocates kept per relation column; sketch diff: per side (偏 A / 共同 / 偏 B). */
 const MAX_SKETCH_PER_RELATION = 10;
 const MAX_DIFF_PER_SIDE = 15;
@@ -173,6 +167,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     throw new Error('SCOPE_REQUIRED: 会话未指定范围，请传入 scope（先用 corpora_list 选择语料库）');
   }
 
+  const definition = (d: Static<typeof DefinitionArg>): SearchDefinition => ({ ...d, scope: d.scope ?? resolveScope(undefined) });
+  const statSearch = (search: Static<typeof StatSearchArg>) => ({ ...search, definition: definition(search.definition) });
+
   async function scopeName(scope: NonNullable<Scope>, signal?: AbortSignal): Promise<string> {
     const key = JSON.stringify(scope);
     if (!names.has(key)) {
@@ -205,6 +202,12 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     const names: Record<string, string> = {};
     for (const id of Object.values(d.layers ?? {})) {
       if (id) names[id] = (await api.get<{ name: string }>('/layers/' + seg(id), signal)).name;
+    }
+    if (d.scope.document_id) {
+      const corpus = 'corpus_id' in d.scope ? d.scope.corpus_id
+        : (await api.get<{ corpus_id: string }>('/subcorpora/' + seg(d.scope.subcorpus_id), signal)).corpus_id;
+      names[d.scope.document_id] = (await api.get<{ title: string }>(
+        '/corpora/' + seg(corpus) + '/documents/' + seg(d.scope.document_id), signal)).title;
     }
     const conditions = conditionText(d, names);
     const scope = await scopeLine(d.scope, signal);
@@ -385,9 +388,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     const paged = PAGED_METHODS.has(path.slice('/stats/'.length));
     const page = paged ? query({ page: 1, page_size: MAX_STAT_ROWS }) : '';
     const stat = await api.get<any>(`/stats/${statId}${page}`, signal);
-    // The charts need the original search scope even when it matches the session.
-    const links = ROW_LINK_METHODS.has(stat.method);
-    const sessionScope = paged || stat.method === 'translations' ? null : scopeKey(ctx.scope);
+    if (stat.method === 'distribution' && stat.params.by === 'document') {
+      stat.params.sort = '按篇内离散度从高到低排序';
+    }
     const association = stat.method === 'collocations' || stat.method === 'keywords';
     if (association) {
       const specified = stat.method === 'keywords' && stat.params.items?.length;
@@ -397,15 +400,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }
     const compact = (row: any) => ({
       ...(stat.method === 'collocations' ? { frequency_text: row.values.collocate + ' 共现 ' + row.values.freq + ' 次' } : {}),
-      key: row.key, values: row.values,
-      ...(links ? { search_query: row.search_query ?? null } : {}),
-      ...(links && row.search_query_b ? { search_query_b: row.search_query_b } : {}),
-      ...(links && row.search_collocate ? { search_collocate: row.search_collocate } : {}),
-      ...(links && row.search_aligned ? { search_aligned: row.search_aligned } : {}),
-      ...(links && row.search_case_sensitive !== undefined ? { search_case_sensitive: row.search_case_sensitive } : {}),
-      ...(links && row.search_no_cross !== undefined ? { search_no_cross: row.search_no_cross } : {}),
-      ...(links && row.search_layers ? { search_layers: row.search_layers } : {}),
-      ...(links && row.search_scope && scopeKey(row.search_scope) !== sessionScope ? { search_scope: row.search_scope } : {}),
+      key: row.key, values: row.values, search: row.search, searches: row.searches,
     });
     const rows: any[] = stat.rows ?? [];
     return {
@@ -423,22 +418,15 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   /** Sketch rows in the WordSketch / SketchDiff card shape (values keys as the api names them). */
   const num = (value: unknown) => value === null || value === undefined ? null : Number(value);
   const collocateOf = (row: any) => String(row.values?.collocate ?? row.values?.item ?? row.key ?? '');
-  const linkOf = (row: any) => ({ search_query: row.search_query ?? null, ...(row.search_scope ? { search_scope: row.search_scope } : {}) });
   const sketchRow = (row: any) => ({
-    collocate: collocateOf(row), freq: num(row.values?.freq ?? row.values?.cooc), logdice: num(row.values?.logdice), ...linkOf(row),
+    collocate: collocateOf(row), freq: num(row.values?.freq ?? row.values?.cooc), logdice: num(row.values?.logdice), key: row.key, search: row.search,
   });
   const relationLabel = (row: any) => String(row.values?.relation_label ?? row.values?.relation ?? '');
-  /** Chinese sketches search on a dependency layer: the rows' search_layers (one per stat) go with the card. */
-  const layersOf = (rows: any[]) => {
-    const layers = rows.find(row => row.search_layers)?.search_layers;
-    return layers ? { search_layers: layers } : {};
-  };
-  /** B's rows open B's search (search_query_b), as on the stats page. */
-  const diffRow = (row: any, side: 'a' | 'common' | 'b') => ({
+  const diffRow = (row: any) => ({
     relation: relationLabel(row), collocate: collocateOf(row),
     freq_a: num(row.values?.freq_a), freq_b: num(row.values?.freq_b),
     logdice_a: num(row.values?.logdice_a), logdice_b: num(row.values?.logdice_b), diff: num(row.values?.diff),
-    ...linkOf(side === 'b' && row.search_query_b ? { ...row, search_query: row.search_query_b } : row),
+    key: row.key, search: row.search,
   });
 
   /**
@@ -457,7 +445,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       group.relation = relationLabel(row);
       if (group.rows.length < MAX_SKETCH_PER_RELATION) group.rows.push(sketchRow(row));
     }
-    return { relations: [...groups.values()].filter(group => group.rows.length), ...layersOf(rows) };
+    return { relations: [...groups.values()].filter(group => group.rows.length) };
   };
 
   /** Sketch diff side of a row: the api's side / group field when given, else unique to A, unique to B or shared. */
@@ -478,9 +466,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     const diff = (row: any) => Number(row.values?.diff ?? 0) || 0;
     const sides = Object.fromEntries((['a', 'common', 'b'] as const).map(side => [side,
       [...groups[side]].sort((x, y) => side === 'b' ? diff(x) - diff(y) : diff(y) - diff(x))
-        .slice(0, MAX_DIFF_PER_SIDE).map(row => diffRow(row, side))]));
+        .slice(0, MAX_DIFF_PER_SIDE).map(diffRow)]));
     const side_totals = { a: groups.a.length, common: groups.common.length, b: groups.b.length, total: rows.length };
-    return { sides, side_totals, ...layersOf(rows) };
+    return { sides, side_totals };
   };
 
   return [
@@ -670,7 +658,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       name: 'stats.frequency',
       description: '整个范围的频次表，返回前 50 行。range 为出现的文档数。询问离散度时传 dispersion=true，附分部数 part_range、DP、DPnorm 和 Juilland D。只统计某个查询的命中用 stats_breakdown。',
       parameters: Type.Object({
-        ...WordArgs,
+        ...WordArgs, ...CaseArg,
         scope: ScopeArg,
         unit: oneOf(['word', 'lemma', 'pos', 'deprel', 'span_label', 'relation_label']),
         pos: Type.Optional(Type.String({ description: '只统计该词性，如 n、v' })),
@@ -688,40 +676,31 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.breakdown',
-      description: '命中频次分解（后台任务）：一个查询的全部命中按 by 分组计数，返回 stat_id 与前 50 行（项、命中数、占比 %、每百万词；totals.hits 为全部命中数，等于检索计数）。用户问“命中里各词形 / 词元 / 词性各多少”“左边 / 右边第一个词是什么”“各年份 / 体裁各多少条”时用它。by：word 词形、lemma 词元、pos 词性、left1 左一词、right1 右一词、meta:<字段> 文档元数据（如 meta:year）。每行的 search_query 可打开该行例句（null 表示无法回到检索）。',
+      description: '命中频次分解（后台任务）：一个查询的全部命中按 by 分组计数，返回 stat_id 与前 50 行（项、命中数、占比 %、每百万词；totals.hits 为全部命中数，等于检索计数）。用户问“命中里各词形 / 词元 / 词性各多少”“左边 / 右边第一个词是什么”“各年份 / 体裁各多少条”时用它。by：word 词形、lemma 词元、pos 词性、left1 左一词、right1 右一词、meta:<字段> 文档元数据（如 meta:year）。每行的 key 用于结果卡。',
       parameters: Type.Object({
-        scope: ScopeArg,
-        query: Type.String({ minLength: 1, description: '查询式，与检索相同' }),
+        search: StatSearchArg, ...MinCounts,
         by: Type.Optional(Type.String({ pattern: '^(word|lemma|pos|left1|right1|meta:.+)$' })),
-        ...CountArgs,
-        layers: SearchLayers,
       }, { additionalProperties: false }),
-      run: (args, signal) => runStat('/stats/breakdown', {
-        scope: resolveScope(args.scope), query: args.query, by: args.by, ...countBody(args), layers: args.layers,
-      }, signal),
+      run: (args, signal) => runStat('/stats/breakdown', { ...args, search: statSearch(args.search) }, signal),
     }),
     spec({
       name: 'stats.translations',
-      description: '平行语料的译法统计（后台任务）：取查询命中句的对齐译文句，统计译文中各词出现的句数，按 Dice 或 LL 排序，返回 stat_id 与前 50 行（译文词、共现句数、占命中句 %、目标侧句数、Dice、LL；totals 含 hit_sentences、aligned_sentences、unaligned）。用户问“某词怎么译”“有哪些译法”“对应的英文 / 中文”时用它；只用于平行语料（corpora_list 中 parallel 为 true），否则返回 NOT_PARALLEL。scope 一般用源语言一侧。每行的 search_query 与 search_aligned 可打开含该译法的例句；要比较几种译法的数量或分布，用 corpus_search / stats_distribution 加 aligned 条件。',
+      description: '平行语料的译法统计（后台任务）：取查询命中句的对齐译文句，统计译文中各词出现的句数，按 Dice 或 LL 排序，返回 stat_id 与前 50 行（译文词、共现句数、占命中句 %、目标侧句数、Dice、LL；totals 含 hit_sentences、aligned_sentences、unaligned）。用户问“某词怎么译”“有哪些译法”“对应的英文 / 中文”时用它；只用于平行语料（corpora_list 中 parallel 为 true），否则返回 NOT_PARALLEL。search.definition.scope 一般用源语言一侧。行的 search 可用于检索含该译法的例句；要比较几种译法的数量或分布，用 corpus_search 的 aligned 或 stats_distribution 的 search.definition.aligned。',
       parameters: Type.Object({
-        scope: ScopeArg,
-        query: Type.String({ minLength: 1, description: '源语言一侧的查询式，如 "翻译"' }),
+        search: StatSearchArg,
         unit: oneOf(['word', 'lemma']),
-        target_language: Type.Optional(Type.String({ description: '译文语言代码，如 en；省略时取平行语料中与命中句不同的一侧' })),
+        target_language: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: '译文语言代码，如 en；省略时取平行语料中与命中句不同的一侧' })),
         measure: oneOf(['dice', 'll']),
-        top: positiveInt(),
-        min_freq: positiveInt(), case_sensitive: Type.Optional(Type.Boolean()), layers: SearchLayers,
+        top: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000 })),
+        min_freq: positiveInt(),
       }, { additionalProperties: false }),
-      run: (args, signal) => runStat('/stats/translations', {
-        scope: resolveScope(args.scope), query: args.query, unit: args.unit, target_language: args.target_language,
-        measure: args.measure, top: args.top, min_freq: args.min_freq, case_sensitive: args.case_sensitive, layers: args.layers,
-      }, signal),
+      run: (args, signal) => runStat('/stats/translations', { ...args, search: statSearch(args.search) }, signal),
     }),
     spec({
       name: 'stats.ngrams',
       description: 'n-gram 统计，默认二元组。按词形且未指定词性序列时跨句、跨标点，返回前 50 行。',
       parameters: Type.Object({
-        ...WordArgs,
+        ...WordArgs, ...CaseArg,
         scope: ScopeArg,
         n: Type.Optional(Type.Integer({ minimum: 2, maximum: 4 })),
         pos_pattern: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Null()]), { description: '与 n 等长的词性序列，null 表示不限' })),
@@ -736,25 +715,19 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       name: 'stats.collocations',
       description: '搭配统计，返回前 50 行。节点左右默认各 5 词，不能都为 0。按 LL 排序，默认门槛 p < 0.05 + Bonferroni，MI 是效应量。delta_p_coll 表示节点→搭配词，delta_p_node 表示搭配词→节点。',
       parameters: Type.Object({
-        ...AssociationArgs,
-        scope: ScopeArg,
-        node: Type.String({ minLength: 1 }),
+        ...AssociationArgs, search: StatSearchArg,
         window_left: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
         window_right: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
         pos: Type.Optional(Type.String({ description: '只保留该词性的搭配词' })),
         effect: oneOf(['mi', 'mi3', 't', 'z', 'dice', 'logdice', 'delta_p_node', 'delta_p_coll']),
       }, { additionalProperties: false }),
-      run: (args, signal) => runStat('/stats/collocations', {
-        scope: resolveScope(args.scope), node: args.node, window_left: args.window_left, window_right: args.window_right,
-        unit: args.unit, pos: args.pos, likelihood: args.likelihood, threshold: args.threshold, effect: args.effect,
-        ...countBody(args), stoplist_id: args.stoplist_id,
-      }, signal),
+      run: (args, signal) => runStat('/stats/collocations', { ...args, search: statSearch(args.search) }, signal),
     }),
     spec({
       name: 'stats.keywords',
       description: '目标库相对参照库的关键词，返回前 50 行。默认按 LL 排序，门槛 p < 0.05 + Bonferroni，效应量为 Dice，仅列多用词。也看少用词时传 show_negative=true。effect=log_ratio 时附 95% 置信区间。指定 items 时只比较这些词，不按门槛、最低频次和正负筛选。BE06 只能按词形统计且不区分大小写。',
       parameters: Type.Object({
-        ...AssociationArgs,
+        ...AssociationArgs, ...CaseArg,
         target: ScopeArg,
         reference: Type.Union([scopeObject(), Type.Object({ wordlist: Type.Literal('be06') }, { additionalProperties: false })]),
         effect: oneOf(['dice', 'log_ratio', 'pct_diff', 'odds_ratio']),
@@ -775,17 +748,13 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.distribution',
-      description: '命中在元数据字段（如 year）或文本位置（field="position"）上的分布（后台任务），返回 stat_id 与各区间。平行语料可加 aligned 译文条件，比较某种译法的分布。',
+      description: '命中分布，返回前 50 行。问是否集中在几篇时用 by=document（默认），totals.hits 是总命中，documents_hit 是有命中的文档数，dispersion 是一篇内十段的离散度，越大越均匀。文档按离散度降序排列，不能从行序推断命中次数或年代的变化。by=position 按文档位置分段，by=meta:<字段> 按元数据分组。已有文档位置条件时不能计算分布。',
       parameters: Type.Object({
-        scope: ScopeArg,
-        query: Type.Optional(Type.String()),
-        field: Type.String({ minLength: 1 }),
+        search: StatSearchArg,
+        by: Type.Optional(Type.String({ pattern: '^(document|position|meta:.+)$', maxLength: 210 })),
         bins: Type.Optional(Type.Integer({ minimum: 2, maximum: 50 })),
-        aligned: AlignedArg, layers: SearchLayers,
       }, { additionalProperties: false }),
-      run: (args, signal) => runStat('/stats/distribution', {
-        scope: resolveScope(args.scope), query: args.query, field: args.field, bins: args.bins, layers: args.layers, ...alignedBody(args.aligned),
-      }, signal),
+      run: (args, signal) => runStat('/stats/distribution', { ...args, search: statSearch(args.search) }, signal),
     }),
     // ---- P10 research tools (contracts/p10.md §一–六)
     spec({
@@ -822,7 +791,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.vocab_profile',
-      description: '词汇等级画像（后台任务）：按词表统计各等级的词次、词种、词次覆盖率 %，另有“表外”一行。by=corpus 整个范围（默认）；by=document 每篇一行、各等级覆盖率；by=<元数据字段> 按字段值分组。返回 stat_id 与前 50 行；等级行的 search_query 可打开该等级词的例句（词太多时为 null）。用户问“用词难度 / 词汇等级分布”“NGSL / HSK 覆盖率”“表外词有哪些”时用它；list_id 取自 vocab_lists。',
+      description: '词汇等级画像（后台任务）：按词表统计各等级的词次、词种、词次覆盖率 %，另有“表外”一行。by=corpus 整个范围（默认）；by=document 每篇一行、各等级覆盖率；by=<元数据字段> 按字段值分组。返回 stat_id 与前 50 行；等级行的 search 可打开该等级词的例句（词太多时为 null）。用户问“用词难度 / 词汇等级分布”“NGSL / HSK 覆盖率”“表外词有哪些”时用它；list_id 取自 vocab_lists。',
       parameters: Type.Object({
         scope: ScopeArg,
         list_id: Type.String({ minLength: 1, description: '词表 list_id，取自 vocab_lists' }),
@@ -834,24 +803,22 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.compare',
-      description: '多项对比与历时（后台任务）：2–10 项，每项 label、query、可选 scope（省略用会话范围；可以同一查询比较不同子库，或同一范围比较不同查询）。不带 by：每项一行——命中数、词数、每百万词、文档数、文档频率 %，恰两项时附 LL 与 log ratio。带 by（元数据字段，如 year、genre）：每个字段值一行，列为各项的每百万词，用于看趋势。test：mann_whitney 恰两项时按文档比较（U、z、p、效应量 r）；spearman 在 by 为数值字段时给每项与该字段的秩相关（ρ、p、n）。返回 stat_id 与前 50 行，行的 search_query、search_scope 可打开例句。用户问“A 和 B 哪个更常用”“几个词或几个子库的用量比较”“某词随年代的变化”“差异是否显著”时用它；两库之间全词表比较用 stats_keywords。',
+      description: '比较 2–10 个查询或范围，每项 label、search。省略 by 时按项列命中和每百万词，按体裁或年代等分组时传 by 字段名。test 默认 none；groups 比较两项，由系统按文档自动选择独立样本 Mann-Whitney 或配对 Wilcoxon 检验；spearman 计算与数值字段 by 的秩相关。原样转述 reason，部分重叠时不说显著，只按行给出原始结果，不自行计算倍数、LL 或 p。全词表比较用 stats_keywords。',
       parameters: Type.Object({
         items: Type.Array(Type.Object({
-          label: Type.String({ minLength: 1, description: '该项的显示名' }),
-          query: Type.String({ minLength: 1, description: '查询式，与检索相同' }),
-          scope: ScopeArg,
+          label: Type.String({ minLength: 1, maxLength: 100, description: '该项的显示名' }),
+          search: StatSearchArg,
         }, { additionalProperties: false }), { minItems: 2, maxItems: 10 }),
         by: Type.Optional(Type.String({ minLength: 1, description: '元数据字段，如 year；省略则每项一行' })),
-        test: oneOf(['none', 'mann_whitney', 'spearman']),
+        test: oneOf(['none', 'groups', 'spearman']),
       }, { additionalProperties: false }),
       run: (args, signal) => runStat('/stats/compare', {
-        items: args.items.map(item => ({ label: item.label, scope: resolveScope(item.scope), query: item.query })),
-        by: args.by, test: args.test,
+        ...args, items: args.items.map(({ label, search }) => ({ label, search: statSearch(search) })),
       }, signal),
     }),
     spec({
       name: 'stats.word_sketch',
-      description: '词汇画像（后台任务）：按 UD 依存关系分栏列出一个词元的搭配——主语、宾语、修饰 / 被修饰、并列、介词短语（如 with + N）、作主语的谓词等；每栏搭配词元、共现频次、logDice（按该关系计）。返回 stat_id 与按栏分组的 relations（每栏前 10 个；totals.relations 为全部栏名），行的 search_query 可打开例句（null 表示无法回到检索）。用户问“某词按语法关系常和哪些词搭配”“某动词常带什么宾语”“某名词常被什么形容词修饰”时用它；只看窗口内共现用 stats_collocations。英文语料自带依存；中文语料要用依存标注层（layers.dep，省略则用该语料最新的依存层），没有时返回 NO_DEPENDENCIES，请用户先在标注页建依存层。',
+      description: '词汇画像（后台任务）：按 UD 依存关系分栏列出一个词元的搭配——主语、宾语、修饰 / 被修饰、并列、介词短语（如 with + N）、作主语的谓词等；每栏搭配词元、共现频次、logDice（按该关系计）。返回 stat_id 与按栏分组的 relations（每栏前 10 个；totals.relations 为全部栏名），行的 search 可打开例句（null 表示无法回到检索）。用户问“某词按语法关系常和哪些词搭配”“某动词常带什么宾语”“某名词常被什么形容词修饰”时用它；只看窗口内共现用 stats_collocations。英文语料自带依存；中文语料要用依存标注层（layers.dep，省略则用该语料最新的依存层），没有时返回 NO_DEPENDENCIES，请用户先在标注页建依存层。',
       parameters: Type.Object({
         scope: ScopeArg,
         lemma: Type.String({ minLength: 1, description: '节点词元，如 make' }),
@@ -992,7 +959,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'evidence.add',
-      description: '把命中、统计行或一段文字钉入项目证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。',
+      description: '把命中、统计行或一段文字钉入项目证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。统计行的 ref 只传 stat_id 与 row_key（取该行 key），检索条件由系统补全。',
       parameters: Type.Object({
         kind: Type.Union([Type.Literal('hit'), Type.Literal('stat_row'), Type.Literal('text')]),
         ref: Type.Object({
@@ -1009,9 +976,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         note: Type.Optional(Type.String()),
       }),
       confirm: async (args, signal) => ({ title: '加入证据篮', lines: [
-        ...(args.ref.search ? await searchLines(args.ref.search.definition, signal) : []), clip(args.text, 120), `出处：${args.source}`] }),
+        ...(args.kind === 'hit' && args.ref.search ? await searchLines(args.ref.search.definition, signal) : []), clip(args.text, 120), `出处：${args.source}`] }),
       run: async (args, signal) => {
-        const item = await api.post<any>(`/projects/${projectId}/evidence`, args, signal);
+        const item = await api.post<any>(`/projects/${projectId}/evidence`, args.kind === 'stat_row' ? {
+          ...args, ref: { stat_id: args.ref.stat_id, row_key: args.ref.row_key },
+        } : args, signal);
         return {
           data: { evidence_id: item.id, kind: item.kind, text: item.text, source: item.source, ...(item.ref?.search ? { search: item.ref.search } : {}), ...(item.existing ? { note: '证据篮里已有这条，未重复加入' } : {}) },
           summary: item.existing ? '证据篮里已有' : '已加入证据篮',
@@ -1036,19 +1005,25 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'queries.save',
-      description: '保存查询式到项目。',
-      parameters: Type.Object({ name: Type.String({ minLength: 1 }), ...QueryArgs, ...SortArgs }, { additionalProperties: false }),
-      confirm: async (args, signal) => ({
-        title: `保存查询「${args.name}」`, lines: await searchLines({ ...args, scope: args.scope ?? resolveScope(undefined) }, signal),
-      }),
+      description: '保存查询式及全部条件到项目。原样传入 definition，可另存排序与随机种子。',
+      parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }), definition: DefinitionArg, ...SortArgs }, { additionalProperties: false }),
+      confirm: async (args, signal) => {
+        const d = definition(args.definition);
+        if (d.no_cross == null) {
+          const { query, scope, match, aligned } = d;
+          const parsed = await api.post<{ no_cross_default: boolean | null }>('/search/parse', { query, scope, match, aligned }, signal);
+          d.no_cross = parsed.no_cross_default;
+        }
+        return { title: '保存查询「' + args.name + '」', lines: await searchLines(d, signal) };
+      },
       run: async (args, signal) => {
-        const saved = await api.post<any>(`/projects/${projectId}/queries`, { ...args, scope: args.scope ?? resolveScope(undefined) }, signal);
+        const saved = await api.post<any>(`/projects/${projectId}/queries`, { ...args, definition: definition(args.definition) }, signal);
         return { data: saved, summary: `已保存查询 ${saved.name}`, ref: { kind: 'query', id: saved.id } };
       },
     }),
     spec({
       name: 'queries.list',
-      description: '列出项目已保存的查询。',
+      description: '列出项目已保存的查询，definition 为保存的检索条件。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/queries${query({ page_size: 200 })}`, signal);
@@ -1094,22 +1069,23 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       name: 'export.tidy',
       description: '整洁数据导出（后台任务）：每篇文档一行，列为文档元数据、词数、句数，每个查询（≤ 10 个）两列：命中数与每百万词；metrics=true 时附文本指标；另附列说明（codebook），可直接用 R / pandas 读取做回归或混合模型。用户明确要求“导出数据表”“导出给 R / SPSS / pandas 分析”时用它。返回任务：文件由用户在任务页下载，不要自己生成文件内容。',
       parameters: Type.Object({
-        scope: ScopeArg,
-        queries: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10, description: '每个查询两列计数' })),
+        scope: Type.Optional(SearchScope),
+        searches: Type.Optional(Type.Array(StatSearchArg, { maxItems: 10, description: '每个查询两列计数，去掉文档位置后的范围须和导出范围相同' })),
         metrics: Type.Optional(Type.Boolean({ description: '附文本指标列，默认 false' })),
         format: Type.Union([Type.Literal('csv'), Type.Literal('xlsx')]),
       }, { additionalProperties: false }),
       confirm: async (args, signal) => ({
         title: `导出整洁数据（${args.format.toUpperCase()}）`,
         lines: [
-          await scopeLine(resolveScope(args.scope), signal),
-          ...(args.queries ? [`查询：${args.queries.join('；')}`] : []),
+          await scopeLine(args.scope ?? resolveScope(undefined), signal),
+          ...(await Promise.all((args.searches ?? []).map(async s =>
+            (await searchLines(definition(s.definition), signal)).join(' · ')))),
           ...(args.metrics ? ['附文本指标'] : []),
         ],
       }),
       run: async (args, signal) => {
         const job = await api.post<Job>('/stats/tidy_export', {
-          scope: resolveScope(args.scope), ...(args.queries ? { queries: args.queries } : {}), metrics: args.metrics, format: args.format,
+          scope: args.scope ?? resolveScope(undefined), searches: args.searches?.map(statSearch), project_id: projectId, metrics: args.metrics, format: args.format,
         }, signal);
         return {
           data: { ...compactJob(job), note: '文件生成后由用户在任务页下载；用 JobStatus 组件告知，不复述文件内容。' },

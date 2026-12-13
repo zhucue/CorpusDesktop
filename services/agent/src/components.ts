@@ -7,15 +7,7 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core';
 import { z } from 'zod';
 
 
-const searchQuery = z.string().nullable().optional();
-const rowSearch = {
-  search_query: searchQuery,
-  search_scope: z.record(z.string(), z.unknown()).optional(),
-  search_case_sensitive: z.boolean().optional(),
-  search_no_cross: z.boolean().optional(),
-  search_layers: z.record(z.string(), z.string()).optional(),
-};
-const searchCollocate = z.record(z.string(), z.unknown()).optional();
+const rowKey = { key: z.string().optional() };
 
 export const KwicTable = defineComponent({
   name: 'KwicTable',
@@ -39,14 +31,14 @@ export const KwicTable = defineComponent({
 
 export const FreqChart = defineComponent({
   name: 'FreqChart',
-  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；label 取 values.item 或 values.ngram，value 取 values.freq，照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
+  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；label 取 values.item 或 values.ngram，value 取 values.freq，每行照抄 key。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
     rows: z.array(z.object({
       label: z.string(), value: z.number(), per_million: z.number().optional(),
-      ...rowSearch,
+      ...rowKey,
     })),
     top: z.number(),
     total: z.number().optional(),
@@ -56,7 +48,7 @@ export const FreqChart = defineComponent({
 
 export const CollocationTable = defineComponent({
   name: 'CollocationTable',
-  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。按 LL 排序。默认显示 LL 列，measure 取 params.likelihood，score 取 values.likelihood。仅在用户指定展示效应量时改取 params.effect 和 values.effect。照抄 search_query、search_collocate、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
+  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。按 LL 排序。默认显示 LL 列，measure 取 params.likelihood，score 取 values.likelihood。仅在用户指定展示效应量时改取 params.effect 和 values.effect。每行照抄 key。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     node: z.string(),
@@ -65,7 +57,7 @@ export const CollocationTable = defineComponent({
     measure: z.string(),
     rows: z.array(z.object({
       collocate: z.string(), freq: z.number(), score: z.number(),
-      ...rowSearch, search_collocate: searchCollocate,
+      ...rowKey,
     })),
     total: z.number().optional(),
   }),
@@ -74,7 +66,7 @@ export const CollocationTable = defineComponent({
 
 export const KeywordTable = defineComponent({
   name: 'KeywordTable',
-  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。按工具返回的顺序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
+  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。按工具返回的顺序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。每行照抄 key。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     target: z.string(),
@@ -82,7 +74,7 @@ export const KeywordTable = defineComponent({
     measure: z.string(),
     rows: z.array(z.object({
       word: z.string(), target_freq: z.number(), reference_freq: z.number(), score: z.number(),
-      ...rowSearch,
+      ...rowKey,
     })),
     total: z.number().optional(),
   }),
@@ -91,14 +83,14 @@ export const KeywordTable = defineComponent({
 
 export const BreakdownTable = defineComponent({
   name: 'BreakdownTable',
-  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；search_query、search_scope、search_collocate、search_case_sensitive、search_no_cross、search_layers 从该行复制（没有就省略），用于打开例句。',
+  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；每行照抄 key，用于打开例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
     by: z.string(),
     rows: z.array(z.object({
       item: z.string(), hits: z.number(), pct: z.number(), per_million: z.number(),
-      ...rowSearch, search_collocate: searchCollocate,
+      ...rowKey,
     })),
   }),
   component: null,
@@ -106,15 +98,14 @@ export const BreakdownTable = defineComponent({
 
 export const TranslationTable = defineComponent({
   name: 'TranslationTable',
-  description: '平行语料译法表。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；search_query、search_aligned、search_scope、search_case_sensitive、search_no_cross、search_layers 从该行原样复制（没有就省略），点击行打开含该译法的例句。',
+  description: '平行语料译法表。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；每行照抄 key，点击打开含该译法的例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
     measure: z.string(),
     rows: z.array(z.object({
       item: z.string(), cooc: z.number(), pct: z.number(), score: z.number(),
-      ...rowSearch,
-      search_aligned: z.object({ op: z.enum(['+', '-']), query: z.string() }).optional(),
+      ...rowKey,
     })),
   }),
   component: null,
@@ -122,7 +113,7 @@ export const TranslationTable = defineComponent({
 
 export const DistributionChart = defineComponent({
   name: 'DistributionChart',
-  description: '命中在元数据字段或文本位置上的分布。stats_distribution 之后使用。',
+  description: 'stats_distribution 之后使用。field 取 params.by，bin 为文档名、位置区间或字段值，hits 为命中数，per_million 为每百万词。',
   props: z.object({
     stat_id: z.string(),
     field: z.string(),
@@ -243,12 +234,12 @@ export const AlignmentGraph = defineComponent({
 
 const SketchLayers = z.object({ dep: z.string().optional() }).optional();
 const sketchRow = {
-  collocate: z.string(), search_query: z.string().nullable().optional(),
+  collocate: z.string(), ...rowKey,
 };
 
 export const WordSketch = defineComponent({
   name: 'WordSketch',
-  description: '词汇画像分栏卡。stats_word_sketch 之后使用：relations 从工具结果的 relations 原样复制（每栏 relation 为栏名，rows 每行 collocate、freq、logdice、search_query），可只放用户关心的栏；点击行回到例句；pos 为节点词性（没有就省略）；layers 从工具结果的 search_layers 复制（没有就省略）。',
+  description: '词汇画像分栏卡。stats_word_sketch 之后使用：relations 取自工具结果（每栏 relation 为栏名，rows 每行保留 collocate、freq、logdice、key），可只放用户关心的栏；点击行回到例句；pos 为节点词性（没有就省略）；layers 省略。',
   props: z.object({
     stat_id: z.string(),
     lemma: z.string(),
@@ -268,7 +259,7 @@ const diffRow = z.object({
 
 export const SketchDiff = defineComponent({
   name: 'SketchDiff',
-  description: '近义词对比三列卡（偏 A / 共同 / 偏 B）。stats_sketch_diff 之后使用：a、common、b 分别从工具结果 sides 的 a、common、b 原样复制（每行 relation、collocate、freq_a、freq_b、diff、search_query）；点击行回到例句；layers 从工具结果的 search_layers 复制（没有就省略）；side_totals 从工具结果 side_totals 原样复制（各组全部行数）。',
+  description: '近义词对比三列卡（偏 A / 共同 / 偏 B）。stats_sketch_diff 之后使用：a、common、b 分别从工具结果 sides 的 a、common、b 提取（每行保留 relation、collocate、freq_a、freq_b、diff、key）；点击行回到例句；layers 省略；side_totals 从工具结果 side_totals 原样复制（各组全部行数）。',
   props: z.object({
     stat_id: z.string(),
     lemma_a: z.string(),

@@ -14,18 +14,18 @@ description: 近义词辨析。用户要比较两个近义词（如 big 和 larg
 ## 步骤
 
 1. 确认两个词与词性。用户指定词性时，在 stats_sketch_diff 和 stats_word_sketch 中传 pos（如 big / large 作形容词时传 ADJ），并在正文写明；未指定时省略。
-2. 比较频率：stats_compare，items 为两项 `{label: "big", query: "{lemma=big}"}`、`{label: "large", query: "{lemma=large}"}`，不带 by；得到两者的每百万词与 LL。需要看体裁或年代差异时再加 by（如 genre、year）。
+2. 比较频率：stats_compare，items 为两项 `{label: "big", search: {definition: {query: "{lemma=big}"}}}`、`{label: "large", search: {definition: {query: "{lemma=large}"}}}`，不带 by；得到两者的每百万词与频率比。需要看体裁或年代差异时再加 by（如 genre、year）。
 3. 搭配差异：stats_sketch_diff，lemma_a、lemma_b、pos；min_freq 默认 2。看 sides 的 a（偏 A）、common（共同）、b（偏 B）。
 4. 需要单个词的完整画像时，再对它做 stats_word_sketch。
-5. 看例句：从偏 A、偏 B 各挑 1–2 个最典型的搭配，调用 corpus_search 取例句，query、scope 照抄该行的 search_query、search_scope（没有 search_scope 时沿用统计范围）；search_query 为 null 的行不取例句。
-6. 中文或其他没有依存的语料返回 NO_DEPENDENCIES 时，告诉用户需要先在标注页建依存层；这时只做第 2 步频率比较和搭配统计（stats_collocations）。
+5. 看例句：从偏 A、偏 B 各挑 1–2 个最典型的搭配，调用 corpus_search 取例句，照抄该行的整个 search；search 为 null 的行不取例句。
+6. 中文或其他没有依存的语料返回 NO_DEPENDENCIES 时，告诉用户需要先在标注页建依存层；这时只做第 2 步频率比较和搭配统计（stats_collocations，传 search）。
 
 ## 工具与参数
 
 - stats_compare：items（2 项）、by（可选）。
 - stats_sketch_diff：lemma_a、lemma_b、pos、min_freq、top。
 - stats_word_sketch：lemma、pos。
-- corpus_search：query、scope（行的 search_query、search_scope）。
+- corpus_search：照抄该行的整个 search。
 
 ## 呈现
 

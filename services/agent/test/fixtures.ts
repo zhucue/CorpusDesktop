@@ -234,7 +234,7 @@ export const TRANSLATION_STAT = {
     const word = i === 0 ? 'translate' : `t${i}`;
     return {
       key: word, values: { item: word, cooc: 55 - i, pct: i === 0 ? 78.6 : 1, target_freq: 120, dice: 0.9 - i / 100, ll: i === 0 ? 30.5 : 1 },
-      search_query: '"翻译"', search_aligned: { op: '+', query: `"${word}"` }, search_scope: { corpus_id: CORPUS, subcorpus_id: null },
+      search: { query: '"翻译"', aligned: { op: '+', query: `"${word}"` }, scope: { corpus_id: CORPUS } },
     };
   }),
   row_count: 55,
@@ -244,8 +244,8 @@ export const BREAKDOWN_STAT = {
   totals: { tokens: 1000, sentences: 80, documents: 5, hits: 12 },
   columns: [{ key: 'item', label: '项', type: 'string' }, { key: 'hits', label: '命中数', type: 'number' }],
   rows: [
-    { key: '2001', values: { item: '2001', hits: 7 }, search_query: '翻译', search_scope: { corpus_id: CORPUS, filter: { year: ['2001'] } } },
-    { key: '（无）', values: { item: '（无）', hits: 5 }, search_query: null, search_scope: { corpus_id: CORPUS } },
+    { key: '2001', values: { item: '2001', hits: 7 }, search: { query: '翻译', scope: { corpus_id: CORPUS, filter: { year: ['2001'] } } } },
+    { key: '（无）', values: { item: '（无）', hits: 5 }, search: null },
   ],
   row_count: 2,
 };
@@ -267,11 +267,11 @@ export const WORD_SKETCH_STAT = {
       const word = i ? `w${i}` : 'decision';
       return {
         key: `obj	${word}`, values: { relation: 'obj', relation_label: '宾语', collocate: word, freq: 40 - i, coll_freq: 90, logdice: 11 - i / 10 },
-        search_query: i ? null : '{lemma=make} []{0,3} {lemma=decision}',
+        search: i ? null : { query: '{lemma=make} []{0,3} {lemma=decision}', scope: { corpus_id: CORPUS } },
       };
     }),
-    { key: 'nsubj	we', values: { relation: 'nsubj', relation_label: '主语', collocate: 'we', freq: 9, coll_freq: 50, logdice: 8.2 }, search_query: '{lemma=we} {lemma=make}' },
-    { key: 'nsubj	they', values: { relation: 'nsubj', relation_label: '主语', collocate: 'they', freq: 5, coll_freq: 40, logdice: 7.1 }, search_query: null },
+    { key: 'nsubj	we', values: { relation: 'nsubj', relation_label: '主语', collocate: 'we', freq: 9, coll_freq: 50, logdice: 8.2 }, search: { query: '{lemma=we} {lemma=make}', scope: { corpus_id: CORPUS } } },
+    { key: 'nsubj	they', values: { relation: 'nsubj', relation_label: '主语', collocate: 'they', freq: 5, coll_freq: 40, logdice: 7.1 }, search: null },
   ],
   row_count: 14,
 };
@@ -280,11 +280,11 @@ export const SKETCH_DIFF_STAT = {
   totals: { lemma_a: 'big', lemma_b: 'large', relations: [{ key: 'amod', label: '修饰', freq_a: 18, freq_b: 35, rows: 5 }] },
   columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'diff', label: '差', type: 'number' }],
   rows: [
-    { key: 'a:deal', values: { relation: 'amod', relation_label: '修饰', collocate: 'deal', freq_a: 12, freq_b: 0, logdice_a: 9.1, logdice_b: null, diff: 9.1, group: 'a' }, search_query: '{lemma=big} {lemma=deal}', search_layers: { dep: 'layer-dep' } },
-    { key: 'c:house', values: { relation: 'amod', relation_label: '修饰', collocate: 'house', freq_a: 5, freq_b: 6, logdice_a: 7.2, logdice_b: 7.5, diff: -0.3, group: 'common' }, search_query: null },
-    { key: 'b:number', values: { relation: 'amod', relation_label: '修饰', collocate: 'number', freq_a: 0, freq_b: 20, logdice_a: 0, logdice_b: 10.2, diff: -10.2, group: 'b' }, search_query: '{lemma=large} {lemma=number}' },
-    { key: 's:scale', values: { relation: 'amod', relation_label: '修饰', collocate: 'scale', freq_a: 1, freq_b: 9, logdice_a: 3, logdice_b: 8, diff: -5, group: 'b' }, search_query: null },
-    { key: 'amod	size', values: { relation: 'amod', relation_label: '修饰', collocate: 'size', freq_a: 3, freq_b: 0, logdice_a: 5, logdice_b: null, diff: 5 }, search_query: null },
+    { key: 'a:deal', values: { relation: 'amod', relation_label: '修饰', collocate: 'deal', freq_a: 12, freq_b: 0, logdice_a: 9.1, logdice_b: null, diff: 9.1, group: 'a' }, search: { query: '{lemma=big} {lemma=deal}', scope: { corpus_id: CORPUS }, layers: { dep: 'layer-dep' } } },
+    { key: 'c:house', values: { relation: 'amod', relation_label: '修饰', collocate: 'house', freq_a: 5, freq_b: 6, logdice_a: 7.2, logdice_b: 7.5, diff: -0.3, group: 'common' }, search: null },
+    { key: 'b:number', values: { relation: 'amod', relation_label: '修饰', collocate: 'number', freq_a: 0, freq_b: 20, logdice_a: 0, logdice_b: 10.2, diff: -10.2, group: 'b' }, search: { query: '{lemma=large} {lemma=number}', scope: { corpus_id: CORPUS } } },
+    { key: 's:scale', values: { relation: 'amod', relation_label: '修饰', collocate: 'scale', freq_a: 1, freq_b: 9, logdice_a: 3, logdice_b: 8, diff: -5, group: 'b' }, search: null },
+    { key: 'amod	size', values: { relation: 'amod', relation_label: '修饰', collocate: 'size', freq_a: 3, freq_b: 0, logdice_a: 5, logdice_b: null, diff: 5 }, search: null },
   ],
   row_count: 5,
 };
@@ -293,8 +293,8 @@ export const COMPARE_STAT = {
   totals: { tokens: 1000, sentences: 80, documents: 5 },
   columns: [{ key: 'item', label: '字段值', type: 'string' }, { key: 'big', label: 'big', type: 'number' }, { key: 'large', label: 'large', type: 'number' }],
   rows: [
-    { key: '2001', values: { item: '2001', big: 120.5, large: 80 }, search_query: '{lemma=big}', search_scope: { corpus_id: CORPUS, filter: { year: ['2001'] } } },
-    { key: '2002', values: { item: '2002', big: 98, large: 101.2 }, search_query: '{lemma=big}', search_scope: { corpus_id: CORPUS } },
+    { key: '2001', values: { item: '2001', big: 120.5, large: 80 }, searches: ['big', 'large'].map(label => ({ label, search: { query: '{lemma=' + label + '}', scope: { corpus_id: CORPUS, filter: { year: ['2001'] } } } })) },
+    { key: '2002', values: { item: '2002', big: 98, large: 101.2 }, searches: ['big', 'large'].map(label => ({ label, search: { query: '{lemma=' + label + '}', scope: { corpus_id: CORPUS, filter: { year: ['2002'] } } } })) },
   ],
   row_count: 2,
 };
@@ -430,8 +430,7 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
         index_version: 'v1', totals: { tokens: 1000, sentences: 80, documents: 5, threshold: 'p05_bonf' }, created_at: new Date().toISOString(),
         columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'freq', label: '共现频次', type: 'number' }, { key: 'likelihood', label: 'LL', type: 'number' }, { key: 'effect', label: 'logDice', type: 'number' }],
         rows: Array.from({ length: 60 }, (_, i) => ({ key: `w${i}`, values: { rank: i + 1, collocate: `w${i}`, freq: 60 - i, likelihood: 70 - i, effect: 10 - i / 10 },
-          search_query: i === 0 ? '翻译/v' : null, search_scope: { corpus_id: CORPUS },
-          ...(i === 0 ? { search_collocate: { word: 'w0', window_left: 5, window_right: 5 } } : {}) })),
+          search: i === 0 ? { query: '翻译/v', scope: { corpus_id: CORPUS }, collocate: { word: 'w0', window_left: 5, window_right: 5 } } : null })),
         row_count: 60,
       });
     }

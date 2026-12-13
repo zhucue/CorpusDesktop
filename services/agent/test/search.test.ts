@@ -21,12 +21,17 @@ for (const { name, definition, hits, conditions } of examples) {
     const calls: { path: string; body: any }[] = [];
     const api = {
       async get(path: string) {
+        if (path.includes('/documents/')) return { title: 'en' };
+        if (path.startsWith('/stats/')) return { method: 'breakdown', rows: [] };
         if (path.startsWith('/label-sets')) return { items: [{ id: 'ls', name: '偏误' }] };
         if (path.startsWith('/layers/')) return fixture.layers[path.slice(8)];
         return { name: '页面范围' };
       },
       post(path: string, body: any) {
-        calls.push({ path, body });
+        calls.push({ path, body: JSON.parse(JSON.stringify(body)) });
+        if (path.startsWith('/stats/')) return { state: 'succeeded', result: { stat_id: 'stat' } };
+        if (path.endsWith('/queries')) return { id: 'query', ...body };
+        if (path === '/search/parse') return { no_cross_default: frozen.no_cross ?? false };
         if (path === '/search') return { ...search, counts, items: [] };
         if (path.endsWith('/samples')) return { layer_id: 'layer', sampled: 1, total: hits };
         if (path.endsWith('/evidence')) return { id: 'e1', ref: { search: { definition: frozen, counts } } };
@@ -49,6 +54,22 @@ for (const { name, definition, hits, conditions } of examples) {
       assert.equal(calls.at(-1)!.path, path);
       return output.data as any;
     }
+    const stat = { definition, index_version: 'v1' };
+    for (const method of ['distribution', 'breakdown', 'translations', 'collocations']) {
+      await run('stats.' + method, { search: stat }, '/stats/' + method);
+      assert.deepEqual(calls.at(-1)!.body, { search: stat });
+    }
+    const items = [{ label: '原查询', search: stat }, { label: '同范围', search: { definition } }];
+    await run('stats.compare', { items, test: 'groups' }, '/stats/compare');
+    assert.deepEqual(calls.at(-1)!.body, { items, test: 'groups' });
+    const saved = { name, definition, sort: 'random', seed: 42 };
+    await run('queries.save', saved, '/projects/p/queries');
+    assert.deepEqual(calls.at(-1)!.body, saved);
+    if (definition.aligned) assert.equal('no_cross' in calls.at(-1)!.body.definition, false);
+    const { position, ...scope } = definition.scope;
+    const tidy = { scope, searches: [stat], format: 'csv' };
+    await runConfirmed(ctx, 'export.tidy', tidy);
+    assert.deepEqual(calls.at(-1)!.body, { ...tidy, project_id: 'p' });
     const found = await run('corpus.search', definition, '/search');
     assert.deepEqual(calls.at(-1)!.body, { ...definition, page_size: 20 });
     const ref = { definition: found.definition, search_id: found.search_id, index_version: found.index_version };
@@ -86,20 +107,90 @@ test('P15-A: the page carries all search conditions and a reusable reference', (
 });
 
 for (const [method, card] of [['translations', 'TranslationTable'], ['breakdown', 'BreakdownTable']]) {
-  test('P15-A: ' + method + ' preserves both boundary settings in tools and cards', async () => {
+  test('P15-B: ' + method + ' preserves both boundary settings and links cards by key', async () => {
     const api = {
       post: () => ({ state: 'succeeded', result: { stat_id: 'id' } }),
       get: () => ({
         method, row_count: 2,
-        rows: [false, true].map(search_no_cross => ({ search_query: 'the cat', search_no_cross, values: {} })),
+        rows: [false, true].map(no_cross => ({ key: String(no_cross), search: { query: 'the cat', no_cross }, values: {} })),
       }),
     } as unknown as ApiClient;
     const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 10, jobPollMs: 1 };
-    const result = await runConfirmed(ctx, 'stats.' + method, { query: 'the cat' });
-    assert.deepEqual((result.data as any).rows.map((r: any) => r.search_no_cross), [false, true]);
+    const result = await runConfirmed(ctx, 'stats.' + method, { search: { definition: { query: 'the cat' } } });
+    assert.deepEqual((result.data as any).rows.map((r: any) => r.search.no_cross), [false, true]);
     const parser = createParser(library.toJSONSchema());
     const row = method === 'translations' ? 'item:"喜欢",cooc:1,pct:50,score:0.7' : 'item:"the cat",hits:2,pct:100,per_million:10';
-    const root = parser.parse('root = ' + card + '("id","the cat","' + (method === 'translations' ? 'dice' : 'lemma') + '",[{' + row + ',search_no_cross:false}])').root as any;
-    assert.equal(root.props.rows[0].search_no_cross, false);
+    const root = parser.parse('root = ' + card + '("id","the cat","' + (method === 'translations' ? 'dice' : 'lemma') + '",[{' + row + ',key:"false"}])').root as any;
+    assert.equal(root.props.rows[0].key, 'false');
   });
 }
+
+test('P15-B: only search definitions can declare search parameters', () => {
+  const specs = toolSpecs({ api: null as never, projectId: 'p', scope: null, jobPollMs: 0, jobWaitMs: 0 });
+  const reserved = new Set(['query', 'queries', 'node', 'match', 'no_cross', 'script_variants', 'aligned', 'collocate', 'search_query']);
+  const violations: string[] = [];
+  function walk(schema: any, path: string) {
+    if (!schema || typeof schema !== 'object') return;
+    if (schema.properties?.definition) {
+      const d = schema.properties.definition;
+      // Both fresh queries and pinned search references share all conditions.
+      assert.deepEqual(d.properties, SearchRefArg.properties.definition.properties, path);
+      assert.equal(d.additionalProperties, false, path);
+    }
+    for (const [k, child] of Object.entries(schema.properties ?? {})) {
+      if (reserved.has(k)) violations.push(path + '.' + k);
+      if (k !== 'definition') walk(child, path + '.' + k);
+    }
+    walk(schema.items, path + '[]');
+    for (const branch of [...schema.anyOf ?? [], ...schema.oneOf ?? [], ...schema.allOf ?? []]) walk(branch, path);
+  }
+  for (const spec of specs) {
+    // The search endpoint itself, syntax parser, and legacy search export (batch C).
+    if (!['corpus.search', 'corpus.parse', 'export.create'].includes(spec.name)) walk(spec.parameters, spec.name);
+  }
+  assert.deepEqual(violations, []);
+  walk({ items: { anyOf: [{ properties: { query: {} } }] } }, 'new');
+  assert.deepEqual(violations, ['new[].query']);
+});
+
+test('P15-B: reject legacy fields and strip unrelated fields from statistic evidence', async () => {
+  const calls: any[] = [];
+  const api = { post(path: string, body: any) { calls.push({ path, body }); return { id: 'e' }; } } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 0, jobPollMs: 0 };
+  const specs = toolSpecs(ctx);
+  const check = (name: string, args: any) => Value.Check(specs.find(t => t.name === name)!.parameters, args);
+  const search = { definition: { query: 'example' } };
+  for (const method of ['distribution', 'breakdown', 'translations', 'collocations']) {
+    assert.ok(check('stats.' + method, { search }));
+    for (const invalid of [{ scope: {} }, { case_sensitive: true }, { query: 'old' }, { node: 'x' }, { layers: {} }, { field: 'year' }, { aligned: {} }, { search: { ...search, search_id: 's' } }]) {
+      assert.equal(check('stats.' + method, { search, ...invalid }), false);
+    }
+  }
+  const items = [{ label: 'A', search }, { label: 'B', search }];
+  const comparison = specs.find(t => t.name === 'stats.compare')!;
+  assert.match(comparison.description, /原样转述 reason.*部分重叠.*不自行计算倍数/);
+  assert.equal(check('stats.compare', { items, test: 'groups' }), true);
+  assert.equal(check('stats.compare', { items, test: 'mann_whitney' }), false);
+  assert.equal(check('export.tidy', { queries: ['x'], format: 'csv' }), false);
+  assert.equal(check('queries.save', { name: 'a', query: 'x' }), false);
+  const ref = { stat_id: 's', row_key: 'k' };
+  const payload = { kind: 'stat_row', text: 'test', source: '统计', ref };
+  await runConfirmed(ctx, 'evidence.add', { ...payload, ref: { ...ref, hit_id: 'wrong' } });
+  assert.deepEqual(calls, [{ path: '/projects/p/evidence', body: payload }]);
+});
+
+test('document distribution reports the actual order without sorting by hits', async () => {
+  const rows = [
+    { key: 'a', values: { hits: 3, dispersion: 0.8 } },
+    { key: 'b', values: { hits: 9, dispersion: 0.4 } },
+  ];
+  const api = {
+    post: () => ({ state: 'succeeded', result: { stat_id: 'd' } }),
+    get: () => ({ method: 'distribution', params: { by: 'document' }, rows, row_count: 2 }),
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 10, jobPollMs: 1 };
+  const result = await runConfirmed(ctx, 'stats.distribution', { search: { definition: { query: 'energy' } } });
+  const data = result.data as any;
+  assert.equal(data.params.sort, '按篇内离散度从高到低排序');
+  assert.deepEqual(data.rows.map((r: any) => r.values.hits), [3, 9]);
+});

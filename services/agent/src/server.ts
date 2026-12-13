@@ -49,7 +49,7 @@ function parseContext(value: unknown): PageContext | undefined {
   if (typeof v.label !== 'string' || !v.label || v.label.length > 200) throw bad('context.label 应为不超过 200 字的字符串');
   function checkedScope(raw: unknown) {
     if (!Value.Check(SearchScope, raw) || !UUID.test('corpus_id' in raw ? raw.corpus_id : raw.subcorpus_id) ||
-        (raw.position && raw.position.bin >= raw.position.bins)) throw bad('检索范围或文档位置无效');
+        (raw.document_id && !UUID.test(raw.document_id)) || (raw.position && raw.position.bin >= raw.position.bins)) throw bad('检索范围或文档位置无效');
     return raw;
   }
   const context: PageContext = {
