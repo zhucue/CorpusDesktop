@@ -48,11 +48,11 @@ export function shownColumns(stat: StatResult): StatColumn[] {
 }
 
 /** A column's name on the page: the likelihood and effect size in short (frontend-design.md 4.16.5, 4.16.6), and the
- *  group / value column of 文本指标 and 对比 by its metadata field's Chinese name. */
+ *  group column of 文本指标, 对比 and 词汇等级 by its metadata field's Chinese name. */
 export function columnLabel(stat: StatResult, c: StatColumn): string {
   if (c.key === "likelihood") return "LL";
   if (c.key === "effect") return effectLabel(statEffect(stat));
-  if ((c.key === "group" && stat.method === "text_metrics") || (c.key === "value" && stat.method === "compare")) return fieldLabel(c.label);
+  if (c.key === { text_metrics: "group", compare: "value", vocab_profile: "item" }[stat.method as string]) return fieldLabel(c.label);
   return c.label;
 }
 

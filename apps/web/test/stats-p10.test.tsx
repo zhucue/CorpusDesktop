@@ -30,6 +30,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () =
 
 import Stats, { paramLine } from "../src/features/stats/Stats";
 import { sideOf } from "../src/features/stats/P10Results";
+import { columnLabel } from "../src/features/stats/StatTable";
 import { readSearch } from "../src/features/search/links";
 
 const WAIT = { timeout: 10_000 };
@@ -223,6 +224,12 @@ describe("文本指标", () => {
 });
 
 describe("词汇等级", () => {
+  it("names the group column by its field's Chinese name", () => {
+    const stat = { method: "vocab_profile", params: { by: "period" } } as unknown as StatResult;
+    expect(columnLabel(stat, { key: "item", label: "period", type: "string" })).toBe("时期");
+    expect(columnLabel(stat, { key: "item", label: "文档", type: "string" })).toBe("文档");
+  });
+
   it("defaults to a list in the corpus language and posts list and by", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
