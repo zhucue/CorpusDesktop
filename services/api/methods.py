@@ -118,7 +118,7 @@ class _Corpora:
                 key,
                 (name, SimpleNamespace(corpus_id=entry[0].id, filter=scope["filter"])),
             )
-            return f"{entry[0].name}（筛选 {em.as_json(scope['filter'])}）"
+            return f"{entry[0].name}（临时筛选：{em.filter_text(scope['filter'])}）"
         return entry[0].name
 
     def view(self):
@@ -133,12 +133,19 @@ class _Corpora:
                 "builtin": corpus.project_id is None,
                 "subcorpora": [],
             }
-            for name, sub in subs.values():
+            for key, (name, sub) in subs.items():
                 try:
                     size = subcorpus_stats(self.db, sub)
                 except ValueError:
                     size = {}
-                item["subcorpora"].append({"name": name, "filter": sub.filter, **size})
+                item["subcorpora"].append(
+                    {
+                        "name": name,
+                        "filter": sub.filter,
+                        "temporary": key.startswith("filter:"),
+                        **size,
+                    }
+                )
             out.append(item)
         return out
 

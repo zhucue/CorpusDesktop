@@ -1194,11 +1194,12 @@ def run_export_evidence(run):
                         reference.get("corpus_id"),
                     ]
         notice = source_notice(db, corpus_ids)
-        conditions = {
-            e.id: condition_text(db, e.ref["search"]["definition"])
-            for e in items
-            if e.ref.get("search")
-        }
+        conditions = {}
+        for e in items:
+            search = e.ref.get("search")
+            if search:
+                definition = search if e.kind == "stat_row" else search["definition"]
+                conditions[e.id] = (definition["query"], condition_text(db, definition))
     run.check()
     # hits pinned with their sentence (services.api.evidence.sentence_evidence): 原文 is that sentence alone,
     # 命中 the matched text, 译文 the aligned sentences; older items and other kinds keep their text
@@ -1215,8 +1216,7 @@ def run_export_evidence(run):
                 sentence[a:b] if sentence else None,
                 aligned or None,
                 e.source,
-                e.ref.get("search_query"),
-                conditions.get(e.id),
+                *conditions.get(e.id, (e.ref.get("search_query"), None)),
                 e.note,
             ]
         )

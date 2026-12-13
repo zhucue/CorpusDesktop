@@ -34,6 +34,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import aliased
 
 from engine import antconc, cwb, query, stats
+from engine.methods import filter_text
 from engine.model import Context
 from engine.nlp import lang_code
 from services.api import effective
@@ -781,8 +782,8 @@ def condition_text(db, definition: dict, searched=None):
     else:
         corpus = db.get(Corpus, sc.corpus_id)
         name = corpus.name if corpus else "（语料库已删除）"
-    if sc.filter is not None:
-        name += f"（临时筛选 {json.dumps(sc.filter, ensure_ascii=False)}）"
+    if sc.filter:
+        name += f"（临时筛选：{filter_text(sc.filter)}）"
     if sc.document_id:
         doc = db.get(Document, sc.document_id)
         title = (

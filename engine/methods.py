@@ -936,6 +936,52 @@ class _Refs:
         return "；".join(out)
 
 
+FIELD_LABELS = {
+    "position": "文档位置",
+    "year": "年份",
+    "date": "日期",
+    "pub_date": "发布日期",
+    "publish_date": "发布日期",
+    "revision_time": "修订时间",
+    "decade": "年代",
+    "period": "时期",
+    "genre": "体裁",
+    "type": "类型",
+    "category": "类别",
+    "topic": "主题",
+    "register": "语域",
+    "source": "来源",
+    "author": "作者",
+    "level": "水平",
+    "grade": "年级",
+    "gender": "性别",
+    "native_language": "母语",
+    "l1": "母语",
+    "score": "分数",
+    "split": "数据划分",
+    "lang": "语言",
+    "language": "语言",
+    "tatoeba_lang": "语言",
+    "url": "链接",
+    "page_title": "页面标题",
+    "title": "标题",
+    "matched_terms": "匹配词",
+}
+
+
+def filter_text(filters):
+    """Use the same field names and operators as the search page."""
+    parts = []
+    for key, value in filters.items():
+        label = FIELD_LABELS.get(key, key)
+        if isinstance(value, dict):
+            parts.append(f"{label} {value.get('gte', '')}–{value.get('lte', '')}")
+        else:
+            text = "、".join(map(str, value)) if isinstance(value, list) else str(value)
+            parts.append(f"{label} = {text}")
+    return "；".join(parts)
+
+
 def _corpus_lines(c):
     meta = c.get("meta") or {}
     size = f"{_n(c.get('documents', 0))} 篇文档，{_n(c.get('sentences', 0))} 句，{_n(c.get('tokens', 0))} 词"
@@ -953,9 +999,12 @@ def _corpus_lines(c):
     lines = ["- " + "；".join(parts)]
     for s in c.get("subcorpora") or []:
         size = f"{_n(s.get('documents', 0))} 篇文档，{_n(s.get('sentences', 0))} 句，{_n(s.get('tokens', 0))} 词"
-        lines.append(
-            f"  - 子库「{s['name']}」：筛选条件 `{as_json(s.get('filter') or {})}`；{size}"
-        )
+        if s.get("temporary"):
+            lines.append(f"  - 临时筛选：{filter_text(s['filter'])}；{size}")
+        else:
+            lines.append(
+                f"  - 子库「{s['name']}」：筛选条件 `{as_json(s.get('filter') or {})}`；{size}"
+            )
     return lines
 
 

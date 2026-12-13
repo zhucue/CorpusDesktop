@@ -454,3 +454,39 @@ def test_position_export(owner, corpus):
         )
         assert f"（文档位置 {k * 25}–{(k + 1) * 25}%）" in lines[0][0], lines[0]
         assert len(lines) - 3 == row["values"]["hits"]
+
+
+def test_filter_display(owner, project, corpus):
+    from tests.api.test_p15_consistency import appendix, reference
+
+    sc = {"corpus_id": corpus["id"], "filter": {"year": 2001, "genre": ["news"]}}
+    ref, _ = reference(owner, {"scope": sc, "query": "language"})
+    md = appendix(owner, project, searches=[ref])
+    assert md.count("年份 = 2001") == md.count("体裁 = news") == 2
+    assert '"year"' not in md
+    endpoint = f"/api/projects/{project['id']}/evidence"
+    stat = run_stat(owner, "frequency", {"scope": sc})
+    for kind, fields in [
+        ("stat_row", {"stat_id": stat["id"], "row_key": stat["rows"][0]["key"]}),
+        ("hit", {"search": ref}),
+    ]:
+        r = owner.post(
+            endpoint,
+            json={"kind": kind, "ref": fields, "text": "例句", "source": "作文"},
+        )
+        assert r.status_code == 200, r.text
+    job = owner.post(endpoint + "/export", json={"format": "csv"}).json()
+    drain()
+    result = owner.get(f"/api/jobs/{job['id']}").json()
+    assert result["state"] == "succeeded", result["error"]
+    content = owner.get(f"/api/jobs/{job['id']}/download").content.decode("utf-8-sig")
+    assert content.count("年份 = 2001") == 2
+    ref, _ = reference(
+        owner,
+        {
+            "scope": {**sc, "filter": {}, "position": {"bin": 0, "bins": 10}},
+            "query": "language",
+        },
+    )
+    md = appendix(owner, project, searches=[ref])
+    assert "文档位置" in md and "临时筛选" not in md
