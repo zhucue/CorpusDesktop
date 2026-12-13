@@ -481,7 +481,7 @@ export default function Help() {
   const { projectId } = useParams();
   return (
     <>
-      <PageHeader title="帮助" crumbs={0} />
+      <PageHeader title="帮助" />
       <div className="content">
         <HelpBody projectId={projectId} />
       </div>

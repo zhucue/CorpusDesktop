@@ -17,5 +17,5 @@
 .jt-name { display: flex; flex-direction: column; line-height: 1.3; }
 /* the job inspector runs from the table's top edge to the window's bottom: no half-height card over the rows,
    and 重试 / 取消 / 下载 always in view */
-.insp-host > .inspector.job-insp { height: calc(100vh - 196px - var(--banner-h)); max-height: none; }
+.insp-host > .inspector.job-insp { height: calc(100vh - var(--top-h) - 140px - var(--banner-h)); max-height: none; }
 .inspector.job-insp .card-head .btn.mono { gap: 4px; color: var(--text-3); font-weight: 400; }

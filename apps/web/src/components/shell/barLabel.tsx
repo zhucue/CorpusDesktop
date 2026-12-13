@@ -8,14 +8,14 @@ import { Tip } from "../common";
 /** The topbar's compaction step (AppShell useBarFit) for the page actions inside it; 0 elsewhere. */
 export const BarStepContext = createContext(0);
 
-/** From this step the topbar hides page-action labels (`.topbar.fit-3 .tb-actions .btn .lbl`, contracts §3.2). */
-const LABELS_HIDDEN = 3;
+/** From this step the topbar hides page-action labels (`.topbar.fit-2 .tb-actions .btn .lbl`). */
+const LABELS_HIDDEN = 2;
 
 type Props = Record<string, unknown>;
 type Handler = (...args: unknown[]) => void;
 
 /**
- * A page-action button whose `<span className="lbl">` text the topbar hides from step 3: then the text shows on hover
+ * A page-action button whose `<span className="lbl">` text the topbar hides from step 2: then the text shows on hover
  * and names the button (aria-label); while it shows, no tooltip. `tip` is a tooltip the button always has (it then
  * stands in for the label on hover). A native title folds into the tooltip while the label is hidden.
  *

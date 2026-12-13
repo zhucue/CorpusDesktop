@@ -1,0 +1,77 @@
+/* 概览: fills the main column; a row of a table is one link (its name stretches over the row). */
+.overview { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ov-hero { display: flex; align-items: center; gap: 12px; }
+.ov-hero h1 { min-width: 0; font-size: 20px; font-weight: 650; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-hero .tag { font-weight: 400; }
+.ov-hero .btn > .ic { color: var(--text-3); }
+
+.ov-search { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
+.scope-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; max-width: 45%; padding: 0 10px 0 12px; border: 0; border-radius: var(--radius); background: var(--fill); color: var(--text); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; transition: background var(--t-fast); }
+.scope-btn:hover, .scope-btn.ant-dropdown-open { background: var(--fill-hover); }
+.scope-btn .ic { color: var(--text-3); }
+.scope-btn .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scope-btn .faint { color: var(--text-4); }
+.scope-btn .t + .t, .scope-btn .faint { margin-left: -2px; }
+.ov-q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: text; transition: border-color var(--t-fast); }
+.ov-q:focus-within { border-color: var(--accent); }
+.ov-q .ic { color: var(--text-4); }
+.ov-q input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
+.ov-q input::placeholder { color: var(--text-4); }
+.ov-search .btn.p { height: 36px; padding: 0 14px; font-size: 13.5px; }
+
+.ov-grid { flex: 1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; }
+.ov-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ov-col:only-child { grid-column: 1 / -1; }
+.ov-card { display: flex; flex-direction: column; }
+.ov-card.fill { flex: 1; }
+.ov-head { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line-soft); }
+.ov-head h3 { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ov-head .n { font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+.ov-link { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; color: var(--accent-text); white-space: nowrap; }
+
+.ov-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.ov-tbl th { height: 30px; padding: 0 10px; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.ov-tbl td { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.ov-tbl tr:last-child td { border-bottom: 0; }
+.ov-tbl :is(th, td):first-child { padding-left: 16px; }
+.ov-tbl :is(th, td):last-child { padding-right: 16px; }
+.ov-tbl .r { text-align: right; }
+.ov-tbl b { font-weight: 600; color: var(--text); }
+.ov-tbl tbody tr { position: relative; transition: background var(--t-fast); }
+.ov-tbl tbody tr:hover, .ov-layers .ly:hover { background: var(--accent-fill); }
+.ov-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); }
+.ov-name:hover { color: var(--text); }
+.ov-name::after { content: ""; position: absolute; inset: 0; }
+.ov-name .ic { color: var(--text-3); }
+.ov-name .tag { height: 20px; padding: 0 6px; font-weight: 400; flex-shrink: 0; }
+.ov-foot { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-top: 1px solid var(--line-soft); font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.ov-foot > .ic { color: var(--error); }
+.ov-foot .names { min-width: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.ov-empty { flex: 1; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; color: var(--text-2); }
+
+.ov-layers > * { display: grid; grid-template-columns: minmax(0, 1fr) 88px 64px; align-items: center; gap: 12px; padding: 0 16px; }
+.ov-layers .hd { height: 28px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--line); }
+.ov-layers .hd span:last-child { text-align: right; }
+.ov-layers .ly { height: 46px; border-bottom: 1px solid var(--line-soft); color: var(--text); transition: background var(--t-fast); }
+.ov-layers .ly:last-child { border-bottom: 0; }
+.ov-layers .ln { min-width: 0; line-height: 1.5; }
+.ov-layers .ln > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-layers .ln b { font-weight: 400; }
+.ov-layers .ln span { font-size: 12px; color: var(--text-3); }
+.ov-layers .bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+.ov-layers .bar i { display: block; height: 100%; border-radius: 3px; background: var(--c2); }
+.ov-layers .pc { text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.ov-jobs { padding: 2px 8px; }
+
+/* 语料 and 标注 show fewer rows so that their column fits the window: one less on a low one, one less while a job runs */
+@media (max-height: 859px) {
+  .ov-col:has(.ov-layers) .ov-corpora tr:nth-child(n + 5), .ov-col:has(.ov-corpora) .ly:nth-child(n + 6),
+  .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ly:nth-child(n + 5) { display: none; }
+}
+@media (min-height: 860px) {
+  .overview { padding: 24px; gap: 16px; }
+  .ov-grid, .ov-col { gap: 16px; }
+  .ov-tbl td { height: 40px; }
+  .ov-layers .ly { height: 50px; }
+  .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 5), .ov-col:has(.ov-jobs) .ly:nth-child(n + 6) { display: none; }
+}

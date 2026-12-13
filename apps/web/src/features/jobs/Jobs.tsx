@@ -2,9 +2,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Segmented, Switch, Table } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, codeBeside, errorText, type Job, type JobPage, type User } from "../../api";
+import { api, codeBeside, errorText, type Job, type JobPage } from "../../api";
 import { Empty, ErrorAlert, JobStateTag, Progress, RelTime, Sparkline, Tip } from "../../components/common";
-import { hasDownload, jobDuration, jobErrorText, jobKindLabels, progressText } from "../../components/global/TaskTray";
+import { canManageJob, hasDownload, jobDuration, jobErrorText, jobKindLabels, progressText } from "../../components/global/TaskTray";
 import { queueText } from "../../lib/jobWait";
 import { Icon, type IconName } from "../../components/Icon";
 import { jobKindIcon, jobStateIcon } from "../../components/iconSets";
@@ -31,13 +31,6 @@ export function filterJobs(items: Job[], filter: JobFilter, meId: string | undef
   if (filter === "failed") return items.filter((j) => j.state === "failed");
   if (filter === "mine") return items.filter((j) => !!meId && j.owner_id === meId);
   return items;
-}
-
-/** Cancel / retry: the creator, project owners and editors; platform admins for built-in corpus jobs. */
-export function canManageJob(j: Job, me: User | undefined, projectEditable: boolean): boolean {
-  if (!me) return false;
-  if (j.owner_id && j.owner_id === me.id) return true;
-  return j.project_id ? projectEditable : me.is_admin;
 }
 
 const canCancel = (j: Job, manage: boolean) => manage && isActiveJob(j);
@@ -281,8 +274,7 @@ export default function Jobs() {
   return (
     <>
       <PageHeader
-        title="任务"
-        crumbs={1}
+        title="全部任务"
         busy={!!counts && counts.running + counts.queued > 0}
         actions={
           <>

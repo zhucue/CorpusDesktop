@@ -7,6 +7,7 @@ import { Empty, ErrorAlert, exportTip, Skeleton, Tip } from "../../components/co
 import { Icon } from "../../components/Icon";
 import { layerIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
+import { useOpenRequest } from "../../components/shell/openRequest";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJob, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
@@ -164,6 +165,7 @@ export default function Annotate() {
   const jobCreated = useJobCreated();
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
+  useOpenRequest({ layer: () => setCreating(true) });
   const [layersCollapsed, setCollapsedState] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -314,7 +316,6 @@ export default function Annotate() {
     <>
       <PageHeader
         title="标注"
-        crumbs={1}
         actions={
           <>
             {canManage &&

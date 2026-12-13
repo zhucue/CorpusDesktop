@@ -496,9 +496,10 @@ describe("topbar page actions", () => {
   );
   const at = (step: number, node: React.ReactNode) => <BarStepContext.Provider value={step}>{node}</BarStepContext.Provider>;
 
-  it("from step 3 the hidden label names the button and shows on hover", async () => {
+  // contracts/p16.md 3.3: labels go at the second step, after 成员
+  it("from step 2 the hidden label names the button and shows on hover", async () => {
     mockFetch(() => json({}));
-    const { rerender } = renderIt(at(3, <BarLabel label="导入">{button()}</BarLabel>));
+    const { rerender } = renderIt(at(2, <BarLabel label="导入">{button()}</BarLabel>));
     const btn = screen.getByRole("button", { name: "导入" });
     expect(btn.getAttribute("aria-label")).toBe("导入");
     fireEvent.mouseEnter(btn.parentElement!);
@@ -507,7 +508,7 @@ describe("topbar page actions", () => {
     rerender(
       <QueryClientProvider client={new QueryClient()}>
         <App>
-          <MemoryRouter>{at(2, <BarLabel label="导入">{button()}</BarLabel>)}</MemoryRouter>
+          <MemoryRouter>{at(1, <BarLabel label="导入">{button()}</BarLabel>)}</MemoryRouter>
         </App>
       </QueryClientProvider>,
     );

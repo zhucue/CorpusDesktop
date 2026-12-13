@@ -151,7 +151,7 @@ function DemoAssistantPage() {
   const rail = useRailLayout();
   return (
     <div className="asst-page">
-      <PageHeader title="助手" crumbs={1} actions={rail.button} />
+      <PageHeader title="助手" actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <DemoSessionList projectId={projectId} current={current} />
         <section className="chat-col" aria-label="对话">
@@ -298,7 +298,7 @@ function MemberAssistantPage() {
   return (
     <div className="asst-page">
       {/* the range belongs to the conversation (composer pill and 当前范围), so the bar names only the project */}
-      <PageHeader title="助手" crumbs={1} actions={rail.button} />
+      <PageHeader title="助手" actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <SessionList projectId={projectId} current={sessionId ?? null} />
         <section className="chat-col" aria-label="对话">

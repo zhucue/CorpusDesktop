@@ -79,7 +79,6 @@ export default function Knowledge() {
     <>
       <PageHeader
         title="资料"
-        crumbs={1}
         actions={
           <>
             <DemoGuard action="export">

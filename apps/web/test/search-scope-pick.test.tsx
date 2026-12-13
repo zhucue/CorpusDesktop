@@ -7,12 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The real shell and breadcrumb; only the page header around them is reduced (no bar measuring in jsdom).
 vi.mock("../src/components/shell/AppShell", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/components/shell/AppShell")>();
+  const { ScopeCrumbs } = await import("../src/components/shell/ScopeMenu");
   return {
     ...real,
     PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
       <header>
         <h1>{title}</h1>
-        <real.ScopeCrumbs />
+        <ScopeCrumbs />
         {actions}
       </header>
     ),
@@ -84,7 +85,7 @@ describe("breadcrumb pick on the search page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/api/search")?.body).toMatchObject({ scope: temp, query: "语言" }));
 
     // the breadcrumb's 语料库 menu, the same corpus again
-    fireEvent.click(await screen.findByRole("button", { name: "切换语料库：作文" }));
+    fireEvent.click(await screen.findByRole("button", { name: "切换语料：作文" }));
     const menu = await waitFor(() => {
       const m = document.querySelector<HTMLElement>(".ant-dropdown-menu");
       if (!m) throw new Error("语料库 menu not open");

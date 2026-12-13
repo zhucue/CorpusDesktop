@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Corpus, Job, User } from "../src/api";
 import CorpusDrawer from "../src/features/corpora/CorpusDrawer";
 import { metaEntries, metaFromForm } from "../src/features/corpora/CorpusMeta";
-import Jobs, { canManageJob, filterJobs } from "../src/features/jobs/Jobs";
+import { canManageJob } from "../src/components/global/TaskTray";
+import Jobs, { filterJobs } from "../src/features/jobs/Jobs";
 import { fmtRelative } from "../src/lib/format";
 
 vi.mock("../src/components/shell/AppShell", () => ({

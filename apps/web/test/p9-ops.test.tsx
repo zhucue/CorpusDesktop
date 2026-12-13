@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, codeLabel } from "../src/api";
 import { IndexPendingNote, INDEX_PENDING_TEXT } from "../src/components/common";
-import { FeedbackButton } from "../src/components/shell/Feedback";
+import { FeedbackDialog } from "../src/components/shell/Feedback";
 import Settings from "../src/features/settings/Settings";
 import { splitWorkers } from "../src/features/settings/AdminPanels";
 
@@ -73,19 +73,18 @@ const proj = (over: Record<string, unknown> = {}) => ({
   deleted_at: null,
   ...over,
 });
+// GET /admin/jobs (contracts/p16.md 4.8): which job, whose and how far, nothing of its content
 const job = (over: Record<string, unknown> = {}) => ({
-  id: "j1",
+  id: "a1b2c3d4-0000-4000-8000-000000000000",
   project_id: "p9",
   project_name: "译介研究",
   owner_email: "li@x.edu",
-  summary: "频次 · 新闻",
   kind: "stats",
   state: "running",
-  progress: { done: 1, total: 10, message: "" },
-  result: null,
-  error: null,
   created_at: "2026-11-06T00:00:00Z",
-  finished_at: null,
+  duration_s: 42,
+  done: 1,
+  total: 10,
   ...over,
 });
 
@@ -125,14 +124,13 @@ describe("settings · 管理", () => {
   it("jobs: filters by state and cancels a running job", async () => {
     const calls = mockFetch(({ method, path }) => {
       if (path === "/api/auth/me") return admin;
-      if (path === "/api/admin/jobs") return { items: [job(), job({ id: "j2", state: "failed", summary: "导入 · 法语.tmx", project_id: null, project_name: null, error: { code: "PARSE_ERROR", message: "TMX 含暂不支持的语言：fr" } })], total: 2 };
+      if (path === "/api/admin/jobs") return { items: [job(), job({ id: "e5f6a7b8-0000-4000-8000-000000000000", project_name: "法语翻译", kind: "import", state: "failed", duration_s: null, done: 0, total: null })], total: 2 };
       if (method === "POST") return {};
       throw new Error(`${method} ${path}`);
     });
     renderAt("/p/p1/settings?tab=admin&admin=jobs");
-    await screen.findByText("频次 · 新闻");
-    expect(screen.getByText("TMX 含暂不支持的语言：fr")).toBeTruthy();
-    expect(screen.getByText("内置")).toBeTruthy();
+    const row = (await screen.findByText("a1b2c3d4")).closest("tr")!;
+    expect([...row.querySelectorAll("td")].map((d) => d.textContent).filter((_, i) => i !== 5)).toEqual(["a1b2c3d4", "译介研究", "统计", "li@x.edu", "运行中", "42 秒", "1 / 10", "取消"]);
 
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "状态" }));
     fireEvent.click(await screen.findByTitle("失败"));
@@ -140,7 +138,7 @@ describe("settings · 管理", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "取消" })[0]);
     fireEvent.click(await screen.findByRole("button", { name: "取消任务" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/j1/cancel")).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/admin/jobs/a1b2c3d4-0000-4000-8000-000000000000/cancel")).toBe(true));
   });
 
   it("usage: by user, then by project for another month", async () => {
@@ -329,8 +327,7 @@ describe("feedback", () => {
       if (method === "POST" && path === "/api/feedback") return { id: 1 };
       throw new Error(`${method} ${path}`);
     });
-    renderAt("/p/p1/search?q=x", <FeedbackButton />);
-    fireEvent.click(screen.getByRole("button", { name: "反馈问题" }));
+    renderAt("/p/p1/search?q=x", <FeedbackDialog open onClose={() => {}} />);
     const box = await screen.findByLabelText("反馈内容");
     fireEvent.change(box, { target: { value: "  导出按钮没反应  " } });
     fireEvent.click(screen.getByRole("button", { name: /提\s*交/ }));

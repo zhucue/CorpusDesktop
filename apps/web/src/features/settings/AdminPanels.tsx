@@ -16,11 +16,11 @@ import {
   type LlmUsageReport,
   type Page,
 } from "../../api";
-import { ErrorAlert, JobStateTag, RelTime, Tip, jobStateView } from "../../components/common";
-import { jobErrorText, jobKindLabels } from "../../components/global/TaskTray";
+import { ErrorAlert, JobStateTag, RelTime, jobStateView } from "../../components/common";
+import { jobKindLabels } from "../../components/global/TaskTray";
 import { Icon } from "../../components/Icon";
-import { isActiveJob, pageOf } from "../../lib/data";
-import { fmt, fmtBytes, fmtTime } from "../../lib/format";
+import { pageOf } from "../../lib/data";
+import { fmt, fmtBytes, fmtDuration, fmtTime } from "../../lib/format";
 import { DemoCard, DemoStateError, demoStateReady, SetDemoDialog, useAdminDemo, useFreshOnOpen } from "./AdminDemo";
 import { AuditTable, auditActionLabels } from "./audit";
 
@@ -228,6 +228,8 @@ export function AdminProjects() {
 const stateOptions = [{ value: "", label: "全部状态" }, ...(Object.keys(jobStateView) as JobState[]).map((s) => ({ value: s, label: jobStateView[s].label }))];
 const kindOptions = [{ value: "", label: "全部类型" }, ...Object.entries(jobKindLabels).map(([k, label]) => ({ value: k, label }))];
 
+const running = (j: AdminJob) => j.state === "queued" || j.state === "running";
+
 export function AdminJobs() {
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -238,10 +240,10 @@ export function AdminJobs() {
     queryKey: ["admin-jobs", state, kind, page],
     queryFn: () => api.get<Page<AdminJob>>("/admin/jobs", { state, kind, page, page_size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => (q.state.data?.items.some(isActiveJob) ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.items.some(running) ? 3000 : false),
   });
   const cancel = useMutation({
-    mutationFn: (j: AdminJob) => api.post(`/jobs/${j.id}/cancel`),
+    mutationFn: (j: AdminJob) => api.post<AdminJob>(`/admin/jobs/${j.id}/cancel`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-jobs"] });
       message.success("已取消");
@@ -285,37 +287,22 @@ export function AdminJobs() {
         dataSource={jobs.data?.items}
         pagination={total > PAGE_SIZE ? { current: page, pageSize: PAGE_SIZE, total, showSizeChanger: false, onChange: setPage } : false}
         locale={{ emptyText: "暂无任务" }}
-        // fixed layout (ellipsis columns): 对象 takes the rest; all eight columns fit the 1280 window
-        scroll={{ x: 1000 }}
+        scroll={{ x: 960 }}
         columns={[
-          { title: "类型", width: 104, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
-          { title: "对象", ellipsis: true, render: (_, j) => j.summary ?? "" },
-          {
-            title: "项目",
-            width: 140,
-            ellipsis: true,
-            render: (_, j) => (j.project_id ? (j.project_name ?? <span className="mono small">{j.project_id.slice(0, 8)}</span>) : <span className="tag t-gray">内置</span>),
-          },
-          { title: "发起人", width: 170, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
-          { title: "状态", width: 90, render: (_, j) => <JobStateTag state={j.state} /> },
-          {
-            title: "错误",
-            width: 140,
-            // one line; the whole message on hover
-            ellipsis: { showTitle: false },
-            render: (_, j) =>
-              j.error ? (
-                <Tip title={jobErrorText(j.error)}>
-                  <span className="err-text small">{jobErrorText(j.error)}</span>
-                </Tip>
-              ) : null,
-          },
-          { title: "创建", width: 100, render: (_, j) => <RelTime at={j.created_at} /> },
+          { title: "编号", width: 96, render: (_, j) => <span className="mono small">{j.id.slice(0, 8)}</span> },
+          { title: "课题", ellipsis: true, render: (_, j) => j.project_name },
+          { title: "类型", width: 100, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
+          { title: "发起人", width: 190, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
+          { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
+          { title: "提交时间", width: 112, render: (_, j) => <RelTime at={j.created_at} /> },
+          { title: "耗时", width: 100, align: "right", render: (_, j) => (j.duration_s == null ? <span className="muted">—</span> : <span className="tnum">{j.duration_s < 60 ? `${j.duration_s} 秒` : fmtDuration(j.duration_s * 1000)}</span>) },
+          { title: "数量", width: 120, align: "right", render: (_, j) => <span className="tnum">{j.total ? `${fmt(j.done)} / ${fmt(j.total)}` : fmt(j.done)}</span> },
           {
             title: "",
-            width: 64,
+            width: 72,
+            align: "right",
             render: (_, j) =>
-              isActiveJob(j) && (
+              running(j) && (
                 <Popconfirm title="取消该任务？" okText="取消任务" cancelText="返回" okButtonProps={{ danger: true }} onConfirm={() => cancel.mutate(j)}>
                   <button className="btn xs" type="button" disabled={cancel.isPending}>
                     取消

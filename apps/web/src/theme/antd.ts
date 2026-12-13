@@ -104,7 +104,6 @@ export function antdTheme(mode: "light" | "dark"): ThemeConfig {
       motionEaseInOut: "cubic-bezier(.65,0,.35,1)",
     },
     components: {
-      Layout: { siderBg: t.surface, headerHeight: 56, headerBg: mode === "dark" ? "rgba(22,26,34,.88)" : "rgba(255,255,255,.92)" },
       Table: {
         headerBg: t.surface,
         headerColor: t.text3,

@@ -91,6 +91,8 @@ export interface Corpus {
   /** An index job is queued or running: results may still include deleted or edited documents (contracts/p9.md §八). */
   index_pending?: boolean;
   index_progress?: IndexProgress | null;
+  /** The latest import that brought documents in: files skipped and warnings, listed in its job. */
+  last_import?: { job_id: string; skipped: number; warnings: number } | null;
   created_at: string;
 }
 
@@ -313,8 +315,33 @@ export interface SavedQuery {
   seed?: number | null;
   /** Saved before searches were kept whole: only its query and range are known. */
   outdated?: boolean;
+  /** "194 次 · 66 篇"; 未计数 and 语料已更新 without a count of the index in use. */
+  summary?: string;
+  /** The index its count is of; null when it was never counted to the end. */
+  index_version?: number | string | null;
   created_at: string;
 }
+
+/** What the user may do with a saved item or a result: save names or renames it. */
+export type ResultAction = "save" | "delete";
+
+/** GET /projects/{id}/saved: saved searches and statistics in one list, the user's own first. */
+export interface SavedItem {
+  kind: "query" | "stat";
+  id: string;
+  name: string;
+  /** null for a search. */
+  method: StatMethod | null;
+  scope: { corpus_id: string | null; subcorpus_id: string | null; name: string };
+  summary: string;
+  saved_by: string;
+  saved_by_name: string;
+  saved_at: string;
+  actions: ResultAction[];
+}
+
+/** Where a statistic was run: 统计, the search page's 分析, the assistant; null for older results. */
+export type StatOrigin = "stats" | "search" | "agent";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type JobKind =
@@ -797,6 +824,33 @@ export interface StatResult {
   paging?: StatPaging;
   /** Computed before words were counted this way: no rows. */
   outdated?: boolean;
+  /** Set once saved. */
+  name?: string | null;
+  saved_by?: string | null;
+  saved_at?: string | null;
+  origin?: StatOrigin | null;
+  created_by_name?: string | null;
+  /** "820 个搭配词" */
+  summary?: string;
+  actions?: ResultAction[];
+}
+
+/** GET /projects/{id}/stats: results without their rows. */
+export type StatListItem = Omit<StatResult, "rows" | "paging">;
+
+/** GET /admin/jobs: what a platform admin sees of a project's jobs (no name, parameters, result or error). */
+export interface AdminJob {
+  id: string;
+  project_id: string;
+  project_name: string;
+  kind: JobKind;
+  state: JobState;
+  owner_email: string | null;
+  created_at: string;
+  /** Whole seconds since it started running; null before. */
+  duration_s: number | null;
+  done: number | null;
+  total: number | null;
 }
 
 // ---------- P2: evidence ----------
@@ -1304,8 +1358,6 @@ export interface AdminProject {
   can_set_demo: boolean;
 }
 
-/** GET /admin/jobs item: a Job with its project name (null for built-in corpus jobs). */
-export type AdminJob = Job & { project_name?: string | null };
 
 /** GET /admin/system. */
 export interface AdminSystem {
@@ -1357,6 +1409,8 @@ export interface DeletedProject {
   id: string;
   name: string;
   deleted_at: string;
+  /** It can be restored until then. */
+  purge_at: string;
 }
 
 /* ---------- P12: demo project and invite links (contracts/p12.md) ---------- */

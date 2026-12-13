@@ -10,6 +10,7 @@ import Projects from "./features/projects/Projects";
 import ProjectGate from "./features/settings/ProjectGate";
 import { useMe } from "./lib/data";
 
+const Overview = lazy(() => import("./features/overview/Overview"));
 const Corpora = lazy(() => import("./features/corpora/Corpora"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
@@ -144,7 +145,8 @@ function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="corpora" replace />} />
+        <Route index element={<Navigate to="overview" replace />} />
+        <Route path="overview" element={<Overview />} />
         <Route path="corpora" element={<Corpora />} />
         <Route path="corpora/:corpusId" element={<Corpora />} />
         <Route path="search" element={<Search />} />

@@ -3,7 +3,7 @@
    the page has (sidebar, assistant drawer), not the viewport. */
 .content:has(> .ws) { container-type: inline-size; }
 .ws {
-  --ws-top: calc(80px + var(--banner-h));
+  --ws-top: calc(var(--top-h) + 24px + var(--banner-h));
   --ws-h: max(420px, calc(100vh - 104px - var(--banner-h)));
   display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; gap: 20px; align-items: start;
 }

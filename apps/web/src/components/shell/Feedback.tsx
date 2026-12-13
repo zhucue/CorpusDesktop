@@ -1,10 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
-import { useState } from "react";
+import type { TextAreaRef } from "antd/es/input/TextArea";
+import { useRef, useState } from "react";
 import { useLocation, useParams } from "react-router";
 import { api } from "../../api";
-import { ErrorAlert, Tip } from "../common";
-import { Icon } from "../Icon";
+import { ErrorAlert } from "../common";
 
 export const MAX_FEEDBACK = 2000;
 
@@ -14,6 +14,7 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
   const loc = useLocation();
   const { projectId } = useParams();
   const [text, setText] = useState("");
+  const field = useRef<TextAreaRef>(null);
   const send = useMutation({
     mutationFn: () =>
       api.post("/feedback", {
@@ -41,34 +42,21 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
       okButtonProps={{ disabled: len === 0 || len > MAX_FEEDBACK, loading: send.isPending }}
       onOk={() => send.mutate()}
       destroyOnHidden
+      afterOpenChange={(shown) => shown && field.current?.focus()}
       width={480}
     >
       <div className="col" style={{ gap: 10 }}>
         <Input.TextArea
+          ref={field}
           aria-label="反馈内容"
           value={text}
           rows={6}
           maxLength={MAX_FEEDBACK}
           showCount
           onChange={(e) => setText(e.target.value)}
-          autoFocus
         />
         <ErrorAlert error={send.error} />
       </div>
     </Modal>
-  );
-}
-
-export function FeedbackButton() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Tip title="反馈问题">
-        <button className="btn ghost icon" type="button" aria-label="反馈问题" onClick={() => setOpen(true)}>
-          <Icon name="feedback" />
-        </button>
-      </Tip>
-      <FeedbackDialog open={open} onClose={() => setOpen(false)} />
-    </>
   );
 }

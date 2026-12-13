@@ -1661,6 +1661,7 @@ export default function Search() {
     <>
       <PageHeader
         title="检索"
+        scope
         actions={
           <>
             <SearchMode value={shownMode} onChange={setMode} semanticOff={semanticOff} />

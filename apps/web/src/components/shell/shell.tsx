@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Scope, SearchRef, SearchScope } from "../../api";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
@@ -14,6 +15,9 @@ function onResize(cb: () => void) {
 export function useViewportWidth(): number {
   return useSyncExternalStore(onResize, () => window.innerWidth, () => 1440);
 }
+
+/** The page of the project on screen: the part of the address after /p/:projectId. */
+export const usePageId = () => useLocation().pathname.split("/")[3] ?? "overview";
 
 /** The main column is narrower than 760 px (`main-narrow` on the shell root): count cards go compact. */
 export const MainNarrowContext = createContext(false);
@@ -39,8 +43,14 @@ interface ShellState {
   scopeInfo: ScopeInfo;
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean) => void;
+  /** Opens the drawer with a question already in its box (the guide's 问助手). */
+  openAssistant: (prefill: string) => void;
+  assistantPrefill: string | null;
   assistantContext: AssistantContext | null;
   setAssistantContext: (c: AssistantContext | null) => void;
+  /** The saved search or statistic the workspace shows, by its id: the sidebar selects it. */
+  openSaved: string | null;
+  setOpenSaved: (id: string | null) => void;
   openPalette: (query?: string) => void;
   openKeys: () => void;
 }
@@ -87,7 +97,17 @@ export function ShellProvider({
     },
     [setScope, projectId],
   );
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpen, setOpen] = useState(false);
+  const [assistantPrefill, setPrefill] = useState<string | null>(null);
+  const setAssistantOpen = useCallback((open: boolean) => {
+    setOpen(open);
+    setPrefill(null);
+  }, []);
+  const openAssistant = useCallback((prefill: string) => {
+    setOpen(true);
+    setPrefill(prefill);
+  }, []);
+  const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [assistantContext, setAssistantContext] = useState<AssistantContext | null>(null);
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
@@ -126,8 +146,12 @@ export function ShellProvider({
     scopeInfo,
     assistantOpen,
     setAssistantOpen,
+    openAssistant,
+    assistantPrefill,
     assistantContext,
     setAssistantContext,
+    openSaved,
+    setOpenSaved,
     openPalette,
     openKeys,
   };

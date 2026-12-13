@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Tooltip } from "antd";
+import { App } from "antd";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { MAX_PAGE_SIZE, api, errorCode, errorText, type Evidence, type EvidenceInput, type Job, type Page, type Project } from "../../api";
@@ -14,6 +14,7 @@ import { reducedMotion } from "../../theme/motion";
 import { OUTDATED_TEXT, Tip } from "../common";
 import { Icon } from "../Icon";
 import { evidenceIcon } from "../iconSets";
+import { SideTool } from "../shell/SideTool";
 import { railCount } from "./TaskTray";
 import { MethodAppendix } from "./MethodAppendix";
 
@@ -417,8 +418,19 @@ export function EvidenceBasket({ projectId, open, onToggle, rail = false }: { pr
   }
 
   return (
-    <div className="side-tool-host">
-      <div className={`side-panel ${open ? "open" : ""}`} id="ev-panel" role="dialog" aria-label="证据篮">
+    <>
+      <SideTool
+        id="ev-panel"
+        label="证据篮"
+        tip={`证据篮（${ev.total} 条）`}
+        icon={<Icon name="basket" />}
+        count={ev.total ? (rail ? railCount(ev.total) : String(ev.total)) : null}
+        bump={ev.bump}
+        rail={rail}
+        open={open}
+        onToggle={onToggle}
+        buttonRef={ev.basketRef}
+      >
         <div className="dp-head">
           <Icon name="basket" size={14} />
           <b className="grow">证据篮</b>
@@ -505,29 +517,10 @@ export function EvidenceBasket({ projectId, open, onToggle, rail = false }: { pr
             <ClearButton disabled={!ev.total || clearing} onConfirm={clearMine} projectId={projectId} />
           </DemoGuard>
         </div>
-      </div>
+      </SideTool>
       {appendix && <MethodAppendix projectId={projectId} evidence onClose={() => setAppendix(false)} />}
       <NotePicker open={picking} projectId={projectId} title={`加入笔记 · ${n} 条证据`} defaultTitle="证据摘录" onClose={() => setPicking(false)} onPick={toNote} />
-      <Tooltip title={rail ? `证据篮（${ev.total} 条）` : null} placement="right" mouseEnterDelay={0.3}>
-        <button
-          ref={ev.basketRef}
-          className={`side-tool ${open ? "on" : ""}`}
-          type="button"
-          aria-expanded={open}
-          aria-controls="ev-panel"
-          aria-label={`证据篮（${ev.total} 条）`}
-          onClick={onToggle}
-        >
-          <Icon name="basket" size={18} />
-          <span className="nav-txt">证据篮</span>
-          {ev.total > 0 && (
-            <span className="cnt bump" key={ev.bump}>
-              {rail ? railCount(ev.total) : ev.total}
-            </span>
-          )}
-        </button>
-      </Tooltip>
-    </div>
+    </>
   );
 }
 

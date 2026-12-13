@@ -6,6 +6,7 @@ import { api, errorText, type Corpus, type CorpusMeta, type Job } from "../../ap
 import { ErrorAlert, RelTime, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
+import { useOpenRequest } from "../../components/shell/openRequest";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
@@ -83,13 +84,13 @@ export default function Corpora() {
   });
 
   const canUpload = editable || isAdmin;
+  useOpenRequest({ upload: () => setUploading(true), subcorpus: () => setCreatingSub(true) });
   const openGuide = () => navigate(`/onboarding?project=${projectId}`);
 
   return (
     <>
       <PageHeader
         title="语料库"
-        crumbs={1}
         actions={
           <>
             <Segmented<Filter>

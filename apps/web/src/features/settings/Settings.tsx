@@ -534,7 +534,7 @@ export default function Settings() {
     );
   return (
     <>
-      <PageHeader title="设置" crumbs={1} />
+      <PageHeader title="课题设置" />
       <div className="content">
         <div className="set-tabs" role="tablist" aria-label="设置">
           {tabs.map(([k, label, icon]) => (

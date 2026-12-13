@@ -1,18 +1,25 @@
-import type { EvidenceKind, JobKind, JobState, KbKind, LayerKind, StatMethod } from "../api";
+import type { EvidenceKind, JobKind, JobState, KbKind, LayerKind, SavedItem, StatMethod } from "../api";
 import { Icon, type IconName } from "./Icon";
 
 /** Domain → icon maps shared by pages, the task tray, the command palette and OpenUI cards. */
 
-export const pageIcon: Record<string, IconName> = {
-  corpora: "library",
-  search: "textsearch",
-  stats: "barchart",
+export const pageIcon = {
+  overview: "dashboard",
+  corpora: "db",
+  /** 检索与统计 */
+  work: "barchart",
+  search: "search",
+  stats: "chart",
   annotate: "highlighter",
   knowledge: "bookopen",
-  assistant: "sparkles",
+  results: "clock",
+  assistant: "spark",
   jobs: "listchecks",
   settings: "settings",
-};
+} satisfies Record<string, IconName>;
+
+/** Saved searches and statistics, told apart by their icon (sidebar, 概览, command palette, 全部). */
+export const savedIcon = { query: "search", stat: "chart" } satisfies Record<SavedItem["kind"], IconName>;
 
 export const jobKindIcon: Record<JobKind, IconName> = {
   import: "fileup",

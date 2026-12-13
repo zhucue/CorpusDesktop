@@ -2109,6 +2109,7 @@ export default function Stats() {
       <StatsPageJobWatchers projectId={projectId} createDraft={createDraft} />
       <PageHeader
         title="统计"
+        scope
         busy={running}
         actions={
           <>

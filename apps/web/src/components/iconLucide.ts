@@ -44,11 +44,13 @@ import {
   Hourglass,
   Inbox,
   Languages,
+  LayoutDashboard,
   Library,
   Lightbulb,
   ListChecks,
   ListOrdered,
   ListTree,
+  LogIn,
   LoaderCircle,
   type LucideIcon,
   MessageSquareText,
@@ -56,6 +58,7 @@ import {
   MessagesSquare,
   NotebookPen,
   Package,
+  PanelLeft,
   Pilcrow,
   Scale,
   ScrollText,
@@ -79,6 +82,9 @@ import {
  */
 export const lucideIcons = {
   // pages
+  login: LogIn,
+  dashboard: LayoutDashboard,
+  panel: PanelLeft,
   library: Library,
   textsearch: TextSearch,
   barchart: ChartColumn,
