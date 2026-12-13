@@ -7,14 +7,12 @@ import {
   api,
   errorCode,
   errorText,
-  type AlignedCondition,
   type BreakdownBy,
-  type CollocateCondition,
   type Job,
   type LabelSet,
   type ParseResult,
   type SearchRef,
-  type SearchRequest,
+  type StatMethod,
   type SearchScope,
 } from "../../api";
 import { ErrorAlert, exportTip, Tip } from "../../components/common";
@@ -28,42 +26,9 @@ import { useDebounced } from "../../lib/useDebounced";
 import { useLabelSets } from "../annotate/data";
 import { useSearchText } from "./definition";
 import { fieldLabel } from "./fields";
-import { kindsRead } from "./links";
+import { cannotCount } from "../stats/conditions";
 
 /* ---------- 译文条件 (contracts/p8.md §四) ---------- */
-
-/** ?aligned=<JSON {op, query}> from stats rows and assistant links; null when missing or malformed. */
-export function parseAlignedParam(s: string | null): AlignedCondition | null {
-  if (!s) return null;
-  try {
-    const v = JSON.parse(s) as Partial<AlignedCondition>;
-    return (v.op === "+" || v.op === "-") && typeof v.query === "string" && v.query.trim() ? { op: v.op, query: v.query } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** ?collocate=<JSON {word, window_left, window_right, unit?, pos?}> from collocation rows and saved queries. */
-export function parseCollocateParam(s: string | null): CollocateCondition | null {
-  if (!s) return null;
-  try {
-    const v = JSON.parse(s) as Partial<CollocateCondition>;
-    const wl = typeof v.window_left === "number" && Number.isInteger(v.window_left) ? v.window_left : -1;
-    const wr = typeof v.window_right === "number" && Number.isInteger(v.window_right) ? v.window_right : -1;
-    if (typeof v.word !== "string" || !v.word.trim() || wl < 0 || wl > 10 || wr < 0 || wr > 10 || (wl === 0 && wr === 0)) {
-      return null;
-    }
-    return {
-      word: v.word.trim(),
-      window_left: wl,
-      window_right: wr,
-      ...(v.unit === "lemma" ? { unit: v.unit } : {}),
-      ...(typeof v.pos === "string" && v.pos ? { pos: v.pos } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
 
 /** The rewritten query of an error (contracts/p15.md §5.3): one click searches it. */
 export function SuggestButton({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
@@ -158,7 +123,7 @@ export function AlignedInput({
 /** The index changed, or the result is gone: the interface says which, and asks for a new search. */
 export const isExpired = (e: unknown) => errorCode(e) === "SEARCH_EXPIRED";
 
-/* ---------- 分解 / 统计译法: start a statistic and open its result on the stats page ---------- */
+/* ---------- 分解 / 每篇文档的分布 / 统计译法: start a statistic and open its result on the stats page ---------- */
 
 /** POST /stats/{method}, wait for the job, then go to /stats?stat=<id>. */
 function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: string | undefined) => void) {
@@ -190,10 +155,11 @@ function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: stri
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = start.isPending || (!!jobId && (state === undefined || state === "queued" || state === "running"));
   // the 分析 button only spins: a queued statistic says where it stands
-  useQueueNotice(jobId ? job.data : null, start.variables?.method === "translations" ? "统计译法" : "分解");
+  useQueueNotice(jobId ? job.data : null, TOOL_NAMES[start.variables?.method ?? ""] ?? "分解");
   return { busy, run: (method: string, body: object, searchId?: string) => start.mutate({ method, body, searchId }) };
 }
 
+const TOOL_NAMES: Record<string, string> = { translations: "统计译法", distribution: "每篇文档的分布" };
 const BREAKDOWN: [BreakdownBy, string][] = [
   ["word", "按词形"],
   ["lemma", "按词元"],
@@ -202,55 +168,22 @@ const BREAKDOWN: [BreakdownBy, string][] = [
   ["right1", "按右一词"],
 ];
 
-/** Why a tool that counts the default conditions cannot take the search on screen (contracts/p15.md §4.1). */
-const ALIGNED_OFF = "含译文条件时不可用";
-const LAYER_OFF = "用到标注层时不可用";
-export const COLLOCATE_OFF = "含搭配条件时不可用";
-/** Tools that count other things than the hits of one document-position part refuse it (contracts/p2.md B06). */
+/** Tools that take no document-position part. */
 export const POSITION_OFF = "文档位置区间仅用于查看例句";
-/** The search runs on one document-position part (回到例句 of a 文档位置 distribution row). */
-export const hasPosition = (scope: SearchScope | null | undefined) => !!scope && "position" in scope && !!scope.position;
-
-/** The query reads an annotation layer: `[标签]` always, `{pos=}` / `{dep=}` with a layer chosen. */
-export function usesLayer(req: Pick<SearchRequest, "query" | "aligned" | "layers">): boolean {
-  return kindsRead(req.query, req.aligned).some((k) => k === "span" || !!req.layers?.[k]);
-}
-
-/**
- * Why 分布, 分解, 统计译法 and 整洁数据 are off for a search: they do not take these conditions yet, and counting
- * without them would give other numbers. `crossDefault`: 不跨句、不跨标点 when left to the server.
- */
-export function conditionOff(
-  req: SearchRequest | null | undefined,
-  crossDefault: boolean | null | undefined,
-  tool: "distribution" | "breakdown" | "tidy",
-): string | null {
-  if (!req) return null;
-  if (hasPosition(req.scope)) return POSITION_OFF;
-  if (req.collocate) return COLLOCATE_OFF;
-  if (req.match === "substring") return "按字符匹配时不可用";
-  if (req.script_variants) return "打开简繁通查时不可用";
-  if (req.no_cross != null && crossDefault != null && req.no_cross !== crossDefault) return "改过“不跨句、不跨标点”时不可用";
-  if (req.case_sensitive && tool !== "breakdown") return "区分大小写时不可用";
-  if (req.aligned && tool !== "distribution") return ALIGNED_OFF;
-  if (tool === "tidy" && usesLayer(req)) return LAYER_OFF;
-  return null;
-}
 
 /** A menu entry; `title` (why it is off, or short help) shows on hover. */
 const entry = (key: string, text: string, icon: IconName, disabled: boolean, title?: string, extra: Partial<MenuItem> = {}): MenuItem =>
   ({ key, label: <span title={title}>{text}</span>, icon: <Icon name={icon} size={14} />, disabled, ...extra }) as MenuItem;
 
 /**
- * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 统计译法 (parallel
- * ranges or with a translation condition) and 抽样编码. The statistics open on the stats page when done.
+ * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 每篇文档的分布, 统计译法
+ * (parallel ranges or with a translation condition) and 抽样编码, each of the search on screen with all its conditions.
+ * The statistics open on the stats page when done.
  */
 export function AnalyzeMenu({
   off,
-  statsOff,
   projectId,
-  req,
-  result,
+  search,
   fields,
   translations,
   sample,
@@ -259,12 +192,9 @@ export function AnalyzeMenu({
 }: {
   /** why the whole button is off (the search on screen has expired), shown on hover; else null */
   off?: string | null;
-  /** why 分解 and 统计译法 are off, else null */
-  statsOff: string | null;
   projectId: string;
-  req: SearchRequest | null;
-  /** the search on screen: a statistic on another index than its own is refused */
-  result: Pick<SearchRef, "search_id" | "index_version"> | undefined;
+  /** the search on screen, as the server settled it; null while it runs. A statistic on another index is refused. */
+  search: SearchRef | null;
   fields: string[];
   translations: boolean;
   /** 抽样编码: off until the count is complete; the title says why or what it does */
@@ -273,31 +203,29 @@ export function AnalyzeMenu({
   onExpired: (e: unknown, searchId: string | undefined) => void;
 }) {
   const launch = useStatLaunch(projectId, onExpired);
-  const blocked = !req || launch.busy || !!statsOff;
   const meta = fields.filter((f) => f !== "position");
+  const stat = (method: StatMethod, text: string, icon: IconName, title: string, extra?: Partial<MenuItem>) => {
+    const why = search && cannotCount(method, search.definition)?.text;
+    return entry(method, text, icon, !search || launch.busy || !!why, why ?? title, extra);
+  };
   const items: MenuItem[] = [
-    entry("breakdown", "分解", "table", blocked, statsOff ?? "命中频次分解，结果在统计页", {
+    stat("breakdown", "分解", "table", "命中频次分解，结果在统计页", {
       children: [
         ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
         ...(meta.length ? [{ type: "divider" as const }, ...meta.map((f) => ({ key: `by:meta:${f}`, label: `按${fieldLabel(f)}` }))] : []),
       ],
     }),
-    ...(translations ? [entry("translations", "统计译法", "align", blocked, statsOff ?? "对齐句中的译文词，结果在统计页")] : []),
+    stat("distribution", "每篇文档的分布", "barchart", "各篇的命中、每百万词和离散度，结果在统计页"),
+    ...(translations ? [stat("translations", "统计译法", "align", "对齐句中的译文词，结果在统计页")] : []),
     entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
   const pick = (key: string) => {
     if (key === "sample") return onSample();
-    if (!req) return;
-    const base = {
-      project_id: projectId,
-      scope: req.scope,
-      query: req.query,
-      ...(req.case_sensitive ? { case_sensitive: true } : {}),
-      ...(req.layers ? { layers: req.layers } : {}),
-      ...(result?.index_version ? { index_version: result.index_version } : {}),
-    };
-    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 }, result?.search_id);
-    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 }, result?.search_id);
+    if (!search) return;
+    const base = { project_id: projectId, search: { definition: search.definition, index_version: search.index_version } };
+    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 }, search.search_id);
+    else if (key === "distribution") launch.run("distribution", { ...base, by: "document" }, search.search_id);
+    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 }, search.search_id);
   };
   const menu = (
     <Dropdown trigger={["click"]} placement="bottomRight" disabled={!!off} menu={{ items, onClick: ({ key }) => pick(key) }}>
@@ -322,13 +250,12 @@ export function OffTip({ why, children }: { why: string | null | undefined; chil
   );
 }
 
-/** 导出 ▾ on the result bar: the hits (CSV / XLSX, also for a document-position part) and the tidy data of the query. */
+/** 导出 ▾ on the result bar: the hits (CSV / XLSX) and the tidy data, both of the search on screen. */
 export function ExportMenu({
   busy,
   off,
   offTip,
-  hitsOff,
-  tidyOff,
+  itemsOff,
   onHits,
   onTidy,
 }: {
@@ -337,19 +264,17 @@ export function ExportMenu({
   off: boolean;
   /** why the whole button is off (the search on screen has expired), shown on hover; else null */
   offTip?: string | null;
-  /** why the hits export is off (the search on screen is still loading), else null */
-  hitsOff?: string | null;
-  /** why the tidy export is off, else null */
-  tidyOff: string | null;
+  /** why nothing can be exported yet (the search on screen is still loading), else null */
+  itemsOff?: string | null;
   onHits: (format: "csv" | "xlsx") => void;
   onTidy: (format: "csv" | "xlsx") => void;
 }) {
   const items: MenuItem[] = [
-    entry("hits:csv", "命中 CSV", "download", !!hitsOff, hitsOff ?? exportTip("导出 CSV")),
-    entry("hits:xlsx", "命中 XLSX", "download", !!hitsOff, hitsOff ?? exportTip("导出 XLSX")),
+    entry("hits:csv", "命中 CSV", "download", !!itemsOff, itemsOff ?? exportTip("导出 CSV")),
+    entry("hits:xlsx", "命中 XLSX", "download", !!itemsOff, itemsOff ?? exportTip("导出 XLSX")),
     { type: "divider" },
-    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? undefined),
-    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? undefined),
+    entry("tidy:csv", "整洁数据 CSV", "table", !!itemsOff, itemsOff ?? undefined),
+    entry("tidy:xlsx", "整洁数据 XLSX", "table", !!itemsOff, itemsOff ?? undefined),
   ];
   const disabled = off || busy || !!offTip;
   const menu = (

@@ -15,7 +15,7 @@ function stat(values: number[]): StatResult {
       { key: "freq", label: "共现频次", type: "number" },
       { key: "effect", label: "ΔP 搭配词→节点", type: "number" },
     ],
-    rows: values.map((v, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 5, effect: v }, search_query: null, search_scope: { corpus_id: "c1" } })),
+    rows: values.map((v, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 5, effect: v }, search: null })),
     row_count: values.length,
   } as unknown as StatResult;
 }
@@ -55,7 +55,7 @@ describe("collocation network without POS", () => {
         { key: "freq", label: "共现频次", type: "number" },
         { key: "effect", label: "LogDice", type: "number" },
       ],
-      rows: words.map((w, i) => ({ key: w, values: { collocate: w, freq: 3, effect: scores[i] }, search_query: null, search_scope: { corpus_id: "c1" } })),
+      rows: words.map((w, i) => ({ key: w, values: { collocate: w, freq: 3, effect: scores[i] }, search: null })),
       row_count: words.length,
     } as unknown as StatResult;
 

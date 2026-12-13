@@ -54,9 +54,12 @@ import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { CollocationTableCard, FreqChartCard, KeywordTableCard, KwicTableCard, ResultContext } from "../src/components/results/cards";
+import { AlignmentGraphCard, SpanViewCard } from "../src/components/results/annot2Cards";
+import { DependencyTreeCard } from "../src/components/results/annotCards";
+import { TermCardView } from "../src/components/results/kbCards";
 import { markSpans } from "../src/components/results/Kwic";
 import { conditionText } from "../src/features/search/definition";
-import { searchHref } from "../src/features/search/links";
+import { readSearch, searchHref } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import AssistantDrawer from "../src/features/assistant/AssistantDrawer";
 import { library } from "../src/openui/library";
@@ -99,6 +102,7 @@ function mockApi(crossDefault: boolean, hits: number, gone: string[] = [], role 
     if (path === "/projects/p1/layers") return json({ items: LAYERS, total: LAYERS.length });
     if (path === "/label-sets") return json({ items: [{ id: "ls1", project_id: "p1", name: "用法", kind: "span", language: null, labels: [{ id: "a", name: "甲" }] }], total: 1 });
     if (path.endsWith("/metadata-fields")) return json([]);
+    if (path === "/corpora/en/documents/en") return json({ id: "en", corpus_id: "en", title: "en" });
     if (path === "/search/parse") return json({ ok: true, error: null, anchor: body.query, conditions: [], tokens: [], no_cross_default: crossDefault });
     if (path === "/search") {
       n += 1;
@@ -120,6 +124,12 @@ function mockApi(crossDefault: boolean, hits: number, gone: string[] = [], role 
     return json({ items: [], total: 0 });
   });
   return calls;
+}
+
+/** A file as it is written; the web has no types of Node. */
+async function source(path: string): Promise<string> {
+  const fs = (await import("node:fs" as string)) as { readFileSync: (path: string, encoding: "utf8") => string };
+  return fs.readFileSync(path, "utf8");
 }
 
 const renderIn = (node: React.ReactNode, at: string) =>
@@ -162,34 +172,29 @@ interface Case {
 }
 const SHARED: Case[] = fixture.searches.map((s) => {
   const d = s.definition as SearchDefinition;
-  return { ...s, definition: d, cross: d.no_cross ?? !!d.aligned };
+  // the page names a document as it names a filter (contracts/p15-b.md §2.1): 文档 = en
+  return { ...s, definition: d, conditions: s.conditions.replace(/^文档 (?=en)/, "文档 = "), cross: d.no_cross ?? !!d.aligned };
 });
-/** Two conditions of §2.1 the shared file has no search for. */
+/** A condition of §2.1 the shared file has no search for. */
 const MORE: Case[] = [
   { name: "no_cross", definition: { scope: { corpus_id: "en" }, query: "cat the", no_cross: true }, hits: 1, conditions: "不跨句、不跨标点", cross: false },
-  { name: "position", definition: { scope: { corpus_id: "en", position: { bin: 1, bins: 10 } }, query: "the" }, hits: 1, conditions: "文档位置 10–20%", cross: false },
+  { name: "filter", definition: { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }, hits: 1, conditions: "年份 = 2021", cross: false },
 ];
 const CASES = [...SHARED, ...MORE];
 
-/** §2.2: why 分布, 分解 and 整洁数据 are off under each condition (null: they work); 抽样编码 always works. */
-const OFF: Record<string, [string | null, string | null, string | null]> = {
-  word: [null, null, null],
-  cross: [null, null, null],
-  substring: ["按字符匹配时不可用", "按字符匹配时不可用", "按字符匹配时不可用"],
-  variants: ["打开简繁通查时不可用", "打开简繁通查时不可用", "打开简繁通查时不可用"],
-  collocate: ["含搭配条件时不可用", "含搭配条件时不可用", "含搭配条件时不可用"],
-  pos: [null, null, "用到标注层时不可用"],
-  span: [null, null, "用到标注层时不可用"],
-  aligned: [null, "含译文条件时不可用", "含译文条件时不可用"],
-  case: ["区分大小写时不可用", null, "区分大小写时不可用"],
-  no_cross: ["改过“不跨句、不跨标点”时不可用", "改过“不跨句、不跨标点”时不可用", "改过“不跨句、不跨标点”时不可用"],
-  position: ["文档位置区间仅用于查看例句", "文档位置区间仅用于查看例句", "文档位置区间仅用于查看例句"],
+const PART_DIST = "已只看文档的一段，分布要看整篇，请先清除文档位置";
+const ALONE = "单独的 […] 数的是片段，不是词，请加上词或词性";
+/** Why 分布 and 分解 are off under a condition (contracts/p15-b.md §2.2, §3.3: every other combination is counted);
+ * 抽样编码 and 整洁数据 always work. */
+const OFF: Record<string, [string | null, string | null]> = {
+  span: [null, ALONE],
+  position: [PART_DIST, null],
 };
 
 describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", () => {
   it.each(CASES)("$name: 打开完整结果, 抽样编码 and 钉住 keep the whole search", async ({ name, definition, hits, conditions, cross }) => {
     const whole = ran(definition, cross).definition;
-    expect(conditionText(whole, LAYERS)).toBe(conditions);
+    expect(conditionText(whole, LAYERS, { en: "en" })).toBe(conditions);
     const line = [definition.query, conditions].filter(Boolean).join(" · ");
     const calls = mockApi(cross, hits);
 
@@ -226,15 +231,16 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     // and tells the assistant about it
     await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope: whole.scope, search: { definition: whole, search_id: "s1", index_version: "v1" } }), WAIT);
 
-    const [dist, breakdown, tidy] = OFF[name];
+    const [dist, breakdown] = OFF[name] ?? [null, null];
     expect(button("计算").disabled).toBe(dist != null);
     fireEvent.click(button("导出"));
     await screen.findByRole("menuitem", { name: /命中 CSV/ }, WAIT);
-    expect(entry("整洁数据 CSV")).toEqual([tidy != null, tidy]);
+    expect(entry("整洁数据 CSV")).toEqual([false, null]);
     expect(entry("命中 CSV")[0]).toBe(false);
     fireEvent.click(button("分析"));
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
     expect(entry("分解")).toEqual([breakdown != null, breakdown ?? "命中频次分解，结果在统计页"]);
+    expect(entry("每篇文档的分布")).toEqual([dist != null, dist ?? "各篇的命中、每百万词和离散度，结果在统计页"]);
     if (definition.scope && "corpus_id" in definition.scope && definition.scope.corpus_id === "parallel") expect(entry("统计译法")[0]).toBe(breakdown != null);
     expect(entry("抽样编码")[0]).toBe(false);
 
@@ -261,18 +267,24 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     expect(searches()).toHaveLength(1);
   }, SLOW);
 
+  it("a filter with nothing in it is not a condition (B92)", () => {
+    expect(conditionText({ query: "the", scope: { corpus_id: "en", filter: {} } })).toBe("");
+  });
+
   it("a temporary filter of the card's range is opened with it", async () => {
     const scope = { corpus_id: "en", filter: { year: [2020] } };
     card(
       <KwicTableCard search_id="s0" query="the" scope_name="样例" counts={{ hits: 1, sentences: 1, documents: 1 }} rows={[]} total={1} definition={{ query: "the", scope }} index_version="v0" />,
     );
     const href = screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!;
-    expect(JSON.parse(new URLSearchParams(href.split("?")[1]).get("scope")!)).toEqual(scope);
+    expect(readSearch(new URLSearchParams(href.split("?")[1])).definition.scope).toEqual({ corpus_id: "en", filter: { year: 2020 } });
     cleanup();
 
     const calls = mockApi(false, 1);
     page(href);
-    await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope, search: { definition: { scope } } }), WAIT);
+    // a single value is one value in the address
+    const opened = { corpus_id: "en", filter: { year: 2020 } };
+    await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope: opened, search: { definition: { scope: opened } } }), WAIT);
     // the breadcrumb goes to the corpus of the search; the filter is shown, and cleared in that corpus
     expect(shell.scope).toEqual({ corpus_id: "en" });
     expect(screen.getByText(/临时筛选 · 年份 = 2020/)).toBeTruthy();
@@ -288,7 +300,7 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     fireEvent.click(button("分析"));
     fireEvent.click(await screen.findByRole("menuitem", { name: /统计译法/ }, WAIT));
     await waitFor(() => expect(calls.some((c) => c.path === "/stats/translations")).toBe(true), WAIT);
-    expect(calls.find((c) => c.path === "/stats/translations")!.body).toMatchObject({ query: "Meaning", case_sensitive: true, index_version: "v1", scope: { corpus_id: "parallel" } });
+    expect(calls.find((c) => c.path === "/stats/translations")!.body).toMatchObject({ search: { definition: { query: "Meaning", case_sensitive: true, scope: { corpus_id: "parallel" } }, index_version: "v1" } });
   }, SLOW);
 });
 
@@ -306,6 +318,26 @@ describe("actions of the search page that write to the project (B82)", () => {
     fireEvent.click(button("分析"));
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
     expect(entry("抽样编码")).toEqual([off, off ? "编辑者和负责人可用" : "从全部命中中抽样并逐条编码"]);
+  }, SLOW);
+});
+
+describe("保存查询 (B93)", () => {
+  it("keeps a temporary filter; without a query it is off and says what is missing", async () => {
+    const calls = mockApi(false, 3);
+    page(searchHref("p1", { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }));
+    await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
+    expect(button("保存查询").disabled).toBe(false);
+    fireEvent.click(button("保存查询"));
+    const dialog = await screen.findByRole("dialog", undefined, WAIT);
+    expect(await within(dialog).findByText("年份 = 2021 · 大小写样例", {}, WAIT)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("名称"), { target: { value: "冠词 2021" } });
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/queries")).toBe(true), WAIT);
+    expect(calls.find((c) => c.path === "/projects/p1/queries")!.body).toMatchObject({ name: "冠词 2021", definition: { query: "the", scope: { corpus_id: "en", filter: { year: 2021 } } } });
+
+    fireEvent.change(document.querySelector("#q")!, { target: { value: "" } });
+    await waitFor(() => expect(button("保存查询").disabled).toBe(true), WAIT);
+    expect(await tipOf(button("保存查询"))).toBe("先输入查询式");
   }, SLOW);
 });
 
@@ -413,12 +445,15 @@ describe("a part of the distribution", () => {
       id: "sd",
       project_id: "p1",
       method: "distribution",
-      params: { scope: { corpus_id: "en" }, query: "cat", field, bins: 10 },
+      params: { search: { definition: ran({ scope: { corpus_id: "en" }, query: "cat" }).definition }, by: field === "position" ? field : `meta:${field}`, bins: 10 },
       scope: { corpus_id: "en", subcorpus_id: null, name: "范围" },
       index_version: "v1",
       totals: { tokens: 20, hits: 7 },
       columns: [{ key: "bin", label: "区间", type: "string" }, { key: "hits", label: "命中", type: "number" }],
-      rows: [{ key: "0", values: { bin: label, hits: 5 }, search_query: "cat", search_scope: part }, { key: "1", values: { bin: "其余", hits: 2 }, search_query: "cat", search_scope: { corpus_id: "en" } }],
+      rows: [
+        { key: "0", values: { bin: label, hits: 5 }, search: ran({ scope: part, query: "cat" }).definition },
+        { key: "1", values: { bin: "其余", hits: 2 }, search: ran({ scope: { corpus_id: "en" }, query: "cat" }).definition },
+      ],
       row_count: 2,
       created_at: "2026-12-13T00:00:00Z",
     };
@@ -526,8 +561,8 @@ describe("查询历史", () => {
     await waitFor(() => expect(count()).toContain("命中4次"), WAIT);
     act(() => go(links[2]));
     await waitFor(() => expect(count()).toContain("命中5次"), WAIT);
-    const entries = JSON.parse(localStorage.getItem("search-history:u1:p1")!) as { query: string; aligned: unknown; hits: number }[];
-    expect(entries.map((h) => [h.query, !!h.aligned, h.hits]).reverse()).toEqual([["the", false, 5], ["policy", true, 4], ["policy", false, 5]]);
+    const entries = JSON.parse(localStorage.getItem("search-history:u1:p1")!) as { definition: SearchDefinition; hits: number }[];
+    expect(entries.map((h) => [h.definition.query, !!h.definition.aligned, h.hits]).reverse()).toEqual([["the", false, 5], ["policy", true, 4], ["policy", false, 5]]);
   }, SLOW);
 });
 
@@ -549,6 +584,33 @@ describe("the second line of the query card", () => {
     expect(screen.getByRole("switch", { name: "简繁通查" })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "区分大小写" })).toBeTruthy();
     expect(document.querySelector(".q-tools")!.classList.contains("tight")).toBe(oneLine);
+  }, SLOW);
+
+  it("a refused query: the message and the rewritten query have a line of their own, in full (B85)", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal("innerWidth", 1280);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(952);
+    mockApi(false, 1);
+    const message = "「well-known」计为 well、known 共 2 个词，请分开写";
+    answer((path) =>
+      path === "/corpora"
+        ? { items: [{ ...CORPORA[0], meta: { languages: ["zh", "en"] } }], total: 1 }
+        : path === "/search/parse"
+          ? { ok: false, error: { field: "query", code: "QUERY_NOT_WORD", message, position: 0, suggestion: "well known" }, anchor: null, conditions: [], tokens: [] }
+          : undefined,
+    );
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = await source("src/features/search/search.css");
+    shell.scope = { corpus_id: "zh" };
+    page("/p/p1/search");
+    fireEvent.change(document.querySelector("#q")!, { target: { value: "well-known" } });
+    expect(await screen.findByText(message, {}, WAIT)).toBeTruthy();
+    expect(button("检索「well known」")).toBeTruthy();
+    const row = document.querySelector<HTMLElement>(".q-tools.tight")!;
+    const parse = getComputedStyle(row.querySelector(".parse")!);
+    expect([getComputedStyle(row).flexWrap, parse.flexBasis, parse.whiteSpace]).toEqual(["wrap", "100%", "normal"]);
+    expect(getComputedStyle(row.querySelector(".parse > .bad")!).textOverflow).not.toBe("ellipsis");
+    style.remove();
   }, SLOW);
 });
 
@@ -598,11 +660,6 @@ describe("抽样编码 with a new label set", () => {
   }, SLOW);
 });
 
-/** The agent's catalog as it is written; the web has no types of Node. */
-async function agentCatalog(): Promise<string> {
-  const fs = (await import("node:fs" as string)) as { readFileSync: (path: string, encoding: "utf8") => string };
-  return fs.readFileSync("../../services/agent/src/components.ts", "utf8");
-}
 
 describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
   const rows = [{ hit_id: "d1:0-2", left: "", match: "命中", right: " 之后", source: "样例" }];
@@ -627,7 +684,7 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
   });
 
   it("says how many rows of the result it shows", () => {
-    const freq = Array.from({ length: 20 }, (_, i) => ({ label: `词${i}`, value: 40 - i, search_query: null }));
+    const freq = Array.from({ length: 20 }, (_, i) => ({ label: `词${i}`, value: 40 - i }));
     const of = (node: React.ReactNode) => {
       const { container, unmount } = card(node);
       const text = container.textContent!;
@@ -635,13 +692,52 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
       return text;
     };
     expect(of(<FreqChartCard stat_id="" title="词频" unit="频次" rows={freq} top={20} total={37} />)).toContain("前 20 项，共 37 项");
-    const words = Array.from({ length: 20 }, (_, i) => ({ collocate: `c${i}`, word: `w${i}`, freq: 9, target_freq: 9, reference_freq: 1, score: 5, search_query: null }));
+    const words = Array.from({ length: 20 }, (_, i) => ({ collocate: `c${i}`, word: `w${i}`, freq: 9, target_freq: 9, reference_freq: 1, score: 5 }));
     expect(of(<CollocationTableCard stat_id="" node="the" window_left={5} window_right={5} measure="mi" rows={words} total={37} />)).toContain("前 20 项，共 37 项");
     expect(of(<KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll" rows={words} total={20} />)).toMatch(/(?<!前 )20 项/);
   });
 
-  it("a row opens its own search, with case and 不跨句、不跨标点 as the row has them", async () => {
+  it("搭配 and 关键词 say what they are sorted by; what the card is of is written in full beside the count (B87, B89)", () => {
+    const words = [{ collocate: "c", word: "w", freq: 9, target_freq: 9, reference_freq: 1, score: 5 }];
+    const head = (node: React.ReactNode) => {
+      const { container, unmount } = card(node);
+      const seen = [".ou-meta", ".ou-count"].map((s) => container.querySelector(`.ou-head ${s}`)!.textContent);
+      unmount();
+      return seen;
+    };
+    const node = "waste|recycling|food|energy|environmental|reduction";
+    expect(head(<CollocationTableCard stat_id="" node={node} window_left={4} window_right={4} measure="ll4" rows={words} total={99} />)).toEqual([`${node} · 左 4 — 右 4 · 按 LL 排序`, "前 1 项，共 99 项"]);
+    expect(head(<KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll4" rows={words} total={30} />)).toEqual(["甲 对 乙 · 按 LL 排序", "前 1 项，共 30 项"]);
+  });
+
+  it("what is pinned from a card names it as the reader knows it (B95)", async () => {
+    const words = [{ collocate: "c", word: "w", freq: 9, target_freq: 9, reference_freq: 1, score: 5 }];
+    const tokens = [1, 2].map((index) => ({ index, form: `t${index}`, pos: "NOUN" }));
+    const CARDS: [string, React.ReactNode][] = [
+      ["助手 · 频次", <FreqChartCard stat_id="" title="词频" unit="频次" rows={[{ label: "the", value: 2 }]} top={20} />],
+      ["助手 · 搭配", <CollocationTableCard stat_id="" node="the" window_left={5} window_right={5} measure="ll4" rows={words} />],
+      ["助手 · 关键词", <KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll4" rows={words} />],
+      ["助手 · 片段标注 · 句 1", <SpanViewCard document_id="d1" sentence_index={0} text="t1 t2" spans={[]} relations={[]} />],
+      ["助手 · 词对齐", <AlignmentGraphCard src_tokens={["a"]} tgt_tokens={["甲"]} links={[]} />],
+      ["助手 · 依存树 · 句 1", <DependencyTreeCard document_id="d1" sentence_index={0} tokens={tokens} arcs={[]} />],
+      ["助手 · 术语", <TermCardView term_id="" term="market" translations={[]} definition="市场" domain="" examples={[]} status="confirmed" />],
+    ];
+    for (const [name, node] of CARDS) {
+      const calls = mockApi(false, 1);
+      const { unmount } = card(node);
+      await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
+      fireEvent.click(pins());
+      await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
+      expect(calls.find((c) => c.path === "/projects/p1/evidence")!.body.source).toBe(name);
+      unmount();
+      vi.restoreAllMocks();
+    }
+  }, SLOW);
+
+  it("a row opens the search its result has for it by the key (contracts/p15-b.md 第八节)", async () => {
     mockApi(false, 1);
+    const search = { query: "The", scope: { corpus_id: "en" }, match: "word", case_sensitive: true, script_variants: false, no_cross: false };
+    answer((path) => (path === "/stats/st1/rows/search" ? { search } : undefined));
     renderIn(
       <Routes>
         <Route
@@ -649,10 +745,10 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
           element={
             <ResultContext.Provider value={{ projectId: "p1", scope: shell.scope }}>
               <FreqChartCard
-                stat_id=""
+                stat_id="st1"
                 title="词频"
                 unit="频次"
-                rows={[{ label: "The", value: 2, search_query: "The", search_scope: { corpus_id: "en" }, search_case_sensitive: true, search_no_cross: false }]}
+                rows={[{ label: "The", value: 2, key: "The" }, { label: "旧的", value: 1 }]}
                 top={20}
               />
             </ResultContext.Provider>
@@ -662,17 +758,20 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
       </Routes>,
       "/p/p1/assistant",
     );
-    fireEvent.click((await screen.findByText("The")).closest('[role="button"]')!);
+    // a row of an old conversation has no key
+    const old = (await screen.findByText("旧的")).closest(".hbar")!;
+    expect([old.getAttribute("role"), old.getAttribute("title")]).toEqual([null, OUTDATED]);
+    fireEvent.click(screen.getByText("The").closest('[role="button"]')!);
     await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
     expect((screen.getByRole("checkbox", { name: "区分大小写" }) as HTMLInputElement).checked).toBe(true);
     await waitFor(() => expect(shell.assistantContext?.search).toBeTruthy(), WAIT);
-    expect(shell.assistantContext).toMatchObject({ search: { definition: { query: "The", scope: { corpus_id: "en" }, case_sensitive: true, no_cross: false } } });
+    expect(shell.assistantContext).toMatchObject({ search: { definition: search } });
   }, SLOW);
 
   it("the component catalog is the agent's, parameter by parameter (§三, openui/library.tsx)", async () => {
-    const catalog = await agentCatalog();
+    const catalog = await source("../../services/agent/src/components.ts");
     // the agent's file up to its list of components is plain JavaScript over zod
-    const body = catalog.slice(catalog.indexOf("const searchQuery"), catalog.indexOf("export const COMPONENTS")).replace(/^export /gm, "");
+    const body = catalog.slice(catalog.indexOf("const rowKey"), catalog.indexOf("export const COMPONENTS")).replace(/^export /gm, "");
     const names = [...body.matchAll(/^const (\w+) = defineComponent/gm)].map((m) => m[1]);
     const theirs = new Function("z", "defineComponent", `${body}; return [${names.join(",")}];`)(z, defineComponent) as Parameters<typeof createLibrary>[0]["components"];
     expect(names.length).toBeGreaterThan(15);

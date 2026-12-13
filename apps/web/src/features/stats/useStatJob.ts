@@ -7,6 +7,7 @@ import {
   type Job,
   type StatMethod,
   type StatResult,
+  type StatRow,
   type User,
 } from "../../api";
 import { isActiveJob, notifiedJobs, quietJobs, useJob, useJobCreated } from "../../lib/data";
@@ -779,6 +780,27 @@ export function useStatResult(statId: string | null | undefined) {
     enabled: !!statId,
     staleTime: Infinity,
   });
+}
+
+/** A distribution with all its rows, which come in pages: it is drawn, and put in order by its columns, as a whole. */
+export function useAllRows(stat: StatResult | undefined) {
+  const total = stat?.method === "distribution" ? (stat.paging?.total ?? 0) : 0;
+  const more = !!stat && total > stat.rows.length;
+  const all = useQuery({
+    queryKey: ["stat", stat?.id, "all"],
+    queryFn: async () => {
+      const rows: StatRow[] = [];
+      for (let page = 1; rows.length < total; page++) {
+        const next = await api.get<StatResult>(`/stats/${stat!.id}`, { page, page_size: 1000 });
+        if (!next.rows.length) break;
+        rows.push(...next.rows);
+      }
+      return { ...stat!, rows };
+    },
+    enabled: more,
+    staleTime: Infinity,
+  });
+  return more ? { data: all.data, error: all.error } : { data: stat, error: null };
 }
 
 export const STAT_PAGE_SIZE = 100;

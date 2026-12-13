@@ -28,7 +28,7 @@ export function TermCardView(p: TermCardProps) {
       title="术语"
       meta={p.domain || undefined}
       right={p.status === "confirmed" ? <span className="tag t-ok">已确认</span> : <span className="tag t-gray">草稿</span>}
-      pin={{ kind: "text", ref: {}, text: `${p.term}${tr[0] ? ` / ${tr[0].text}` : ""}：${p.definition ?? ""}`, source: "助手 · TermCard" }}
+      pin={{ kind: "text", ref: {}, text: `${p.term}${tr[0] ? ` / ${tr[0].text}` : ""}：${p.definition ?? ""}`, source: "助手 · 术语" }}
       foot={
         p.term_id ? (
           <Link className="btn xs" to={knowledgeHref(projectId, { tab: "terms", term: p.term_id, tq: p.term })}>

@@ -17,7 +17,7 @@ export function ran(b: Record<string, unknown> | SearchDefinition, noCross = fal
       no_cross: r.no_cross ?? noCross,
       ...(r.aligned ? { aligned: r.aligned } : {}),
       ...(Object.keys(layers).length ? { layers } : {}),
-      ...(r.collocate ? { collocate: r.collocate } : {}),
+      ...(r.collocate ? { collocate: { ...r.collocate, unit: r.collocate.unit ?? "word" } } : {}),
     },
     index_version: "v1",
   };

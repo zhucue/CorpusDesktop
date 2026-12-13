@@ -1,4 +1,4 @@
-import type { SearchScope, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
+import type { SearchDefinition, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
 import { fmtFixed, fmtValue } from "../../lib/format";
 import { COOC_TIP, measureDigits, statEffect } from "./measures";
 
@@ -25,8 +25,8 @@ export interface DistRow {
   hits: number | null;
   tokens: number | null;
   perMillion: number | null;
-  query: string | null;
-  scope: SearchScope;
+  /** its hits, as a search */
+  search: SearchDefinition | null;
 }
 
 /** The columns a distribution result reads: hits, tokens, per million and the label. */
@@ -46,8 +46,7 @@ export function distRows(stat: StatResult): DistRow[] {
     hits: num(hits ? r.values[hits.key] : null),
     tokens: num(tokens ? r.values[tokens.key] : null),
     perMillion: num(pm ? r.values[pm.key] : null),
-    query: r.search_query,
-    scope: r.search_scope,
+    search: r.search ?? null,
   }));
 }
 
@@ -68,6 +67,7 @@ export const COLUMN_TIPS: Record<string, string> = {
   part_range_pct: "出现该项的部分数 / 部分总数 × 100",
   dp: "DP = ½ Σ|vᵢ − sᵢ|，vᵢ = 部分频次 / 总频次，sᵢ = 部分词数 / 范围词数；0 为均匀，越大越集中",
   dp_norm: "DPnorm = DP / (1 − min sᵢ)",
+  dispersion: "每篇等分 10 段，看各段命中是否均匀：1 最均匀，0 表示只在一段。Juilland's D，同 AntConc Plot",
   juilland_d: "D = 1 − CV / √(n − 1)，CV 为各部分相对频率 fᵢ / 部分词数的变异系数",
   ll: "四项式对数似然 G² = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)（2×2 列联表四格求和）",
   log_ratio: "log₂(目标每百万 / 参照每百万)，0 次按 0.5 平滑",

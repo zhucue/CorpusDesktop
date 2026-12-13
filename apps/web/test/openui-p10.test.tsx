@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
+import { App } from "antd";
 import { describe, expect, it, vi } from "vitest";
+import type { SearchDefinition } from "../src/api";
 import { ResultContext } from "../src/components/results/cards";
+import { readSearch } from "../src/features/search/links";
 import UiBlock from "../src/openui/UiBlock";
 
 // jsdom has no canvas for ECharts text measuring; the chart host is checked by its label.
@@ -20,24 +23,45 @@ function wrap(node: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/p/p1/assistant"]}>
-        <ResultContext.Provider value={{ projectId: "p1", scope: { corpus_id: "c1" } }}>
-          {node}
-          <Where />
-        </ResultContext.Provider>
-      </MemoryRouter>
+      <App>
+        <MemoryRouter initialEntries={["/p/p1/assistant"]}>
+          <ResultContext.Provider value={{ projectId: "p1", scope: { corpus_id: "c1" } }}>
+            {node}
+            <Where />
+          </ResultContext.Provider>
+        </MemoryRouter>
+      </App>
     </QueryClientProvider>,
   );
 }
 
 const where = () => new URL(screen.getByTestId("where").textContent!, "http://x");
+const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+const OUTDATED = "旧版本结果，请重新检索或重算";
+
+/** The searches of the rows of a result, by their keys (contracts/p15-b.md §3.2, 第八节). */
+function mockRows(searches: Record<string, SearchDefinition | null>, stat?: unknown) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), "http://x");
+    const key = url.searchParams.get("key");
+    if (/\/stats\/[^/]+\/rows\/search$/.test(url.pathname) && key) return json({ search: searches[key] });
+    return stat ? json(stat) : json({ error: { code: "NOT_FOUND", message: "统计结果不存在" } }, 404);
+  });
+}
+/** The search the page was opened with. */
+const opened = () => waitFor(() => {
+  expect(where().pathname).toBe("/p/p1/search");
+  return readSearch(where().searchParams).definition;
+});
 
 describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
-  it("WordSketch: one column per relation; a row with search_query opens its examples", async () => {
+  it("WordSketch: one column per relation; a row opens its examples by its key", async () => {
     const lang = [
       'root = WordSketch("stat-ws", "make", relations, "VERB")',
-      'relations = [{relation: "宾语", rows: [{collocate: "decision", freq: 40, logdice: 11.2, search_query: "{lemma=make} []{0,3} {lemma=decision}"}, {collocate: "mistake", freq: 12, logdice: 9.5, search_query: null}]}, {relation: "主语", rows: [{collocate: "we", freq: 9, logdice: 8.2}]}]',
+      'relations = [{relation: "宾语", rows: [{collocate: "decision", freq: 40, logdice: 11.2, key: "obj:decision"}, {collocate: "mistake", freq: 12, logdice: 9.5, key: "obj:mistake"}]}, {relation: "主语", rows: [{collocate: "we", freq: 9, logdice: 8.2}]}]',
     ].join("\n");
+    const search = { query: "{lemma=make} []{0,3} {lemma=decision}", scope: { corpus_id: "c9" }, layers: { dep: "layer-dep" }, no_cross: true };
+    mockRows({ "obj:decision": search, "obj:mistake": null });
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("词汇画像")).toBeTruthy();
     expect(screen.getByText("make · VERB")).toBeTruthy();
@@ -48,24 +72,27 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(within(row).getByText("40")).toBeTruthy();
     // scores to two decimals
     expect(within(row).getByText("11.20")).toBeTruthy();
-    // a row without search_query is not a link
-    expect(screen.getByText("mistake").closest("tr")!.getAttribute("role")).toBeNull();
+    // a row of an old conversation has no key and is not a link
+    const old = screen.getByText("we").closest("tr")!;
+    expect([old.getAttribute("role"), old.title]).toEqual([null, OUTDATED]);
+    // one no search lists says so
+    fireEvent.click(screen.getByText("mistake").closest("tr")!);
+    expect(await screen.findByText("这一行写不成检索式，不能回到例句")).toBeTruthy();
+    expect(where().pathname).toBe("/p/p1/assistant");
     fireEvent.click(row);
-    const url = where();
-    expect(url.pathname).toBe("/p/p1/search");
-    expect(url.searchParams.get("q")).toBe("{lemma=make} []{0,3} {lemma=decision}");
-    expect(JSON.parse(url.searchParams.get("scope")!)).toEqual({ corpus_id: "c1" });
-    expect(url.searchParams.get("layers")).toBeNull();
+    expect(await opened()).toMatchObject(search);
     expect(screen.getByRole("link", { name: /在统计中打开/ }).getAttribute("href")).toBe("/p/p1/stats?stat=stat-ws");
   });
 
   it("SketchDiff: three columns 偏 A / 共同 / 偏 B with both counts and the difference", async () => {
     const lang = [
-      'root = SketchDiff("stat-sd", "big", "large", a, common, b, {dep: "layer-dep"})',
-      'a = [{relation: "修饰", collocate: "deal", freq_a: 12, freq_b: 0, diff: 9.1, search_query: "{lemma=big} {lemma=deal}"}]',
+      'root = SketchDiff("stat-sd", "big", "large", a, common, b)',
+      'a = [{relation: "修饰", collocate: "deal", freq_a: 12, freq_b: 0, diff: 9.1, key: "amod:deal"}]',
       "common = []",
-      'b = [{relation: "修饰", collocate: "number", freq_a: 0, freq_b: 20, diff: -10.2}]',
+      'b = [{relation: "修饰", collocate: "number", freq_a: 0, freq_b: 20, diff: -10.2}, {relation: "修饰", collocate: "part", freq_a: 2, freq_b: 30, diff: -3, key: "amod:part"}]',
     ].join("\n");
+    const search = { query: "{lemma=big} {lemma=deal}", scope: { corpus_id: "c1" }, layers: { dep: "layer-dep" } };
+    mockRows({ "amod:deal": search });
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("近义词对比")).toBeTruthy();
     const columns = [...document.querySelectorAll(".sk-col")] as HTMLElement[];
@@ -75,25 +102,21 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(within(number).getByText("20")).toBeTruthy();
     // the true minus sign, two decimals
     expect(within(number).getByText("−10.20")).toBeTruthy();
+    expect(number.title).toBe(OUTDATED);
+    // the search of a collocate of both words is the one with big: none to open on the side of large
+    expect(within(columns[2]).getByText("part").closest("tr")!.getAttribute("role")).toBeNull();
     fireEvent.click(within(columns[0]).getByText("deal").closest("tr")!);
-    expect(where().searchParams.get("q")).toBe("{lemma=big} {lemma=deal}");
-    // a sketch on a dependency layer searches the same layer
-    expect(JSON.parse(where().searchParams.get("layers")!)).toEqual({ dep: "layer-dep" });
+    expect(await opened()).toMatchObject(search);
   });
 
   it("SketchDiff shows every row of the stored result, not only the rows the model copied (B14)", async () => {
     const row = (collocate: string, group: string, fa: number, fb: number, diff: number) => ({
       key: `${group}:${collocate}`,
       values: { relation: "amod", relation_label: "修饰", collocate, freq_a: fa, freq_b: fb, diff, group },
-      search_query: `{lemma=big} {lemma=${collocate}}`,
-      search_query_b: `{lemma=large} {lemma=${collocate}}`,
-      search_scope: { corpus_id: "c1" },
-      search_layers: { dep: "layer-dep" },
     });
     const rows = [row("deal", "a", 12, 0, 9.1), row("house", "common", 5, 6, -0.3), ...Array.from({ length: 17 }, (_, i) => row(`w${i}`, "b", 0, 2, -(1 + i)))];
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ id: "stat-sd", method: "sketch_diff", params: {}, scope: {}, totals: {}, columns: [], rows, row_count: rows.length }), { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
+    const search = { query: "{lemma=large} {lemma=w16}", scope: { corpus_id: "c1" }, layers: { dep: "layer-dep" } };
+    const fetch = mockRows({ "b:w16": search }, { id: "stat-sd", method: "sketch_diff", params: {}, scope: {}, totals: {}, columns: [], rows, row_count: rows.length });
     try {
       // the model copied one row per side
       const lang = [
@@ -106,12 +129,11 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
       expect(String(fetch.mock.calls[0][0])).toContain("/stats/stat-sd");
       const columns = [...document.querySelectorAll(".sk-col")] as HTMLElement[];
       expect(columns.map((c) => c.querySelectorAll("tr").length)).toEqual([1, 1, 17]);
-      // B: most distinctive first; its rows open B's search on the sketch's layer
+      // B: most distinctive first
       const first = columns[2].querySelector("tr")!;
       expect(within(first).getByText("w16")).toBeTruthy();
       fireEvent.click(first);
-      expect(where().searchParams.get("q")).toBe("{lemma=large} {lemma=w16}");
-      expect(JSON.parse(where().searchParams.get("layers")!)).toEqual({ dep: "layer-dep" });
+      expect(await opened()).toMatchObject(search);
     } finally {
       fetch.mockRestore();
     }
@@ -165,62 +187,39 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(screen.getByRole("link", { name: /打开完整结果/ })).toBeTruthy();
   });
 
-  it("a card counted on the index says so in its links: the search page would put in the corpus's own layer", async () => {
-    const full = () => new URL(screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!, "http://x").searchParams;
-    const kwic = (query: string) =>
-      `root = KwicTable("s1", "${query}", "UD 中文", {hits: 6, sentences: 6, documents: 1}, [{hit_id: "d1:3-5", left: "", match: "他", right: "来了。", source: "文档 1"}], 6, "query", {query: "${query}", scope: {corpus_id: "c1"}}, "v1")`;
-    const { unmount } = wrap(<UiBlock lang={kwic("{dep=nsubj}")} />);
-    expect(await screen.findByText("KWIC")).toBeTruthy();
-    expect(JSON.parse(full().get("layers")!)).toEqual({ dep: null });
-    unmount();
-    const lang = [
-      'root = FreqChart("stat-dep", "依存关系", "频次", rows, 10)',
-      'rows = [{label: "nsubj", value: 6, search_query: "{dep=nsubj}", search_scope: {corpus_id: "c1"}}]',
-    ].join("\n");
-    const chart = wrap(<UiBlock lang={lang} />);
-    fireEvent.click((await screen.findByText("nsubj")).closest('[role="button"]')!);
-    expect(where().searchParams.get("q")).toBe("{dep=nsubj}");
-    expect(JSON.parse(where().searchParams.get("layers")!)).toEqual({ dep: null });
-    chart.unmount();
-    // a plain word reads no annotation
-    wrap(<UiBlock lang={kwic("翻译")} />);
-    expect(await screen.findByText("KWIC")).toBeTruthy();
-    expect(full().get("layers")).toBeNull();
-  });
-
-  it("CollocationTable: node, window and measure in the head; a row opens the node with its window condition", async () => {
+  it("CollocationTable: node, window and order in the head, the measure over its column; a row opens the node with its window condition", async () => {
     const lang = [
       'root = CollocationTable("stat-co", "waste", 5, 5, "mi", rows)',
-      'rows = [{collocate: "reduce", freq: 12, score: 6.4321, search_query: "waste", search_scope: {corpus_id: "c9"}, search_collocate: {word: "reduce", window_left: 5, window_right: 5}}]',
+      'rows = [{collocate: "reduce", freq: 12, score: 6.4321, key: "reduce"}]',
     ].join("\n");
+    const search: SearchDefinition = { query: "waste", scope: { corpus_id: "c9" }, collocate: { word: "reduce", window_left: 5, window_right: 5, unit: "word" } };
+    mockRows({ reduce: search });
     wrap(<UiBlock lang={lang} />);
-    expect(await screen.findByText("waste · 左 5 — 右 5 · MI")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe("waste · 左 5 — 右 5 · 按 LL 排序"));
+    expect(screen.getByRole("columnheader", { name: "MI" })).toBeTruthy();
     expect(screen.getByText("6.432")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /例句/ }));
-    const url = where();
-    expect(url.searchParams.get("q")).toBe("waste");
-    expect(JSON.parse(url.searchParams.get("scope")!)).toEqual({ corpus_id: "c9" });
-    expect(JSON.parse(url.searchParams.get("collocate")!)).toEqual({ word: "reduce", window_left: 5, window_right: 5 });
+    expect(await opened()).toMatchObject(search);
   });
 
   it("CollocationTable: the likelihood as measure heads its column LL", async () => {
     wrap(<UiBlock lang={'root = CollocationTable("stat-ll", "waste", 5, 5, "ll4", [{collocate: "reduce", freq: 12, score: 88.1234}])'} />);
-    expect(await screen.findByText("waste · 左 5 — 右 5 · LL")).toBeTruthy();
-    expect(screen.getByRole("columnheader", { name: "LL" })).toBeTruthy();
+    expect(await screen.findByRole("columnheader", { name: "LL" })).toBeTruthy();
     expect(screen.getByText("88.123")).toBeTruthy();
   });
 
-  it("KeywordTable: target and reference in the head; ranked by the chosen effect size", async () => {
+  it("KeywordTable: target, reference and order in the head, the effect size asked for in its rows", async () => {
     const lang = [
       'root = KeywordTable("stat-kw", "EEB 英文", "BE06", "dice", rows)',
-      'rows = [{word: "waste", target_freq: 300, reference_freq: 2, score: 0.0167, search_query: "waste"}]',
+      'rows = [{word: "waste", target_freq: 300, reference_freq: 2, score: 0.0167, key: "waste"}]',
     ].join("\n");
+    mockRows({ waste: { query: "waste", scope: { corpus_id: "c1" } } });
     wrap(<UiBlock lang={lang} />);
-    expect(await screen.findByText("EEB 英文 对 BE06")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe("EEB 英文 对 BE06 · 按 LL 排序"));
     const row = screen.getByText("waste").closest("tr")!;
     expect(within(row).getByText("0.017")).toBeTruthy();
     fireEvent.click(row);
-    expect(where().searchParams.get("q")).toBe("waste");
+    expect(await opened()).toMatchObject({ query: "waste", scope: { corpus_id: "c1" } });
   });
 
   it("a CollocationTable of an earlier conversation, with one window, leaves the rest of the answer readable", async () => {

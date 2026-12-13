@@ -1,4 +1,5 @@
 import type { CollocationEffect, KeywordEffect, StatLikelihood, StatResult, StatThreshold } from "../../api";
+import { fieldLabel } from "../search/fields";
 
 export const LIKELIHOOD_OPTIONS: { value: StatLikelihood; label: string }[] = [
   { value: "ll4", label: "四项式 LL" },
@@ -55,3 +56,11 @@ export const NO_SEARCH = "这一行写不成检索式，不能回到例句";
 
 /** 共现 of a collocation table: its number opens a search, which counts in another way. */
 export const COOC_TIP = "按搭配词计次；同一处命中在例句里只列一次，所以点开的条数可能较少";
+
+/** What a distribution is split by; the metadata fields come after these. */
+export const DISTRIBUTION_BY = [
+  { value: "document", label: "每篇文档" },
+  { value: "position", label: "文档位置" },
+];
+/** 每篇文档, 文档位置 or the name of the metadata field. */
+export const distributionBy = (by: unknown) => DISTRIBUTION_BY.find((o) => o.value === by)?.label ?? fieldLabel(String(by ?? "").replace(/^meta:/, ""));

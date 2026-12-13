@@ -24,11 +24,11 @@
 .q-tools.tight > .parse > * { margin-right: 6px; vertical-align: middle; }
 .q-tools.tight > .parse > .row { display: inline-flex; flex-wrap: nowrap; }
 .q-tools.tight > .parse > .q { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; line-height: 20px; }
-/* a refused query: its message gives way, the rewritten query beside it stays */
-.q-tools.tight > .parse:has(> .bad) { display: flex; flex-wrap: nowrap; }
-.q-tools.tight > .parse:has(> .bad) > * { flex: none; margin-right: 0; }
-.q-tools.tight > .parse:has(> .bad) > .bad { display: block; flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; }
-.q-tools.tight > .parse:has(> .bad) > .bad .ic { vertical-align: -2px; margin-right: 4px; }
+/* a refused query: the message and the rewritten query take a line of their own, in full */
+.q-tools.tight:has(> .parse > .bad) { flex-wrap: wrap; }
+.q-tools.tight > .q-sep:has(+ .parse > .bad) { display: none; }
+.q-tools.tight > .parse:has(> .bad) { order: 1; flex: 1 0 100%; display: flex; white-space: normal; line-height: inherit; }
+.q-tools.tight > .parse:has(> .bad) > * { margin-right: 0; }
 .parse { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; min-height: 26px; }
 .parse .ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .parse .bad { color: var(--error); display: inline-flex; align-items: center; gap: 4px; }

@@ -1,12 +1,10 @@
 import { useCallback } from "react";
 import type { StatResult, StatRow } from "../api";
 import { Empty } from "../components/common";
-import { Card, useOpenRow } from "../components/results/cards";
+import { Card, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
-import type { RowSearch } from "../features/search/links";
 import { num } from "../features/stats/columns";
 import { sideOf } from "../features/stats/P10Results";
-import { statLayers } from "../features/stats/StatTable";
 import { useStatResult } from "../features/stats/useStatJob";
 import { fmt, fmtFixed } from "../lib/format";
 import { StatFoot } from "./statCards";
@@ -14,36 +12,18 @@ import "./sketch.css";
 
 type Layers = { dep?: string };
 
-function rowProps(r: RowSearch, open: (r: RowSearch) => void) {
-  if (!r.search_query) return {};
-  return {
-    className: "go",
-    role: "button",
-    tabIndex: 0,
-    title: "打开例句",
-    onClick: () => open(r),
-    onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        open(r);
-      }
-    },
-  };
-}
-
 /* ---------- WordSketch ---------- */
 export interface WordSketchProps {
   stat_id: string;
   lemma: string;
-  relations: { relation: string; rows: ({ collocate: string; freq: number; logdice: number } & RowSearch)[] }[];
+  relations: { relation: string; rows: ({ collocate: string; freq: number; logdice: number } & RowKey)[] }[];
   pos?: string;
   layers?: Layers;
 }
 
 /** One column per dependency relation: collocate, co-occurrence count, logDice; a row opens its examples. */
 export function WordSketchCard(p: WordSketchProps) {
-  const openRow = useOpenRow();
-  const open = (r: RowSearch) => openRow({ ...r, search_layers: p.layers });
+  const open = useOpenRow(p.stat_id);
   const relations = (p.relations ?? []).filter((r) => r.rows?.length);
   return (
     <Card
@@ -68,7 +48,7 @@ export function WordSketchCard(p: WordSketchProps) {
                 <table>
                   <tbody>
                     {rel.rows.map((r, i) => (
-                      <tr key={i} {...rowProps(r, open)}>
+                      <tr key={i} {...rowButton(r, open)}>
                         <td className="w">{r.collocate}</td>
                         <td className="r">{fmt(r.freq)}</td>
                         <td className="r">{fmtFixed(r.logdice, 2)}</td>
@@ -86,7 +66,7 @@ export function WordSketchCard(p: WordSketchProps) {
 }
 
 /* ---------- SketchDiff ---------- */
-type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & RowSearch;
+type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & RowKey;
 export interface SketchDiffProps {
   stat_id: string;
   lemma_a: string;
@@ -101,26 +81,24 @@ export interface SketchDiffProps {
 
 type Sides = { a: DiffRow[]; common: DiffRow[]; b: DiffRow[] };
 
-/** Every row of a stored sketch_diff result by side, most distinctive first (as on the stats page); B's rows open B's search. */
+/** Every row of a stored sketch_diff result by side, most distinctive first (as on the stats page). A row opens the examples with A,
+ * or with B when only B has it: one of both words on the side of B has none to open. */
 export function diffSides(stat: StatResult): Sides {
   const sides: Record<"a" | "common" | "b", StatRow[]> = { a: [], common: [], b: [] };
   for (const r of stat.rows) sides[sideOf(r)].push(r);
   const diff = (r: StatRow) => num(r.values.diff) ?? 0;
-  const row = (r: StatRow, b: boolean): DiffRow => ({
+  const row = (r: StatRow): DiffRow => ({
     relation: String(r.values.relation_label ?? r.values.relation ?? ""),
     collocate: String(r.values.collocate ?? r.values.item ?? r.key),
     freq_a: num(r.values.freq_a) ?? 0,
     freq_b: num(r.values.freq_b) ?? 0,
     diff: diff(r),
-    search_query: b ? (r.search_query_b ?? r.search_query) : r.search_query,
-    ...(r.search_scope ? { search_scope: r.search_scope } : {}),
-    ...(r.search_case_sensitive == null ? {} : { search_case_sensitive: r.search_case_sensitive }),
-    ...(r.search_no_cross == null ? {} : { search_no_cross: r.search_no_cross }),
+    key: r.key,
   });
   return {
-    a: [...sides.a].sort((x, y) => diff(y) - diff(x)).map((r) => row(r, false)),
-    common: [...sides.common].sort((x, y) => diff(y) - diff(x)).map((r) => row(r, false)),
-    b: [...sides.b].sort((x, y) => diff(x) - diff(y)).map((r) => row(r, true)),
+    a: [...sides.a].sort((x, y) => diff(y) - diff(x)).map(row),
+    common: [...sides.common].sort((x, y) => diff(y) - diff(x)).map(row),
+    b: [...sides.b].sort((x, y) => diff(x) - diff(y)).map(row),
   };
 }
 
@@ -131,11 +109,9 @@ export function diffSides(stat: StatResult): Sides {
  */
 export function SketchDiffCard(p: SketchDiffProps) {
   const stat = useStatResult(p.stat_id || null);
-  const stored = stat.data?.method === "sketch_diff" ? stat.data : null;
+  const stored = stat.data?.method === "sketch_diff" && !stat.data.outdated ? stat.data : null;
   const sides: Sides = stored ? diffSides(stored) : { a: p.a ?? [], common: p.common ?? [], b: p.b ?? [] };
-  const layers = stored ? ((stored.rows.find((r) => r.search_layers)?.search_layers ?? statLayers(stored)) as Layers | undefined) : p.layers;
-  const openRow = useOpenRow();
-  const open = (r: RowSearch) => openRow({ ...r, search_layers: layers });
+  const open = useOpenRow(p.stat_id);
   const columns: [string, DiffRow[]][] = [
     [`偏 ${p.lemma_a}`, sides.a],
     ["共同", sides.common],
@@ -159,7 +135,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
           <Empty icon="barchart" text="无结果" />
         ) : (
           <div className="sk-cols three">
-            {columns.map(([title, rows]) => (
+            {columns.map(([title, rows], side) => (
               <section className="sk-col" key={title}>
                 <div className="sk-col-h">
                   <span>{title}</span>
@@ -173,7 +149,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
                   <table>
                     <tbody>
                       {rows.map((r, i) => (
-                        <tr key={i} {...rowProps(r, open)}>
+                        <tr key={i} {...(side === 2 && r.freq_a > 0 ? {} : rowButton(r, open))}>
                           <td className="w">
                             {r.collocate}
                             {r.relation && <span className="rel">{r.relation}</span>}

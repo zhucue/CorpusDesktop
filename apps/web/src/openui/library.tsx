@@ -17,15 +17,8 @@ import { KbCitationCard, TermCardView } from "../components/results/kbCards";
 import { CompareChartCard, SketchDiffCard, WordSketchCard } from "./sketchCards";
 import { BreakdownTableCard, TranslationTableCard } from "./statCards";
 
-/** The search of a statistics row, copied as the row has it; null: no search lists the same hits. */
-const rowSearch = {
-  search_query: z.string().nullable().optional(),
-  search_scope: z.record(z.string(), z.unknown()).optional(),
-  search_case_sensitive: z.boolean().optional(),
-  search_no_cross: z.boolean().optional(),
-  search_layers: z.record(z.string(), z.string()).optional(),
-};
-const searchCollocate = z.record(z.string(), z.unknown()).optional();
+/** A row's key in its result: the search of its examples is read by it. */
+const rowKey = { key: z.string().optional() };
 
 // Names, prop order and schemas mirror services/agent/src/components.ts (positional OpenUI Lang args).
 export const KwicTable = defineComponent({
@@ -62,7 +55,7 @@ export const FreqChart = defineComponent({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
-    rows: z.array(z.object({ label: z.string(), value: z.number(), per_million: z.number().optional(), ...rowSearch })),
+    rows: z.array(z.object({ label: z.string(), value: z.number(), per_million: z.number().optional(), ...rowKey })),
     top: z.number(),
     total: z.number().optional(),
   }),
@@ -83,8 +76,7 @@ export const CollocationTable = defineComponent({
         collocate: z.string(),
         freq: z.number(),
         score: z.number(),
-        ...rowSearch,
-        search_collocate: searchCollocate,
+        ...rowKey,
       }),
     ),
     total: z.number().optional(),
@@ -106,7 +98,7 @@ export const KeywordTable = defineComponent({
         target_freq: z.number(),
         reference_freq: z.number(),
         score: z.number(),
-        ...rowSearch,
+        ...rowKey,
       }),
     ),
     total: z.number().optional(),
@@ -116,7 +108,7 @@ export const KeywordTable = defineComponent({
 
 export const DistributionChart = defineComponent({
   name: "DistributionChart",
-  description: "命中在元数据字段或文本位置上的分布。",
+  description: "命中在每篇文档、文档位置或元数据字段上的分布。",
   props: z.object({
     stat_id: z.string(),
     field: z.string(),
@@ -233,7 +225,7 @@ export const AlignmentGraph = defineComponent({
 
 export const BreakdownTable = defineComponent({
   name: "BreakdownTable",
-  description: "命中频次分解表；行的 search_query、search_scope 用于打开例句。",
+  description: "命中频次分解表。",
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
@@ -244,8 +236,7 @@ export const BreakdownTable = defineComponent({
         hits: z.number(),
         pct: z.number(),
         per_million: z.number(),
-        ...rowSearch,
-        search_collocate: searchCollocate,
+        ...rowKey,
       }),
     ),
   }),
@@ -254,7 +245,7 @@ export const BreakdownTable = defineComponent({
 
 export const TranslationTable = defineComponent({
   name: "TranslationTable",
-  description: "平行语料译法表；行的 search_query、search_aligned 打开含该译法的例句。",
+  description: "平行语料译法表。",
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
@@ -265,8 +256,7 @@ export const TranslationTable = defineComponent({
         cooc: z.number(),
         pct: z.number(),
         score: z.number(),
-        ...rowSearch,
-        search_aligned: z.object({ op: z.enum(["+", "-"]), query: z.string() }).optional(),
+        ...rowKey,
       }),
     ),
   }),
@@ -274,7 +264,7 @@ export const TranslationTable = defineComponent({
 });
 
 const sketchLayers = z.object({ dep: z.string().optional() }).optional();
-const sketchLink = { collocate: z.string(), search_query: z.string().nullable().optional() };
+const sketchRow = { collocate: z.string(), ...rowKey };
 
 export const WordSketch = defineComponent({
   name: "WordSketch",
@@ -282,14 +272,14 @@ export const WordSketch = defineComponent({
   props: z.object({
     stat_id: z.string(),
     lemma: z.string(),
-    relations: z.array(z.object({ relation: z.string(), rows: z.array(z.object({ ...sketchLink, freq: z.number(), logdice: z.number() })) })),
+    relations: z.array(z.object({ relation: z.string(), rows: z.array(z.object({ ...sketchRow, freq: z.number(), logdice: z.number() })) })),
     pos: z.string().optional(),
     layers: sketchLayers,
   }),
   component: ({ props }) => <WordSketchCard {...props} />,
 });
 
-const diffRow = z.object({ ...sketchLink, relation: z.string(), freq_a: z.number(), freq_b: z.number(), diff: z.number() });
+const diffRow = z.object({ ...sketchRow, relation: z.string(), freq_a: z.number(), freq_b: z.number(), diff: z.number() });
 
 export const SketchDiff = defineComponent({
   name: "SketchDiff",

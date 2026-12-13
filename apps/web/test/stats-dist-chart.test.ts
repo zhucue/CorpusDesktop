@@ -49,7 +49,7 @@ describe("chart and table show the same value", () => {
   const t = { mono: "monospace" } as Parameters<typeof statChartOption>[0];
   type Opt = { series: { label: { formatter: (p: object) => string } }[]; tooltip: { formatter: (p: object) => string } };
   const stat = (method: string, columns: { key: string; label: string; type: string }[], rows: Record<string, unknown>[]) =>
-    ({ id: "s", method, params: {}, columns, rows: rows.map((values, i) => ({ key: `r${i}`, values, search_query: null, search_scope: { corpus_id: "c1" } })), row_count: rows.length }) as unknown as StatResult;
+    ({ id: "s", method, params: {}, columns, rows: rows.map((values, i) => ({ key: `r${i}`, values, search: null })), row_count: rows.length }) as unknown as StatResult;
 
   it("distribution: per million 4,719.97 in both, not 4,720.0", () => {
     const s = stat(

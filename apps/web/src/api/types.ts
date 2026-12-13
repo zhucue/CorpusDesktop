@@ -148,11 +148,13 @@ export interface Subcorpus {
   stats: Stats;
 }
 
-/** Saved scopes. P2 adds the temporary filtered form returned by distribution rows. */
+/** A corpus or a named subcorpus: what the range controls choose. */
 export type Scope = { corpus_id: string } | { subcorpus_id: string };
-/** Part `bin` (from 0) of `bins` equal parts of each document: 回到例句 of a 文档位置 distribution row (search only). */
+/** Part `bin` (from 0) of `bins` equal parts of each document. */
 export type ScopePosition = { bin: number; bins: number };
-export type SearchScope = Scope | { corpus_id: string; filter: Filter; position?: ScopePosition };
+/** The range of a search: a corpus, also with a temporary filter, or a subcorpus; of it one document, or one part of
+ * every document. */
+export type SearchScope = (Scope | { corpus_id: string; filter: Filter }) & { document_id?: string; position?: ScopePosition };
 
 /** Hits with a collocate in the window (collocation rows). `unit` and `pos`: how the row counted the collocate. */
 export interface CollocateCondition {
@@ -203,7 +205,7 @@ export interface SearchRequest extends SearchDefinition {
   include_tokens?: boolean;
 }
 
-/** P8 译文条件 (contracts/p8.md §四); also the stats row `search_aligned`. */
+/** P8 译文条件 (contracts/p8.md §四). */
 export interface AlignedCondition {
   op: "+" | "-";
   query: string;
@@ -305,17 +307,11 @@ export interface SavedQuery {
   id: string;
   project_id: string;
   name: string;
-  query: string;
-  scope: Scope;
-  match?: "word" | "substring";
-  no_cross?: boolean | null;
-  script_variants?: boolean;
-  case_sensitive?: boolean;
+  definition: SearchDefinition;
   sort?: SearchSort;
   sort_mode?: "freq" | "alpha" | null;
   seed?: number | null;
-  collocate?: CollocateCondition | null;
-  /** Saved before words were counted this way: only its query and range are kept. */
+  /** Saved before searches were kept whole: only its query and range are known. */
   outdated?: boolean;
   created_at: string;
 }
@@ -458,12 +454,14 @@ export interface VocabProfileRequest {
   by: VocabBy;
 }
 
-export type CompareTest = "none" | "mann_whitney" | "spearman";
+/** The search a statistic counts: POST /stats/… take it as `search` (contracts/p15-b.md §3.1). */
+export type StatSearch = Pick<SearchRef, "definition" | "index_version">;
+
+export type CompareTest = "none" | "groups" | "spearman";
 
 export interface CompareItem {
   label: string;
-  scope: SearchScope;
-  query: string;
+  search: StatSearch;
 }
 
 export interface CompareRequest {
@@ -474,9 +472,36 @@ export interface CompareRequest {
   test?: CompareTest;
 }
 
-/** totals.test of compare; one observation per document (its hits per million). z, p, r null when σ = 0. */
+/** totals.comparison of two items, by the documents of their ranges. */
+export interface CompareDifference {
+  documents: "same" | "disjoint" | "overlap";
+  /** The two sides of one parallel corpus. */
+  parallel: boolean;
+  ll: number | null;
+  log_ratio: number | null;
+  significance?: string | null;
+  smoothed?: boolean;
+  /** The same documents: per million of the first over the second. */
+  ratio: number | null;
+}
+
+/** totals.test of compare; one observation per document (its hits per million). `reason`: why there is no test. */
 export type CompareTestResult =
-  | { method: "mann_whitney"; u: number | null; z: number | null; p: number | null; r: number | null; n1: number; n2: number }
+  | {
+      method: "wilcoxon" | "mann_whitney" | null;
+      u: number | null;
+      v: number | null;
+      z: number | null;
+      p: number | null;
+      r: number | null;
+      /** Pairs left without the equal ones; the documents of both groups. */
+      n: number | null;
+      n1: number | null;
+      n2: number | null;
+      /** Pairs left out as equal. */
+      zeros: number | null;
+      reason: string | null;
+    }
   | { method: "spearman"; field: string; items: { label: string; rho: number | null; p: number | null; n: number }[] };
 
 /** totals.relations of word_sketch / sketch_diff, in display order. */
@@ -515,8 +540,8 @@ export interface SketchDiffRequest {
 export interface TidyExportRequest {
   project_id: string;
   scope: SearchScope;
-  /** ≤ 10; each adds q{n}_hits and q{n}_pm. */
-  queries?: string[];
+  /** ≤ 10, all on `scope`; each adds q{n}_hits and q{n}_pm. */
+  searches?: StatSearch[];
   metrics?: boolean;
   format: "csv" | "xlsx";
 }
@@ -583,26 +608,28 @@ export interface StoplistSnapshot {
 
 export interface BreakdownRequest {
   project_id: string;
-  scope: SearchScope;
-  query: string;
+  search: StatSearch;
   by: BreakdownBy;
   min_freq?: number;
   min_range?: number;
-  case_sensitive?: boolean;
-  layers?: SearchRequest["layers"];
+}
+
+export interface DistributionRequest {
+  project_id: string;
+  search: StatSearch;
+  by: "document" | "position" | `meta:${string}`;
+  /** With position. */
+  bins?: number;
 }
 
 export interface TranslationsRequest {
   project_id: string;
-  scope: SearchScope;
-  query: string;
+  search: StatSearch;
   unit: "word" | "lemma";
   target_language?: string;
   measure: "dice" | "ll";
   top?: number;
   min_freq?: number;
-  case_sensitive?: boolean;
-  layers?: SearchRequest["layers"];
 }
 
 export interface StatColumn {
@@ -614,26 +641,16 @@ export interface StatColumn {
 
 export interface StatRow {
   key: string;
-  values: Record<string, string | number | boolean | null>;
+  values: Record<string, string | number | boolean | null | number[]>;
   /** The search that lists exactly the hits counted in the row; null when no query does. */
-  search_query: string | null;
-  search_scope: SearchScope;
-  search_case_sensitive?: boolean;
-  /** Left out: the default for the query. */
-  search_no_cross?: boolean;
-  /** Collocation rows and neighbouring words: the window condition of the search. */
-  search_collocate?: CollocateCondition | null;
+  search?: SearchDefinition | null;
+  /** 对比 by a field: one search per item, its range narrowed to the row's value. */
+  searches?: { label: string; search: SearchDefinition | null }[];
+  /** 分布 by document: which of 200 equal cells of the document hold a hit. */
+  plot?: number[];
   /** Hidden by the stoplist. */
   hidden?: boolean;
   order?: number;
-  /** P8 translations rows: the translation condition to open the search with. */
-  search_aligned?: AlignedCondition | null;
-  /** P10 compare rows with by: one search per item (its query, the item's corpus narrowed to the row's value). */
-  searches?: { label: string; search_query: string | null; search_scope: SearchScope; search_layers?: SearchRequest["layers"] }[];
-  /** The annotation layers the row was counted on; a kind left out was counted on the index. */
-  search_layers?: SearchRequest["layers"];
-  /** P10 sketch_diff: the search for lemma B (search_query is A's, or B's when only B has it). */
-  search_query_b?: string | null;
 }
 
 export interface StatPaging {
@@ -655,6 +672,8 @@ export interface StatResult {
     tokens?: number;
     sentences?: number;
     documents?: number;
+    /** 分布: documents with a hit. */
+    documents_hit?: number;
     node_hits?: number;
     window_tokens?: number;
     hits?: number | null;
@@ -678,9 +697,9 @@ export interface StatResult {
     /** P10 vocab_profile: level names in order, 表外 last; by=corpus: the most frequent off-list words. */
     levels?: string[];
     off_list?: { item: string; freq: number; search_query: string | null }[];
-    /** P10 compare: number of items; two items without by: LL / log ratio (keyword formulas); the test result. */
+    /** P10 compare: number of items; what two items without by differ in; the test result. */
     items?: number;
-    comparison?: { ll: number | null; log_ratio: number | null; significance?: string | null; smoothed?: boolean };
+    comparison?: CompareDifference;
     test?: CompareTestResult | null;
     /** P10 word_sketch / sketch_diff. */
     relations?: SketchRelation[];
@@ -732,10 +751,11 @@ export interface StatResult {
 export type EvidenceKind = "hit" | "stat_row" | "text";
 
 export interface EvidenceRef {
-  /** Pinned hits: the search they were found by; the server keeps its counts. A hit of the semantic search has none. */
-  search?: SearchRef;
+  /** Pinned hits: the search they were found by; the server keeps its counts. A hit of the semantic search has none.
+   * Pinned statistics rows: the definition of the row's search, added by the server; null when no query lists it. */
+  search?: SearchRef | SearchDefinition | null;
+  /** Pinned hits (filled by the server): the query alone. */
   search_query?: string;
-  scope?: SearchScope;
   hit_id?: string;
   document_id?: string;
   start_cp?: number;
@@ -795,6 +815,12 @@ export interface ToolCall {
   args: Record<string, unknown>;
   state: ToolState;
   result_summary: string;
+  /** The arguments in words; absent in conversations of before, empty when there is nothing to say. */
+  args_summary?: string;
+  /** Why the call failed, in words. */
+  error_message?: string;
+  /** A confirmed call: the proposal it carries out. */
+  proposal_id?: string;
   result_ref?: { kind: string; id: string };
   duration_ms?: number;
   /** Confirm card text of a proposed write tool. */

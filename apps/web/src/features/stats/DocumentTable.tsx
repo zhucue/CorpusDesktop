@@ -1,0 +1,110 @@
+import { Pagination } from "antd";
+import { useMemo, useState } from "react";
+import type { StatResult } from "../../api";
+import { ClipText, Tip } from "../../components/common";
+import { PinButton } from "../../components/global/evidence";
+import { Icon } from "../../components/Icon";
+import { fmt, fmtFixed } from "../../lib/format";
+import { useOpenSearch } from "../search/links";
+import { columnTip, num, rowLabel } from "./columns";
+import { rowEvidence } from "./StatTable";
+import { STAT_PAGE_SIZE } from "./useStatJob";
+
+/** Cells of the strip a hit can fall into. */
+const CELLS = 200;
+
+/** Where in the document the hits are: one line for each, the start of the document on the left. */
+function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
+  const text = `十段各 ${(segments as number[]).join("、")} 次`;
+  return (
+    <Tip title={text}>
+      <svg className="doc-plot" width={CELLS} height={14} role="img" aria-label={text}>
+        <path d={cells.map((x) => `M${x + 0.5} 0V14`).join("")} />
+      </svg>
+    </Tip>
+  );
+}
+
+/**
+ * 每篇文档 of a distribution (contracts/p15-b.md §2.3), the numbers of AntConc's Plot: the documents with a hit, most
+ * even first. `stat` has all the rows: they are sorted and paged here.
+ */
+export function DocumentTable({ stat, projectId }: { stat: StatResult; projectId: string }) {
+  const open = useOpenSearch(projectId);
+  const [sort, setSort] = useState({ key: "dispersion", desc: true });
+  const [page, setPage] = useState(1);
+  const rows = useMemo(() => {
+    const sign = sort.desc ? -1 : 1;
+    const value = (v: unknown) => num(v) ?? 0;
+    return [...stat.rows].sort((a, b) => {
+      const [x, y] = [a.values[sort.key], b.values[sort.key]];
+      return sign * (sort.key === "document" ? String(x).localeCompare(String(y), "zh", { numeric: true }) : value(x) - value(y));
+    });
+  }, [stat, sort]);
+  return (
+    <>
+      <div className="stat-scroll">
+        <table className="tbl mid stat-tbl">
+          <thead>
+            <tr>
+              {stat.columns.map((c) => {
+                const on = sort.key === c.key;
+                const tip = columnTip(stat, c);
+                const head = (
+                  <button
+                    type="button"
+                    className="th-sort"
+                    onClick={() => {
+                      setSort({ key: c.key, desc: on ? !sort.desc : c.type === "number" });
+                      setPage(1);
+                    }}
+                  >
+                    <span className={tip ? "col-tip" : undefined}>{c.label}</span>
+                    {on && <Icon name={sort.desc ? "down" : "up"} size={12} />}
+                  </button>
+                );
+                return (
+                  <th key={c.key} className={c.type === "number" ? "r" : "stat-lead"} aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}>
+                    {tip ? <Tip title={tip}>{head}</Tip> : head}
+                  </th>
+                );
+              })}
+              <th style={{ width: CELLS }}>篇内分布</th>
+              <th className="stat-acts" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice((page - 1) * STAT_PAGE_SIZE, page * STAT_PAGE_SIZE).map((row) => (
+              <tr key={row.key}>
+                <td className="stat-lead" style={{ fontWeight: 500 }}>
+                  <ClipText>{rowLabel(stat, row)}</ClipText>
+                </td>
+                <td className="r num">
+                  <button className="numlink" type="button" onClick={() => row.search && open(row.search)}>
+                    {fmt(num(row.values.hits) ?? 0)}
+                  </button>
+                </td>
+                <td className="r num">{fmt(num(row.values.tokens) ?? 0)}</td>
+                <td className="r num">{fmtFixed(num(row.values.per_million) ?? 0, 3)}</td>
+                <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
+                  {fmtFixed(num(row.values.dispersion) ?? 0, 3)}
+                </td>
+                <td>
+                  <Plot cells={row.plot ?? []} segments={row.values.segments} />
+                </td>
+                <td className="r stat-acts">
+                  <PinButton input={rowEvidence(stat, row)} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > STAT_PAGE_SIZE && (
+        <div className="res-pager">
+          <Pagination size="small" current={page} pageSize={STAT_PAGE_SIZE} total={rows.length} showSizeChanger={false} onChange={setPage} />
+        </div>
+      )}
+    </>
+  );
+}

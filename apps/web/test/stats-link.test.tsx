@@ -1,25 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
-import type { StatResult } from "../src/api";
-import { searchHref } from "../src/features/search/links";
+import type { SearchDefinition, StatResult } from "../src/api";
+import { readSearch, searchHref } from "../src/features/search/links";
 import { StatTable } from "../src/features/stats/StatTable";
 
 function SearchProbe() {
-  const loc = useLocation();
-  const p = new URLSearchParams(loc.search);
-  return (
-    <div>
-      <span data-testid="q">{p.get("q")}</span>
-      <span data-testid="cs">{p.get("cs")}</span>
-      <span data-testid="nc">{p.get("nc")}</span>
-      <span data-testid="scope">{p.get("scope")}</span>
-      <span data-testid="collocate">{p.get("collocate")}</span>
-      <span data-testid="aligned">{p.get("aligned")}</span>
-      <span data-testid="layers">{p.get("layers")}</span>
-    </div>
-  );
+  return <span data-testid="search">{JSON.stringify(readSearch(new URLSearchParams(useLocation().search)).definition)}</span>;
 }
+/** The search the page was opened with. */
+const opened = () => JSON.parse(screen.getByTestId("search").textContent!) as SearchDefinition;
+const DEFAULTS = { match: "word", script_variants: false, case_sensitive: false };
 
 function renderTable(stat: StatResult) {
   return render(
@@ -47,10 +38,10 @@ describe("stats → search", () => {
     const p = new URLSearchParams(url.split("?")[1]);
     expect(url.startsWith("/p/p1/search?")).toBe(true);
     expect(p.get("q")).toBe('"翻译"');
-    expect(JSON.parse(p.get("scope")!)).toEqual({ corpus_id: "c1", filter: { year: [2017] } });
+    expect([p.get("corpus"), p.get("n.year")]).toEqual(["c1", "2017"]);
   });
 
-  it("回到例句 opens the search page with search_query and search_scope", () => {
+  it("回到例句 opens the search of the row", () => {
     const stat: StatResult = {
       ...base,
       id: "s1",
@@ -60,14 +51,13 @@ describe("stats → search", () => {
         { key: "hits", label: "命中数", type: "number" },
         { key: "per_million", label: "每百万", type: "number" },
       ],
-      rows: [{ key: "2017", values: { bin: "2017", hits: 12, per_million: 345.678 }, search_query: "翻译/v +文化", search_scope: { corpus_id: "c1", filter: { year: [2017] } } }],
+      rows: [{ key: "2017", values: { bin: "2017", hits: 12, per_million: 345.678 }, search: { query: "翻译/v +文化", scope: { corpus_id: "c1", filter: { year: 2017 } } } }],
       row_count: 1,
     };
     renderTable(stat);
     expect(screen.getByText("345.68")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /回到例句/ }));
-    expect(screen.getByTestId("q").textContent).toBe("翻译/v +文化");
-    expect(JSON.parse(screen.getByTestId("scope").textContent!)).toEqual({ corpus_id: "c1", filter: { year: [2017] } });
+    expect(opened()).toEqual({ ...DEFAULTS, query: "翻译/v +文化", scope: { corpus_id: "c1", filter: { year: 2017 } } });
   });
 
   it("a collocation row opens the node with its window condition; an item no search finds says so", async () => {
@@ -81,8 +71,8 @@ describe("stats → search", () => {
         { key: "effect", label: "LogDice", type: "number" },
       ],
       rows: [
-        { key: "成", values: { collocate: "成", freq: 412, effect: 11.4 }, search_query: "翻译/v", search_scope: { corpus_id: "c1" }, search_collocate: { word: "成", window_left: 4, window_right: 4 } },
-        { key: "x", values: { collocate: "x", freq: 3, effect: 1 }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "成", values: { collocate: "成", freq: 412, effect: 11.4 }, search: { query: "翻译/v", scope: { corpus_id: "c1" }, collocate: { word: "成", window_left: 4, window_right: 4, unit: "word" } } },
+        { key: "x", values: { collocate: "x", freq: 3, effect: 1 }, search: null },
       ],
       row_count: 2,
     };
@@ -92,8 +82,7 @@ describe("stats → search", () => {
     fireEvent.mouseEnter(links[1].closest(".tip-host")!);
     expect((await screen.findByRole("tooltip")).textContent).toBe("这一行写不成检索式，不能回到例句");
     fireEvent.click(links[0]);
-    expect(screen.getByTestId("q").textContent).toBe("翻译/v");
-    expect(JSON.parse(screen.getByTestId("collocate").textContent!)).toEqual({ word: "成", window_left: 4, window_right: 4 });
+    expect(opened()).toMatchObject({ query: "翻译/v", collocate: { word: "成", window_left: 4, window_right: 4, unit: "word" } });
   });
 
   it("rows of a case-sensitive result open a case-sensitive search, with the row's own 不跨句、不跨标点", () => {
@@ -106,19 +95,19 @@ describe("stats → search", () => {
         { key: "item", label: "词", type: "string" },
         { key: "freq", label: "频次", type: "number" },
       ],
-      rows: [{ key: "The", values: { item: "The", freq: 310 }, search_query: "The", search_scope: { corpus_id: "c1" }, search_case_sensitive: true, search_no_cross: false }],
+      rows: [{ key: "The", values: { item: "The", freq: 310 }, search: { query: "The", scope: { corpus_id: "c1" }, case_sensitive: true, no_cross: false } }],
       row_count: 1,
     };
     for (const name of ["310", /回到例句/]) {
       const { unmount } = renderTable(stat);
       fireEvent.click(screen.getByRole("button", { name }));
-      expect([screen.getByTestId("q").textContent, screen.getByTestId("cs").textContent, screen.getByTestId("nc").textContent]).toEqual(["The", "1", "0"]);
+      expect(opened()).toMatchObject({ query: "The", case_sensitive: true, no_cross: false });
       unmount();
     }
   });
 
   it("a POS no search counts alike (one with tags below it, a punctuation tag) says it cannot be written as a search", async () => {
-    const pos = (tag: string, search_query: string | null) => ({ key: tag, values: { item: tag, freq: 9 }, search_query, search_scope: { corpus_id: "c1" } });
+    const pos = (tag: string, query: string | null) => ({ key: tag, values: { item: tag, freq: 9 }, search: query ? { query, scope: { corpus_id: "c1" } } : null });
     const stat: StatResult = {
       ...base,
       id: "s5",
@@ -142,11 +131,9 @@ describe("stats → search", () => {
   });
 
   it("a number of a comparison by field opens its own item's search, on the layers that search was counted on", () => {
-    const item = (label: string, search_layers: Record<string, string>) => ({
+    const item = (label: string, layers: Record<string, string>) => ({
       label,
-      search_query: `[${label}]`,
-      search_scope: { corpus_id: "c1", filter: { genre: ["letter"] } },
-      search_layers,
+      search: { query: `[${label}]`, scope: { corpus_id: "c1", filter: { genre: ["letter"] } }, layers },
     });
     const stat: StatResult = {
       ...base,
@@ -162,8 +149,7 @@ describe("stats → search", () => {
         {
           key: "letter",
           values: { value: "letter", hits_1: 2, hits_2: 5 },
-          search_query: null,
-          search_scope: { corpus_id: "c1" },
+          search: null,
           searches: [item("偏误", { span: "errors" }), item("时态", { span: "tense" })],
         },
       ],
@@ -175,41 +161,34 @@ describe("stats → search", () => {
     ]) {
       const { unmount } = renderTable(stat);
       fireEvent.click(screen.getByRole("button", { name: number }));
-      expect(JSON.parse(screen.getByTestId("layers").textContent || "{}")).toMatchObject({ span });
+      expect(opened().layers).toEqual({ span });
       unmount();
     }
   });
 
-  it("a row opens with the translation condition and layers of its result, and says what it read from the index", () => {
-    const stat = (params: Record<string, unknown>, search_query: string, row: Partial<StatResult["rows"][number]> = {}): StatResult => ({
+  it("a row opens with every condition of its search", () => {
+    const search: SearchDefinition = {
+      ...DEFAULTS,
+      match: "word",
+      query: "{dep=nsubj,pos=NOUN}",
+      scope: { corpus_id: "c1", position: { bin: 7, bins: 10 } },
+      no_cross: true,
+      aligned: { op: "-", query: "了" },
+      layers: { pos: "tags", dep: "revised" },
+    };
+    renderTable({
       ...base,
       id: "s7",
       method: "distribution",
-      params,
       columns: [
         { key: "bin", label: "区间或字段值", type: "string" },
         { key: "hits", label: "命中数", type: "number" },
       ],
-      rows: [{ key: "70", values: { bin: "70–80%", hits: 4 }, search_query, search_scope: { corpus_id: "c1" }, ...row }],
+      rows: [{ key: "7", values: { bin: "70–80%", hits: 4 }, search }],
       row_count: 1,
     });
-    const opened = (s: StatResult) => {
-      const { unmount } = renderTable(s);
-      fireEvent.click(screen.getByRole("button", { name: "4" }));
-      const [aligned, layers] = ["aligned", "layers"].map((k) => JSON.parse(screen.getByTestId(k).textContent || "null"));
-      unmount();
-      return { aligned, layers };
-    };
-    const aligned = { op: "+", query: "的" };
-    expect(opened(stat({ aligned, layers: { dep: "revised", span: null } }, "{dep=nsubj}"))).toEqual({ aligned, layers: { dep: "revised" } });
-    // the row's own come first
-    const own = { search_aligned: { op: "-" as const, query: "了" }, search_layers: { pos: "tags" } };
-    expect(opened(stat({ aligned, layers: { dep: "revised" } }, "{dep=nsubj,pos=NOUN}", own))).toEqual({
-      aligned: { op: "-", query: "了" },
-      layers: { dep: null, pos: "tags" },
-    });
-    expect(opened(stat({}, "{dep=nsubj}"))).toEqual({ aligned: null, layers: { dep: null } });
-    expect(opened(stat({}, "waste/NOUN"))).toEqual({ aligned: null, layers: null });
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    expect(opened()).toEqual(search);
   });
 
   it("the frequency number links to the examples", () => {
@@ -221,12 +200,11 @@ describe("stats → search", () => {
         { key: "item", label: "项", type: "string" },
         { key: "freq", label: "频次", type: "number" },
       ],
-      rows: [{ key: "是", values: { item: "是", freq: 9874 }, search_query: '"是"', search_scope: { subcorpus_id: "sc1" } }],
+      rows: [{ key: "是", values: { item: "是", freq: 9874 }, search: { query: '"是"', scope: { subcorpus_id: "sc1" } } }],
       row_count: 1,
     };
     renderTable(stat);
     fireEvent.click(screen.getByRole("button", { name: "9,874" }));
-    expect(screen.getByTestId("q").textContent).toBe('"是"');
-    expect(JSON.parse(screen.getByTestId("scope").textContent!)).toEqual({ subcorpus_id: "sc1" });
+    expect(opened()).toEqual({ ...DEFAULTS, query: '"是"', scope: { subcorpus_id: "sc1" } });
   });
 });

@@ -217,7 +217,7 @@ afterEach(() => {
 const indexing = (done: number): Partial<Corpus> => ({ status: "indexing", index_version: null, index_progress: { state: "running", done, total: 50, unit: "篇" } });
 const indexFailed = (error: string): Partial<Corpus> => ({ status: "failed", index_version: null, index_progress: null, error });
 const withEnglish = (change: Partial<Corpus>): Corpus[] => baseCorpora.map((c) => (c.id === "c-en" ? { ...c, ...change } : c));
-const formItem = (label: string) => screen.getByText(label, { selector: "label" }).closest<HTMLElement>(".ant-form-item")!;
+const formItem = (label: string) => screen.getByText(label, { selector: ".params label" }).closest<HTMLElement>(".ant-form-item")!;
 
 describe("P15 — one form per method", () => {
   /** Every POST recorded; the jobs stay queued. */
@@ -336,8 +336,7 @@ describe("P15 — one form per method", () => {
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
     expect(posts[0]).toEqual({
       project_id: "p1",
-      scope: { corpus_id: "c-en" },
-      node: "waste",
+      search: { definition: { query: "waste", scope: { corpus_id: "c-en" } } },
       window_left: 4,
       window_right: 4,
       unit: "lemma",
@@ -346,7 +345,6 @@ describe("P15 — one form per method", () => {
       effect: "logdice",
       min_freq: 3,
       min_range: 1,
-      case_sensitive: false,
     });
   }, SLOW);
 
@@ -391,7 +389,7 @@ describe("P15 — one form per method", () => {
     await waitFor(() => expect(range().textContent).toContain("EEB 英文"), WAIT);
     fireEvent.click(submitBtn());
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
-    expect(posts[0]).toMatchObject({ scope: { corpus_id: "c-en" }, query: "stone" });
+    expect(posts[0]).toMatchObject({ search: { definition: { query: "stone", scope: { corpus_id: "c-en" } } } });
 
     // the list names an old result in short, the whole sentence on hover
     fireEvent.click(screen.getByText("统计结果").closest("button")!);
@@ -462,8 +460,8 @@ describe("P13 slice 1 — frequency, pagination, empty scope & index states", ()
     ],
     rows:
       page === 2
-        ? [{ key: "energy", values: { rank: 101, item: "energy", freq: 42, range: 15, per_million: 1186.4071, norm_range: 0.3 }, search_query: "energy", search_scope: { corpus_id: "c-en" } }]
-        : [{ key: "the", values: { rank: 1, item: "the", freq: 1000, range: 48, per_million: 28247.7896, norm_range: 0.96 }, search_query: "the", search_scope: { corpus_id: "c-en" } }],
+        ? [{ key: "energy", values: { rank: 101, item: "energy", freq: 42, range: 15, per_million: 1186.4071, norm_range: 0.3 }, search: { query: "energy", scope: { corpus_id: "c-en" } } }]
+        : [{ key: "the", values: { rank: 1, item: "the", freq: 1000, range: 48, per_million: 28247.7896, norm_range: 0.96 }, search: { query: "the", scope: { corpus_id: "c-en" } } }],
     row_count: 200000,
     paging: { page, page_size: 100, total: 200000, show_hidden: false },
     created_at: "2026-12-08T10:00:00Z",
@@ -735,8 +733,7 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
         {
           key: "people",
           values: { rank: 1, word: "people", target_freq: 10, ref_freq: 800, target_range: 5, ref_range: 120, target_pm: 400, ref_pm: 677.105, target_norm_range: 0.25, ref_norm_range: 0.24, likelihood: 6.12, effect: -0.759 },
-          search_query: "people",
-          search_scope: { corpus_id: "c-zh" },
+          search: { query: "people", scope: { corpus_id: "c-zh" } },
         },
       ],
       row_count: 1,
@@ -837,7 +834,7 @@ describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax
         { key: "word", label: "词", type: "string" },
         { key: "likelihood", label: "LL", type: "number" },
       ],
-      rows: [{ key: "waste", values: { word: "waste", likelihood: 1.2 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { word: "waste", likelihood: 1.2 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-08T10:00:00Z",
@@ -921,15 +918,15 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       ],
       rows: showHidden
         ? [
-            { key: "the", hidden: true, order: 1, values: { rank: 1, item: "the", freq: 1000 }, search_query: "the", search_scope: { corpus_id: "c-en" } },
-            { key: "waste", hidden: false, order: 2, values: { rank: 2, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } },
-            { key: "water", hidden: false, order: 3, values: { rank: 2, item: "water", freq: 300 }, search_query: "water", search_scope: { corpus_id: "c-en" } },
-            { key: "policy", hidden: false, order: 4, values: { rank: 4, item: "policy", freq: 150 }, search_query: "policy", search_scope: { corpus_id: "c-en" } },
+            { key: "the", hidden: true, order: 1, values: { rank: 1, item: "the", freq: 1000 }, search: { query: "the", scope: { corpus_id: "c-en" } } },
+            { key: "waste", hidden: false, order: 2, values: { rank: 2, item: "waste", freq: 300 }, search: { query: "waste", scope: { corpus_id: "c-en" } } },
+            { key: "water", hidden: false, order: 3, values: { rank: 2, item: "water", freq: 300 }, search: { query: "water", scope: { corpus_id: "c-en" } } },
+            { key: "policy", hidden: false, order: 4, values: { rank: 4, item: "policy", freq: 150 }, search: { query: "policy", scope: { corpus_id: "c-en" } } },
           ]
         : [
-            { key: "waste", hidden: false, order: 2, values: { rank: 2, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } },
-            { key: "water", hidden: false, order: 3, values: { rank: 2, item: "water", freq: 300 }, search_query: "water", search_scope: { corpus_id: "c-en" } },
-            { key: "policy", hidden: false, order: 4, values: { rank: 4, item: "policy", freq: 150 }, search_query: "policy", search_scope: { corpus_id: "c-en" } },
+            { key: "waste", hidden: false, order: 2, values: { rank: 2, item: "waste", freq: 300 }, search: { query: "waste", scope: { corpus_id: "c-en" } } },
+            { key: "water", hidden: false, order: 3, values: { rank: 2, item: "water", freq: 300 }, search: { query: "water", scope: { corpus_id: "c-en" } } },
+            { key: "policy", hidden: false, order: 4, values: { rank: 4, item: "policy", freq: 150 }, search: { query: "policy", scope: { corpus_id: "c-en" } } },
           ],
       row_count: 4,
       paging: { page: 1, page_size: 100, total: showHidden ? 4 : 3, show_hidden: showHidden },
@@ -993,9 +990,9 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
         { key: "effect", label: "Log Ratio", type: "number" },
       ],
       rows: [
-        { key: "the", hidden: true, values: { rank: 1, word: "the", likelihood: 180, effect: 1.5 }, search_query: "the", search_scope: { corpus_id: "c-en" } },
-        { key: "waste", hidden: false, values: { rank: 2, word: "waste", likelihood: 95, effect: 2.4 }, search_query: "waste", search_scope: { corpus_id: "c-en" } },
-        { key: "water", hidden: false, values: { rank: 3, word: "water", likelihood: 48, effect: 1.1 }, search_query: "water", search_scope: { corpus_id: "c-en" } },
+        { key: "the", hidden: true, values: { rank: 1, word: "the", likelihood: 180, effect: 1.5 }, search: { query: "the", scope: { corpus_id: "c-en" } } },
+        { key: "waste", hidden: false, values: { rank: 2, word: "waste", likelihood: 95, effect: 2.4 }, search: { query: "waste", scope: { corpus_id: "c-en" } } },
+        { key: "water", hidden: false, values: { rank: 3, word: "water", likelihood: 48, effect: 1.1 }, search: { query: "water", scope: { corpus_id: "c-en" } } },
       ].filter((r) => showHidden || !r.hidden),
       row_count: 3,
       paging: { page: 1, page_size: 100, total: showHidden ? 3 : 2, show_hidden: showHidden },
@@ -1018,8 +1015,8 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       ],
       rows:
         page === 2
-          ? [{ key: "omega", values: { rank: 101, word: "omega", likelihood: 22.5, effect: 0.012 }, search_query: "omega", search_scope: { corpus_id: "c-en" } }]
-          : [{ key: "alpha", values: { rank: 1, word: "alpha", likelihood: 150.2, effect: 0.085 }, search_query: "alpha", search_scope: { corpus_id: "c-en" } }],
+          ? [{ key: "omega", values: { rank: 101, word: "omega", likelihood: 22.5, effect: 0.012 }, search: { query: "omega", scope: { corpus_id: "c-en" } } }]
+          : [{ key: "alpha", values: { rank: 1, word: "alpha", likelihood: 150.2, effect: 0.085 }, search: { query: "alpha", scope: { corpus_id: "c-en" } } }],
       row_count: 120,
       paging: { page, page_size: 100, total: 120, show_hidden: false },
       created_at: "2026-12-08T10:00:00Z",
@@ -1103,7 +1100,7 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 10, hidden: 3, rows_visible: 7 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { rank: 4, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { rank: 4, item: "waste", freq: 300 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 7,
       paging: { page: 1, page_size: 100, total: 7, show_hidden: false },
       created_at: "2026-12-08T10:00:00Z",
@@ -1176,7 +1173,7 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       index_version: "v0",
       totals: { tokens: 35401, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-01T10:00:00Z",
@@ -1187,7 +1184,7 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1, notes: [`第 ${n} 次重算结果`] },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 + n }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 + n }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
     });
 
     let postCount = 0;
@@ -1232,7 +1229,7 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
       index_version: "v0",
       totals: { tokens: 35401 },
       columns: [{ key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 5,
       created_at: "2026-12-08T10:00:00Z",
     };
@@ -1325,7 +1322,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "freq_unique_word", values: { rank: 1, item: "freq_unique_word", freq: 99 }, search_query: "freq_unique_word", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "freq_unique_word", values: { rank: 1, item: "freq_unique_word", freq: 99 }, search: { query: "freq_unique_word", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T01:00:00Z",
@@ -1454,7 +1451,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "the", values: { rank: 1, item: "the", freq: 100 }, search_query: "the", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "the", values: { rank: 1, item: "the", freq: 100 }, search: { query: "the", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T01:00:00Z",
@@ -1516,7 +1513,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       index_version: "v0",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "first", values: { rank: 1, item: "first", freq: 300 }, search_query: "first", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "first", values: { rank: 1, item: "first", freq: 300 }, search: { query: "first", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-01T10:00:00Z",
@@ -1525,7 +1522,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       ...oldIndex,
       id: "af-idx-done",
       index_version: "v1",
-      rows: [{ key: "second", values: { rank: 1, item: "second", freq: 301 }, search_query: "second", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "second", values: { rank: 1, item: "second", freq: 301 }, search: { query: "second", scope: { corpus_id: "c-en" } } }],
     };
 
     let indexState: "missing" | "building" | "ready" | "failed" = "missing";
@@ -1647,8 +1644,8 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(comparePosts.length).toBe(1), WAIT);
     expect(comparePosts[0].items).toEqual([
-      { label: "A", scope: { corpus_id: "c-en" }, query: "big" },
-      { label: "B", scope: { corpus_id: "c-en" }, query: "large" },
+      { label: "A", search: { definition: { query: "big", scope: { corpus_id: "c-en" } } } },
+      { label: "B", search: { definition: { query: "large", scope: { corpus_id: "c-en" } } } },
     ]);
   }, SLOW);
 
@@ -1671,7 +1668,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       index_version: "v1",
       totals: { target_tokens: 35401, target_types: 2877, target_docs: 50, ref_tokens: 1181501, ref_types: 41664, ref_docs: 500, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 2877, critical: 19.654, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "word", label: "词", type: "string" }, { key: "likelihood", label: "LL", type: "number" }, { key: "effect", label: "Dice", type: "number" }],
-      rows: [{ key: "waste", values: { rank: 1, word: "waste", likelihood: 25.1, effect: 0.015 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { rank: 1, word: "waste", likelihood: 25.1, effect: 0.015 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T06:00:00Z",
@@ -1728,7 +1725,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "fast_word", values: { rank: 1, item: "fast_word", freq: 55 }, search_query: "fast_word", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "fast_word", values: { rank: 1, item: "fast_word", freq: 55 }, search: { query: "fast_word", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T06:00:01Z",
@@ -1841,7 +1838,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 997, hidden: 0, rows_visible: 997 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "alpha_b37", values: { rank: 1, item: "alpha_b37", freq: 120 }, search_query: "alpha_b37", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "alpha_b37", values: { rank: 1, item: "alpha_b37", freq: 120 }, search: { query: "alpha_b37", scope: { corpus_id: "c-en" } } }],
       row_count: 997,
       paging: { page: 1, page_size: 100, total: 997, show_hidden: false },
       created_at: "2026-12-09T06:10:00Z",
@@ -1850,7 +1847,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       ...viewerFreq1,
       id: "s-b37-2",
       row_count: 412,
-      rows: [{ key: "beta_b37", values: { rank: 1, item: "beta_b37", freq: 88 }, search_query: "beta_b37", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "beta_b37", values: { rank: 1, item: "beta_b37", freq: 88 }, search: { query: "beta_b37", scope: { corpus_id: "c-en" } } }],
       created_at: "2026-12-09T06:05:00Z",
     };
 
@@ -1945,7 +1942,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
         { key: "item", label: "词", type: "string" },
         { key: "freq", label: "频次", type: "number" },
       ],
-      rows: [{ key: id, values: { rank: 1, item: id, freq: 52 }, search_query: id, search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: id, values: { rank: 1, item: id, freq: 52 }, search: { query: id, scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T05:00:00Z",
@@ -2159,7 +2156,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       index_version: "v1",
       totals: { target_tokens: 35401, target_types: 2877, target_docs: 50, ref_tokens: 1181501, ref_types: 39218, ref_docs: 500, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 2877, critical: 19.654, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "word", label: "词", type: "string" }, { key: "likelihood", label: "LL", type: "number" }, { key: "effect", label: "Dice", type: "number" }],
-      rows: [{ key: "waste", values: { rank: 1, word: "waste", likelihood: 42.1, effect: 0.015 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { rank: 1, word: "waste", likelihood: 42.1, effect: 0.015 }, search: { query: "waste", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T09:00:00Z",

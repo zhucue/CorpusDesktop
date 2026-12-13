@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Modal } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type KbDocument, type Page, type Scope, type Term } from "../../api";
 import { useIsDemo } from "../../features/demo/demo";
 import { knowledgeHref } from "../../features/knowledge/data";
-import { savedQueryLink } from "../../features/search/links";
+import { baseOf, useConditionText } from "../../features/search/definition";
+import { savedQueryParams } from "../../features/search/links";
 import { corpusState } from "../../lib/corpusReady";
-import { listOf, useCorpora, useProjects, useSavedQueries, useSubcorpora } from "../../lib/data";
+import { describeScope, listOf, useCorpora, useProjects, useSavedQueries, useSubcorpora } from "../../lib/data";
 import { useDebounced } from "../../lib/useDebounced";
 import { fmtCount } from "../../lib/format";
 import { QueryChip } from "../common";
@@ -51,6 +52,7 @@ export default function CommandPalette({
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
   const queries = useSavedQueries(projectId);
+  const conditions = useConditionText(projectId, open ? (queries.data?.items ?? []).map((s) => s.definition) : []);
   // Demo visitor: page jumps, corpus switching and saved queries only (contracts/p12.md §1.2).
   const isDemo = useIsDemo();
   const [q, setQ] = useState(initial);
@@ -67,7 +69,7 @@ export default function CommandPalette({
   }, [open, initial]);
 
   const go = (to: string) => () => navigate(to);
-  const items: Item[] = useMemo(() => {
+  const items = ((): Item[] => {
     const base = `/p/${projectId}`;
     const pages: Item[] = [
       { group: "页面", label: "语料库", icon: pageIcon.corpora, run: go(`${base}/corpora`) },
@@ -106,11 +108,11 @@ export default function CommandPalette({
     }));
     const saved: Item[] = (queries.data?.items ?? []).map((s) => ({
       group: "保存的查询",
-      label: s.query,
-      meta: s.name,
+      label: s.definition.query,
+      meta: [s.name, conditions(s.definition), describeScope(baseOf(s.definition.scope), corpora.data?.items ?? [], subcorpora.data?.items ?? []).name].filter(Boolean).join(" · "),
       icon: "bookmark",
       query: true,
-      run: go(`${base}/search?${savedQueryLink(s).toString()}`),
+      run: go(`${base}/search?${savedQueryParams(s)}`),
     }));
     // Chinese names; the English tool id stays in meta so typing it still finds the tool.
     const tools: Item[] = AGENT_TOOLS.flatMap((g) =>
@@ -118,8 +120,7 @@ export default function CommandPalette({
     );
     if (isDemo) return [...pages.filter((p) => p.label !== "设置" && p.label !== "打开引导"), ...corp, ...subs, ...saved];
     return [...pages, ...proj, ...corp, ...subs, ...saved, ...tools];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, projects.data, corpora.data, subcorpora.data, queries.data, scope, isDemo]);
+  })();
 
   const needle = q.trim().toLowerCase();
   // Without a search the tools are collapsed into one entry that expands the group.
@@ -245,7 +246,7 @@ export default function CommandPalette({
               >
                 <Icon name={it.icon} />
                 {it.query ? <QueryChip q={it.label} /> : <span>{it.label}</span>}
-                {it.meta && <span className="meta">{it.meta}</span>}
+                {it.meta && <span className="meta" title={it.meta}>{it.meta}</span>}
               </div>
             ))}
           </div>

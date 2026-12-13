@@ -15,6 +15,7 @@ import { useAgentHealth } from "../assistant/useAgentChat";
 import { TOOL_COUNT } from "../../components/global/tools";
 import { corpusLanguages } from "../corpora/CorpusMeta";
 import { ACCEPT, languageOptions, uploadFiles } from "../corpora/UploadDialog";
+import { searchHref } from "../search/links";
 import { MAX_PROJECT_NAME } from "../settings/project";
 import { pickQuery, queryCandidates } from "./pickQuery";
 import "./onboarding.css";
@@ -31,11 +32,7 @@ function indexedText(c: Corpus): string {
 
 /** Search page link carrying the onboarding corpus and its last query. */
 export function searchLanding(projectId: string, corpusId: string | null, query: string | null): string {
-  const p = new URLSearchParams();
-  if (query) p.set("q", query);
-  if (corpusId) p.set("scope", JSON.stringify({ corpus_id: corpusId }));
-  const s = p.toString();
-  return `/p/${projectId}/search${s ? `?${s}` : ""}`;
+  return searchHref(projectId, { ...(query ? { query } : {}), ...(corpusId ? { scope: { corpus_id: corpusId } } : {}) });
 }
 
 const POS_NAMES: Record<string, string> = { v: "动词", n: "名词", a: "形容词", d: "副词", VERB: "动词", NOUN: "名词", ADJ: "形容词", ADV: "副词" };
@@ -159,7 +156,7 @@ export default function Onboarding() {
     onSuccess: (_, q) => setLastQuery(q),
   });
   const saveQuery = useMutation({
-    mutationFn: () => api.post<SavedQuery>(`/projects/${projectId}/queries`, { name: query.trim(), query: query.trim(), scope: { corpus_id: activeCorpusId } }),
+    mutationFn: () => api.post<SavedQuery>(`/projects/${projectId}/queries`, { name: query.trim(), definition: { query: query.trim(), scope: { corpus_id: activeCorpusId } } }),
   });
 
   /* ---------- navigation ---------- */

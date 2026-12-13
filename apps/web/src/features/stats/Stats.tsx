@@ -9,14 +9,17 @@ import {
   errorCode,
   errorText,
   type Corpus,
+  type Filter,
   type KeywordReference,
   type Layer,
   type MetadataField,
   type Page,
   type Scope,
+  type SearchDefinition,
   type SearchScope,
   type StatMethod,
   type StatResult,
+  type StatSearch,
   type StoplistSnapshot,
   type StoplistSummary,
   type Subcorpus,
@@ -37,9 +40,10 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
-import { COLLOCATION_EFFECT_OPTIONS, EFFECT_OPTIONS, effectLabel, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
+import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
 import { num, PAGED_METHODS } from "./columns";
-import { alignedText, type ConditionTag, conditionTags, type CountConditions, LAYERED_METHODS, statConditions } from "./conditions";
+import { cannotCount, frequencyLayers, olderSearch, SEARCH_METHODS, statSearch } from "./conditions";
+import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import {
   type Body,
   cloneFormValues,
@@ -51,19 +55,21 @@ import {
   POS_OPTIONS,
   queryErrorOf,
   queryHelp,
+  queryRule,
   scopeRule,
   toScope,
   useNotReady,
 } from "./formParts";
 import { queryExample, wordExample } from "../search/examples";
-import { kindsRead } from "../search/links";
-import { filterText, rowIndexField } from "../search/fields";
+import { baseOf, useConditions } from "../search/definition";
+import { filterParts, rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { notesOf, P10Result } from "./P10Results";
 import { StoplistSelect, useStoplists } from "./stoplists";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
 import { methodLabels } from "./methodLabels";
+import { DocumentTable } from "./DocumentTable";
 import { StatTable } from "./StatTable";
 import "./stats.css";
 import {
@@ -75,6 +81,7 @@ import {
   STAT_PAGE_SIZE,
   StatsPageJobWatchers,
   updateMethodView,
+  useAllRows,
   useMethodView,
   useProjectStatsState,
   useStatPage,
@@ -104,7 +111,8 @@ const METHODS: StatMethod[] = [
 /** The method tabs: these six always, 译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
  *  there shows at the end of the row while it is open. */
 const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
-/** Methods with the 区分大小写 option (word / lemma values; merged case variants by default, contracts/p11.md §一). */
+/** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 译法 have it
+ * in their search. */
 const CASE_METHODS: StatMethod[] = [...PAGED_METHODS, "translations"];
 /** Methods whose tables are wide: chart above the full-width table on a narrower page, else table and chart side by
  *  side with the chart staying in view (stats.css). 译法 has seven columns: side by side at 1280 its row buttons were cut. */
@@ -162,24 +170,20 @@ function corpusScript(c: Corpus | null | undefined): "简体" | "繁体" | null 
 /** The full request scope (including any temporary metadata filter) a stored result was computed on. */
 function resultSearchScope(stat: StatResult): SearchScope | undefined {
   const p = stat.params as Body;
-  const first = stat.method === "compare" && Array.isArray(p.items) ? (p.items as Body[])[0]?.scope : undefined;
-  return (toScope(stat.method === "keywords" ? p.target : (first ?? p.scope)) ?? toScope(stat.scope)) as SearchScope | undefined;
+  const search = stat.method === "compare" ? (p.items as { search?: { definition: SearchDefinition }; scope?: unknown }[] | undefined)?.[0] : undefined;
+  return search?.search?.definition.scope ?? statSearch(stat)?.scope ?? toScope(stat.method === "keywords" ? p.target : (search?.scope ?? p.scope)) ?? toScope(stat.scope);
 }
 
-/** The range a result was computed on, as named in its summary: with its metadata filter, when it had one. */
+/** The range a result was computed on, as named in its summary: with its metadata filter, when it had one that is not
+ * listed with the conditions of its search. */
 function resultScopeName(stat: StatResult): string {
-  const raw = resultSearchScope(stat);
-  const filter = raw && "filter" in raw ? raw.filter : null;
-  return filter && Object.keys(filter).length > 0 ? `${stat.scope.name}（${filterText(filter)}）` : stat.scope.name;
+  const raw = statSearch(stat) ? undefined : resultSearchScope(stat);
+  const filter = raw && "filter" in raw ? filterParts(raw.filter as Filter).map(([, text]) => text) : [];
+  return filter.length ? `${stat.scope.name}（${filter.join("、")}）` : stat.scope.name;
 }
 
 /** The plain corpus / subcorpus base of a scope (without metadata filter), for the top shared scope store. */
-function baseScope(s: SearchScope | null | undefined): Scope | undefined {
-  if (!s) return undefined;
-  if ("subcorpus_id" in s && s.subcorpus_id) return { subcorpus_id: s.subcorpus_id };
-  if ("corpus_id" in s && s.corpus_id) return { corpus_id: s.corpus_id };
-  return undefined;
-}
+const baseScope = (s: SearchScope | null | undefined): Scope | undefined => (s ? baseOf(s) : undefined);
 
 function sameBaseScope(a: SearchScope | null | undefined, b: SearchScope | null | undefined): boolean {
   const ba = baseScope(a);
@@ -192,11 +196,11 @@ function sameBaseScope(a: SearchScope | null | undefined, b: SearchScope | null 
 const REQUEST_FIELDS: Record<StatMethod, string[]> = {
   frequency: ["scope", "unit", "pos", "layers", "dispersion", "parts", "min_freq", "min_range", "case_sensitive"],
   ngrams: ["scope", "n", "unit", "pos_pattern", "contains", "min_freq", "min_range", "case_sensitive"],
-  collocations: ["scope", "node", "window_left", "window_right", "unit", "pos", "likelihood", "threshold", "effect", "min_freq", "min_range", "case_sensitive"],
+  collocations: ["search", "window_left", "window_right", "unit", "pos", "likelihood", "threshold", "effect", "min_freq", "min_range"],
   keywords: ["target", "unit", "likelihood", "threshold", "effect", "show_negative", "items", "min_freq", "min_range", "case_sensitive"],
-  breakdown: ["scope", "query", "by", "layers", "min_freq", "min_range", "case_sensitive"],
-  distribution: ["scope", "query", "field", "bins", "layers", "aligned", "top"],
-  translations: ["scope", "query", "unit", "target_language", "measure", "min_freq", "case_sensitive", "layers", "top"],
+  breakdown: ["search", "by", "min_freq", "min_range"],
+  distribution: ["search", "by", "bins"],
+  translations: ["search", "unit", "target_language", "measure", "min_freq", "top"],
   text_metrics: ["scope", "metrics", "group_by", "sttr_window", "top"],
   vocab_profile: ["scope", "list_id", "by", "top"],
   compare: ["items", "by", "test", "top"],
@@ -237,6 +241,8 @@ function formValues(stat: StatResult): Body {
     case_sensitive: p.case_sensitive === true,
     stoplist_id: stoplist?.id,
   };
+  const search = SEARCH_METHODS.includes(stat.method) ? (statSearch(stat) ?? olderSearch(p)) : undefined;
+  if (search) v.search = search;
   if (stat.method === "keywords") {
     const items = Array.isArray(p.items) && p.items.length ? p.items : undefined;
     Object.assign(v, {
@@ -250,7 +256,7 @@ function formValues(stat: StatResult): Body {
       show_negative: p.show_negative === true || p.direction === "negative",
     });
   } else {
-    v.scope = toScope(p.scope) ?? toScope(stat.scope);
+    v.scope = toScope(search?.scope ?? p.scope) ?? toScope(stat.scope);
   }
   if (stat.method === "frequency") {
     const kind = UNIT_LAYER[String(p.unit)]?.kind;
@@ -260,17 +266,15 @@ function formValues(stat: StatResult): Body {
   if (stat.method === "ngrams") Object.assign(v, { n: p.n, pos_pattern: Array.isArray(p.pos_pattern) ? p.pos_pattern.map((x) => x ?? "*").join(" ") : undefined, contains: p.contains });
   if (stat.method === "collocations")
     Object.assign(v, {
-      node: p.node,
       window_left: p.window_left ?? p.window,
       window_right: p.window_right ?? p.window,
       likelihood: p.likelihood,
       threshold: p.threshold,
       effect: p.effect ?? effectOf(COLLOCATION_EFFECT_OPTIONS, Array.isArray(p.measures) ? p.measures[0] : undefined),
     });
-  if (LAYERED_METHODS.includes(stat.method)) Object.assign(v, statConditions(stat));
-  if (stat.method === "distribution") Object.assign(v, { query: p.query, field: p.field, bins: p.bins });
-  if (stat.method === "breakdown") Object.assign(v, { query: p.query, by: p.by });
-  if (stat.method === "translations") Object.assign(v, { query: p.query, measure: p.measure, target_language: p.target_language });
+  if (stat.method === "distribution") Object.assign(v, { by: p.by ?? (p.field && p.field !== "position" ? `meta:${p.field}` : p.field), bins: p.bins });
+  if (stat.method === "breakdown") Object.assign(v, { by: p.by });
+  if (stat.method === "translations") Object.assign(v, { measure: p.measure, target_language: p.target_language });
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null));
 }
 
@@ -341,16 +345,12 @@ function methodDefaults(method: StatMethod): Body {
     measure: "dice",
     window_left: 5,
     window_right: 5,
-    node: undefined,
+    search: undefined,
     n: 2,
     contains: undefined,
     pos_pattern: undefined,
-    query: undefined,
-    aligned: undefined,
-    layers: undefined,
-    field: "position",
     bins: 10,
-    by: "word",
+    by: method === "distribution" ? "document" : "word",
     target_language: undefined,
     items: undefined,
     stoplist_id: undefined,
@@ -426,7 +426,6 @@ function MethodForm({
   });
   const fieldOptions = (fields.data ?? []).filter((f) => !rowIndexField(f.field)).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const languages = (fields.data ?? []).find((f) => f.field === "language")?.values ?? [];
-  const field = Form.useWatch("field", form);
   const unit = Form.useWatch("unit", form) as string | undefined;
   const by = Form.useWatch("by", form) as string | undefined;
   const dispersion = Form.useWatch("dispersion", form) as boolean | undefined;
@@ -440,8 +439,10 @@ function MethodForm({
   const unitLayer = method === "frequency" && unit ? UNIT_LAYER[unit] : undefined;
   const layerOptions = unitLayer ? (layers.data ?? []).filter((l) => l.kind === unitLayer.kind && l.status === "ready" && (!corpusId || l.corpus_id === corpusId)) : [];
   const labelUnit = unit === "span_label" || unit === "relation_label";
-  const caseOption =
-    CASE_METHODS.includes(method) && (method === "breakdown" ? by === undefined || ["word", "lemma", "left1", "right1"].includes(by) : isWordUnit(unit));
+  const isSearch = SEARCH_METHODS.includes(method);
+  const search = Form.useWatch("search", form) as SearchDraft | undefined;
+  const ranges = useRanges(projectId);
+  const caseOption = !isSearch && CASE_METHODS.includes(method) && isWordUnit(unit);
   const stoplistOption = STOPLIST_METHODS.includes(method) && isWordUnit(unit);
 
   const syncFromForm = () => {
@@ -515,27 +516,6 @@ function MethodForm({
     },
   };
 
-  // What an opened result was counted with besides the fields: kept for the range it fits, listed at the bottom of the
-  // card and dropped there. Layers belong to one corpus, a translation condition to parallel ones.
-  const heldAligned = Form.useWatch("aligned", { form, preserve: true }) as CountConditions["aligned"];
-  const heldLayers = Form.useWatch("layers", { form, preserve: true }) as CountConditions["layers"];
-  const keptLayers = LAYERED_METHODS.includes(method)
-    ? Object.entries(heldLayers ?? {}).filter(([, id]) => {
-        const l = layers.data?.find((x) => x.id === id);
-        return !!id && !(l && corpusId && l.corpus_id !== corpusId);
-      })
-    : [];
-  const conditions: CountConditions = {
-    aligned: method === "distribution" && (!scopeCorpus || scopeCorpus.parallel) ? heldAligned : undefined,
-    layers: keptLayers.length ? Object.fromEntries(keptLayers) : undefined,
-  };
-  const conditionList = conditionTags(conditions, layers.data);
-  const dropCondition = (key: ConditionTag["key"]) => {
-    if (key === "aligned") return fill("aligned", undefined);
-    const rest = Object.fromEntries(keptLayers.filter(([k]) => k !== key));
-    fill("layers", Object.keys(rest).length ? rest : undefined);
-  };
-
   /** The span layer of a count that names none: said in the request, as the search page does. */
   const spanLayer = defaultLayer(layers.data ?? [], corpusId, "span");
 
@@ -545,11 +525,12 @@ function MethodForm({
     const body: Body = { project_id: projectId, min_freq: v.min_freq ?? methodDefaults(method).min_freq };
     if (PAGED_METHODS.includes(method)) body.min_range = v.min_range ?? 1;
     if (caseOption) body.case_sensitive = !!v.case_sensitive;
+    if (isSearch) body.search = requestSearch(v.search as SearchDraft, (scope ?? v.scope) as Scope, ranges, layers.data ?? []);
     if (stoplistOption && v.stoplist_id) body.stoplist_id = v.stoplist_id;
     const measures = { likelihood: v.likelihood ?? "ll4", threshold: v.threshold ?? "p05_bonf", effect: v.effect };
 
     if (method === "keywords") Object.assign(body, { target: scope ?? v.target, reference: v.reference, unit: v.unit ?? "word", ...measures, show_negative: !!v.show_negative });
-    else body.scope = scope ?? v.scope;
+    else if (!isSearch) body.scope = scope ?? v.scope;
 
     if (method === "frequency") {
       Object.assign(body, { unit: v.unit ?? "word", pos: labelUnit ? undefined : v.pos || undefined, dispersion: !!v.dispersion });
@@ -568,7 +549,6 @@ function MethodForm({
       });
     if (method === "collocations")
       Object.assign(body, {
-        node: text(v.node),
         window_left: v.window_left ?? 5,
         window_right: v.window_right ?? 5,
         unit: v.unit ?? "word",
@@ -579,24 +559,18 @@ function MethodForm({
     if (method === "keywords" && items.length) Object.assign(body, { items, threshold: "all", min_freq: 1, min_range: 1, show_negative: false });
     if (method === "distribution") {
       delete body.min_freq;
-      Object.assign(body, { query: text(v.query), field: v.field, bins: v.field === "position" ? v.bins : undefined });
+      Object.assign(body, { by: v.by ?? "document", bins: v.by === "position" ? v.bins : undefined });
     }
-    if (conditions.aligned) body.aligned = conditions.aligned;
-    if (conditions.layers) body.layers = conditions.layers;
-    if (spanLayer && LAYERED_METHODS.includes(method) && kindsRead(text(v.query) ?? "").includes("span") && !conditions.layers?.span)
-      body.layers = { ...conditions.layers, span: spanLayer.id };
-    if (method === "breakdown") Object.assign(body, { query: text(v.query), by: v.by ?? "word" });
-    if (method === "translations")
-      Object.assign(body, { query: text(v.query), unit: v.unit ?? "word", measure: v.measure, target_language: v.target_language || undefined, top: v.top });
+    if (method === "breakdown") body.by = v.by ?? "word";
+    if (method === "translations") Object.assign(body, { unit: v.unit ?? "word", measure: v.measure, target_language: v.target_language || undefined, top: v.top });
     onRun(body);
   };
 
   const queryError = queryErrorOf(error);
-  const helpOf = (name: string) =>
-    queryHelp(queryError?.field === name ? queryError : null, (q) => {
-      fill(name, q);
-      onErrorSeen();
-    });
+  const setSearch = (v: SearchDraft) => {
+    fill("search", v);
+    if (queryError) onErrorSeen();
+  };
   const zeroWindow = method === "collocations" && (watchedWinL ?? 5) === 0 && (watchedWinR ?? 5) === 0;
   const zeroWindowRule = {
     validator: () =>
@@ -606,11 +580,18 @@ function MethodForm({
   };
 
   // 译法 queries are one word or two: one column, so its six fields fit one row
-  const queryField = (placeholder: string, className?: string, title?: string) => (
-    <Form.Item name="query" label="查询式" className={className} rules={[{ required: true, whitespace: true, message: "请输入查询式" }]} {...helpOf("query")}>
-      <Input className="mono" style={{ width: 200 }} placeholder={placeholder} title={title} />
+  const searchField = (placeholder: string, className?: string, title?: string) => (
+    <Form.Item
+      name="search"
+      label={method === "collocations" ? "节点" : "查询式"}
+      className={className}
+      rules={[queryRule]}
+      {...queryHelp(queryError, (query) => setSearch({ ...search, query }))}
+    >
+      <SearchInput projectId={projectId} range={scope as Scope | null} onRange={onScope} placeholder={placeholder} title={title} />
     </Form.Item>
   );
+  const unfit = isSearch && search?.query ? cannotCount(method, { query: search.query, scope: search.scope ?? (scope as SearchScope) }) : null;
   const byField = by?.startsWith("meta:") ? by : null;
   const metaOptions = fieldOptions.map((o) => ({ value: `meta:${o.value}`, label: o.label }));
   // the field of an opened result, while the fields load or when the corpus no longer has it
@@ -636,8 +617,8 @@ function MethodForm({
   const missingRef = method === "keywords" && !ref;
   const goneRef = !!ref && !isWordlistRef(ref) && method === "keywords" && corpora.isSuccess && subs.isSuccess && !refCorpus;
   const sameRef = method === "keywords" && !!effectiveRange && !!ref && !isWordlistRef(ref) && sameNormalizedScope(effectiveRange, ref);
-  const ranges = method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus];
-  const notReady = useNotReady(ranges, error, onErrorSeen);
+  const counted = method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus];
+  const notReady = useNotReady(counted, error, onErrorSeen);
   const blockedReason = notParallel
     ? "仅平行语料"
     : missingTarget
@@ -648,7 +629,7 @@ function MethodForm({
           ? "原参照已删除，请另选参照"
           : sameRef
             ? "参照与目标相同"
-            : notReady;
+            : (notReady ?? unfit?.text);
 
   return (
     <>
@@ -664,8 +645,21 @@ function MethodForm({
           if (queryError && queryError.field in changed) onErrorSeen();
           syncFromForm();
         }}
+        conditions={
+          isSearch && (
+            <SearchTags
+              projectId={projectId}
+              value={search}
+              onChange={setSearch}
+              range={scope as Scope | null}
+              opened={draft.openedOn === JSON.stringify(scope)}
+              caseTag={method === "distribution"}
+              warn={unfit?.key}
+            />
+          )
+        }
         checks={
-          CASE_METHODS.includes(method) || conditionList.length > 0 ? (
+          CASE_METHODS.includes(method) ? (
             <>
               {method === "frequency" && (
                 <Form.Item name="dispersion" valuePropName="checked" className="chk">
@@ -686,14 +680,13 @@ function MethodForm({
                   </OffTip>
                 </Form.Item>
               )}
-              {conditionList.map((c) => (
-                <span key={c.key} className="tag t-info cond-tag">
-                  {c.text}
-                  <button type="button" aria-label={`去掉 ${c.text}`} onClick={() => dropCondition(c.key)}>
-                    <Icon name="x" size={12} />
-                  </button>
-                </span>
-              ))}
+              {isSearch && (
+                <div className="chk">
+                  <Checkbox checked={!!search?.case_sensitive} onChange={(e) => setSearch({ query: "", ...search, case_sensitive: e.target.checked })}>
+                    区分大小写
+                  </Checkbox>
+                </div>
+              )}
             </>
           ) : undefined
         }
@@ -734,14 +727,9 @@ function MethodForm({
             <ScopeSelect projectId={projectId} value={form.getFieldValue("scope")} onChange={onScope} />
           </Form.Item>
         )}
-        {method === "collocations" && (
-          <Form.Item name="node" label="节点" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]} {...helpOf("node")}>
-            <Input className="mono" style={{ width: 150 }} placeholder={queryExample(scopeCorpus)} />
-          </Form.Item>
-        )}
-        {method === "distribution" && queryField(queryExample(scopeCorpus), "wide")}
-        {method === "breakdown" && queryField("st*e、* * * waste", "span3", "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram")}
-        {method === "translations" && queryField("翻译")}
+        {(method === "collocations" || method === "distribution") && searchField(queryExample(scopeCorpus), "wide")}
+        {method === "breakdown" && searchField("st*e、* * * waste", "span3", "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram")}
+        {method === "translations" && searchField("翻译", "wide")}
         {method === "breakdown" && (
           <Form.Item name="by" label="分解方式">
             <Select
@@ -842,10 +830,14 @@ function MethodForm({
         )}
         {method === "distribution" && (
           <>
-            <Form.Item name="field" label="按" rules={[{ required: true }]}>
-              <Select style={{ width: 150 }} loading={fields.isFetching} options={[DIST_POSITION, ...fieldOptions]} />
+            <Form.Item name="by" label="按">
+              <Select
+                style={{ width: 150 }}
+                loading={fields.isFetching}
+                options={[...DISTRIBUTION_BY, ...(metaOptions.length ? [{ label: "元数据字段", options: metaOptions }] : [])]}
+              />
             </Form.Item>
-            {field === "position" && (
+            {by === "position" && (
               <Form.Item name="bins" label="区间">
                 <InputNumber min={2} max={50} className="mono" style={{ width: 80 }} />
               </Form.Item>
@@ -904,14 +896,14 @@ function MethodForm({
           </Form.Item>
         )}
       </ParamsCard>
-      <IndexNotice corpora={ranges} projectId={projectId} project={project.data} />
+      <IndexNotice corpora={counted} projectId={projectId} project={project.data} />
       {method === "keywords" && (
         <>
           <KeywordLanguageWarning {...sides} corpora={allCorpora} subcorpora={allSubs} wordlists={wordlists.data ?? []} />
           <ScriptWarning projectId={projectId} {...sides} />
         </>
       )}
-      <IndexPendingNote corpus={ranges.find((c) => c?.index_pending && corpusUsable(c))} />
+      <IndexPendingNote corpus={counted.find((c) => c?.index_pending && corpusUsable(c))} />
     </>
   );
 }
@@ -983,6 +975,7 @@ function ResultView({
   const exporter = useExportJob(projectId);
   const corpora = useCorpora(projectId);
   const allLayers = useLayers(projectId);
+  const conditions = useStatConditions(projectId, [stat])(stat);
   const inPages = PAGED_METHODS.includes(stat.method);
   const p = stat.params as Body;
   const stoplist = p.stoplist as StoplistSnapshot | null | undefined;
@@ -991,11 +984,14 @@ function ResultView({
 
   const isDefaultSlice = !inPages || (page === 1 && !showHidden);
   const paged = useStatPage(stat.id, page, showHidden, inPages);
-  const sliceLoading = !isDefaultSlice && paged.isPending;
-  const sliceError = !isDefaultSlice ? paged.error : null;
+  const search = statSearch(stat);
+  const byDocument = stat.method === "distribution" && p.by === "document";
+  const whole = useAllRows(stat);
   // a query without hits has no parts to list
   const noHits = (stat.method === "breakdown" || stat.method === "distribution") && stat.totals?.hits === 0;
-  const tableStat = noHits ? { ...stat, rows: [], row_count: 0 } : isDefaultSlice ? stat : (paged.data ?? stat);
+  const tableStat = noHits ? { ...stat, rows: [], row_count: 0 } : isDefaultSlice ? (whole.data ?? stat) : (paged.data ?? stat);
+  const sliceLoading = isDefaultSlice ? !whole.data && !whole.error : paged.isPending;
+  const sliceError = isDefaultSlice ? whole.error : paged.error;
   const paging = isDefaultSlice ? stat.paging : paged.data?.paging;
   // an n-gram list runs from the most frequent down: the bars of every page are drawn against its first row
   const firstHidden = useStatPage(stat.id, 1, true, stat.method === "ngrams" && showHidden);
@@ -1102,7 +1098,7 @@ function ResultView({
     parts.push(plain ? "文档内跨句、跨标点" : "不跨句、不跨标点");
     if (typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
   } else if (stat.method === "collocations") {
-    parts.push(quoted("节点", p.node, <>{n(t.node_hits ?? 0)} 次</>));
+    parts.push(quoted("节点", search?.query, <>{n(t.node_hits ?? 0)} 次</>));
     parts.push(
       <>
         窗口 左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}
@@ -1111,7 +1107,7 @@ function ResultView({
     parts.push("文档内跨句");
     pushMeasures("搭配词");
   } else if (stat.method === "breakdown") {
-    parts.push(quoted("", p.query, breakdownByText(String(p.by ?? "word"))));
+    parts.push(quoted("", search?.query, breakdownByText(String(p.by ?? "word"))));
     parts.push(<>命中 {n(t.hits ?? 0)} 次</>);
     const side = NEIGHBOUR[String(p.by)];
     parts.push(
@@ -1120,12 +1116,20 @@ function ResultView({
       </>,
     );
     parts.push(<>{n(t.rows_total ?? stat.row_count)} 种</>);
+  } else if (stat.method === "distribution") {
+    parts.push(<>命中 {n(t.hits ?? 0)}</>);
+    if (byDocument)
+      parts.push(
+        <>
+          {n(t.documents_hit ?? 0)} 篇有命中（共 {n(t.documents ?? 0)} 篇）
+        </>,
+      );
+    pushIndexAge();
   } else if (!inPages) {
     // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
     const parallel = !!corpus?.parallel;
     if (parallel && !stat.scope.subcorpus_id && corpus?.stats.pairs != null) parts.push(<>{n(corpus.stats.pairs)} 句对</>);
     parts.push(...p10Meta(stat, parallel));
-    if (stat.method === "distribution" && t.hits != null) parts.push(<>{n(t.hits)} 命中</>);
     if (stat.method === "translations") {
       if (t.target_language) parts.push(`译文 ${t.target_language}`);
       if (t.hit_sentences != null) parts.push(<>命中句 {n(t.hit_sentences)}</>);
@@ -1135,8 +1139,8 @@ function ResultView({
     pushIndexAge();
   }
   const dependencies = p.dependencies as { source?: string; name?: string } | undefined;
-  // a result that says where its dependencies come from names the layer there
-  parts.push(...conditionTags(statConditions(stat), allLayers.data).filter((c) => c.key !== "dep" || !dependencies).map((c) => <ClipText key={c.key}>{c.text}</ClipText>));
+  for (const text of conditions) parts.push(<ClipText>{text}</ClipText>);
+  parts.push(...frequencyLayers(stat, allLayers.data));
   if (dependencies) parts.push(`依存来源 ${dependencies.source === "layer" ? `标注层「${dependencies.name ?? ""}」` : "语料自带标注"}`);
   if (p.case_sensitive === true) parts.push("区分大小写");
   // the time goes with the fact before it, so it is never alone on a line
@@ -1310,11 +1314,11 @@ function ResultView({
     } else if ((stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0) {
       emptyNode = <Empty icon="barchart" text="范围内没有可计数的词" />;
     } else if (stat.method === "collocations" && (t.node_hits ?? 0) === 0) {
-      emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.node ?? "")}」`} />;
+      emptyNode = <Empty icon="barchart" text={`范围内没有「${search?.query ?? ""}」`} />;
     } else if (stat.method === "collocations") {
       emptyNode = <Empty icon="barchart" text={`在当前门槛与窗口（左 ${t.window_left ?? p.window_left ?? 5} — 右 ${t.window_right ?? p.window_right ?? 5}）下没有搭配词`} />;
     } else if (noHits) {
-      emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.query ?? "")}」`} />;
+      emptyNode = <Empty icon="barchart" text={`范围内没有「${search?.query ?? ""}」`} />;
     } else if (neighbour && rowsTotal === 0 && Number(p.min_freq ?? 1) <= 1 && Number(p.min_range ?? 1) <= 1) {
       // the engine applies the thresholds before counting: only those of 1 leave the missing neighbour as the reason
       emptyNode = <Empty icon="barchart" text={`${fmt(t.hits!)} 次命中都没有${neighbour}`} />;
@@ -1380,6 +1384,8 @@ function ResultView({
         </>
       ) : tableStat.rows.length === 0 ? (
         emptyNode
+      ) : byDocument ? (
+        <DocumentTable stat={tableStat} projectId={projectId} />
       ) : (
         <>
           <div className="stat-scroll">
@@ -1407,17 +1413,19 @@ function ResultView({
       ? "n-gram 结果没有图表"
       : stat.method === "word_sketch" || stat.method === "sketch_diff"
         ? "按栏显示，没有图表"
-        : isP10(stat.method)
-          ? stat.rows.length === 0
-            ? "没有结果，无图表"
-            : null
-          : sliceError
-            ? "当前页读取失败，无图表"
-            : pageChart && sliceLoading
-              ? "计算中"
-              : tableStat.rows.length === 0 || chartStat.rows.length === 0
-                ? "没有结果，无图表"
-                : null;
+        : byDocument
+          ? NO_DOCUMENT_CHART
+          : isP10(stat.method)
+            ? stat.rows.length === 0
+              ? "没有结果，无图表"
+              : null
+            : sliceError
+              ? "当前页读取失败，无图表"
+              : pageChart && sliceLoading
+                ? "计算中"
+                : tableStat.rows.length === 0 || chartStat.rows.length === 0
+                  ? "没有结果，无图表"
+                  : null;
   const localChartOff: string | null = hideChartCard ?? (noPositiveNetwork ? "没有正关联的搭配词" : null);
 
   useEffect(() => {
@@ -1471,7 +1479,8 @@ function ResultView({
   return <div className={`res ${WIDE_METHODS.includes(stat.method) ? "res-wide" : ""}`}>{[table, chart]}</div>;
 }
 
-const TEST_LABELS: Record<string, string> = { mann_whitney: "Mann-Whitney U", spearman: "Spearman" };
+const NO_DOCUMENT_CHART = "每篇文档的分布没有图表";
+const TEST_LABELS: Record<string, string> = { groups: "两组比较", spearman: "秩相关 Spearman" };
 const VOCAB_BY: Record<string, string> = { corpus: "整体", document: "每篇" };
 
 /** Result header facts of the P10 methods (parameters that change how to read the numbers). */
@@ -1498,13 +1507,13 @@ function p10Meta(stat: StatResult, parallel: boolean): React.ReactNode[] {
 
 /* Saved parameters read as the form names them (词形, Dice, 动词 VERB, 年份 year); values without an option, such
  * as queries and lemmas, as they are. */
-const DIST_POSITION = { value: "position", label: "文档位置" };
 function optText(options: readonly { value: unknown; label: string }[], v: unknown): string {
   return options.find((o) => o.value === v)?.label ?? String(v ?? "");
 }
 const posText = (v: unknown) => optText(POS_OPTIONS, v);
 const fieldText = (v: unknown) => fieldLabel(String(v ?? ""));
-const distByText = (field: unknown) => (field === DIST_POSITION.value ? DIST_POSITION.label : ` ${fieldText(field)}`);
+/** 按文档位置, 按 年份. */
+const distByText = (by: unknown) => (String(by).startsWith("meta:") ? `按 ${distributionBy(by)}` : `按${distributionBy(by)}`);
 
 /** 分解 by a neighbour of the hit: hits without one do not count. */
 const NEIGHBOUR: Record<string, string> = { left1: "左一词", right1: "右一词" };
@@ -1522,7 +1531,7 @@ function partsLabel(parts: string): string {
 }
 
 function distTitle(stat: StatResult): string {
-  const by = `按${distByText((stat.params as { field?: string }).field)}`;
+  const by = distByText((stat.params as Body).by);
   return stat.rows.some((r) => r.values.per_million != null) ? `每百万词 · ${by}` : `词数 · ${by}`;
 }
 
@@ -1566,6 +1575,7 @@ function SavedResults({
     },
     onError: (e) => message.error(errorText(e)),
   });
+  const conditions = useStatConditions(projectId, open ? (list.data?.items ?? []).filter((s) => !s.outdated) : []);
   const canDeleteResult = (s: StatResult) =>
     !isDemo && (canEdit(project.data) || (!!me.data?.id && s.created_by === me.data.id));
   return (
@@ -1592,7 +1602,7 @@ function SavedResults({
               {methodLabels[s.method]}
             </span>
             <div className="grow col" style={{ gap: 2, minWidth: 0 }}>
-              <span className="li-title ellipsis">{summary(s) || paramLine(s)}</span>
+              <span className="li-title ellipsis">{summary(s, s.outdated ? [] : conditions(s)) || paramLine(s)}</span>
               <span className="saved-meta small muted tnum">
                 <ClipText>{s.outdated ? s.scope.name : `${s.scope.name} · ${fmt(s.row_count)} 项`}</ClipText>
                 {s.outdated && (
@@ -1642,11 +1652,11 @@ export function joinParts(...parts: (string | false | null | undefined)[]): stri
 }
 
 /** One line of a saved result's parameters (统计结果 drawer), in the form's own names; queries as the user wrote them. */
-function summary(s: StatResult): string {
+function summary(s: StatResult, conditions: string[] = []): string {
   const p = s.params as Record<string, unknown>;
+  const query = plainQuery(String(statSearch(s)?.query ?? p.query ?? p.node ?? ""));
   const stoplistName = (p.stoplist as StoplistSnapshot | null | undefined)?.name;
   const stop = stoplistName && `停用词表「${stoplistName}」`;
-  const q = (v: unknown) => plainQuery(String(v ?? ""));
   const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
   const pos = p.pos ? posText(p.pos) : "";
   const hasItems = Array.isArray(p.items) && p.items.length > 0;
@@ -1665,29 +1675,28 @@ function summary(s: StatResult): string {
       stop,
     );
   if (s.method === "collocations")
-    return joinParts(q(p.node), `左 ${p.window_left ?? p.window ?? 5} — 右 ${p.window_right ?? p.window ?? 5}`, unit, pos, ...measures, stop);
-  if (s.method === "breakdown") return joinParts(q(p.query), Boolean(p.by) && breakdownByText(String(p.by)));
-  if (s.method === "distribution")
-    return joinParts(p.query ? q(p.query) : "全部", statConditions(s).aligned && alignedText(statConditions(s).aligned!), p.field != null && p.field !== "" && `按${distByText(p.field)}`);
-  if (s.method === "translations") return joinParts(q(p.query), unit, optText(TRANSLATION_MEASURES, p.measure));
+    return joinParts(query, `左 ${p.window_left ?? p.window ?? 5} — 右 ${p.window_right ?? p.window ?? 5}`, unit, pos, ...measures, ...conditions, stop);
+  if (s.method === "breakdown") return joinParts(query, Boolean(p.by) && breakdownByText(String(p.by)), ...conditions);
+  if (s.method === "distribution") return joinParts(query, Boolean(p.by) && distByText(p.by), ...conditions);
+  if (s.method === "translations") return joinParts(query, unit, optText(TRANSLATION_MEASURES, p.measure), ...conditions);
   if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : p.sttr_window != null && p.sttr_window !== "" ? `STTR 窗口 ${p.sttr_window} 词` : "";
   if (s.method === "vocab_profile") return p.by ? `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}` : "";
   if (s.method === "compare")
-    return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`);
+    return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`, ...conditions);
   if (s.method === "word_sketch") return joinParts(String(p.lemma ?? ""), pos);
   if (s.method === "sketch_diff") return joinParts(p.lemma_a || p.lemma_b ? `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}` : "", pos);
   return joinParts(unit, pos, stop);
 }
 
 /** The folded parameter card's line: range, the method's own parameters, annotation layers, cut-offs and options. */
-export function paramLine(s: StatResult, layers?: Layer[]): string {
+export function paramLine(s: StatResult, conditions?: string[], layers?: Layer[]): string {
   const p = s.params as Body;
   const refName = s.method === "keywords" ? (p.reference as { name?: string } | undefined)?.name : undefined;
   const hasItems = Array.isArray(p.items) && s.method === "keywords" && p.items.length > 0;
   return joinParts(
     refName ? `${s.scope.name} 对 ${refName}` : s.scope.name,
-    summary(s),
-    ...conditionTags({ layers: statConditions(s).layers }, layers).map((c) => c.text),
+    summary(s, conditions),
+    ...frequencyLayers(s, layers),
     s.method === "frequency" && p.dispersion === true && `离散度 · 部分 ${partsLabel(String(p.parts ?? "document"))}`,
     // only the cut-offs the method's form offers (the server stores defaults for the others)
     !hasItems && CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
@@ -1697,12 +1706,27 @@ export function paramLine(s: StatResult, layers?: Layer[]): string {
   );
 }
 
+/** Names the conditions of results' searches; those of 对比 in one text an item, with its label. */
+function useStatConditions(projectId: string, stats: StatResult[]): (s: StatResult) => string[] {
+  const of = (s: StatResult): { label?: string; definition?: SearchDefinition }[] =>
+    s.method === "compare"
+      ? ((s.params as Body).items as { label: string; search?: StatSearch }[]).map((it) => ({ label: it.label, definition: it.search?.definition }))
+      : [{ definition: statSearch(s) }];
+  const conditions = useConditions(projectId, stats.flatMap(of).map((x) => x.definition));
+  return (s) =>
+    of(s).flatMap(({ label, definition }) => {
+      const texts = definition ? conditions(definition) : [];
+      return label && texts.length ? [`${label}：${texts.join(" · ")}`] : texts;
+    });
+}
+
 /** Why the chart export buttons are off; null when a chart is shown. */
 function chartOffReason(stat: StatResult | undefined): string | null {
   if (!stat) return "先计算出结果";
   if (stat.outdated) return OUTDATED_TEXT;
   if (stat.method === "ngrams") return "n-gram 结果没有图表";
   if (stat.method === "word_sketch" || stat.method === "sketch_diff") return "按栏显示，没有图表";
+  if (stat.method === "distribution" && (stat.params as Body).by === "document") return NO_DOCUMENT_CHART;
   if (!stat.rows.some((r) => !r.hidden) && (stat.totals?.rows_visible ?? 0) === 0) return "没有结果，无图表";
   return null;
 }
@@ -1737,6 +1761,7 @@ export default function Stats() {
     d.savedVocabList = params?.vocab_list ?? null;
     d.editedOnVisit = true;
     d.askRange = null;
+    d.openedOn = JSON.stringify(nextScope ?? null);
     d.rev += 1;
   };
 
@@ -1768,7 +1793,7 @@ export default function Stats() {
   /** The same for a result: a comparison has a range per item. */
   const resultGone = (s: StatResult): string | null => {
     const items = s.method === "compare" ? (s.params as Body).items : undefined;
-    const ranges = Array.isArray(items) ? (items as Body[]).map((it) => toScope(it.scope) as SearchScope | undefined) : [resultSearchScope(s)];
+    const ranges = Array.isArray(items) ? (items as { search?: StatSearch; scope?: unknown }[]).map((it) => it.search?.definition.scope ?? toScope(it.scope)) : [resultSearchScope(s)];
     return ranges.map(goneText).find(Boolean) ?? null;
   };
   // 译法 only on a parallel corpus: the tab is off while the shared range is a known non-parallel one.
@@ -1825,6 +1850,18 @@ export default function Stats() {
     const base = baseScope(resultSearchScope(s));
     if (!base) return;
     shell.setScope(base);
+    const own = statSearch(s);
+    if (own) {
+      // the conditions that did not fit the other range come back with it, unless another query was typed
+      updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
+        const { draft } = prev;
+        if ((draft.values.search as SearchDraft | undefined)?.query === own.query) {
+          draft.values = cloneFormValues({ ...draft.values, search: own });
+          draft.rev += 1;
+        }
+        return { ...prev };
+      });
+    }
     if (s.method !== "keywords") return;
     const stored = toKeywordRef((s.params as Body).reference) ?? null;
     const ref = stored && !isWordlistRef(stored) && sameNormalizedScope(stored, base) ? null : stored;
@@ -1893,8 +1930,8 @@ export default function Stats() {
   const landingError = landing ? demoList.error : null;
   const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
 
-  const queryError = !linkPending ? queryErrorOf(live.error) : null;
   // a refused query shows its reason under the input, on the card
+  const queryError = !linkPending ? queryErrorOf(live.error) : null;
   const error = queryError ? null : rawError;
   const loading = linkPending ? linked.isPending : (!!view.shownStatId && shown.isPending) || landing;
   const linkGone = !!linkPending && linked.error instanceof ApiError && linked.error.status === 404;
@@ -1939,11 +1976,12 @@ export default function Stats() {
     }
   };
 
+  const conditions = useStatConditions(projectId, stat && !stat.outdated ? [stat] : []);
   const fold =
     stat && !stat.outdated && !running
       ? {
           collapsed: !view.unfolded,
-          summary: paramLine(stat, allLayers.data),
+          summary: paramLine(stat, conditions(stat), allLayers.data),
           onExpand: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: true })),
           onCollapse: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: false })),
         }

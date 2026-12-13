@@ -4,7 +4,8 @@ import { fmtValue } from "../../lib/format";
 import { library } from "../../openui/library";
 import { parseJsonBlock } from "../../openui/UiBlock";
 import { conditionText } from "../search/definition";
-import { countedSearch, searchHref } from "../search/links";
+import { distributionBy } from "../stats/measures";
+import { searchHref } from "../search/links";
 import { knowledgeHref, locatorText } from "./data";
 
 type Block = { component: string; props: Record<string, unknown> };
@@ -47,7 +48,7 @@ export function blockMarkdown(b: Block, projectId: string): string {
       return `**KWIC** ${of}\n\n${table(
         ["左语境", "命中", "右语境", "出处"],
         rowsOf(p.rows).map((r) => [r.left, r.match, r.right, r.source]),
-      )}${d ? `\n\n[打开完整结果](${searchHref(projectId, countedSearch(d))})` : ""}`;
+      )}${d ? `\n\n[打开完整结果](${searchHref(projectId, d)})` : ""}`;
     }
     case "FreqChart":
       return `**${s(p.title) || "频次"}**（${s(p.unit)}）\n\n${table(["项", "值", "每百万"], rowsOf(p.rows).map((r) => [r.label, r.value, r.per_million]))}${statLink}`;
@@ -56,7 +57,7 @@ export function blockMarkdown(b: Block, projectId: string): string {
     case "KeywordTable":
       return `**关键词** ${s(p.target)} 对 ${s(p.reference)}\n\n${table(["词", "目标", "参照", s(p.measure) || "分值"], rowsOf(p.rows).map((r) => [r.word, r.target_freq, r.reference_freq, r.score]))}${statLink}`;
     case "DistributionChart":
-      return `**分布** ${s(p.field)}\n\n${table(["区间", "命中", "每百万词"], rowsOf(p.rows).map((r) => [r.bin, r.hits, r.per_million]))}${statLink}`;
+      return `**分布** ${distributionBy(s(p.field))}\n\n${table([s(p.field) === "document" ? "文档" : "区间", "命中", "每百万词"], rowsOf(p.rows).map((r) => [r.bin, r.hits, r.per_million]))}${statLink}`;
     case "EvidenceCard":
       return `> ${s(p.text)}\n>\n> —— ${s(p.source)}`;
     case "JobStatus":

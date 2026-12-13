@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Form, Input, InputNumber, Select } from "antd";
 import { useLayoutEffect, useEffect, useState } from "react";
-import { api, type MetadataField, type Scope, type SearchScope, type StatMethod, type StatResult } from "../../api";
+import { api, type MetadataField, type Scope, type SearchScope, type StatMethod, type StatResult, type StatSearch } from "../../api";
 import { IndexPendingNote } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
@@ -10,10 +10,20 @@ import { corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
-import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, scopeRule, toScope, useNotReady } from "./formParts";
+import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, queryRule, scopeRule, toScope, useNotReady } from "./formParts";
+import { olderSearch } from "./conditions";
+import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
+import { baseOf } from "../search/definition";
 import { queryExample } from "../search/examples";
 import { rowIndexField } from "../search/fields";
 import { useVocabLists, VocabListsDialog, vocabListLabel } from "./VocabLists";
+
+/** One item of 对比 on its card. */
+interface CompareDraft {
+  label?: string;
+  scope?: Scope;
+  search?: SearchDraft;
+}
 
 /** Methods added in P10 (contracts/p10.md §一、§二、§四、§五); their forms and results live in P10Forms / P10Results. */
 export const P10_METHODS: StatMethod[] = ["text_metrics", "vocab_profile", "compare", "word_sketch", "sketch_diff"];
@@ -23,8 +33,8 @@ const ALL_METRICS = TEXT_METRICS.map((m) => m.key);
 const SKETCH_TOP = [10, 25, 50].map((n) => ({ value: n, label: `每栏 ${n}` }));
 const TESTS = [
   { value: "none", label: "无" },
-  { value: "mann_whitney", label: "Mann-Whitney U（两项）" },
-  { value: "spearman", label: "Spearman（数值字段）" },
+  { value: "groups", label: "两组比较" },
+  { value: "spearman", label: "秩相关 Spearman" },
 ];
 const MAX_ITEMS = 10;
 const itemName = (i: number) => String.fromCharCode(65 + i);
@@ -57,9 +67,14 @@ export function p10Values(stat: StatResult): Body {
   if (stat.method === "vocab_profile") v = { scope, list_id: p.list_id, by: p.by };
   if (stat.method === "compare")
     v = {
-      items: Array.isArray(p.items) ? (p.items as Body[]).map((it) => ({ label: it.label, scope: toScope(it.scope), query: it.query })) : undefined,
+      items: Array.isArray(p.items)
+        ? (p.items as (Body & { search?: StatSearch })[]).map((it) => {
+            const search = it.search?.definition ?? olderSearch(it);
+            return { label: it.label, scope: search.scope && baseOf(search.scope), search };
+          })
+        : undefined,
       by: p.by,
-      test: p.test,
+      test: TESTS.some((t) => t.value === p.test) ? p.test : undefined,
     };
   if (stat.method === "word_sketch") v = { scope, lemma: p.lemma, pos: p.pos, dep, min_freq: p.min_freq, top: p.top };
   if (stat.method === "sketch_diff") v = { scope, lemma_a: p.lemma_a, lemma_b: p.lemma_b, pos: p.pos, dep, min_freq: p.min_freq, top: p.top };
@@ -98,7 +113,8 @@ export function P10MethodForm({
   const [vocabOpen, setVocabOpen] = useState(false);
   const isCompare = method === "compare";
   const formScope = Form.useWatch("scope", form) as SearchScope | undefined;
-  const items = (Form.useWatch("items", form) as { label?: string; scope?: Scope; query?: string }[] | undefined) ?? [];
+  const items = (Form.useWatch("items", form) as CompareDraft[] | undefined) ?? [];
+  const searchRanges = useRanges(projectId);
   // compare: the first item's corpus offers the fields
   const fieldScope = isCompare ? (items[0]?.scope ?? null) : (formScope ?? null);
   const corpus = describeScope(fieldScope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
@@ -154,14 +170,14 @@ export function P10MethodForm({
   useEffect(() => {
     if (isCompare && !form.getFieldValue("items")) {
       const base = scope && ("subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined);
-      const defItems = [0, 1].map((i) => ({ label: itemName(i), scope: base, query: "" }));
+      const defItems = [0, 1].map((i) => ({ label: itemName(i), scope: base }));
       form.setFieldValue("items", defItems);
       syncFromForm();
     }
   }, [isCompare]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!isCompare || !scope || draft.editedOnVisit) return;
-    const cur = form.getFieldValue("items") as { label?: string; scope?: Scope; query?: string }[] | undefined;
+    const cur = form.getFieldValue("items") as CompareDraft[] | undefined;
     if (cur?.length && cur.every((it) => !it?.scope)) {
       const base = "subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined;
       form.setFieldValue("items", cur.map((it) => ({ ...it, scope: base })));
@@ -176,15 +192,15 @@ export function P10MethodForm({
     form.setFieldValue("list_id", lid);
     syncFromForm();
   }, [method, lists.data, corpus?.language]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The test must fit: Mann-Whitney needs exactly two items, Spearman a numeric field.
+  // The test must fit: 两组比较 needs exactly two items, Spearman a numeric field.
   useEffect(() => {
     if (!isCompare) return;
     const curItems = (form.getFieldValue("items") as unknown[] | undefined) ?? items;
     const curTest = (form.getFieldValue("test") as string | undefined) ?? test;
     const curBy = (form.getFieldValue("by") as string | undefined) ?? by;
-    const badMw = curTest === "mann_whitney" && curItems.length !== 2;
+    const badGroups = curTest === "groups" && curItems.length !== 2;
     const badSp = curTest === "spearman" && (!curBy || (!!fields.data && !byNumeric));
-    if (badMw || badSp) {
+    if (badGroups || badSp) {
       form.setFieldValue("test", "none");
       syncFromForm();
     }
@@ -203,7 +219,7 @@ export function P10MethodForm({
     if (method === "vocab_profile") Object.assign(body, { scope: effectiveRange, list_id: v.list_id, by: v.by ?? "corpus" });
     if (isCompare)
       Object.assign(body, {
-        items: ((v.items as Body[]) ?? []).map((it) => ({ label: s(it.label), scope: it.scope, query: s(it.query) })),
+        items: ((v.items as CompareDraft[]) ?? []).map((it) => ({ label: s(it.label), search: requestSearch(it.search!, it.scope!, searchRanges, layers.data ?? []) })),
         by: v.by || null,
         test: v.test ?? "none",
       });
@@ -213,6 +229,14 @@ export function P10MethodForm({
       if (v.dep) body.layers = { dep: v.dep };
     }
     onRun(body);
+  };
+
+  /** A value of an item set by the page, as the user's own edit. */
+  const setItem = (i: number, field: "scope" | "search", value: unknown) => {
+    form.setFieldValue(["items", i, field], value);
+    draft.editedOnVisit = true;
+    syncFromForm();
+    if (queryError) onErrorSeen();
   };
 
   const required = (msg: string) => [{ required: true, whitespace: true, message: msg }];
@@ -294,15 +318,19 @@ export function P10MethodForm({
                       <Form.Item name={[row.name, "scope"]} label={i === 0 ? "范围" : undefined} rules={scopeRule()}>
                         <ScopeSelect projectId={projectId} value={items[i]?.scope} onChange={() => {}} width={200} />
                       </Form.Item>
-                      <Form.Item name={[row.name, "query"]} label={i === 0 ? "查询式" : undefined} rules={required("请输入查询式")}
-                        {...queryHelp(queryError?.field === `items.${i}.query` ? queryError : null, (q) => {
-                          form.setFieldValue(["items", row.name, "query"], q);
-                          draft.editedOnVisit = true;
-                          syncFromForm();
-                          onErrorSeen();
-                        })}
+                      <Form.Item
+                        name={[row.name, "search"]}
+                        label={i === 0 ? "查询式" : undefined}
+                        rules={[queryRule]}
+                        {...queryHelp(queryError?.field === `items.${i}.search` ? queryError : null, (query) => setItem(i, "search", { ...items[i]?.search, query }))}
                       >
-                        <Input className="mono" style={{ width: 220 }} placeholder={queryExample(corpus)} aria-label={`第 ${i + 1} 项查询式`} />
+                        <SearchInput
+                          projectId={projectId}
+                          range={items[i]?.scope}
+                          onRange={(sc) => setItem(i, "scope", sc)}
+                          placeholder={queryExample(corpus)}
+                          aria-label={`第 ${i + 1} 项查询式`}
+                        />
                       </Form.Item>
                       {/* two items at least: × shows from the third */}
                       {rows.length > 2 && (
@@ -319,6 +347,7 @@ export function P10MethodForm({
                           <Icon name="x" size={14} />
                         </button>
                       )}
+                      <SearchTags projectId={projectId} value={items[i]?.search} onChange={(v) => setItem(i, "search", v)} range={items[i]?.scope} caseTag />
                     </div>
                   ))}
                 </div>
@@ -329,7 +358,7 @@ export function P10MethodForm({
                     type="button"
                     disabled={rows.length >= MAX_ITEMS}
                     onClick={() => {
-                      add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue, query: "" });
+                      add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue });
                       draft.editedOnVisit = true;
                       syncFromForm();
                     }}
@@ -345,10 +374,10 @@ export function P10MethodForm({
             <Form.Item name="test" label="检验" initialValue="none" className="wide">
               <Select
                 style={{ width: 200 }}
-                options={TESTS.map((t) => ({
-                  ...t,
-                  disabled: (t.value === "mann_whitney" && items.length !== 2) || (t.value === "spearman" && !byNumeric),
-                }))}
+                options={TESTS.map((t) => {
+                  const off = t.value === "groups" && items.length !== 2 ? "恰好两项时可用" : t.value === "spearman" && !byNumeric ? "先在「按字段」选一个数值字段" : undefined;
+                  return { ...t, disabled: !!off, title: off ?? "" };
+                })}
               />
             </Form.Item>
           </>

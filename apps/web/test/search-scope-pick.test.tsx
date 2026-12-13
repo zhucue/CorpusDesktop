@@ -20,6 +20,7 @@ vi.mock("../src/components/shell/AppShell", async (importOriginal) => {
 });
 
 import { ShellProvider } from "../src/components/shell/shell";
+import { searchHref } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import { resetScopeStore, setProjectScope } from "../src/lib/scope";
 import { ran } from "./searchMock";
@@ -63,7 +64,7 @@ describe("breadcrumb pick on the search page", () => {
     render(
       <QueryClientProvider client={client}>
         <App>
-          <MemoryRouter initialEntries={[`/p/p1/search?q=${encodeURIComponent("语言")}&scope=${encodeURIComponent(JSON.stringify(temp))}`]}>
+          <MemoryRouter initialEntries={[searchHref("p1", { query: "语言", scope: temp })]}>
             <Routes>
               <Route
                 path="/p/:projectId/search"

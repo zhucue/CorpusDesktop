@@ -42,7 +42,7 @@ export function DependencyTreeCard(p: DependencyTreeProps) {
       icon="listtree"
       title="依存树"
       meta={`句 ${p.sentence_index + 1}`}
-      pin={{ kind: "text", ref: { document_id: p.document_id }, text, source: `助手 · DependencyTree · 句 ${p.sentence_index + 1}` }}
+      pin={{ kind: "text", ref: { document_id: p.document_id }, text, source: `助手 · 依存树 · 句 ${p.sentence_index + 1}` }}
       foot={
         <Link className="btn xs" to={annotateUrl(projectId, { doc: p.document_id, s: p.sentence_index })}>
           <Icon name="external" size={14} />

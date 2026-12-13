@@ -61,6 +61,8 @@
 .stream { max-height: calc(100vh - 420px); min-height: 160px; overflow-y: auto; }
 .sent { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius); font: inherit; font-size: 13px; line-height: 1.6; cursor: pointer; transition: background var(--t-fast); border: 0; background: none; width: 100%; text-align: left; color: var(--text); }
 .sent:hover { background: var(--fill-hover); }
+/* inside the row: the list cuts off what stands out of it */
+.sent:focus-visible { outline-offset: -2px; }
 .sent.on { background: var(--accent-tint); }
 .sent .n { font-family: var(--mono); font-size: 11px; color: var(--text-3); min-width: 20px; flex-shrink: 0; padding-top: 2px; }
 .sent .st { flex-shrink: 0; margin-top: 3px; color: var(--ok); }

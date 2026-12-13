@@ -1,33 +1,13 @@
-import { useNavigate } from "react-router";
-import type { AlignedCondition, EvidenceInput, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
+import type { EvidenceInput, SearchDefinition, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
 import { ClipText, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
-import { rowSearch, type RowSearch, searchHref } from "../search/links";
+import { useOpenSearch } from "../search/links";
 import { columnTip, fmtStat, num, rowLabel } from "./columns";
 import { effectLabel, NO_SEARCH, statEffect } from "./measures";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
-
-/** The stat's annotation layers (params.layers), without empty entries. */
-export function statLayers(stat: StatResult): { pos?: string; dep?: string; span?: string } | undefined {
-  const l = (stat.params as { layers?: Record<string, string | null> } | null)?.layers;
-  if (!l) return undefined;
-  const out: Record<string, string> = {};
-  for (const k of ["pos", "dep", "span"] as const) if (l[k]) out[k] = l[k]!;
-  return Object.keys(out).length ? out : undefined;
-}
-
-/** The stat's translation condition (params.aligned). */
-export const statAligned = (stat: StatResult) => (stat.params as { aligned?: AlignedCondition | null } | null)?.aligned ?? null;
-
-/** URL of the search page for a stat row (回到例句): the search of the row, on the annotation layers and with the
- * translation condition of the whole result where the row names none. null: no search lists its hits. */
-export function rowHref(projectId: string, stat: StatResult, row: RowSearch): string | null {
-  const s = rowSearch({ ...row, search_layers: row.search_layers ?? statLayers(stat), search_aligned: row.search_aligned ?? statAligned(stat) });
-  return s && searchHref(projectId, s);
-}
 
 /** Column whose number links to the examples (frequency-like). */
 function linkColumn(stat: StatResult): string | undefined {
@@ -42,7 +22,7 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
   const v = lk ? row.values[lk] : null;
   return {
     kind: "stat_row",
-    ref: { stat_id: stat.id, row_key: row.key, search_query: row.search_query ?? undefined, scope: row.search_scope },
+    ref: { stat_id: stat.id, row_key: row.key },
     text: `${rowLabel(stat, row)}${v != null ? ` · ${fmtValue(v)}` : ""}`,
     source: `${methodLabels[stat.method]} · ${stat.scope.name}`,
   };
@@ -100,19 +80,12 @@ export function StatTable({
   /** the largest value of cellBar in the whole result, where the table shows one page of it */
   cellBarMax?: number;
 }) {
-  const navigate = useNavigate();
+  const go = useOpenSearch(projectId);
   const link = linkColumn(stat);
   const barMax = cellBarMax ?? (cellBar ? Math.max(...stat.rows.map((r) => num(r.values[cellBar]) ?? 0), 1) : 1);
-  const go = (row: RowSearch) => {
-    const href = rowHref(projectId, stat, row);
-    if (href) navigate(href);
-  };
-  /** P10 compare rows with by: hits_{i} opens item i's search narrowed to the row's value. */
-  const itemSearch = (key: string, row: StatRow) => {
-    const m = /^hits_(\d+)$/.exec(key);
-    const s = m ? row.searches?.[Number(m[1]) - 1] : undefined;
-    return s?.search_query ? s : undefined;
-  };
+  /** The search a cell opens: that of the row, or of the item whose hits it counts (对比 by a field: hits_1 …). */
+  const cellSearch = (key: string, row: StatRow): SearchDefinition | null | undefined =>
+    row.searches ? row.searches[Number(/^hits_(\d+)$/.exec(key)?.[1]) - 1]?.search : key === link ? row.search : undefined;
   const columns = shownColumns(stat);
   // what a row is about (word, document, value): it stays at the left edge while the numbers scroll
   const firstStr = stat.columns.find((x) => x.type === "string");
@@ -155,6 +128,7 @@ export function StatTable({
                 const v = row.values[c.key];
                 const isNum = c.type === "number";
                 const isPrimaryLabel = c === firstStr;
+                const search = v == null ? undefined : cellSearch(c.key, row);
                 return (
                   <td
                     key={c.key}
@@ -167,19 +141,8 @@ export function StatTable({
                           : undefined
                     }
                   >
-                    {itemSearch(c.key, row) && v != null ? (
-                      <button
-                        className="numlink"
-                        type="button"
-                        onClick={() => {
-                          const s = itemSearch(c.key, row)!;
-                          go({ ...s, search_layers: s.search_layers ?? row.search_layers });
-                        }}
-                      >
-                        <Cell col={c} value={v} stat={stat} />
-                      </button>
-                    ) : c.key === link && row.search_query && v != null ? (
-                      <button className="numlink" type="button" onClick={() => go(row)}>
+                    {search ? (
+                      <button className="numlink" type="button" onClick={() => go(search)}>
                         <Cell col={c} value={v} stat={stat} />
                       </button>
                     ) : isPrimaryLabel ? (
@@ -202,8 +165,8 @@ export function StatTable({
               })}
               <td className="r stat-acts">
                 <span className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                  {stat.method === "text_metrics" || row.searches ? null : row.search_query ? (
-                    <button className="back" type="button" onClick={() => go(row)}>
+                  {stat.method === "text_metrics" || row.searches ? null : row.search ? (
+                    <button className="back" type="button" onClick={() => go(row.search!)}>
                       回到例句
                       <Icon name="right" size={14} />
                     </button>

@@ -139,7 +139,7 @@ describe("keyword scatter (frontend-design.md 4.16.5)", () => {
       params: { effect },
       totals: {},
       columns: [],
-      rows: KEYWORDS.map(([word, dice, ratio, likelihood]) => ({ key: word, values: { word, effect: effect === "dice" ? dice : ratio, likelihood }, search_query: word, search_scope: { corpus_id: "c1" } })),
+      rows: KEYWORDS.map(([word, dice, ratio, likelihood]) => ({ key: word, values: { word, effect: effect === "dice" ? dice : ratio, likelihood }, search: { query: word, scope: { corpus_id: "c1" } } })),
       row_count: KEYWORDS.length,
     }) as unknown as StatResult;
   type Box = { name: string; x0: number; x1: number; y0: number; y1: number };

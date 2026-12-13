@@ -37,7 +37,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { searchHref } from "../src/features/search/links";
+import { readSearch } from "../src/features/search/links";
 import { StatTable } from "../src/features/stats/StatTable";
 import Stats from "../src/features/stats/Stats";
 
@@ -62,7 +62,7 @@ const translations: StatResult = {
   ...base,
   id: "st1",
   method: "translations",
-  params: { query: "翻译", unit: "word", measure: "dice" },
+  params: { search: { definition: { query: "翻译", scope: { corpus_id: "c2" }, match: "word", case_sensitive: false, script_variants: false, no_cross: false } }, unit: "word", measure: "dice" },
   columns: [
     { key: "item", label: "译文词", type: "string" },
     { key: "cooc", label: "共现句数", type: "number" },
@@ -75,22 +75,14 @@ const translations: StatResult = {
     {
       key: "translate",
       values: { item: "translate", cooc: 21, pct: 52.5, target_freq: 1234, dice: 0.0412, ll: 88.123 },
-      search_query: "翻译",
-      search_scope: { corpus_id: "c2" },
-      search_aligned: { op: "+", query: '"translate"' },
+      search: { query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } },
     },
   ],
   row_count: 1,
 };
 
 function SearchProbe() {
-  const p = new URLSearchParams(useLocation().search);
-  return (
-    <div>
-      <span data-testid="q">{p.get("q")}</span>
-      <span data-testid="aligned">{p.get("aligned")}</span>
-    </div>
-  );
+  return <span data-testid="search">{JSON.stringify(readSearch(new URLSearchParams(useLocation().search)).definition)}</span>;
 }
 
 function mockFetch(handle: (method: string, path: string, body: unknown) => unknown) {
@@ -148,20 +140,14 @@ afterEach(() => {
 });
 
 describe("stats rows → search with the translation condition", () => {
-  it("adds ?aligned= as JSON {op, query}", () => {
-    const url = searchHref("p1", { query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
-    const p = new URLSearchParams(url.split("?")[1]);
-    expect(p.get("q")).toBe("翻译");
-    expect(JSON.parse(p.get("aligned")!)).toEqual({ op: "+", query: '"translate"' });
-    expect(new URLSearchParams(searchHref("p1", { query: "x", scope: { corpus_id: "c1" } }).split("?")[1]).has("aligned")).toBe(false);
-  });
-
-  it("回到例句 and the co-occurrence number carry search_aligned", () => {
-    renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
-    expect(screen.getByText("0.0412")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "21" }));
-    expect(screen.getByTestId("q").textContent).toBe("翻译");
-    expect(JSON.parse(screen.getByTestId("aligned").textContent!)).toEqual({ op: "+", query: '"translate"' });
+  it("a translation opens the search with it as the condition, from the number and from 回到例句", () => {
+    for (const name of ["21", /回到例句/]) {
+      const { unmount } = renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
+      expect(screen.getByText("0.0412")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(JSON.parse(screen.getByTestId("search").textContent!)).toMatchObject({ query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
+      unmount();
+    }
   });
 });
 
@@ -185,15 +171,13 @@ describe("new columns", () => {
         {
           key: "的",
           values: { word: "的", target_freq: 12345, likelihood: 80.5, effect: -42.123, log_ratio_ci_low: -1.2341, log_ratio_ci_high: 0.25, dp: null },
-          search_query: "的",
-          search_scope: { corpus_id: "c1" },
+          search: { query: "的", scope: { corpus_id: "c1" } },
         },
         // a column empty in every row is left out (dispersion over one part): this row keeps DP on the page
         {
           key: "了",
           values: { word: "了", target_freq: 7, likelihood: 4.2, effect: 5, log_ratio_ci_low: 0.1, log_ratio_ci_high: 0.3, dp: 0.31 },
-          search_query: "了",
-          search_scope: { corpus_id: "c1" },
+          search: { query: "了", scope: { corpus_id: "c1" } },
         },
       ],
       row_count: 2,
@@ -232,7 +216,7 @@ describe("stats page forms", () => {
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/breakdown")).toBe(true), WAIT);
     const body = posts.find((p) => p.path === "/api/stats/breakdown")!.body;
-    expect(body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, query: "翻译/v", by: "left1", min_freq: 1, min_range: 1, case_sensitive: false });
+    expect(body).toEqual({ project_id: "p1", search: { definition: { scope: { corpus_id: "c1" }, query: "翻译/v" } }, by: "left1", min_freq: 1, min_range: 1 });
   }, SLOW);
 
   it("a queued statistic shows its place in the queue, then 计算中 once it runs", async () => {
@@ -300,8 +284,7 @@ describe("stats page forms", () => {
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/translations")).toBe(true), WAIT);
     expect(posts.find((p) => p.path === "/api/stats/translations")!.body).toMatchObject({
-      scope: { corpus_id: "c2" },
-      query: "翻译",
+      search: { definition: { scope: { corpus_id: "c2" }, query: "翻译" } },
       unit: "word",
       measure: "dice",
       min_freq: 2,

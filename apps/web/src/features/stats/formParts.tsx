@@ -20,6 +20,8 @@ export interface MethodDraft {
   /** 填入参数 on a result whose corpus is gone: the range is the user's to choose. Holds the project range and picks
    *  at that time; a range chosen since, here or at the top, ends it. */
   askRange?: string | null;
+  /** The project range when a result was opened into the card. */
+  openedOn?: string | null;
   /** Incremented whenever an explicit external action overwrites this snapshot (e.g. opening a result, relaxing threshold). */
   rev: number;
 }
@@ -52,6 +54,10 @@ export function scopeRule(msg = "请选择范围") {
   return [{ required: true, message: msg }];
 }
 
+export const queryRule = {
+  validator: (_: unknown, v?: { query?: string }) => (v?.query?.trim() ? Promise.resolve() : Promise.reject(new Error("请输入查询式"))),
+};
+
 /** Stored scopes carry nulls and a display name; the form wants a request scope (empty filters stripped). */
 export function toScope(v: unknown): Scope | undefined {
   const s = (v ?? {}) as { corpus_id?: string | null; subcorpus_id?: string | null; filter?: Record<string, unknown> | null };
@@ -61,8 +67,8 @@ export function toScope(v: unknown): Scope | undefined {
   return undefined;
 }
 
-/** A query the server refused: the request field it came from (node, query, items.0.query), why, and the query it
- * suggests instead. */
+/** A query the server refused: the search of the request it is in (search, items.0.search, searches.0), why, and the
+ * query it suggests instead. */
 export interface QueryError {
   field: string;
   message: string;
@@ -70,8 +76,9 @@ export interface QueryError {
 }
 
 export function queryErrorOf(err: unknown): QueryError | null {
-  if (!(err instanceof ApiError) || !err.details?.field) return null;
-  return { field: err.details.field, message: err.message, suggestion: err.details.suggestion };
+  if (!(err instanceof ApiError)) return null;
+  const field = /^(.+)\.definition\.query$/.exec(err.details?.field ?? "")?.[1];
+  return field ? { field, message: err.message, suggestion: err.details?.suggestion } : null;
 }
 
 /** Form.Item props of a query field: the server's message under it, with 改为「…」, which only fills the field. */
@@ -133,6 +140,7 @@ export interface ParamsFold {
  */
 export function ParamsCard({
   children,
+  conditions,
   checks,
   onSubmit,
   running,
@@ -143,6 +151,8 @@ export function ParamsCard({
   onValuesChange,
 }: {
   children: React.ReactNode;
+  /** the conditions of the search, under the fields */
+  conditions?: React.ReactNode;
   /** bottom bar controls (checkbox options); leave out when the method has none */
   checks?: React.ReactNode;
   onSubmit: () => void;
@@ -205,6 +215,7 @@ export function ParamsCard({
           </div>
         )}
       </div>
+      {conditions}
       {checks && (
         <div className="params-foot">
           {checks}

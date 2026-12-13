@@ -7,7 +7,7 @@ import { AiMessage, chainLabel } from "../src/features/assistant/ChainView";
 import type { SseEvent } from "../src/features/assistant/sse";
 import { itemsFrom } from "../src/features/assistant/useAgentChat";
 
-const call: ToolCall = { id: "t1", name: "corpus.search", args: { query: "翻译/v +文化" }, state: "running", result_summary: "", duration_ms: 0 };
+const call: ToolCall = { id: "t1", name: "corpus.search", args: { query: "翻译/v +文化" }, args_summary: "查询式：翻译/v +文化", state: "running", result_summary: "", duration_ms: 0 };
 const ev = (event: string, data: unknown): SseEvent => ({ event, data: JSON.stringify(data) });
 
 const script: SseEvent[] = [
@@ -64,9 +64,7 @@ describe("thinking chain", () => {
     const step = document.querySelector(".think-peek .step")!;
     expect(step.className).toContain("active");
     expect(step.querySelector(".step-title")?.textContent).toBe("检索语料");
-    expect(step.querySelector(".step-key")?.textContent).toBe('"翻译/v +文化"');
-    // a query string is mono; labels and summaries keep the interface font
-    expect(step.querySelector(".step-key")?.classList.contains("mono")).toBe(true);
+    expect(step.querySelector(".step-key")?.textContent).toBe("查询式：翻译/v +文化");
     expect(step.querySelector(".step-res")?.textContent).toBe("运行中");
     expect(document.querySelector(".think-scroll")).toBeNull();
 
@@ -93,10 +91,8 @@ describe("thinking chain", () => {
     expect(open()).toBe("true");
     expect(head().getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector(".think-scroll .think-text")?.textContent).toBe("先检索命中规模。");
-    // Expanded steps name the arguments in Chinese; tool names and IDs are not shown.
-    expect(document.querySelector(".think-scroll .step-args")?.textContent).toBe("查询式 翻译/v +文化");
-    expect(Array.from(document.querySelectorAll(".think-scroll .step-args .mono")).map((e) => e.textContent)).toEqual(["翻译/v +文化"]);
-    expect(document.querySelector(".think-scroll .step-tool")).toBeNull();
+    // Expanded steps say the arguments as the agent words them, once.
+    expect(document.querySelector(".think-scroll .step")?.textContent).toBe("检索语料1,284 条命中查询式：翻译/v +文化");
     act(() => head().click());
     expect(open()).toBe("false");
   });

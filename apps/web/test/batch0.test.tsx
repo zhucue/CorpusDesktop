@@ -251,7 +251,7 @@ describe("sample coding of a parallel corpus", () => {
 
 /* ------------------------------------------------------- 4 back to 检索 restores */
 
-const EN_URL = "/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D";
+const EN_URL = "/p/p1/search?q=waste&corpus=c-en";
 
 /** POST /search and /search/parse of a test search (two hits a page, 75 in all); else undefined */
 function searchReply(path: string, init: RequestInit | undefined, bodies: Record<string, unknown>[]): Response | undefined {
@@ -378,7 +378,7 @@ const NGRAM: StatResult = {
     { key: "freq", label: "频次", type: "number" },
     { key: "range", label: "文档数", type: "number" },
   ],
-  rows: [{ key: "municipal solid waste", hidden: false, values: { rank: 1, ngram: "municipal solid waste", freq: 64, range: 27 }, search_query: "municipal solid waste", search_scope: { corpus_id: "c-en" } }],
+  rows: [{ key: "municipal solid waste", hidden: false, values: { rank: 1, ngram: "municipal solid waste", freq: 64, range: 27 }, search: { query: "municipal solid waste", scope: { corpus_id: "c-en" } } }],
   row_count: 1,
   paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
   created_at: "2026-12-09T10:00:00Z",
@@ -539,7 +539,7 @@ describe("stats results and the project range", () => {
     id: "cmp",
     method: "compare",
     scope: { corpus_id: "c-zh", subcorpus_id: null, name: "环保中文" },
-    params: { items: [{ label: "A", scope: { corpus_id: "c-zh" }, query: "能源" }, { label: "B", scope: { corpus_id: "c-en" }, query: "waste" }], test: "none" },
+    params: { items: [["A", "能源", "c-zh"], ["B", "waste", "c-en"]].map(([label, query, corpus_id]) => ({ label, search: { definition: { query, scope: { corpus_id } } } })), test: "none" },
     totals: { items: 2 },
     rows: [],
     row_count: 0,
@@ -550,11 +550,9 @@ describe("stats results and the project range", () => {
     id: "bd-1",
     method: "breakdown",
     params: {
-      scope: { corpus_id: "c-en", subcorpus_id: null, filter: null, position: null },
-      query: "language[用词]",
+      search: { definition: { query: "language[用词]", scope: { corpus_id: "c-en" }, layers: { span: "layer-reviewed-1" } } },
       by: "word",
       min_freq: 1,
-      layers: { pos: null, dep: null, span: "layer-reviewed-1", relation: null },
     },
     ...OLD,
     totals: { hits: 1, tokens: 40000 },
@@ -562,7 +560,7 @@ describe("stats results and the project range", () => {
       { key: "item", label: "项", type: "string" },
       { key: "hits", label: "命中", type: "number" },
     ],
-    rows: [{ key: "language", hidden: false, values: { item: "language", hits: 1 }, search_query: "language", search_scope: { corpus_id: "c-en" } }],
+    rows: [{ key: "language", hidden: false, values: { item: "language", hits: 1 }, search: { query: "language", scope: { corpus_id: "c-en" } } }],
   } as unknown as StatResult;
   // keywords of a filtered target against 环保中文
   const OLD_KEYWORDS = {
@@ -670,8 +668,7 @@ describe("stats results and the project range", () => {
     renderWorkspace("/p/p1/stats?stat=bd-1");
     const sent = await rerun(posts);
     expect(sent.path).toBe("/api/stats/breakdown");
-    expect(sent).toMatchObject({ query: "language[用词]", by: "word", scope: { corpus_id: "c-en" } });
-    expect((sent.layers as Record<string, unknown>).span).toBe("layer-reviewed-1");
+    expect(sent).toMatchObject({ by: "word", search: { definition: { query: "language[用词]", scope: { corpus_id: "c-en" }, layers: { span: "layer-reviewed-1" } } } });
   }, SLOW);
 
   it("重算 of keywords whose reference is the current range sends the stored target, filter and reference", async () => {
@@ -711,8 +708,9 @@ describe("stats results and the project range", () => {
     shell.pickScope({ corpus_id: "c-en" });
     expect(await compute(posts)).toEqual({ corpus_id: "c-en" });
     // a search link on another range, then back
-    navigateTo("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-zh%22%7D");
+    navigateTo("/p/p1/search?q=waste&corpus=c-zh");
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-zh" }), WAIT);
+    await settled();
     navigateTo("/p/p1/stats");
     expect(await compute(posts)).toEqual({ corpus_id: "c-zh" });
     shell.setScope({ corpus_id: "c-en" });

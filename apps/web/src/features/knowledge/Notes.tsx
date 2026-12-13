@@ -11,7 +11,7 @@ import { useJob, useJobCreated } from "../../lib/data";
 import { fmtShortTime } from "../../lib/format";
 import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
-import { countedSearch, searchHref } from "../search/links";
+import { searchHref } from "../search/links";
 import { useAutosave, type SaveState } from "./autosave";
 import { createNote, knowledgeHref, locatorText, useKbDocument } from "./data";
 import { EVIDENCE_MIME, evidenceMarkdown, evidenceRef } from "./NotePicker";
@@ -37,7 +37,7 @@ export function refHref(projectId: string, r: NoteRef): string | null {
       return x.stat_id ? `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}` : null;
     case "evidence":
       if (x.stat_id) return `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}`;
-      return found ? searchHref(projectId, countedSearch(found)) : written;
+      return found ? searchHref(projectId, found) : written;
     case "chunk":
       return x.document_id ? knowledgeHref(projectId, { doc: str(x.document_id), chunk: str(x.chunk_id) }) : null;
     case "term":

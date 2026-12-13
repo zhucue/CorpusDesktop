@@ -188,7 +188,8 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
     },
     onError: (e, input) => {
       message.error(errorText(e));
-      const searchId = input.ref.search?.search_id;
+      const search = input.ref.search;
+      const searchId = search && "search_id" in search && search.search_id;
       if (searchId && errorCode(e) === "SEARCH_EXPIRED") setExpired({ searchId, error: e });
     },
   });

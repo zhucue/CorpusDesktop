@@ -30,6 +30,7 @@ export interface QueryRow {
 export const QUERY_ROWS: QueryRow[] = [
   { examples: ["语言", "language"], meaning: "词。默认按完整的词匹配，不区分大小写；中文选“按字符匹配”可跨词，不越过标点" },
   { examples: ["语言/n", "/v"], meaning: "词 + 词性。UPOS 或 jieba 短标签，按语料的词性体系解析；/v 为任意动词" },
+  { examples: ['/"v"', '{pos="v"}'], meaning: "加引号为原标签：只查标为 v 的词，不含 vn、vd 等细类" },
   { examples: ["语言 研究"], meaning: "相邻" },
   { examples: ["研究 $3 方法", "研究 $2-5 方法"], meaning: "词距：间隔 0 至 3 个词；$2-5 为 2 至 5 个。标点和数字不占位" },
   { examples: ["语言|语法"], meaning: "或（同一个词位）" },

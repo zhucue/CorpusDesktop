@@ -1,19 +1,22 @@
-import { Checkbox, Form, Input, Modal, Segmented } from "antd";
+import { App, Checkbox, Form, Modal, Segmented } from "antd";
 import { useEffect, useState } from "react";
 import type { Scope, TidyExportRequest } from "../../api";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
+import { Icon } from "../../components/Icon";
 import { corpusBlock } from "../../lib/corpusReady";
 import { describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
-import { queryExample, wordExample } from "../search/examples";
+import { useLayers } from "../annotate/data";
+import { queryExample } from "../search/examples";
 import { type QueryError, queryErrorOf, queryHelp, scopeRule } from "./formParts";
+import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 
 const MAX_QUERIES = 10;
 
-/** Non-empty query lines of the textarea. */
-export function queryLines(text: string | undefined): string[] {
-  return (text ?? "")
+/** The queries of a pasted text, one a line. */
+export function queryLines(text: string): string[] {
+  return text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
@@ -25,23 +28,47 @@ export function queryLines(text: string | undefined): string[] {
  */
 export function TidyExportDialog({ open, onClose, projectId, scope }: { open: boolean; onClose: () => void; projectId: string; scope: Scope | null }) {
   const [form] = Form.useForm();
+  const { message } = App.useApp();
   const exporter = useExportJob(projectId);
   const project = useProject();
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
+  const ranges = useRanges(projectId);
+  const layers = useLayers(projectId);
   const chosen = Form.useWatch("scope", form) as Scope | undefined;
+  const searches = (Form.useWatch("searches", form) as SearchDraft[] | undefined) ?? [];
   const corpus = describeScope(chosen ?? null, corpora, subs).corpus;
   const block = corpusBlock(corpus)?.text;
-  // the line the server refused, with its place in the list (empty lines are not sent)
-  const [refused, setRefused] = useState<(QueryError & { index: number }) | null>(null);
+  // the row the server refused
+  const [refused, setRefused] = useState<(QueryError & { row: number }) | null>(null);
   useEffect(() => {
     if (open && scope && !form.getFieldValue("scope")) form.setFieldValue("scope", scope);
   }, [open, scope, form]);
 
-  const submit = (v: { scope: Scope; queries?: string; metrics?: boolean; format: "csv" | "xlsx" }) => {
-    const queries = queryLines(v.queries);
-    const body: TidyExportRequest = { project_id: projectId, scope: v.scope, format: v.format, metrics: !!v.metrics };
-    if (queries.length) body.queries = queries;
+  const setRows = (rows: SearchDraft[]) => {
+    form.setFieldValue("searches", rows);
+    setRefused(null);
+  };
+  const setRow = (i: number, v: SearchDraft) => setRows(searches.map((x, k) => (k === i ? v : x)));
+  /** Several lines pasted are a row each, from the row they are pasted into. */
+  const paste = (i: number, text: string) => {
+    const lines = queryLines(text);
+    const at = searches[i]?.query.trim() ? i + 1 : i;
+    const rows = [...searches.slice(0, at), ...lines.map((query) => ({ query })), ...searches.slice(i + 1)];
+    setRows(rows.slice(0, MAX_QUERIES));
+    if (rows.length > MAX_QUERIES) message.warning(`最多 ${MAX_QUERIES} 个查询式，多出的 ${rows.length - MAX_QUERIES} 个没有填入`);
+  };
+
+  const submit = (v: { scope: Scope; searches: SearchDraft[]; metrics?: boolean; format: "csv" | "xlsx" }) => {
+    // a row left empty is not sent
+    const filled = v.searches.map((x, row) => ({ x, row })).filter(({ x }) => x?.query.trim());
+    const body: TidyExportRequest = {
+      project_id: projectId,
+      scope: v.scope,
+      format: v.format,
+      metrics: !!v.metrics,
+      ...(filled.length ? { searches: filled.map(({ x }) => requestSearch(x, v.scope, ranges, layers.data ?? [])) } : {}),
+    };
     exporter.start({
       url: "/stats/tidy_export",
       body,
@@ -49,34 +76,63 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
       onStarted: onClose,
       onRefused: (e) => {
         const err = queryErrorOf(e);
-        const index = /^queries\.(\d+)$/.exec(err?.field ?? "")?.[1];
-        if (!err || index == null) return false;
-        setRefused({ ...err, message: `第 ${Number(index) + 1} 个查询式，${err.message}`, index: Number(index) });
+        const row = filled[Number(/^searches\.(\d+)$/.exec(err?.field ?? "")?.[1])]?.row;
+        if (!err || row == null) return false;
+        setRefused({ ...err, row });
         return true;
       },
     });
   };
-  const rewrite = (query: string) => {
-    const queries = queryLines(form.getFieldValue("queries"));
-    queries[refused!.index] = query;
-    form.setFieldValue("queries", queries.join("\n"));
-    setRefused(null);
-  };
 
   return (
-    <Modal title="导出整洁数据" open={open} onCancel={onClose} okText="导出" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ disabled: exporter.busy || !!block, title: block }} width={480} forceRender>
-      <Form form={form} layout="vertical" requiredMark={false} onFinish={submit} onValuesChange={(changed) => "queries" in changed && setRefused(null)} initialValues={{ metrics: false, format: "csv" }}>
+    <Modal title="导出整洁数据" open={open} onCancel={onClose} okText="导出" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ disabled: exporter.busy || !!block, title: block }} width={560} forceRender>
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        onFinish={submit}
+        onValuesChange={(changed) => "searches" in changed && setRefused(null)}
+        initialValues={{ metrics: false, format: "csv", searches: [{ query: "" }] }}
+      >
         <Form.Item name="scope" label="范围" rules={scopeRule()} className="tidy-scope">
           <ScopeSelect projectId={projectId} value={form.getFieldValue("scope")} onChange={() => {}} />
         </Form.Item>
         <IndexNotice corpora={[corpus]} projectId={projectId} project={project.data} />
-        <Form.Item
-          name="queries"
-          label={`查询式（每行一个，最多 ${MAX_QUERIES} 个）`}
-          rules={[{ validator: (_, v?: string) => (queryLines(v).length > MAX_QUERIES ? Promise.reject(new Error(`最多 ${MAX_QUERIES} 个查询式`)) : Promise.resolve()) }]}
-          {...queryHelp(refused, rewrite)}
-        >
-          <Input.TextArea className="mono" rows={4} placeholder={`${queryExample(corpus)}\n${wordExample(corpus)}`} aria-label="查询式" />
+        <Form.Item label="查询式">
+          <div className="tidy-queries">
+            <Form.List name="searches">
+              {(rows) =>
+                rows.map((row, i) => (
+                  <div className="tidy-query" key={row.key}>
+                    <Form.Item name={row.name} noStyle={refused?.row !== i} {...queryHelp(refused?.row === i ? refused : null, (query) => setRow(i, { ...searches[i], query }))}>
+                      <SearchInput
+                        projectId={projectId}
+                        range={chosen}
+                        placeholder={queryExample(corpus)}
+                        aria-label={`第 ${i + 1} 个查询式`}
+                        onPaste={(e) => {
+                          const text = e.clipboardData.getData("text");
+                          if (queryLines(text).length < 2) return;
+                          e.preventDefault();
+                          paste(i, text);
+                        }}
+                      />
+                    </Form.Item>
+                    {i > 0 && (
+                      <button className="btn ghost icon" type="button" aria-label={`删除第 ${i + 1} 个查询式`} onClick={() => setRows(searches.filter((_, k) => k !== i))}>
+                        <Icon name="x" size={14} />
+                      </button>
+                    )}
+                    <SearchTags projectId={projectId} value={searches[i]} onChange={(v) => setRow(i, v)} range={chosen} caseTag />
+                  </div>
+                ))
+              }
+            </Form.List>
+            <button className="btn s" type="button" disabled={searches.length >= MAX_QUERIES} onClick={() => setRows([...searches, { query: "" }])}>
+              <Icon name="plus" size={14} />
+              添加查询
+            </button>
+          </div>
         </Form.Item>
         <Form.Item name="metrics" valuePropName="checked">
           <Checkbox>附文本指标</Checkbox>

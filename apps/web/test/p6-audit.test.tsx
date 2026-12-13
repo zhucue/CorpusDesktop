@@ -11,6 +11,7 @@ import { failedRetryBody } from "../src/features/annotate/model";
 import { effectiveAlignPatch, effectiveSpanPatch, spanDiffBlocks } from "../src/features/annotate/spanModel";
 import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
 import { labelSearchHref } from "../src/features/annotate/Tabs";
+import { readSearch } from "../src/features/search/links";
 import { fmtVersion } from "../src/lib/format";
 import UiBlock from "../src/openui/UiBlock";
 
@@ -115,8 +116,8 @@ describe("links that carry the layer", () => {
   it("label stats rows search the same layer", () => {
     const href = labelSearchHref("p1", { id: "L5", kind: "span", corpus_id: "c1" }, "时态")!;
     const q = new URLSearchParams(href.split("?")[1]);
-    expect(q.get("q")).toBe("[时态]");
-    expect(JSON.parse(q.get("layers")!)).toEqual({ span: "L5" });
+    // each layer has its own name in the address (contracts/p15-b.md 第七节)
+    expect(readSearch(q).definition).toMatchObject({ query: "[时态]", scope: { corpus_id: "c1" }, layers: { span: "L5" } });
     expect(labelSearchHref("p1", { id: "R", kind: "relation", corpus_id: "c1" }, "cause")).toBeNull();
     expect(labelSearchHref("p1", { id: "P", kind: "pos", corpus_id: "c1" }, "NOUN")).toContain(encodeURIComponent("{pos=NOUN}"));
   });

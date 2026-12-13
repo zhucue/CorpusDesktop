@@ -100,6 +100,44 @@ describe("confirm card", () => {
     expect(state(run({ status: "done", tools: [call({ state: "succeeded" })] }))).toBe("已执行");
   });
 
+  it("a sample that was drawn is coded from its card; one that was not has no way there (B91)", () => {
+    const sample: ToolCall = {
+      id: "t1",
+      name: "sample.create",
+      args: { n: 20, layer_name: "市场" },
+      state: "confirmed",
+      result_summary: "已确认执行",
+      confirm: { title: "抽样编码：新建抽样层「市场」", lines: ["查询式：market"] },
+    };
+    const run = (state: ToolCall["state"], ref?: ToolCall["result_ref"]): ChainMessage => ({ ...stored({ id: "m2" }), status: "done", tools: [{ ...sample, id: "r1", state, confirm: undefined, result_ref: ref }] });
+    const { unmount } = wrap(<AiMessage m={stored({ tool_calls: [sample] })} next={run("succeeded", { kind: "layer", id: "L9" })} />);
+    expect(screen.getByRole("link", { name: "开始编码" }).getAttribute("href")).toBe("/p/p1/annotate?layer=L9");
+    unmount();
+    wrap(<AiMessage m={stored({ tool_calls: [sample] })} next={run("failed")} />);
+    expect(screen.queryByRole("link", { name: "开始编码" })).toBeNull();
+  });
+
+  it("says what became of each proposal, by the call that names it (B88)", () => {
+    const item = (id: string, n: number): ToolCall => ({ id, name: "sample.create", args: { n }, state: "confirmed", result_summary: "已确认执行", confirm: { title: `抽样编码：新建抽样层「${id}」`, lines: [] } });
+    const did = (from: ToolCall, state: ToolCall["state"], error?: string): ToolCall => ({ ...from, id: `r-${from.id}`, proposal_id: from.id, state, confirm: undefined, result_summary: "", error_message: error });
+    const show = (cards: ToolCall[], status: ChainMessage["status"], tools: ToolCall[]) => {
+      const { unmount } = wrap(<AiMessage m={stored({ tool_calls: cards })} next={{ ...stored({ id: "m2" }), status, tools }} />);
+      const seen = [".cc-state", ".cc-mark", ".cc-error"].map((s) => [...document.querySelectorAll(`.confirm-card ${s}`)].map((e) => e.textContent));
+      unmount();
+      return seen;
+    };
+    // the same call proposed twice: told apart by what they name, whichever was run first
+    const [a, b] = [item("甲", 3), item("乙", 3)];
+    const EXPIRED = "语料已更新，请重新检索";
+    expect(show([a], "done", [did(a, "succeeded")])).toEqual([["已执行"], [], []]);
+    expect(show([a], "done", [did(a, "failed", EXPIRED)])).toEqual([["执行失败"], [], [EXPIRED]]);
+    expect(show([a], "stopped", [did(a, "cancelled")])).toEqual([["已取消"], [], []]);
+    expect(show([a, b], "running", [did(a, "failed", EXPIRED), did(b, "running")])).toEqual([["执行中"], [], []]);
+    expect(show([a, b], "done", [did(b, "failed", EXPIRED), did(a, "succeeded")])).toEqual([["部分执行"], ["已执行", "执行失败"], [EXPIRED]]);
+    expect(show([a, b], "stopped", [did(a, "failed", EXPIRED)])).toEqual([["执行失败"], ["执行失败", "未执行"], [EXPIRED]]);
+    expect(show([a, b], "done", [did(a, "failed", EXPIRED), did(b, "failed", EXPIRED)])).toEqual([["执行失败"], [], [EXPIRED, EXPIRED]]);
+  });
+
   it("two confirmed items, the first done and then stopped: 执行中 while it runs, then 部分执行 with a mark per item (第三轮 #3)", () => {
     const item = (id: string, text: string): ToolCall => ({
       id,
@@ -187,16 +225,39 @@ describe("stop and actions", () => {
   });
 
   it("the expanded chain lists the tool steps before the reasoning", () => {
-    const call: ToolCall = { id: "c1", name: "stats.collocations", args: { node: "翻译", window: 5, scope: { corpus_id: "c1" }, document_ordinal: 1, sentence_index: 1 }, state: "succeeded", result_summary: "搭配：62 行" };
+    const call: ToolCall = { id: "c1", name: "stats.collocations", args: { node: "翻译", window: 5, scope: { corpus_id: "c1" }, document_ordinal: 1, sentence_index: 1 }, args_summary: "节点词：翻译 · 第 2 句", state: "succeeded", result_summary: "搭配：62 行" };
     wrap(<AiMessage m={stored({ tool_calls: [call], parts: [{ type: "thinking", text: "Scope corpus d837a3b0-1111-4111-8111-111111111111 统计搭配。" }, { type: "text", text: "完成。" }] })} />);
     fireEvent.click(document.querySelector<HTMLButtonElement>(".think-head")!);
     const scroll = document.querySelector(".think-scroll")!;
     expect(scroll.firstElementChild?.className).toBe("steps");
     expect(scroll.querySelector(".step-title")?.textContent).toBe("计算搭配");
-    expect(scroll.querySelector(".step-args")?.textContent).toBe("节点词 翻译　窗口 5　文档 第 1 篇　句 第 2 句");
-    // numbers are mono, also inside 第 n 篇 / 第 n 句; the node word, the labels and the units are not
-    expect(Array.from(scroll.querySelectorAll(".step-args .mono")).map((e) => e.textContent)).toEqual(["5", "1", "2"]);
+    expect(scroll.querySelector(".step-args")?.textContent).toBe("节点词：翻译 · 第 2 句");
     expect(scroll.querySelector(".think-text")?.textContent).not.toMatch(/d837a3b0/);
+  });
+});
+
+describe("what a step says (contracts/p15-a.md 第七节, B90)", () => {
+  const step = (over: Partial<ToolCall>) => {
+    const call: ToolCall = { id: "c1", name: "sample.create", args: { n: 3, layer_name: "市场" }, state: "succeeded", result_summary: "已抽样 3 / 11 条", ...over };
+    const { unmount } = wrap(<AiMessage m={stored({ tool_calls: [call], parts: [{ type: "text", text: "完成。" }] })} />);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".think-head")!);
+    const row = document.querySelector(".think-scroll .step")!;
+    const said = [".step-res", ".step-args"].map((s) => row.querySelector(s)?.textContent ?? null);
+    unmount();
+    return said;
+  };
+
+  it("the arguments in the agent's words, never the raw ones", () => {
+    expect(step({ args_summary: "抽样 3 条" })).toEqual(["已抽样 3 / 11 条", "抽样 3 条"]);
+    expect(step({ args_summary: "" })).toEqual(["已抽样 3 / 11 条", null]);
+    // a conversation of before
+    expect(step({})).toEqual(["已抽样 3 / 11 条", null]);
+  });
+
+  it("a failure says its reason, without the code and the diagnostics", () => {
+    const raw = "SEARCH_EXPIRED: 语料已更新，请重新检索（layer_id L9）";
+    expect(step({ state: "failed", result_summary: raw, error_message: "语料已更新，请重新检索" })[0]).toBe("语料已更新，请重新检索");
+    expect(step({ state: "failed", result_summary: raw })[0]).toBe("失败");
   });
 });
 

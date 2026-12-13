@@ -46,7 +46,7 @@ describe("UiBlock", () => {
     expect(screen.getByTestId("kwic-match").textContent).toBe("翻译");
     expect(screen.getByText(/The book has been translated/)).toBeTruthy();
     const link = screen.getByRole("link", { name: /打开完整结果/ });
-    expect(decodeURIComponent(link.getAttribute("href")!).replace(/\+/g, " ")).toBe('/p/p1/search?q=翻译/v&scope={"corpus_id":"c1"}&nc=1');
+    expect(decodeURIComponent(link.getAttribute("href")!).replace(/\+/g, " ")).toBe("/p/p1/search?q=翻译/v&nc=1&corpus=c1");
   });
 
   it("reports unknown components", () => {
@@ -59,15 +59,28 @@ describe("UiBlock", () => {
     ["one window and a total", 'root = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}], 37)'],
     ["rows with other fields", 'root = KeywordTable("s", "甲", "乙", "ll4", [{word: "waste", freq: 3, keyness: 9.1}])'],
     ["inside a layout", 'root = Stack([card])\ncard = CollocationTable("s", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}], 37)'],
-    ["no card at all", "root = "],
     ["a JSON card without what it needs", '{"component":"CollocationTable","props":{"stat_id":"s","node":"waste","window":5,"measure":"logdice","rows":[]}}'],
     ["a JSON card that cannot be drawn", '{"component":"CollocationTable","props":{"stat_id":"s","node":"waste","window_left":5,"window_right":5,"measure":"ll4","rows":37}}'],
-    ["JSON cut short", '{"component":"CollocationTable","props":{'],
   ])("a card that does not fit today's says so in one line: %s", async (_, lang) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { container } = wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("旧版本结果，请重新检索或重算")).toBeTruthy();
     expect(container.textContent!.trim()).toBe("旧版本结果，请重新检索或重算");
+  });
+
+  // contracts/p15-a.md 第七节: the program cannot be read, which says nothing about the version of the result
+  it.each([
+    ["no card at all", "root = "],
+    ["a sentence in place of the card", "抱歉，画不出来"],
+    ["JSON cut short", '{"component":"CollocationTable","props":{'],
+    ["its rows are never written", 'root = CollocationTable("s", "waste", 4, 4, "ll4", rows, 37)'],
+    ["several rows written as one object", 'root = CollocationTable("s", "waste", 4, 4, "ll4", {collocate: "reduce", freq: 12, score: 9.1, collocate: "food", freq: 8, score: 7}, 37)'],
+    ["a quote left open", 'root = CollocationTable("s", "waste, 4, 4, "ll4", [{collocate: "reduce", freq: 12, score: 9.1}], 37)'],
+  ])("a card whose code is wrong asks to be written again: %s (B86)", async (_, lang) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { container } = wrap(<UiBlock lang={lang} />);
+    expect(await screen.findByText("结果卡未能显示，请重新生成")).toBeTruthy();
+    expect(container.textContent!.trim()).toBe("结果卡未能显示，请重新生成");
   });
 
   it("a card with a slip in an optional field or one row stays; while it is written, nothing is said", async () => {

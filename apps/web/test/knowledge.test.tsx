@@ -292,12 +292,12 @@ describe("P4 OpenUI components", () => {
     expect(kwic).toContain("**KWIC** `翻译/v` · 区分大小写 · 不跨句、不跨标点 · 译文含 translate · UD");
     expect(kwic).toContain("| 已经被 | 翻译 | 成 | zh#1 |");
     const to = new URLSearchParams(/\[打开完整结果\]\(\/p\/p1\/search\?([^)]+)\)/.exec(kwic)![1]);
-    expect([to.get("q"), to.get("cs"), to.get("nc"), to.get("scope"), to.get("aligned")]).toEqual([
+    expect([to.get("q"), to.get("cs"), to.get("nc"), to.get("corpus"), to.get("tr")]).toEqual([
       "翻译/v",
       "1",
       "1",
-      '{"corpus_id":"c9"}',
-      '{"op":"+","query":"translate"}',
+      "c9",
+      "translate",
     ]);
     // a card of before has no search to open
     expect(blockMarkdown({ component: "KwicTable", props: card }, "p1")).not.toContain("打开完整结果");

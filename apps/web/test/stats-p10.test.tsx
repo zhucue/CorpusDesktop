@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { App } from "antd";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { StatResult } from "../src/api";
+import type { SearchDefinition, StatResult } from "../src/api";
 
 const shell = {
   projectId: "p1",
@@ -30,6 +30,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () =
 
 import Stats, { paramLine } from "../src/features/stats/Stats";
 import { sideOf } from "../src/features/stats/P10Results";
+import { readSearch } from "../src/features/search/links";
 
 const WAIT = { timeout: 10_000 };
 
@@ -102,13 +103,13 @@ function SearchProbe() {
   const p = new URLSearchParams(useLocation().search);
   return (
     <div>
-      <span data-testid="q">{p.get("q")}</span>
-      <span data-testid="layers">{p.get("layers")}</span>
-      <span data-testid="scope">{p.get("scope")}</span>
+      <span data-testid="search">{JSON.stringify(readSearch(p).definition)}</span>
       <span data-testid="kind">{p.get("kind")}</span>
     </div>
   );
 }
+/** The search the page was opened with. */
+const opened = () => JSON.parse(screen.getByTestId("search").textContent!) as SearchDefinition;
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -188,9 +189,9 @@ describe("文本指标", () => {
         { key: "mtld", label: "MTLD", type: "number" },
       ],
       rows: [
-        { key: "d1", values: { title: "Doc 1", group: "news", words: 500, ttr: 0.45, mtld: 67 }, search_query: null, search_scope: { corpus_id: "c1" } },
-        { key: "d2", values: { title: "Doc 2", group: "news", words: 400, ttr: 0.55, mtld: 73 }, search_query: null, search_scope: { corpus_id: "c1" } },
-        { key: "d3", values: { title: "Doc 3", group: "（无）", words: 80, ttr: 0.6, mtld: null }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "d1", values: { title: "Doc 1", group: "news", words: 500, ttr: 0.45, mtld: 67 }, search: null },
+        { key: "d2", values: { title: "Doc 2", group: "news", words: 400, ttr: 0.55, mtld: 73 }, search: null },
+        { key: "d3", values: { title: "Doc 3", group: "（无）", words: 80, ttr: 0.6, mtld: null }, search: null },
       ],
       row_count: 3,
     };
@@ -267,9 +268,9 @@ describe("词汇等级", () => {
         { key: "coverage", label: "词次覆盖率 %", type: "number" },
       ],
       rows: [
-        { key: "1", values: { level: "1", tokens: 700, types: 300, coverage: 70 }, search_query: "{lemma=the|be}", search_scope: { corpus_id: "c1" } },
-        { key: "2", values: { level: "2", tokens: 200, types: 150, coverage: 20 }, search_query: null, search_scope: { corpus_id: "c1" } },
-        { key: "表外", values: { level: "表外", tokens: 100, types: 90, coverage: 10 }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "1", values: { level: "1", tokens: 700, types: 300, coverage: 70 }, search: { query: "{lemma=the|be}", scope: { corpus_id: "c1" } } },
+        { key: "2", values: { level: "2", tokens: 200, types: 150, coverage: 20 }, search: null },
+        { key: "表外", values: { level: "表外", tokens: 100, types: 90, coverage: 10 }, search: null },
       ],
       row_count: 3,
     };
@@ -278,7 +279,7 @@ describe("词汇等级", () => {
     expect((await screen.findAllByText("表外", {}, WAIT)).length).toBeGreaterThan(0);
     expect(screen.getByText("等级覆盖率 · 词次 %")).toBeTruthy();
     fireEvent.click(within(screen.getByLabelText("表外词")).getByRole("button", { name: "7" }));
-    expect(screen.getByTestId("q").textContent).toBe('"zyx"');
+    expect(opened()).toMatchObject({ query: '"zyx"', scope: { corpus_id: "c1" } });
   }, SLOW);
 
   it("level rows go back to the search", async () => {
@@ -293,13 +294,13 @@ describe("词汇等级", () => {
         { key: "tokens", label: "词次", type: "number" },
         { key: "coverage", label: "词次覆盖率 %", type: "number" },
       ],
-      rows: [{ key: "1", values: { level: "1", tokens: 700, coverage: 70 }, search_query: '"the"|"be"', search_scope: { corpus_id: "c1" } }],
+      rows: [{ key: "1", values: { level: "1", tokens: 700, coverage: 70 }, search: { query: '"the"|"be"', scope: { corpus_id: "c1" } } }],
       row_count: 1,
     };
     mockFetch((_m, path) => (path === "/api/stats/vp0" ? stat : defaults(path)));
     renderAt("/p/p1/stats?stat=vp0");
     fireEvent.click(await screen.findByRole("button", { name: "700" }, WAIT));
-    expect(screen.getByTestId("q").textContent).toBe('"the"|"be"');
+    expect(opened().query).toBe('"the"|"be"');
   }, SLOW);
 
   // A saved result can name a list the project has since deleted.
@@ -314,7 +315,7 @@ describe("词汇等级", () => {
       { key: "level", label: "等级", type: "string" },
       { key: "tokens", label: "词次", type: "number" },
     ],
-    rows: [{ key: "1", values: { level: "1", tokens: 700 }, search_query: null, search_scope: { corpus_id: "c1" } }],
+    rows: [{ key: "1", values: { level: "1", tokens: 700 }, search: null }],
     row_count: 1,
   });
   const leaksGone = () => (document.body.textContent ?? "").includes(gone) || document.querySelectorAll(`[title*="${gone.slice(0, 8)}"]`).length > 0;
@@ -370,7 +371,7 @@ describe("词汇等级", () => {
         { key: "level_2", label: "2 %", type: "number" },
         { key: "off_list", label: "表外 %", type: "number" },
       ],
-      rows: [{ key: "d1", values: { item: "Doc 1", words: 300, level_1: 80.5, level_2: 12, off_list: 7.5 }, search_query: null, search_scope: { corpus_id: "c1" } }],
+      rows: [{ key: "d1", values: { item: "Doc 1", words: 300, level_1: 80.5, level_2: 12, off_list: 7.5 }, search: null }],
       row_count: 1,
     };
     mockFetch((_m, path) => (path === "/api/stats/vp2" ? stat : defaults(path)));
@@ -383,71 +384,102 @@ describe("词汇等级", () => {
 });
 
 describe("对比", () => {
-  it("posts 2 items with labels, ranges and queries; Mann-Whitney only for two items", async () => {
+  it("posts 2 items with labels and searches; 两组比较 only for two items", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
     await openMethod("对比");
     fireEvent.change(await screen.findByLabelText("第 1 项查询式", {}, WAIT), { target: { value: "big" } });
     fireEvent.change(screen.getByLabelText("第 2 项查询式"), { target: { value: "large" } });
-    await pick("检验", "Mann-Whitney U（两项）");
+    await pick("检验", "两组比较");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/compare")).toBeTruthy(), WAIT);
     expect(posted(calls, "/api/stats/compare")).toEqual({
       project_id: "p1",
       items: [
-        { label: "A", scope: { corpus_id: "c1" }, query: "big" },
-        { label: "B", scope: { corpus_id: "c1" }, query: "large" },
+        { label: "A", search: { definition: { scope: { corpus_id: "c1" }, query: "big" } } },
+        { label: "B", search: { definition: { scope: { corpus_id: "c1" }, query: "large" } } },
       ],
       by: null,
-      test: "mann_whitney",
+      test: "groups",
     });
 
     // a third item turns the two-item test off
     fireEvent.click(screen.getByRole("button", { name: /添加一项/ }));
     expect(await screen.findByLabelText("第 3 项查询式", {}, WAIT)).toBeTruthy();
     await waitFor(() => expect(screen.getByText("无", { selector: ".ant-select-selection-item" })).toBeTruthy(), WAIT);
+    fireEvent.mouseDown(screen.getByText("检验", { selector: "label" }).closest(".ant-form-item")!.querySelector(".ant-select-selector")!);
+    const off = async (label: string) => {
+      const option = (await screen.findAllByText(label, { selector: ".ant-select-item-option-content" }, WAIT)).at(-1)!.closest(".ant-select-item-option")!;
+      return [option.classList.contains("ant-select-item-option-disabled"), option.getAttribute("title")];
+    };
+    expect(await off("两组比较")).toEqual([true, "恰好两项时可用"]);
+    expect(await off("秩相关 Spearman")).toEqual([true, "先在「按字段」选一个数值字段"]);
   }, SLOW);
 
-  it("shows the test card and a per-field chart", async () => {
-    const stat: StatResult = {
+  it("shows how the two items differ and the test the system chose (contracts/p15-b.md §2.4, §6.1)", async () => {
+    const search = (query: string) => ({ definition: { query, scope: { corpus_id: "c1" }, match: "word" as const, case_sensitive: false, script_variants: false, no_cross: false } });
+    const compare = (id: string, comparison: object, test?: object): StatResult => ({
       ...base,
-      id: "cmp1",
+      id,
       method: "compare",
-      params: { items: [{ label: "big", scope: { corpus_id: "c1" }, query: "big" }, { label: "large", scope: { corpus_id: "c1" }, query: "large" }], by: null, test: "mann_whitney" },
-      totals: { ...base.totals, items: 2, comparison: { ll: 12.345, log_ratio: -0.8, significance: "***", smoothed: false }, test: { method: "mann_whitney", u: 12, z: -2.1, p: 0.0357, r: -0.42, n1: 10, n2: 12 } },
+      params: { items: [{ label: "big", search: search("big") }, { label: "large", search: search("large") }], by: null, test: "groups" },
+      totals: { ...base.totals, items: 2, comparison, test } as unknown as StatResult["totals"],
       columns: [
         { key: "label", label: "项", type: "string" },
         { key: "hits", label: "命中", type: "number" },
-        { key: "per_million", label: "每百万词", type: "number" },
-        { key: "doc_freq_pct", label: "文档频率 %", type: "number" },
       ],
       rows: [
-        { key: "big", values: { label: "big", hits: 30, per_million: 300, doc_freq_pct: 66.7 }, search_query: "big", search_scope: { corpus_id: "c1" } },
-        { key: "large", values: { label: "large", hits: 12, per_million: 120, doc_freq_pct: 33.3 }, search_query: "large", search_scope: { corpus_id: "c1" } },
+        { key: "big", values: { label: "big", hits: 30 }, search: search("big").definition },
+        { key: "large", values: { label: "large", hits: 12 }, search: search("large").definition },
       ],
       row_count: 2,
+    });
+    const overlap = "两组文档有部分重叠，只做描述性对比";
+    const few = "文档太少（3 篇、8 篇），每组至少 5 篇才检验。篇数少时近似的 p 值不可靠，可导出整洁数据，在 SPSS 或 R 中看精确显著性。";
+    const stats: Record<string, StatResult> = {
+      disjoint: compare("disjoint", { documents: "disjoint", ll: 17.4447, log_ratio: -1.2224, significance: null, ratio: null, parallel: false }, { method: "mann_whitney", u: 0.5, z: -3.3253, p: 0.00088, r: 0.83133, n: 16, n1: 8, n2: 8, reason: null }),
+      same: compare("same", { documents: "same", ratio: 1.63265, ll: null, log_ratio: null, parallel: false }, { method: "wilcoxon", v: 26.5, z: -2.1199, p: 0.034, r: 0.8013, n: 7, zeros: 1, reason: null }),
+      overlap: compare("overlap", { documents: "overlap", ratio: null, ll: null, log_ratio: null, parallel: false }, { method: null, reason: overlap }),
+      few: compare("few", { documents: "disjoint", ll: 18.1547, log_ratio: -2.0704, significance: null, ratio: null, parallel: false }, { method: "mann_whitney", n: 11, n1: 3, n2: 8, reason: few }),
+      parallel: compare("parallel", { documents: "disjoint", ll: 3, log_ratio: 0.5, significance: null, ratio: null, parallel: true }),
     };
-    mockFetch((_m, path) => (path === "/api/stats/cmp1" ? stat : defaults(path)));
-    renderAt("/p/p1/stats?stat=cmp1");
-    const card = await screen.findByLabelText("检验结果", {}, WAIT);
-    expect(within(card).getByText("Mann-Whitney U")).toBeTruthy();
-    expect(within(card).getByText("12.00")).toBeTruthy();
-    expect(within(card).getByText("−2.10")).toBeTruthy();
-    expect(within(card).getByText("0.036")).toBeTruthy();
-    expect(within(card).getByText("−0.42")).toBeTruthy();
-    expect(within(card).getByText("10 / 12 篇")).toBeTruthy();
-    expect(within(card).getByText("12.35 ***")).toBeTruthy();
-    expect(within(card).getByText("−0.80")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "30" }));
-    expect(screen.getByTestId("q").textContent).toBe("big");
-  }, SLOW);
+    mockFetch((_m, path) => stats[path.split("/").pop()!] ?? defaults(path));
+    const lines = async (id: string) => {
+      const { unmount } = renderAt(`/p/p1/stats?stat=${id}`);
+      const card = await screen.findByLabelText("检验结果", {}, WAIT);
+      const text = [...card.querySelectorAll(".test-line")].map((l) => (l.children.length ? [...l.children].map((c) => c.textContent).join(" | ") : l.textContent));
+      const tip = card.querySelectorAll(".test-line")[1]?.querySelectorAll(".tv")[3];
+      let r: string | null = null;
+      if (tip) {
+        fireEvent.mouseEnter(tip);
+        r = (await screen.findByRole("tooltip", undefined, WAIT)).textContent;
+      }
+      unmount();
+      return { text, r };
+    };
+    expect(await lines("disjoint")).toEqual({
+      text: ["两项差异 | LL17.44 | Log Ratio−1.22", "Mann-Whitney 检验 | U0.5 | Z−3.325 | p< 0.001 | r0.831 | n16 篇（8 / 8）"],
+      r: "r = |Z| / √n，n 为 16 篇",
+    });
+    expect(await lines("same")).toEqual({
+      text: ["两项差异 | 频率比1.63", "Wilcoxon 符号秩检验 | V26.5 | Z−2.120 | p0.034 | r0.801 | n7 对（另有 1 对相同，未计入）"],
+      r: "r = |Z| / √n，n 为 7 对",
+    });
+    // documents in both groups: said once, with no p and no LL
+    expect((await lines("overlap")).text).toEqual([`两项差异 | ${overlap}`]);
+    expect((await lines("few")).text).toEqual(["两项差异 | LL18.15 | Log Ratio−2.07", `Mann-Whitney 检验 | ${few}`]);
+    expect((await lines("parallel")).text).toEqual(["两项差异 | LL3.00 | Log Ratio0.50", "两项分别来自原文和译文，不是独立样本"]);
+    renderAt("/p/p1/stats?stat=same");
+    fireEvent.click(await screen.findByRole("button", { name: "30" }, WAIT));
+    expect(opened()).toEqual(search("big").definition);
+  }, 60_000);
 
   it("shows Spearman per item", async () => {
     const stat: StatResult = {
       ...base,
       id: "cmp2",
       method: "compare",
-      params: { items: [{ label: "A", scope: { corpus_id: "c1" }, query: "a" }, { label: "B", scope: { corpus_id: "c1" }, query: "b" }], by: "year", test: "spearman" },
+      params: { items: ["a", "b"].map((query) => ({ label: query.toUpperCase(), search: { definition: { query, scope: { corpus_id: "c1" } } } })), by: "year", test: "spearman" },
       totals: { ...base.totals, test: { method: "spearman", field: "year", items: [{ label: "A", rho: 0.61, p: 0.0004, n: 30 }, { label: "B", rho: -0.2, p: 0.29, n: 30 }] } },
       columns: [
         { key: "value", label: "year", type: "number" },
@@ -459,11 +491,10 @@ describe("对比", () => {
       rows: [2000, 2010].map((y, i) => ({
         key: String(y),
         values: { value: y, hits_1: 3 + i, per_million_1: 10 + i * 10, hits_2: 2, per_million_2: 5 - i },
-        search_query: null,
-        search_scope: { corpus_id: "c1" },
+        search: null,
         searches: [
-          { label: "A", search_query: "a", search_scope: { corpus_id: "c1", filter: { year: y } } },
-          { label: "B", search_query: "b", search_scope: { corpus_id: "c1", filter: { year: y } } },
+          { label: "A", search: { query: "a", scope: { corpus_id: "c1", filter: { year: y } } } },
+          { label: "B", search: { query: "b", scope: { corpus_id: "c1", filter: { year: y } } } },
         ],
       })),
       row_count: 2,
@@ -472,14 +503,13 @@ describe("对比", () => {
     renderAt("/p/p1/stats?stat=cmp2");
     const table = await screen.findByRole("table", { name: "Spearman" }, WAIT);
     expect(within(table).getByText("0.61")).toBeTruthy();
-    expect(within(table).getByText("4.00e-4")).toBeTruthy();
+    expect(within(table).getByText("< 0.001")).toBeTruthy();
     expect(within(table).getByText("−0.20")).toBeTruthy();
     expect(screen.getByText("每百万词 · 按 年份")).toBeTruthy();
     // a by row has no single 回到例句; each item's hits open that item narrowed to the value
     expect(screen.queryByRole("button", { name: /回到例句/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "4" }));
-    expect(screen.getByTestId("q").textContent).toBe("a");
-    expect(JSON.parse(screen.getByTestId("scope").textContent!)).toEqual({ corpus_id: "c1", filter: { year: 2010 } });
+    expect(opened()).toMatchObject({ query: "a", scope: { corpus_id: "c1", filter: { year: 2010 } } });
   }, SLOW);
 });
 
@@ -509,12 +539,10 @@ const sketch: StatResult = {
     {
       key: "object\tdecision",
       values: { relation: "object", relation_label: "宾语", collocate: "decision", freq: 12, coll_freq: 14, logdice: 10.5 },
-      search_query: '"decision"{dep=obj} + "made"',
-      search_scope: { corpus_id: "c1" },
-      search_layers: { dep: "L9" },
+      search: { query: '"decision"{dep=obj} + "made"', scope: { corpus_id: "c1" }, layers: { dep: "L9" } },
     },
-    { key: "object\tsense", values: { relation: "object", relation_label: "宾语", collocate: "sense", freq: 5, coll_freq: 6, logdice: 9.1 }, search_query: null, search_scope: { corpus_id: "c1" } },
-    { key: "subject\twe", values: { relation: "subject", relation_label: "主语", collocate: "we", freq: 8, coll_freq: 30, logdice: 8.2 }, search_query: null, search_scope: { corpus_id: "c1" } },
+    { key: "object\tsense", values: { relation: "object", relation_label: "宾语", collocate: "sense", freq: 5, coll_freq: 6, logdice: 9.1 }, search: null },
+    { key: "subject\twe", values: { relation: "subject", relation_label: "主语", collocate: "we", freq: 8, coll_freq: 30, logdice: 8.2 }, search: null },
   ],
   row_count: 3,
 };
@@ -543,8 +571,7 @@ describe("词汇画像", () => {
     // no link when the query cannot be expressed
     expect(within(obj).queryByRole("button", { name: "sense" })).toBeNull();
     fireEvent.click(within(obj).getByRole("button", { name: "decision" }));
-    expect(screen.getByTestId("q").textContent).toBe('"decision"{dep=obj} + "made"');
-    expect(JSON.parse(screen.getByTestId("layers").textContent!)).toEqual({ dep: "L9" });
+    expect(opened()).toMatchObject({ query: '"decision"{dep=obj} + "made"', layers: { dep: "L9" } });
   }, SLOW);
 
   it("appends relation code when two cards share a Chinese relation title, and collapses open params", async () => {
@@ -560,9 +587,9 @@ describe("词汇画像", () => {
         ],
       },
       rows: [
-        { key: "advmod\thow", values: { relation: "advmod", relation_label: "修饰语（advmod）", collocate: "how", freq: 11, logdice: 9.91 }, search_query: null, search_scope: { corpus_id: "c1" } },
-        { key: "prt\tup", values: { relation: "prt", relation_label: "修饰语（compound:prt）", collocate: "up", freq: 10, logdice: 9.96 }, search_query: null, search_scope: { corpus_id: "c1" } },
-        { key: "object\tchange", values: { relation: "object", relation_label: "宾语（obj）", collocate: "change", freq: 15, logdice: 10.44 }, search_query: null, search_scope: { corpus_id: "c1" } },
+        { key: "advmod\thow", values: { relation: "advmod", relation_label: "修饰语（advmod）", collocate: "how", freq: 11, logdice: 9.91 }, search: null },
+        { key: "prt\tup", values: { relation: "prt", relation_label: "修饰语（compound:prt）", collocate: "up", freq: 10, logdice: 9.96 }, search: null },
+        { key: "object\tchange", values: { relation: "object", relation_label: "宾语（obj）", collocate: "change", freq: 15, logdice: 10.44 }, search: null },
       ],
     };
     mockFetch((_m, path) => (path === "/api/stats/ws-dup" ? dupSketch : defaults(path)));
@@ -625,9 +652,7 @@ describe("近义词对比", () => {
     const row = (c: string, fa: number, fb: number, diff: number, group: string) => ({
       key: `amod_of\t${c}`,
       values: { relation: "amod_of", relation_label: "所修饰的词（amod）", collocate: c, freq_a: fa, freq_b: fb, logdice_a: 8, logdice_b: 8 - diff, diff, group },
-      search_query: fa ? `"${c}" + "big"` : `"${c}" + "large"`,
-      search_query_b: fb ? `"${c}" + "large"` : null,
-      search_scope: { corpus_id: "c1" },
+      search: { query: `"${c}" + "${fa ? "big" : "large"}"`, scope: { corpus_id: "c1" } },
     });
     const stat: StatResult = {
       ...base,
@@ -659,31 +684,50 @@ describe("近义词对比", () => {
     expect(within(colB).getByText("number")).toBeTruthy();
     expect(within(colB).getByText("−5.00")).toBeTruthy();
     expect(sideOf(stat.rows[3])).toBe("b");
+    // a row has one search, A's where A has hits: on the side of B it is not offered as B's
+    expect(within(colB).queryByRole("button", { name: "number" })).toBeNull();
+    fireEvent.click(within(colB).getByRole("button", { name: "scale" }));
+    expect(opened().query).toBe('"scale" + "large"');
   }, SLOW);
 });
 
 describe("导出整洁数据", () => {
-  it("starts an export job with range, queries, metrics and format", async () => {
+  it("starts an export job with range, searches, metrics and format; several lines pasted are a row each", async () => {
     const calls = mockFetch((m, path) => (m === "POST" && path === "/api/stats/tidy_export" ? { id: "e1", kind: "export", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats");
     fireEvent.click(await screen.findByRole("button", { name: /导出整洁数据/ }, WAIT));
     const dialog = await screen.findByRole("dialog", {}, WAIT);
-    fireEvent.change(within(dialog).getByLabelText("查询式"), { target: { value: "big\n\n large \n" } });
+    expect(within(dialog).queryByRole("button", { name: /^删除第/ })).toBeNull();
+    fireEvent.paste(within(dialog).getByLabelText("第 1 个查询式"), { clipboardData: { getData: () => "big\n\n large \n" } });
+    await waitFor(() => expect((within(dialog).getByLabelText("第 2 个查询式") as HTMLInputElement).value).toBe("large"), WAIT);
+    // a row added and left empty is not sent
+    fireEvent.click(within(dialog).getByRole("button", { name: /添加查询/ }));
+    expect(await within(dialog).findByLabelText("第 3 个查询式", {}, WAIT)).toBeTruthy();
     fireEvent.click(within(dialog).getByText("附文本指标"));
     fireEvent.click(within(dialog).getByText("XLSX"));
     fireEvent.click(within(dialog).getByRole("button", { name: /导.?出/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/tidy_export")).toBeTruthy(), WAIT);
-    expect(posted(calls, "/api/stats/tidy_export")).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, queries: ["big", "large"], metrics: true, format: "xlsx" });
+    expect(posted(calls, "/api/stats/tidy_export")).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, searches: ["big", "large"].map((query) => ({ definition: { scope: { corpus_id: "c1" }, query } })), metrics: true, format: "xlsx" });
   }, SLOW);
 
-  it("refuses more than 10 queries", async () => {
-    const calls = mockFetch((_m, path) => defaults(path));
+  it("holds 10 queries at most, and says which one the server refused", async () => {
+    const calls = mockFetch((m, path) =>
+      m === "POST" && path === "/api/stats/tidy_export"
+        ? json({ error: { code: "QUERY_SYNTAX", message: "词位不完整", details: { field: "searches.1.definition.query" } } }, 422)
+        : defaults(path),
+    );
     renderAt("/p/p1/stats");
     fireEvent.click(await screen.findByRole("button", { name: /导出整洁数据/ }, WAIT));
     const dialog = await screen.findByRole("dialog", {}, WAIT);
-    fireEvent.change(within(dialog).getByLabelText("查询式"), { target: { value: Array.from({ length: 11 }, (_, i) => `q${i}`).join("\n") } });
+    fireEvent.paste(within(dialog).getByLabelText("第 1 个查询式"), { clipboardData: { getData: () => Array.from({ length: 11 }, (_, i) => `q${i}`).join("\n") } });
+    expect(await screen.findByText("最多 10 个查询式，多出的 1 个没有填入", {}, WAIT)).toBeTruthy();
+    expect(within(dialog).getAllByLabelText(/^第 \d+ 个查询式$/)).toHaveLength(10);
+    expect((within(dialog).getByRole("button", { name: /添加查询/ }) as HTMLButtonElement).disabled).toBe(true);
+    for (let i = 10; i > 2; i--) fireEvent.click(within(dialog).getByRole("button", { name: `删除第 ${i} 个查询式` }));
+    await waitFor(() => expect(within(dialog).getAllByLabelText(/^第 \d+ 个查询式$/)).toHaveLength(2), WAIT);
     fireEvent.click(within(dialog).getByRole("button", { name: /导.?出/ }));
-    expect(await within(dialog).findByText("最多 10 个查询式", {}, WAIT)).toBeTruthy();
-    expect(posted(calls, "/api/stats/tidy_export")).toBeUndefined();
+    const message = await within(dialog).findByText("词位不完整", {}, WAIT);
+    expect((message.closest(".tidy-query")!.querySelector("input") as HTMLInputElement).value).toBe("q1");
+    expect(posted(calls, "/api/stats/tidy_export")).toBeTruthy();
   }, SLOW);
 });

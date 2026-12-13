@@ -13,7 +13,7 @@
 .params-run-cell { grid-column: -2 / -1; justify-self: end; display: flex; align-items: center; gap: 8px; }
 .params-run-cell.with-fold { grid-column: span 2 / -1; }
 /* after a result: one line of the result's parameters and 调整参数; the fields stay mounted, hidden */
-.params.collapsed > :is(.params-fields, .params-foot) { display: none; }
+.params.collapsed > :is(.params-fields, .cond-row, .params-foot) { display: none; }
 .params-sum { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px 8px 18px; }
 .params-sum-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); }
 /* 对比: 添加一项 opens the row of 按字段 / 检验 / 计算 */
@@ -24,10 +24,27 @@
 .params-foot .ant-form-item { margin-bottom: 0; }
 .params-run { flex-shrink: 0; white-space: nowrap; }
 .params-run[data-next]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* a condition an opened result was counted with, × drops it */
-.cond-tag { padding-right: 3px; }
-.cond-tag button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: none; color: inherit; display: grid; place-items: center; cursor: pointer; padding: 0; }
-.cond-tag button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+/* a search a statistic counts: 最近检索 in its input, and its conditions on a line of their own */
+.field-btn { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); cursor: pointer; }
+.field-btn:is(:hover, [aria-expanded="true"]) { background: var(--fill-hover); color: var(--text); }
+.recent { width: 400px; max-height: 360px; overflow: auto; margin: -4px; }
+.recent-h { padding: 8px 10px 4px; font-size: 12px; color: var(--text-3); }
+.recent-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.recent-item:is(:hover, :focus-visible) { background: var(--fill-hover); }
+.recent-item .q { justify-self: start; }
+.recent-item .num, .recent-item .meta { font-size: 12px; color: var(--text-2); }
+.recent-item .meta { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.recent-none { padding: 8px 10px; font-size: 13px; color: var(--text-2); }
+.cond-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cond-row .filter-chip { height: auto; min-height: 24px; overflow-wrap: anywhere; }
+.cond-note { font-size: 13px; color: var(--text-2); }
+.filter-chip.warn { background: var(--warning-soft); color: var(--warning); }
+.params > .cond-row { padding: 0 18px 16px; }
+.cmp-item > .cond-row { flex: 1 0 100%; margin-top: -4px; }
+.tidy-queries { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.tidy-query { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; width: 100%; }
+.tidy-query > :is(.ant-input-affix-wrapper, .ant-form-item) { flex: 1; margin-bottom: 0; }
+.tidy-query > .cond-row { flex: 1 0 100%; }
 .params .ant-form-item { margin-bottom: 0; }
 .params .ant-form-item-control { position: relative; }
 .params .ant-form-item-control > div:not(.ant-form-item-control-input) { position: absolute; top: 100%; left: 0; white-space: nowrap; z-index: 1; }
@@ -80,6 +97,7 @@
 /* a long query gives way to what is said about it */
 .meta-line .meta-q { display: flex; }
 .meta-line .meta-q > :not(.clip-text) { flex-shrink: 0; }
+.meta-line > span > .clip-text { display: inline-block; max-width: 100%; vertical-align: bottom; }
 .meta-line .sep { position: absolute; left: 0; width: 14px; text-align: center; font-style: normal; color: var(--text-4); }
 .res-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); font-size: 12.5px; line-height: 18px; color: var(--text-2); }
 .res-note .icon, .res-note svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
@@ -103,7 +121,6 @@
 .stat-tbl .stat-lead .clip-text { max-width: 260px; }
 .stat-tbl .stat-lead::after { content: ""; position: absolute; left: 100%; top: 0; bottom: 0; width: 12px; background: linear-gradient(to right, var(--row-bg), transparent); pointer-events: none; }
 .stat-tbl .stat-acts::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 12px; background: linear-gradient(to left, var(--row-bg), transparent); pointer-events: none; }
-.back[disabled] { opacity: .4; cursor: not-allowed; }
 .stat-tabs .ant-tabs-nav { margin-bottom: 0; }
 /* 更多方法 ▾ right after the last tab, not at the far end of the row */
 .stat-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-nav-wrap { flex: 0 1 auto; }
@@ -148,10 +165,10 @@
 
 /* 对比: test results in a strip of label · value pairs */
 .test-strip { padding: 4px 0; }
-.test-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 20px; padding: 8px 18px; }
-.test-line h3 { margin: 0; min-width: 150px; font-size: 13px; font-weight: 600; }
+.test-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 20px; padding: 8px 18px; font-size: 14px; }
+.test-line h3 { margin: 0; min-width: 150px; font-size: 14px; font-weight: 600; }
 .test-line .tv { display: inline-flex; align-items: baseline; gap: 6px; }
-.test-line .tk { font-size: 12px; color: var(--text-3); }
+.test-line .tk { color: var(--text-2); }
 .test-line .tv b { font-size: 14px; font-weight: 600; }
 .test-line .tv.tl { min-width: 48px; font-weight: 500; }
 /* 词汇等级: off-list words in three compact columns */
@@ -182,3 +199,9 @@
 .meta-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-2); user-select: none; }
 .res-pager { display: flex; align-items: center; justify-content: flex-end; padding: 10px 18px; border-top: 1px solid var(--line-soft); }
 .scope-readonly { height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 14px; display: flex; align-items: center; min-width: 0; cursor: default; user-select: text; }
+
+/* 每篇文档: columns sorted by their header, and where the hits are in each document */
+.th-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.th-sort:hover { color: var(--text); }
+.doc-plot { display: block; background: var(--line-soft); border-radius: 2px; }
+.doc-plot path { stroke: var(--accent); stroke-width: 1; shape-rendering: crispEdges; }

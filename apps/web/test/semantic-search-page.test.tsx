@@ -26,6 +26,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
   ),
 }));
 
+import { searchHref } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import { ran } from "./searchMock";
 
@@ -105,34 +106,36 @@ describe("search page modes", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^导出/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "整洁数据 XLSX" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/stats/tidy_export")).toBe(true));
-    expect(calls.find((c) => c.path === "/api/stats/tidy_export")?.body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, queries: ["语言"], format: "xlsx", index_version: "v1" });
+    expect(calls.find((c) => c.path === "/api/stats/tidy_export")?.body).toEqual({
+      project_id: "p1",
+      scope: { corpus_id: "c1" },
+      searches: [{ definition: ran({ scope: { corpus_id: "c1" }, query: "语言" }).definition, index_version: "v1" }],
+      format: "xlsx",
+    });
   });
 
-  it("a document-position part (B06): chip to clear it, the tools that would refuse it are off", async () => {
+  it("a document-position part (B06): chip to clear it, what cannot count it is off", async () => {
     const calls = mockApi();
-    const scope = { corpus_id: "c1", filter: {}, position: { bin: 1, bins: 10 } };
-    renderPage(`/p/p1/search?q=${encodeURIComponent("语言")}&scope=${encodeURIComponent(JSON.stringify(scope))}`);
+    const scope = { corpus_id: "c1", position: { bin: 1, bins: 10 } };
+    renderPage(searchHref("p1", { query: "语言", scope }));
     expect(await screen.findByText(/临时筛选 · 文档位置 10–20%/)).toBeTruthy();
     await waitFor(() => expect(calls.find((c) => c.path === "/api/search")?.body).toMatchObject({ scope, query: "语言" }));
-    const off = "文档位置区间仅用于查看例句";
-    // 分析 ▾: 分解 is off, with the reason on hover; 抽样编码 draws from the hits of the part (contracts/p15-a.md §2.2)
+    // 分析 ▾: only 分布 needs whole documents, with the reason on hover (contracts/p15-b.md §2.2, §3.3)
     fireEvent.click(await screen.findByRole("button", { name: /分析/ }));
-    await waitFor(() => expect(entryState(/分解/)).toEqual([true, off]));
+    await waitFor(() => expect(entryState(/每篇文档的分布/)).toEqual([true, "已只看文档的一段，分布要看整篇，请先清除文档位置"]));
+    expect(entryState(/分解/)[0]).toBe(false);
     expect(entryState(/抽样编码/)[0]).toBe(false);
-    // 导出 ▾: the tidy data is off, with the reason
     fireEvent.click(screen.getByRole("button", { name: /^导出/ }));
-    expect(entryState("整洁数据 XLSX")).toEqual([true, off]);
+    expect(entryState("整洁数据 XLSX")[0]).toBe(false);
     const semantic = screen.getByRole("tab", { name: "语义" }) as HTMLButtonElement;
-    expect([semantic.disabled, semantic.title]).toEqual([true, off]);
+    expect([semantic.disabled, semantic.title]).toEqual([true, "文档位置区间仅用于查看例句"]);
     // the hit export keeps the part
     expect(entryState("命中 CSV")[0]).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     await waitFor(() => expect(calls.filter((c) => c.path === "/api/search").at(-1)?.body).toMatchObject({ scope: { corpus_id: "c1" } }));
-    expect(screen.queryByText(/文档位置 10–20%/)).toBeNull();
-    await waitFor(() => expect(entryState(/分解/)[0]).toBe(false));
-    expect(entryState("整洁数据 XLSX")[0]).toBe(false);
-    expect(entryState(/抽样编码/)[0]).toBe(false);
+    expect(screen.queryByText(/临时筛选/)).toBeNull();
+    await waitFor(() => expect(entryState(/每篇文档的分布/)[0]).toBe(false));
     expect((screen.getByRole("tab", { name: "语义" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

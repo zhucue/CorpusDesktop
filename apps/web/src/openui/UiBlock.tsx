@@ -48,6 +48,16 @@ function drawn({ root, rootExpression, meta }: ParseResult): boolean {
     });
 }
 
+const UNREADABLE_TEXT = "结果卡未能显示，请重新生成";
+
+/** The program is written wrong: no card in it, cut short, a name that stands for nothing, or one object in place of a
+ * list. A card from an earlier version reads well and only has other parameters. */
+const unreadable = ({ meta }: ParseResult): boolean =>
+  !meta.statementCount ||
+  meta.incomplete ||
+  meta.unresolved.length > 0 ||
+  meta.errors.some((e) => e.code === "no-root" || /expects (array but got object|object but got array)/.test(e.message));
+
 /** A program in OpenUI Lang; once it is finished, one line in place of what cannot be drawn. */
 function Program({ lang, streaming }: { lang: string; streaming: boolean }) {
   // of the finished program only: one still being written is cut short
@@ -71,7 +81,7 @@ function Program({ lang, streaming }: { lang: string; streaming: boolean }) {
           }}
         />
       )}
-      {failed && <OutdatedNote />}
+      {failed && <OutdatedNote text={result && unreadable(result) ? UNREADABLE_TEXT : undefined} />}
     </>
   );
 }
@@ -101,7 +111,7 @@ export default function UiBlock({ lang, streaming, index = 0 }: { lang: string; 
   const trimmed = lang.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     // Incomplete JSON while streaming.
-    return streaming ? <span className="skel h28" /> : <OutdatedNote />;
+    return streaming ? <span className="skel h28" /> : <OutdatedNote text={UNREADABLE_TEXT} />;
   }
   return (
     <div className="ui-block" style={{ ["--i" as string]: index }}>

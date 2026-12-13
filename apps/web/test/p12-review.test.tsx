@@ -4,7 +4,7 @@ import { App, Dropdown } from "antd";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AdminProject, AgentSessionDetail, StatResult } from "../src/api";
+import type { AdminProject, AgentSessionDetail, SearchDefinition, StatResult } from "../src/api";
 
 const shell = {
   projectId: "p1",
@@ -196,12 +196,13 @@ describe("stats link and landing (§7.2)", () => {
 describe("统计结果 drawer", () => {
   it("names saved parameters as the form does", async () => {
     const saved = (id: string, method: string, params: Record<string, unknown>) => ({ ...stat(id, "x", "2026-12-01T00:00:00Z"), method, params }) as StatResult;
+    const search = (query: string) => ({ search: { definition: definition(query) } });
     const list = [
-      saved("s1", "translations", { query: "翻译", unit: "word", measure: "dice" }),
+      saved("s1", "translations", { ...search("翻译"), unit: "word", measure: "dice" }),
       saved("s2", "keywords", { effect: "log_ratio", unit: "lemma" }),
       saved("s3", "frequency", { unit: "word", pos: "VERB" }),
-      saved("s4", "distribution", { query: "翻译", field: "position" }),
-      saved("s5", "breakdown", { query: "文化", by: "meta:year" }),
+      saved("s4", "distribution", { ...search("翻译"), by: "position" }),
+      saved("s5", "breakdown", { ...search("文化"), by: "meta:year" }),
       saved("s6", "word_sketch", { lemma: "语言", pos: "NOUN" }),
       saved("s7", "ngrams", { n: 2, unit: "lemma" }),
     ];
@@ -217,44 +218,29 @@ describe("统计结果 drawer", () => {
 
 /* ---------- 检索历史按用户和项目保存 ---------- */
 
-const entry = (query: string): HistoryEntry => ({ query, scope: { corpus_id: "c1" }, scopeName: "UD 中文", hits: 3, at: "2026-12-05T00:00:00Z", schema: 2 });
+const definition = (query: string): SearchDefinition => ({ query, scope: { corpus_id: "c1" }, match: "word", case_sensitive: false, script_variants: false, no_cross: false });
+const entry = (query: string): HistoryEntry => ({ definition: definition(query), scopeName: "UD 中文", hits: 3, at: "2026-12-05T00:00:00Z" });
 
 describe("search history", () => {
-  it("a member's first open takes over the old per-project entries; other accounts never see them", () => {
-    localStorage.setItem("search-history:p1", JSON.stringify([entry("翻译")]));
-    expect(loadHistory(VISITOR, "p1")).toEqual([]);
-    expect(localStorage.getItem("search-history:p1")).not.toBeNull();
-
-    expect(loadHistory(MEMBER, "p1").map((h) => h.query)).toEqual(["翻译"]);
-    expect(localStorage.getItem("search-history:p1")).toBeNull();
-    expect(loadHistory({ id: "u2", is_demo: false }, "p1")).toEqual([]);
-    expect(loadHistory(MEMBER, "p2")).toEqual([]);
+  it("is kept per account and project; entries of the earlier form are dropped (contracts/p15-b.md §2.5)", () => {
+    localStorage.setItem("search-history:u:p1", JSON.stringify([{ query: "翻译", scope: { corpus_id: "c1" }, scopeName: "UD 中文", hits: 3, at: "2026-12-05T00:00:00Z", schema: 2 }]));
+    expect(loadHistory(MEMBER, "p1")).toEqual([]);
 
     pushHistory(MEMBER, "p1", entry("文化"));
-    expect(loadHistory(MEMBER, "p1").map((h) => h.query)).toEqual(["文化", "翻译"]);
-  });
-
-  it("a migration the browser refuses keeps the old entries for the next open", () => {
-    localStorage.setItem("search-history:p1", JSON.stringify([entry("翻译")]));
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("quota", "QuotaExceededError");
-    });
-    expect(loadHistory(MEMBER, "p1").map((h) => h.query)).toEqual(["翻译"]);
-    full.mockRestore();
-    expect(localStorage.getItem("search-history:p1")).not.toBeNull();
-    expect(loadHistory(MEMBER, "p1").map((h) => h.query)).toEqual(["翻译"]);
-    expect(localStorage.getItem("search-history:p1")).toBeNull();
-    expect(localStorage.getItem("search-history:u:p1")).not.toBeNull();
+    expect(loadHistory(MEMBER, "p1").map((h) => h.definition.query)).toEqual(["文化"]);
+    expect(loadHistory({ id: "u2", is_demo: false }, "p1")).toEqual([]);
+    expect(loadHistory(VISITOR, "p1")).toEqual([]);
+    expect(loadHistory(MEMBER, "p2")).toEqual([]);
   });
 
   it("the demo visitor's searches stay in the tab's session storage", () => {
     pushHistory(MEMBER, "p1", entry("翻译"));
     const before = { ...localStorage };
     pushHistory(VISITOR, "p1", entry("语言"));
-    expect(loadHistory(VISITOR, "p1").map((h) => h.query)).toEqual(["语言"]);
+    expect(loadHistory(VISITOR, "p1").map((h) => h.definition.query)).toEqual(["语言"]);
     expect({ ...localStorage }).toEqual(before);
     expect(sessionStorage.length).toBe(1);
-    expect(loadHistory(MEMBER, "p1").map((h) => h.query)).toEqual(["翻译"]);
+    expect(loadHistory(MEMBER, "p1").map((h) => h.definition.query)).toEqual(["翻译"]);
   });
 });
 
@@ -564,7 +550,7 @@ describe("topbar page actions", () => {
 /* ---------- 示例检索落地 ---------- */
 
 describe("demo search landing", () => {
-  const savedQuery = (id: string, query: string) => ({ id, name: query, query, scope: { corpus_id: "c2" }, created_at: "2026-12-01T00:00:00Z" });
+  const savedQuery = (id: string, query: string) => ({ id, name: query, definition: { query, scope: { corpus_id: "c2" } }, outdated: false, created_at: "2026-12-01T00:00:00Z" });
   const wrap = (client: QueryClient) =>
     function W({ children }: { children: React.ReactNode }) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -578,12 +564,12 @@ describe("demo search landing", () => {
     const { result } = renderHook(
       () => {
         const l = useDemoLanding("p1", true);
-        seen.push(l.saved?.query);
+        seen.push(l.saved?.definition.query);
         return l;
       },
       { wrapper: wrap(client) },
     );
-    await waitFor(() => expect(result.current.saved?.query).toBe("新查询"), WAIT);
+    await waitFor(() => expect(result.current.saved?.definition.query).toBe("新查询"), WAIT);
     expect(seen).not.toContain("旧查询");
   });
 

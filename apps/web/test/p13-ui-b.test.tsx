@@ -5,7 +5,7 @@ import * as echarts from "echarts/core";
 import { useSyncExternalStore } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Corpus, MetadataField, Project, SavedQuery, Scope, StatResult, StoplistSummary, User } from "../src/api";
+import type { Corpus, MetadataField, Project, SavedQuery, Scope, SearchDefinition, StatResult, StoplistSummary, User } from "../src/api";
 
 const shellListeners = new Set<() => void>();
 const notifyShell = () => shellListeners.forEach((l) => l());
@@ -67,10 +67,9 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { searchHref } from "../src/features/search/links";
+import { savedQueryParams, searchHref } from "../src/features/search/links";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { loadHistory, pushHistory } from "../src/features/search/history";
-import { savedQueryLink } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import Stats from "../src/features/stats/Stats";
 import { notifiedJobs, quietJobs, submittedJobs } from "../src/lib/data";
@@ -238,6 +237,9 @@ afterEach(() => {
 
 const SCOPE_NAME = { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" };
 
+/** The search a result counted, as the server keeps it (contracts/p15-b.md §3.1). */
+const counted = (query: string, corpus_id = "c-en", more: Partial<SearchDefinition> = {}) => ({ search: { definition: ran({ query, scope: { corpus_id }, ...more }).definition } });
+
 const NGRAM: StatResult = {
   id: "ang-1",
   project_id: "p1",
@@ -260,9 +262,7 @@ const NGRAM: StatResult = {
       hidden: false,
       order: 2,
       values: { rank: 2, ngram: "municipal solid waste", freq: 64, range: 27, per_million: 1812.98, norm_range: 0.54 },
-      search_query: "municipal solid waste",
-
-      search_scope: { corpus_id: "c-en" },
+      search: { query: "municipal solid waste", scope: { corpus_id: "c-en" } },
     },
   ],
   row_count: 1,
@@ -285,8 +285,7 @@ const COLL: StatResult = {
   project_id: "p1",
   method: "collocations",
   params: {
-    scope: { corpus_id: "c-en" },
-    node: "waste",
+    ...counted("waste"),
     window_left: 5,
     window_right: 5,
     min_freq: 1,
@@ -327,18 +326,12 @@ const COLL: StatResult = {
     {
       key: "food",
       values: { rank: 1, collocate: "food", freq: 238, freq_left: 214, freq_right: 24, range: 46, freq_scaled: 2650, likelihood: 982.41, effect: 2.681 },
-      search_query: "waste",
-
-      search_collocate: { word: "food", window_left: 5, window_right: 5 },
-      search_scope: { corpus_id: "c-en" },
+      search: { query: "waste", collocate: { word: "food", window_left: 5, window_right: 5 }, scope: { corpus_id: "c-en" } },
     },
     {
       key: "the",
       values: { rank: 2, collocate: "the", freq: 12, freq_left: 8, freq_right: 4, range: 10, freq_scaled: 25680, likelihood: 45.2, effect: -1.42 },
-      search_query: "waste",
-
-      search_collocate: { word: "the", window_left: 5, window_right: 5 },
-      search_scope: { corpus_id: "c-en" },
+      search: { query: "waste", collocate: { word: "the", window_left: 5, window_right: 5 }, scope: { corpus_id: "c-en" } },
     },
   ],
   row_count: 2,
@@ -357,7 +350,7 @@ const COLL_NEG: StatResult = {
 const COLL_NO_NODE: StatResult = {
   ...COLL,
   id: "ac-nonode",
-  params: { ...COLL.params, node: "unicorn" },
+  params: { ...COLL.params, ...counted("unicorn") },
   totals: { ...COLL.totals, node_hits: 0, rows_total: 0, rows_visible: 0 },
   rows: [],
   row_count: 0,
@@ -376,7 +369,7 @@ const BREAKDOWN: StatResult = {
   id: "abd-1",
   project_id: "p1",
   method: "breakdown",
-  params: { scope: { corpus_id: "c-en" }, query: "electric", by: "right1", min_freq: 1, min_range: 1 },
+  params: { ...counted("electric"), by: "right1", min_freq: 1, min_range: 1 },
   scope: SCOPE_NAME,
   index_version: "v1",
   totals: { tokens: 35401, docs: 50, hits: 42, counted: 40, rows_total: 2, hidden: 0, rows_visible: 2 },
@@ -392,9 +385,7 @@ const BREAKDOWN: StatResult = {
     {
       key: "vehicles",
       values: { rank: 1, item: "vehicles", freq: 30, range: 18, per_million: 847.434, pct: 75 },
-      search_query: "electric vehicles",
-
-      search_scope: { corpus_id: "c-en" },
+      search: { query: "electric vehicles", scope: { corpus_id: "c-en" } },
     },
   ],
   row_count: 1,
@@ -413,7 +404,7 @@ const BREAKDOWN_EDGE: StatResult = {
 const BREAKDOWN_ZERO: StatResult = {
   ...BREAKDOWN,
   id: "abd-zero",
-  params: { ...BREAKDOWN.params, query: "st*z" },
+  params: { ...BREAKDOWN.params, ...counted("st*z") },
   totals: { tokens: 35401, docs: 50, hits: 0, counted: 0, rows_total: 0, hidden: 0, rows_visible: 0 },
   rows: [],
   row_count: 0,
@@ -553,7 +544,7 @@ describe("P13 UI B — collocations", () => {
     const posts: Record<string, unknown>[] = [];
     mockStats([COLL], (path, body) => {
       if (path !== "/api/stats/collocations") return undefined;
-      if (body.node === "well-known") return notWord("node");
+      if ((body.search as { definition: SearchDefinition }).definition.query === "well-known") return notWord("search.definition.query");
       posts.push(body);
       return json(succeeded("j-coll", "ac-pos"));
     });
@@ -589,8 +580,7 @@ describe("P13 UI B — collocations", () => {
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
     expect(posts[0]).toEqual({
       project_id: "p1",
-      scope: { corpus_id: "c-en" },
-      node: "waste",
+      search: { definition: { query: "waste", scope: { corpus_id: "c-en" } } },
       window_left: 0,
       window_right: 5,
       unit: "word",
@@ -599,7 +589,6 @@ describe("P13 UI B — collocations", () => {
       effect: "mi",
       min_freq: 1,
       min_range: 1,
-      case_sensitive: false,
     });
   }, SLOW);
 
@@ -661,7 +650,7 @@ describe("P13 UI B — collocations", () => {
     renderWorkspace("/p/p1/stats?stat=ac-pos");
     await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("food"), WAIT);
     await failThenRetry(posts, "food", "plastic");
-    expect(posts[0]).toMatchObject({ node: "waste", window_left: 5, window_right: 5 });
+    expect(posts[0]).toMatchObject({ search: { definition: { query: "waste", scope: { corpus_id: "c-en" } } }, window_left: 5, window_right: 5 });
   }, SLOW);
 
   it("explains a node without hits", async () => {
@@ -702,7 +691,7 @@ describe("P13 UI B — breakdown", () => {
 
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
     // 区分大小写 does not apply to a metadata field
-    expect(posts[0]).toEqual({ project_id: "p1", scope: { corpus_id: "c-en" }, query: "electric", by: "meta:genre", min_freq: 1, min_range: 1 });
+    expect(posts[0]).toEqual({ project_id: "p1", search: { definition: { query: "electric", scope: { corpus_id: "c-en" } } }, by: "meta:genre", min_freq: 1, min_range: 1 });
     await waitFor(() => expect(v.container.querySelector(".stat-tbl")?.textContent).toContain("vehicles"), WAIT);
     const meta = document.querySelector(".res-meta")?.textContent ?? "";
     expect(meta).toContain("「electric」右一词");
@@ -722,7 +711,7 @@ describe("P13 UI B — breakdown", () => {
     mockStats([BREAKDOWN], (path, body) => {
       if (path !== "/api/stats/breakdown") return undefined;
       posts.push(body);
-      return posts.length === 1 ? notWord("query") : json(succeeded("j-bd", "abd-1"));
+      return posts.length === 1 ? notWord("search.definition.query") : json(succeeded("j-bd", "abd-1"));
     });
     renderWorkspace("/p/p1/stats");
     await screen.findByText("选择参数后点击计算", {}, WAIT);
@@ -740,7 +729,7 @@ describe("P13 UI B — breakdown", () => {
     expect(posts).toHaveLength(1);
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(2), WAIT);
-    expect(posts[1]).toMatchObject({ query: "well known" });
+    expect(posts[1]).toMatchObject({ search: { definition: { query: "well known" } } });
   }, SLOW);
 
   it("explains hits that all lack the neighbour", async () => {
@@ -761,7 +750,7 @@ describe("P13 UI B — breakdown", () => {
       id: "ad-0",
       project_id: "p1",
       method: "distribution",
-      params: { scope: { corpus_id: "c-en" }, query: "zzz", field: "position", bins: 10 },
+      params: { ...counted("zzz"), by: "position", bins: 10 },
       scope: SCOPE_NAME,
       index_version: "v1",
       totals: { tokens: 40000, documents: 50, hits: 0 },
@@ -769,7 +758,7 @@ describe("P13 UI B — breakdown", () => {
         { key: "bin", label: "文档位置", type: "string" },
         { key: "hits", label: "命中数", type: "number" },
       ],
-      rows: [0, 1].map((i) => ({ key: String(i), values: { bin: `${i}0%`, hits: 0 }, search_query: "zzz", search_scope: { corpus_id: "c-en" } })),
+      rows: [0, 1].map((i) => ({ key: String(i), values: { bin: `${i}0%`, hits: 0 }, search: { query: "zzz", scope: { corpus_id: "c-en" } } })),
       row_count: 2,
       created_at: "2026-12-09T10:00:00Z",
     };
@@ -832,7 +821,7 @@ function mockWorkspace(
     if (hit) return json(hit);
     if (url.pathname === "/api/search/parse") {
       const b = JSON.parse(String(init?.body));
-      return json({ ok: true, error: null, anchor: b.query ?? "", conditions: [], tokens: [] });
+      return json({ ok: true, error: null, anchor: b.query ?? "", conditions: [], tokens: [], no_cross_default: false });
     }
     if (url.pathname === "/api/search") {
       const b = JSON.parse(String(init?.body));
@@ -858,7 +847,7 @@ describe("P13 UI B — 回到例句", () => {
         { key: "item", label: "词", type: "string" },
         { key: "freq", label: "频次", type: "number" },
       ],
-      rows: [{ key: "recycling", values: { rank: 1, item: "recycling", freq: 531 }, search_query: "recycling", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "recycling", values: { rank: 1, item: "recycling", freq: 531 }, search: { query: "recycling", scope: { corpus_id: "c-en" } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-09T10:00:00Z",
@@ -877,7 +866,7 @@ describe("P13 UI B — 回到例句", () => {
       id: "scoll-ac",
       params: { ...COLL.params, window_left: 5, window_right: 3 },
       totals: { ...COLL.totals, window_left: 5, window_right: 3, rows_total: 1, rows_visible: 1 },
-      rows: [{ ...COLL.rows[0], search_collocate: { word: "food", window_left: 5, window_right: 3 } }],
+      rows: [{ ...COLL.rows[0], search: { ...COLL.rows[0].search!, collocate: { word: "food", window_left: 5, window_right: 3 } } }],
       row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
     };
@@ -969,7 +958,7 @@ async function expectExportExpired() {
   fireEvent.mouseEnter(exportBtn().closest(".tip-host")!);
   expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("检索结果已失效，请重新检索");
 }
-const EN_URL = "/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D";
+const EN_URL = "/p/p1/search?q=waste&corpus=c-en";
 const matchSeg = () => document.querySelector<HTMLElement>('[aria-label="匹配方式"]');
 const matchSelected = () => matchSeg()?.querySelector(".ant-segmented-item-selected")?.textContent;
 
@@ -1012,7 +1001,7 @@ describe("P13 UI B — Search", () => {
         page_size: 50,
       }),
     );
-    renderWorkspace("/p/p1/search?q=%E5%8F%91%E5%B1%95&scope=%7B%22corpus_id%22%3A%22c-zh%22%7D");
+    renderWorkspace("/p/p1/search?q=%E5%8F%91%E5%B1%95&corpus=c-zh");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     // left to the server: no choice of the user is sent
     expect(bodies[0].no_cross ?? null).toBeNull();
@@ -1109,7 +1098,7 @@ describe("P13 UI B — Search", () => {
       if (path === "/api/jobs/j-exp") return json(queued);
       return undefined;
     });
-    renderWorkspace("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D");
+    renderWorkspace("/p/p1/search?q=waste&corpus=c-en");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     // matching by character is for Chinese
     expect(matchSeg()).toBeNull();
@@ -1132,7 +1121,7 @@ describe("P13 UI B — Search", () => {
   it("asks for a new search when paging an expired search", async () => {
     const bodies: Record<string, unknown>[] = [];
     mockWorkspace([], bodies, zeroOrPage(bodies, { on: true }));
-    renderWorkspace("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D");
+    renderWorkspace("/p/p1/search?q=waste&corpus=c-en");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     fireEvent.click(await screen.findByRole("button", { name: "下一页" }, WAIT));
     expect(await screen.findByText("检索结果已失效，请重新检索", {}, WAIT)).toBeTruthy();
@@ -1161,13 +1150,14 @@ describe("P13 UI B — history and saved queries", () => {
       JSON.stringify([{ query: "waste", scope: { corpus_id: "c-en" }, scopeName: "EEB 英文", hits: 480, at: "2026-12-01T00:00:00Z" }]),
     );
     expect(loadHistory(OWNER, "p1")).toEqual([]);
-    const base = { query: "waste", scope: { corpus_id: "c-en" }, scopeName: "EEB 英文", sort: "right3" as const, sort_mode: "freq" as const };
-    pushHistory(OWNER, "p1", { ...base, hits: 497, at: "2026-12-09T01:00:00Z", match: "word" });
-    pushHistory(OWNER, "p1", { ...base, hits: 238, at: "2026-12-09T02:00:00Z", match: "word", collocate: { word: "food", window_left: 5, window_right: 5 } });
-    pushHistory(OWNER, "p1", { ...base, hits: 450, at: "2026-12-09T02:30:00Z", match: "word", no_cross: true });
+    const base = { scopeName: "EEB 英文", sort: "right3" as const, sort_mode: "freq" as const };
+    const of = (more: Partial<SearchDefinition> = {}) => counted("waste", "c-en", more).search.definition;
+    pushHistory(OWNER, "p1", { ...base, hits: 497, at: "2026-12-09T01:00:00Z", definition: of() });
+    pushHistory(OWNER, "p1", { ...base, hits: 238, at: "2026-12-09T02:00:00Z", definition: of({ collocate: { word: "food", window_left: 5, window_right: 5 } }) });
+    pushHistory(OWNER, "p1", { ...base, hits: 450, at: "2026-12-09T02:30:00Z", definition: of({ no_cross: true }) });
     expect(loadHistory(OWNER, "p1").map((h) => h.hits)).toEqual([450, 238, 497]);
     // the same query, scope and conditions is kept once
-    pushHistory(OWNER, "p1", { ...base, hits: 500, at: "2026-12-09T03:00:00Z", match: "word" });
+    pushHistory(OWNER, "p1", { ...base, hits: 500, at: "2026-12-09T03:00:00Z", definition: of() });
     expect(loadHistory(OWNER, "p1").map((h) => h.hits)).toEqual([500, 450, 238]);
   });
 
@@ -1177,22 +1167,20 @@ describe("P13 UI B — history and saved queries", () => {
       scope: { corpus_id: "c-en" },
       match: "substring",
       no_cross: false,
-      sort: "left3",
-      sort_mode: "alpha",
       collocate: { word: "food", window_left: 5, window_right: 5 },
-    });
+    }, { sort: "left3", sort_mode: "alpha" });
     const p = new URLSearchParams(href.split("?")[1]);
     expect(p.get("nc")).toBe("0");
     expect(p.get("match")).toBe("substring");
     expect(p.get("sort")).toBe("left3");
     expect(p.get("sort_mode")).toBe("alpha");
-    expect(JSON.parse(p.get("collocate")!)).toEqual({ word: "food", window_left: 5, window_right: 5 });
+    expect([p.get("corpus"), p.get("near"), p.get("win")]).toEqual(["c-en", "food", "5,5"]);
   });
 
   it("opens a saved query with its criteria, saves them again, and opens a history entry with its own", async () => {
     localStorage.setItem(
       `search-history:${OWNER.id}:p1`,
-      JSON.stringify([{ query: "waste", scope: { corpus_id: "c-en" }, scopeName: "EEB 英文", hits: 480, at: "2026-12-01T00:00:00Z", match: "word", no_cross: true, sort: "position", schema: 2 }]),
+      JSON.stringify([{ definition: counted("waste", "c-en", { no_cross: true }).search.definition, scopeName: "EEB 英文", hits: 480, at: "2026-12-01T00:00:00Z", sort: "position", schema: 3 }]),
     );
     const bodies: Record<string, unknown>[] = [];
     const saved: Record<string, unknown>[] = [];
@@ -1218,35 +1206,23 @@ describe("P13 UI B — history and saved queries", () => {
         return json({ id: "sq-1", project_id: "p1", ...b, created_at: "2026-12-09T03:00:00Z" });
       },
     );
-    const href = searchHref("p1", {
-      query: "waste",
-      scope: { corpus_id: "c-en" },
-      match: "word",
-      sort: "left3",
-      sort_mode: "alpha",
-      collocate: { word: "food", window_left: 5, window_right: 5 },
-    });
+    const collocate = { word: "food", window_left: 5, window_right: 5 };
+    const href = searchHref("p1", { query: "waste", scope: { corpus_id: "c-en" }, match: "word", collocate }, { sort: "left3", sort_mode: "alpha" });
     renderWorkspace(href);
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "waste", sort: "left3", sort_mode: "alpha", collocate: { word: "food", window_left: 5, window_right: 5 } });
 
     fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
     const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
+    expect(modal.textContent).toContain("搭配词「food」· 左 5 — 右 5");
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "食物垃圾搭配" } });
     fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
     expect(saved[0]).toEqual({
       name: "食物垃圾搭配",
-      query: "waste",
-      scope: { corpus_id: "c-en" },
-      match: "word",
-      // left to the default, as no one changed it
-      no_cross: null,
-      script_variants: false,
-      case_sensitive: false,
+      definition: { ...counted("waste").search.definition, collocate: { ...collocate, unit: "word" } },
       sort: "left3",
       sort_mode: "alpha",
-      collocate: { word: "food", window_left: 5, window_right: 5 },
     });
 
     fireEvent.click(screen.getByRole("button", { name: "查询历史" }));
@@ -1256,11 +1232,11 @@ describe("P13 UI B — history and saved queries", () => {
     expect((screen.getByRole("checkbox", { name: "不跨句、不跨标点" }) as HTMLInputElement).checked).toBe(true);
   }, SLOW);
 
-  it("fills in a saved query of the earlier version and says so, without searching", async () => {
+  it("fills in the query and range of a saved query of the earlier version and says so, without searching", async () => {
     const bodies: Record<string, unknown>[] = [];
-    mockWorkspace([], bodies);
-    const old = { id: "sq-0", project_id: "p1", name: "旧查询", query: "waste", scope: { corpus_id: "c-en" }, outdated: true, created_at: "2026-11-01T00:00:00Z" } as SavedQuery;
-    renderWorkspace(`/p/p1/search?${savedQueryLink(old)}`);
+    const old = { id: "sq-0", project_id: "p1", name: "旧查询", definition: { query: "waste", scope: { corpus_id: "c-en" } }, outdated: true, created_at: "2026-11-01T00:00:00Z" } as SavedQuery;
+    mockWorkspace([], bodies, undefined, (path) => (path === "/api/projects/p1/queries" ? json({ items: [old], total: 1 }) : undefined));
+    renderWorkspace(`/p/p1/search?${savedQueryParams(old)}`);
     expect(await screen.findByText("旧版本结果，请重新检索或重算", {}, WAIT)).toBeTruthy();
     expect(queryInput().value).toBe("waste");
     await new Promise((r) => setTimeout(r, 300));
@@ -1346,17 +1322,17 @@ describe("P13 UI B — results bound to the search on screen", () => {
     expect(bodies[1]).toMatchObject({ sort: "random", seed: 42, context: { unit: "char", size: 40 } });
   }, SLOW);
 
-  it("says why 分解 is off for a search matching characters inside words", async () => {
+  it("分解 counts a search matching characters inside words too (contracts/p15-b.md §3.3)", async () => {
     shellStore.scope = { corpus_id: "c-zh" };
     const bodies: Record<string, unknown>[] = [];
     mockWorkspace([], bodies, zeroOrPage(bodies, { on: false }));
-    renderWorkspace("/p/p1/search?q=%E8%83%BD%E6%BA%90&scope=%7B%22corpus_id%22%3A%22c-zh%22%7D&match=substring");
+    renderWorkspace("/p/p1/search?q=%E8%83%BD%E6%BA%90&corpus=c-zh&match=substring");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ match: "substring" });
     await settled();
     fireEvent.click(screen.getByRole("button", { name: /^分析/ }));
-    const reason = await within(await screen.findByRole("menu", undefined, WAIT)).findAllByTitle("按字符匹配时不可用", {}, WAIT);
-    for (const r of reason) expect(r.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
+    const item = await within(await screen.findByRole("menu", undefined, WAIT)).findByRole("menuitem", { name: /分解/ }, WAIT);
+    expect(item.getAttribute("aria-disabled")).not.toBe("true");
   }, SLOW);
 
   it("greys 术语 and 钉住 on the hits the server marks as running across a sentence end", async () => {
@@ -1388,7 +1364,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
         return json({ document: { id: "d1", title: "EEB_01" }, sentences: [] });
       },
     );
-    renderWorkspace("/p/p1/search?q=waste%20food&scope=%7B%22corpus_id%22%3A%22c-en%22%7D");
+    renderWorkspace("/p/p1/search?q=waste%20food&corpus=c-en");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
     // greyed as soon as the page shows: no per-row check to wait for
@@ -1415,13 +1391,13 @@ describe("P13 UI B — results bound to the search on screen", () => {
       return json({ id: "sq-2", project_id: "p1", ...b, created_at: "2026-12-09T03:00:00Z" });
     });
     const collocate = { word: "政策", window_left: 5, window_right: 5 };
-    renderWorkspace(searchHref("p1", { query: "环保", scope: { corpus_id: "c-zh" }, match: "word", sort: "right3", sort_mode: "freq", collocate }));
+    renderWorkspace(searchHref("p1", { query: "环保", scope: { corpus_id: "c-zh" }, match: "word", collocate }));
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "环保", scope: { corpus_id: "c-zh" }, collocate });
     // the shared range follows the replay without dropping the restored condition
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-zh" }), WAIT);
     await settled();
-    expect(screen.getByText(/搭配词「政策」· 左 5 — 右 5/)).toBeTruthy();
+    expect(screen.getByText(/搭配词「政策」· 左 5 — 右 5/, { selector: ".filter-chip" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /^检索$/ }));
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
@@ -1432,11 +1408,11 @@ describe("P13 UI B — results bound to the search on screen", () => {
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "环保政策" } });
     fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
-    expect(saved[0]).toMatchObject({ query: "环保", scope: { corpus_id: "c-zh" }, collocate });
+    expect(saved[0]).toMatchObject({ definition: { query: "环保", scope: { corpus_id: "c-zh" }, collocate } });
 
     // the user's own range switch clears the condition
     act(() => shell.pickScope({ corpus_id: "c-en" }));
-    await waitFor(() => expect(screen.queryByText(/搭配词「政策」/)).toBeNull(), WAIT);
+    await waitFor(() => expect(screen.queryByText(/搭配词「政策」/, { selector: ".filter-chip" })).toBeNull(), WAIT);
   }, SLOW);
 
   it("opens a distribution part's examples under the same conditions and restores the search", async () => {
@@ -1446,7 +1422,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
       id: "sd-1",
       project_id: "p1",
       method: "distribution",
-      params: { scope: { corpus_id: "c-en" }, query: "waste", field: "position", bins: 10 },
+      params: { ...counted("waste"), by: "position", bins: 10 },
       scope: SCOPE_NAME,
       index_version: "v1",
       totals: { tokens: 40000 },
@@ -1458,8 +1434,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
         {
           key: "0",
           values: { bin: "0–10%", hits: 12, per_million: 300 },
-          search_query: "waste",
-          search_scope: { corpus_id: "c-en", filter: {}, position: { bin: 0, bins: 10 } },
+          search: { query: "waste", scope: { corpus_id: "c-en", position: { bin: 0, bins: 10 } } },
         },
       ],
       row_count: 1,
@@ -1478,7 +1453,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     await settled();
     await computeDistribution("文档位置");
     await waitFor(() => expect(distPosts).toHaveLength(1), WAIT);
-    expect(distPosts[0]).toMatchObject({ field: "position", query: "waste", scope: { corpus_id: "c-en" } });
+    expect(distPosts[0]).toMatchObject({ by: "position", search: { definition: { query: "waste", scope: { corpus_id: "c-en" } }, index_version: "v1" } });
     const part = await waitFor(() => {
       const p = distPart("0–10%");
       expect(p).not.toBeNull();
@@ -1486,7 +1461,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     }, WAIT);
     fireEvent.click(part);
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
-    expect(bodies[1]).toMatchObject({ query: "waste", scope: { corpus_id: "c-en", filter: {}, position: { bin: 0, bins: 10 } }, match: "word", sort: "left3" });
+    expect(bodies[1]).toMatchObject({ query: "waste", scope: { corpus_id: "c-en", position: { bin: 0, bins: 10 } }, match: "word", sort: "left3" });
     expect(bodies[1]).not.toHaveProperty("collocate");
 
     fireEvent.click(part);
@@ -1500,15 +1475,15 @@ describe("P13 UI B — results bound to the search on screen", () => {
 
 const ZH_Q = "能源 | 環保";
 const ZH_SCOPE = { corpus_id: "c-zh" };
-const ZH_PART_SCOPE = { corpus_id: "c-zh", filter: {}, position: { bin: 0, bins: 10 } };
+const ZH_PART_SCOPE = { corpus_id: "c-zh", position: { bin: 0, bins: 10 } };
 
-function distStat(id: string, field: string, query: string, scope: Record<string, unknown>, rows: StatResult["rows"]): StatResult {
+function distStat(id: string, by: string, query: string, scope: { corpus_id: string }, rows: StatResult["rows"]): StatResult {
   return {
     id,
     project_id: "p1",
     method: "distribution",
-    params: { scope, query, field, bins: 10 },
-    scope: { corpus_id: String(scope.corpus_id), subcorpus_id: null, name: "范围" },
+    params: { ...counted(query, scope.corpus_id), by, bins: 10 },
+    scope: { ...scope, subcorpus_id: null, name: "范围" },
     index_version: "v1",
     totals: { tokens: 30000 },
     columns: [
@@ -1542,16 +1517,16 @@ function distSearch(bodies: Record<string, unknown>[]) {
   };
 }
 
-/** Distribution jobs by field: POST /stats/distribution → j-dist-<field> → the stat of that field. */
-function distJobs(distPosts: Record<string, unknown>[], byField: Record<string, StatResult>) {
+/** Distribution jobs by what they are split by: POST /stats/distribution → j-dist-<by> → the stat of it. */
+function distJobs(distPosts: Record<string, unknown>[], stats: Record<string, StatResult>) {
   return (path: string, init?: RequestInit) => {
     if (path === "/api/stats/distribution" && init?.method === "POST") {
       const b = JSON.parse(String(init.body));
       distPosts.push(b);
-      return json(succeeded(`j-dist-${b.field}`, byField[b.field].id));
+      return json(succeeded(`j-dist-${b.by}`, stats[b.by].id));
     }
     const m = /^\/api\/jobs\/j-dist-(.+)$/.exec(path);
-    if (m) return json(succeeded(`j-dist-${m[1]}`, byField[m[1]].id));
+    if (m) return json(succeeded(`j-dist-${m[1]}`, stats[m[1]].id));
     return undefined;
   };
 }
@@ -1585,11 +1560,11 @@ describe("P13 UI B — distribution parts", () => {
     const bodies: Record<string, unknown>[] = [];
     const distPosts: Record<string, unknown>[] = [];
     const pos = distStat("sd-zh", "position", ZH_Q, ZH_SCOPE, [
-      { key: "0", values: { bin: "0–10%", hits: 2, per_million: 300 }, search_query: ZH_Q, search_scope: ZH_PART_SCOPE },
-      { key: "1", values: { bin: "10–20%", hits: 1, per_million: 150 }, search_query: ZH_Q, search_scope: { ...ZH_PART_SCOPE, position: { bin: 1, bins: 10 } } },
+      { key: "0", values: { bin: "0–10%", hits: 2, per_million: 300 }, search: { query: ZH_Q, scope: ZH_PART_SCOPE }},
+      { key: "1", values: { bin: "10–20%", hits: 1, per_million: 150 }, search: { query: ZH_Q, scope: { ...ZH_PART_SCOPE, position: { bin: 1, bins: 10 } } } },
     ]);
     mockWorkspace([pos], bodies, distSearch(bodies), distJobs(distPosts, { position: pos }));
-    renderWorkspace(`/p/p1/search?q=${encodeURIComponent(ZH_Q)}&scope=${encodeURIComponent(JSON.stringify(ZH_SCOPE))}&sort=random&seed=42`);
+    renderWorkspace(searchHref("p1", { query: ZH_Q, scope: ZH_SCOPE }, { sort: "random", seed: 42 }));
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
     fireEvent.click(ctxTab("40 字"));
@@ -1602,7 +1577,7 @@ describe("P13 UI B — distribution parts", () => {
 
     await computeDistribution("文档位置");
     await waitFor(() => expect(distPosts).toHaveLength(1), WAIT);
-    expect(distPosts[0]).toMatchObject({ field: "position", query: ZH_Q, scope: ZH_SCOPE });
+    expect(distPosts[0]).toMatchObject({ by: "position", search: { definition: { query: ZH_Q, scope: ZH_SCOPE } } });
     await waitFor(() => expect(distPart("0–10%")).not.toBeNull(), WAIT);
     fireEvent.click(distPart("0–10%")!);
 
@@ -1634,12 +1609,12 @@ describe("P13 UI B — distribution parts", () => {
   it("undoes an open part before computing another field, so the search is never left filtered without 清除筛选", async () => {
     const bodies: Record<string, unknown>[] = [];
     const distPosts: Record<string, unknown>[] = [];
-    const EN_PART = { corpus_id: "c-en", filter: {}, position: { bin: 0, bins: 10 } };
+    const EN_PART = { corpus_id: "c-en", position: { bin: 0, bins: 10 } };
     const pos = distStat("sd-en", "position", "waste", { corpus_id: "c-en" }, [
-      { key: "0", values: { bin: "0–10%", hits: 23, per_million: 300 }, search_query: "waste", search_scope: EN_PART },
+      { key: "0", values: { bin: "0–10%", hits: 23, per_million: 300 }, search: { query: "waste", scope: EN_PART }},
     ]);
-    const genre = distStat("sd-genre", "genre", "waste", { corpus_id: "c-en" }, []);
-    mockWorkspace([pos, genre], bodies, distSearch(bodies), distJobs(distPosts, { position: pos, genre }));
+    const genre = distStat("sd-genre", "meta:genre", "waste", { corpus_id: "c-en" }, []);
+    mockWorkspace([pos, genre], bodies, distSearch(bodies), distJobs(distPosts, { position: pos, "meta:genre": genre }));
     renderWorkspace(EN_URL);
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
@@ -1656,7 +1631,7 @@ describe("P13 UI B — distribution parts", () => {
     await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
     expect(bodies[2]).toMatchObject({ query: "waste", scope: { corpus_id: "c-en" }, page: 1 });
     await waitFor(() => expect(distPosts).toHaveLength(2), WAIT);
-    expect(distPosts[1]).toMatchObject({ field: "genre", query: "waste", scope: { corpus_id: "c-en" } });
+    expect(distPosts[1]).toMatchObject({ by: "meta:genre", search: { definition: { query: "waste", scope: { corpus_id: "c-en" } } } });
     expect(await screen.findByText("无体裁数据", {}, WAIT)).toBeTruthy();
     await settled();
     expect(clearPartBtn()).toBeNull();
@@ -1835,14 +1810,14 @@ describe("P13 UI B — fixes after the browser test", () => {
       if (b.query === "佛得") return new Promise<Response>((resolve) => (held.release = () => resolve(ok)));
       return ok;
     });
-    renderWorkspace("/p/p1/search?q=water&scope=%7B%22corpus_id%22%3A%22c-en%22%7D");
+    renderWorkspace("/p/p1/search?q=water&corpus=c-en");
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     await settled();
     const line = () => document.querySelector(".q-tools .parse")?.textContent ?? "";
     await waitFor(() => expect(line()).toContain("可检索"), WAIT);
 
     // the command palette opens the saved Chinese query on this English search
-    act(() => navigateTo(searchHref("p1", { query: "佛得", scope: { corpus_id: "c-zh" }, match: "substring", sort: "random", seed: 830232689 })));
+    act(() => navigateTo(searchHref("p1", { query: "佛得", scope: { corpus_id: "c-zh" }, match: "substring" }, { sort: "random", seed: 830232689 })));
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
     expect(bodies[1]).toMatchObject({ query: "佛得", match: "substring", sort: "random", seed: 830232689, scope: { corpus_id: "c-zh" } });
     await waitFor(() => expect(parses.some((b) => b.query === "佛得")).toBe(true), WAIT);
@@ -1876,13 +1851,12 @@ const withLayers = (layers: unknown[], more?: (path: string, init?: RequestInit)
 };
 
 describe("P15 — conditions a statistic was counted with", () => {
-  const aligned = { op: "+", query: "的" };
+  const aligned = { op: "+" as const, query: "的" };
   const DIST: StatResult = {
     id: "ad-1",
     project_id: "p1",
     method: "distribution",
-    // the search page hands over every layer in effect; the query reads the dependencies only
-    params: { scope: { corpus_id: "c-par" }, query: "{dep=nsubj}", field: "position", bins: 10, aligned, layers: { pos: "L-pos", dep: "L-dep" } },
+    params: { ...counted("{dep=nsubj}", "c-par", { aligned, layers: { dep: "L-dep" }, no_cross: true }), by: "position", bins: 10 },
     scope: { corpus_id: "c-par", subcorpus_id: null, name: "平行语料" },
     index_version: "v1",
     totals: { tokens: 400, documents: 2, hits: 7 },
@@ -1890,70 +1864,76 @@ describe("P15 — conditions a statistic was counted with", () => {
       { key: "bin", label: "文档位置", type: "string" },
       { key: "hits", label: "命中数", type: "number" },
     ],
-    rows: [{ key: "70", values: { bin: "70–80%", hits: 7 }, search_query: "{dep=nsubj}", search_scope: { corpus_id: "c-par" }, search_layers: { dep: "L-dep" } }],
+    rows: [{ key: "70", values: { bin: "70–80%", hits: 7 }, search: { query: "{dep=nsubj}", scope: { corpus_id: "c-par" }, layers: { dep: "L-dep" } } }],
     row_count: 1,
     created_at: "2026-12-09T10:00:00Z",
   };
   const LAYERS = [layerOf("L-pos", "pos", "c-par", "词性校对"), layerOf("L-dep", "dep", "c-par", "修订版")];
-  const foot = () => document.querySelector<HTMLElement>(".params-foot");
-  const footTags = () => [...(foot()?.querySelectorAll(".tag") ?? [])].map((t) => t.textContent?.trim());
+  /** These queries keep to the sentence by default: no condition of the user's. */
+  const PARSED = { ok: true, error: null, anchor: "", conditions: [], tokens: [], no_cross_default: true };
+  const tags = () => [...document.querySelectorAll(".params .cond-row .filter-chip")].map((t) => t.textContent?.trim());
+  const note = () => document.querySelector(".params .cond-note")?.textContent ?? null;
 
   it("says them in the result; 调整参数 keeps them on the card, × drops one, and another corpus goes without", async () => {
     shellStore.scope = { corpus_id: "c-par" };
     const posts: Record<string, unknown>[] = [];
-    const counted = withLayers(LAYERS, (path, init) => {
+    const answers = withLayers(LAYERS, (path, init) => {
+      if (path === "/api/search/parse") return json(PARSED);
       if (path !== "/api/stats/distribution") return undefined;
       posts.push(JSON.parse(String(init?.body)));
       return json(succeeded(`j-d${posts.length}`, "ad-1"));
     });
-    mockWorkspace([DIST], [], undefined, counted);
+    mockWorkspace([DIST], [], undefined, answers);
     renderWorkspace("/p/p1/stats?stat=ad-1");
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("依存层 修订版"), WAIT);
+    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
     const meta = document.querySelector(".res-meta")!.textContent!;
     expect(meta).toContain("译文含 的");
     expect(meta).not.toContain("词性校对");
 
     fireEvent.click(buttonText("调整参数")!);
-    await waitFor(() => expect(footTags()).toEqual(["译文含 的", "依存层 修订版"]), WAIT);
+    await waitFor(() => expect(tags()).toEqual(["译文含 的", "标注层：依存「修订版」"]), WAIT);
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
-    expect(posts[0]).toMatchObject({ query: "{dep=nsubj}", field: "position", aligned, layers: { dep: "L-dep" } });
+    expect(posts[0]).toMatchObject({ by: "position", search: { definition: { query: "{dep=nsubj}", scope: { corpus_id: "c-par" }, aligned, layers: { dep: "L-dep" } } } });
 
     await waitFor(() => expect(buttonText("调整参数")).toBeTruthy(), WAIT);
     fireEvent.click(buttonText("调整参数")!);
     fireEvent.click(await screen.findByRole("button", { name: "去掉 译文含 的" }, WAIT));
-    await waitFor(() => expect(footTags()).toEqual(["依存层 修订版"]), WAIT);
+    await waitFor(() => expect(tags()).toEqual(["标注层：依存「修订版」"]), WAIT);
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(2), WAIT);
-    expect(posts[1]).toMatchObject({ query: "{dep=nsubj}", layers: { dep: "L-dep" } });
-    expect(posts[1]).not.toHaveProperty("aligned");
+    const sent = (i: number) => (posts[i].search as { definition: SearchDefinition }).definition;
+    expect(sent(1)).toMatchObject({ query: "{dep=nsubj}", layers: { dep: "L-dep" } });
+    expect(sent(1)).not.toHaveProperty("aligned");
 
     act(() => shell.pickScope({ corpus_id: "c-en" }));
-    await waitFor(() => expect(foot()).toBeNull(), WAIT);
+    await waitFor(() => expect(tags()).toEqual([]), WAIT);
+    expect(note()).toBe("已换语料，去掉了标注层条件");
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(3), WAIT);
-    expect(posts[2]).toMatchObject({ scope: { corpus_id: "c-en" }, query: "{dep=nsubj}" });
-    expect(posts[2]).not.toHaveProperty("aligned");
-    expect(posts[2]).not.toHaveProperty("layers");
+    expect(sent(2)).toMatchObject({ scope: { corpus_id: "c-en" }, query: "{dep=nsubj}" });
+    expect(sent(2)).not.toHaveProperty("aligned");
+    expect(sent(2)).not.toHaveProperty("layers");
   }, SLOW);
 
   it("a breakdown counts again on its layer", async () => {
     shellStore.scope = { corpus_id: "c-par" };
     const posts: Record<string, unknown>[] = [];
-    const stat: StatResult = { ...BREAKDOWN, id: "abd-dep", scope: DIST.scope, params: { ...BREAKDOWN.params, scope: { corpus_id: "c-par" }, query: "{dep=nsubj}", by: "word", layers: { dep: "L-dep" } } };
-    const counted = withLayers(LAYERS, (path, init) => {
+    const stat: StatResult = { ...BREAKDOWN, id: "abd-dep", scope: DIST.scope, params: { ...BREAKDOWN.params, ...counted("{dep=nsubj}", "c-par", { layers: { dep: "L-dep" }, no_cross: true }), by: "word" } };
+    const answers = withLayers(LAYERS, (path, init) => {
+      if (path === "/api/search/parse") return json(PARSED);
       if (path !== "/api/stats/breakdown") return undefined;
       posts.push(JSON.parse(String(init?.body)));
       return json(succeeded("j-b", "abd-dep"));
     });
-    mockWorkspace([stat], [], undefined, counted);
+    mockWorkspace([stat], [], undefined, answers);
     renderWorkspace("/p/p1/stats?stat=abd-dep");
-    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("依存层 修订版"), WAIT);
+    await waitFor(() => expect(document.querySelector(".res-meta")?.textContent).toContain("标注层：依存「修订版」"), WAIT);
     fireEvent.click(buttonText("调整参数")!);
-    await waitFor(() => expect(footTags()).toEqual(["依存层 修订版"]), WAIT);
+    await waitFor(() => expect(tags()).toEqual(["标注层：依存「修订版」"]), WAIT);
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(1), WAIT);
-    expect(posts[0]).toMatchObject({ query: "{dep=nsubj}", by: "word", layers: { dep: "L-dep" } });
+    expect(posts[0]).toMatchObject({ by: "word", search: { definition: { query: "{dep=nsubj}", layers: { dep: "L-dep" } } } });
   }, SLOW);
 
   it("the reason a calculation was refused goes away with the range it was about", async () => {
@@ -2009,9 +1989,10 @@ describe("P15 — the search on screen and the conditions typed", () => {
     await waitFor(() => expect(bodies.at(-1)!.query).toBe("waste/NOUN and"), WAIT);
     expect(bodies.at(-1)).not.toHaveProperty("no_cross");
     await waitFor(() => expect(crossBox().checked).toBe(true), WAIT);
-    expect(loadHistory(OWNER, "p1").map((h) => [h.query, h.no_cross ?? null])).toEqual([
-      ["waste/NOUN and", null],
-      ["waste", null],
+    // each is kept with what it was searched with
+    expect(loadHistory(OWNER, "p1").map((h) => [h.definition.query, h.definition.no_cross])).toEqual([
+      ["waste/NOUN and", true],
+      ["waste", false],
     ]);
     unmount();
 
@@ -2029,8 +2010,8 @@ describe("P15 — the search on screen and the conditions typed", () => {
     const layers = [layerOf("L-dep", "dep", "c-en", "修订版")];
     const dep = (b?: Record<string, unknown>) => (b?.layers as { dep?: string } | undefined)?.dep ?? null;
     mockWorkspace([], bodies, (b) => page(b, bodies.length, dep(b) ? 7 : 6), withLayers(layers, parse));
-    const link = `/p/p1/search?q=${encodeURIComponent("{dep=nsubj}")}&scope=${encodeURIComponent('{"corpus_id":"c-en"}')}&layers=${encodeURIComponent('{"dep":null}')}`;
-    renderWorkspace(link);
+    // a link with a range is whole: no layer named is the index
+    renderWorkspace(searchHref("p1", { query: "{dep=nsubj}", scope: { corpus_id: "c-en" } }));
     await settled();
     const depSelect = () => document.querySelector(".layer-pick .ant-select-selection-item")?.textContent;
     // the layers have arrived by now
@@ -2038,15 +2019,16 @@ describe("P15 — the search on screen and the conditions typed", () => {
     expect(bodies.map(dep)).toEqual([null]);
     expect(document.querySelector(".sum-counts")!.textContent).toContain("6次");
     // a reload opens the same search
-    expect(JSON.parse(new URL(address, "http://x").searchParams.get("layers")!)).toEqual({ dep: null });
+    const layerIn = () => new URL(address, "http://x").searchParams.get("dep_layer");
+    expect(layerIn()).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "整句" }));
     await waitFor(() => expect(bodies.at(-1)).toMatchObject({ context: { unit: "sentence" } }), WAIT);
     await settled();
 
     await searchFor("{dep=obj}");
     await waitFor(() => expect(bodies.at(-1)).toMatchObject({ query: "{dep=obj}", layers: { dep: "L-dep" } }), WAIT);
-    expect(new URL(address, "http://x").searchParams.get("layers")).toBeNull();
     await settled();
+    await waitFor(() => expect(layerIn()).toBe("L-dep"), WAIT);
     expect(bodies.map(dep)).toEqual([null, null, "L-dep"]);
 
     // the history opens it on the index again
@@ -2105,33 +2087,29 @@ describe("P15 — the search on screen and the conditions typed", () => {
     expect(off()).toEqual(ON);
   }, SLOW);
 
-  it("保存查询 names the conditions it cannot keep; the history writes the translation condition (B51, B52)", async () => {
+  it("保存查询 keeps every condition and names them, as the history does (contracts/p15-b.md §2.5)", async () => {
     const bodies: Record<string, unknown>[] = [];
+    const saved: Record<string, unknown>[] = [];
     const layers = [layerOf("L-dep", "dep", "c-par", "修订版")];
-    mockWorkspace([], bodies, (b) => page(b, bodies.length), withLayers(layers, parse));
-    const url = (q: string, more = "") => `/p/p1/search?q=${encodeURIComponent(q)}&scope=${encodeURIComponent('{"corpus_id":"c-par"}')}${more}`;
-    const aligned = `&aligned=${encodeURIComponent('{"op":"-","query":"政策"}')}`;
-    const notSaved = async () => {
-      fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
-      const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
-      return within(modal).queryByText(/不会保存/)?.textContent ?? null;
-    };
-    const first = renderWorkspace(url("policy", aligned));
+    mockWorkspace([], bodies, (b) => page(b, bodies.length), withLayers(layers, (path, init) => {
+      if (path !== "/api/projects/p1/queries" || init?.method !== "POST") return parse(path, init);
+      const b = JSON.parse(String(init.body));
+      saved.push(b);
+      return json({ id: "sq-9", project_id: "p1", ...b, outdated: false, created_at: "2026-12-09T03:00:00Z" });
+    }));
+    const definition: SearchDefinition = { query: "{dep=nsubj}", scope: { corpus_id: "c-par" }, aligned: { op: "-", query: "政策" }, layers: { dep: "L-dep" } };
+    renderWorkspace(searchHref("p1", definition));
     await settled();
-    expect(await notSaved()).toBe("译文条件不会保存");
+    const conditions = "译文不含 政策 · 标注层：依存「修订版」";
+    fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
+    const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
+    await waitFor(() => expect(modal.textContent).toContain(`${conditions} · 平行语料`), WAIT);
+    fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "主语" } });
+    fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saved).toHaveLength(1), WAIT);
+    expect(saved[0].definition).toMatchObject(definition);
     fireEvent.click(screen.getByRole("button", { name: "查询历史" }));
-    expect(document.querySelector(".hist-item .meta")!.textContent).toBe("平行语料 · 译文不含 政策");
-    first.unmount();
-
-    const both = renderWorkspace(url("{dep=nsubj}", `${aligned}&layers=${encodeURIComponent('{"dep":null}')}`));
-    await settled();
-    await waitFor(() => expect(document.querySelector(".layer-pick")).toBeTruthy(), WAIT);
-    expect(await notSaved()).toBe("译文条件、选定的标注层不会保存");
-    both.unmount();
-
-    renderWorkspace(url("policy"));
-    await settled();
-    expect(await notSaved()).toBeNull();
+    expect(document.querySelector(".hist-item .meta")!.textContent).toBe(`${conditions} · 平行语料`);
   }, SLOW);
 
   it("抽样编码 is off with the reason when nothing was found (B54)", async () => {
@@ -2165,13 +2143,13 @@ describe("P15 — the search on screen and the conditions typed", () => {
         return parse(path, init);
       }),
     );
-    const url = (more = "") => `/p/p1/search?q=${encodeURIComponent("[用词]")}&scope=${encodeURIComponent('{"corpus_id":"c-en"}')}${more}`;
-    const first = renderWorkspace(url());
+    // the query alone is searched on the corpus's own layers
+    const first = renderWorkspace(`/p/p1/search?q=${encodeURIComponent("[用词]")}`);
     await settled();
     // named in the first request already: left out, the server takes the latest layer
     expect(bodies.map((b) => b.layers)).toEqual([{ span: "L-err" }]);
     first.unmount();
-    const chosen = renderWorkspace(url(`&layers=${encodeURIComponent('{"span":"L-sample"}')}`));
+    const chosen = renderWorkspace(searchHref("p1", { query: "[用词]", scope: { corpus_id: "c-en" }, layers: { span: "L-sample" } }));
     await settled();
     expect(bodies.slice(1).map((b) => b.layers)).toEqual([{ span: "L-sample" }]);
     chosen.unmount();
@@ -2187,7 +2165,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     fireEvent.change(await screen.findByPlaceholderText("st*e、* * * waste", {}, WAIT), { target: { value: "go[用词]" } });
     fireEvent.click(submitStatsBtn());
     await waitFor(() => expect(posts).toHaveLength(2), WAIT);
-    expect(posts[1]).toMatchObject({ query: "go[用词]", layers: { span: "L-err" } });
+    expect(posts[1]).toMatchObject({ search: { definition: { query: "go[用词]", layers: { span: "L-err" } } } });
   }, SLOW);
 
   it("a hit across a sentence end names its sentences and lists all their translations, from the search alone (B56)", async () => {
@@ -2224,7 +2202,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
         return parse(path, init);
       }),
     );
-    renderWorkspace(`/p/p1/search?q=${encodeURIComponent("* the")}&scope=${encodeURIComponent('{"corpus_id":"c-par"}')}`);
+    renderWorkspace(searchHref("p1", { query: "* the", scope: { corpus_id: "c-par" } }));
     const locs = () => [...document.querySelectorAll(".kwic .loc")].map((e) => e.textContent);
     await waitFor(() => expect(locs()).toEqual(["句 17–18", "句 1"]), WAIT);
     const al = () => [...document.querySelectorAll(".kwic .al")].map((e) => e.textContent);

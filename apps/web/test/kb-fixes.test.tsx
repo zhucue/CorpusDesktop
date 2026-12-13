@@ -79,7 +79,7 @@ describe("small fixes", () => {
     const u = new URL(href, "http://x");
     expect(u.pathname).toBe("/p/p1/search");
     expect(u.searchParams.get("q")).toBe("翻译");
-    expect(JSON.parse(u.searchParams.get("scope")!)).toEqual({ corpus_id: "c1" });
+    expect(u.searchParams.get("corpus")).toBe("c1");
     expect(searchLanding("p1", null, null)).toBe("/p/p1/search");
   });
 

@@ -1,55 +1,55 @@
-import type { AlignedCondition, Layer, StatMethod, StatResult } from "../../api";
-import { kindsRead } from "../search/links";
-import type { Body } from "./formParts";
+import type { Layer, SearchDefinition, StatMethod, StatResult } from "../../api";
+import { type Body, toScope } from "./formParts";
+import type { SearchDraft } from "./SearchField";
 
-type LayerKind = "pos" | "dep" | "span" | "relation";
-const LAYER_NAMES: Record<LayerKind, string> = { pos: "词性层", dep: "依存层", span: "片段层", relation: "关系层" };
-const KINDS = Object.keys(LAYER_NAMES) as LayerKind[];
-/** A comparison may count its items on several layers of one kind. */
-type Layers = Partial<Record<LayerKind, string | string[] | null>>;
+/** The statistics that count the hits of one search (对比 and 整洁数据 take several). */
+export const SEARCH_METHODS: StatMethod[] = ["distribution", "breakdown", "translations", "collocations"];
 
-/** What a count takes besides its query, range and parameters: the translation condition and the annotation layers. */
-export interface CountConditions {
-  aligned?: AlignedCondition | null;
-  layers?: Layers | null;
+/** The search a result of one of them counted; a result of before searches were kept whole has none. */
+export const statSearch = (stat: Pick<StatResult, "params">): SearchDefinition | undefined =>
+  (stat.params as { search?: { definition: SearchDefinition } } | null)?.search?.definition;
+
+/** The search of a result of an older version, from the fields it was kept in. */
+export function olderSearch(p: Body): SearchDraft {
+  const layers = Object.fromEntries(Object.entries((p.layers ?? {}) as Record<string, string | null>).filter(([, id]) => id));
+  return {
+    query: String(p.query ?? p.node ?? ""),
+    scope: toScope(p.scope),
+    ...(p.case_sensitive === true ? { case_sensitive: true } : {}),
+    ...(p.aligned ? { aligned: p.aligned as SearchDefinition["aligned"] } : {}),
+    ...(Object.keys(layers).length ? { layers } : {}),
+  };
 }
 
-/** One condition as its tag says it: 译文含 政策, 依存层 修订版. */
-export interface ConditionTag {
-  key: "aligned" | LayerKind;
-  text: string;
+/** The main query is one bare [标签]: its hits are spans. */
+const pureSpan = (query: string) => /^\s*\[[^\]]+\]\s*(\s[+-].*)?$/.test(query);
+
+/** Why a statistic cannot count a search, in the words of the interface (contracts/p15-b.md §3.3); `key`: the condition
+ * in the way. */
+export function cannotCount(method: StatMethod, d: Pick<SearchDefinition, "query" | "scope">): { text: string; key?: "position" } | null {
+  if (method !== "distribution" && SEARCH_METHODS.includes(method) && pureSpan(d.query)) return { text: "单独的 […] 数的是片段，不是词，请加上词或词性" };
+  if (d.scope.position && method === "distribution") return { text: "已只看文档的一段，分布要看整篇，请先清除文档位置", key: "position" };
+  if (d.scope.position && method === "collocations") return { text: "已只看文档的一段，搭配要在整篇里数，请先清除文档位置", key: "position" };
+  return null;
 }
 
-export const alignedText = (a: AlignedCondition) => `译文${a.op === "+" ? "含" : "不含"} ${a.query}`;
+const UNIT_LAYERS: Record<string, [kind: string, name: string]> = {
+  pos: ["pos", "词性层"],
+  deprel: ["dep", "依存层"],
+  span_label: ["span", "片段层"],
+  relation_label: ["relation", "关系层"],
+};
 
-/** Methods whose request takes the layers of a query (the others choose a layer on their own card, or none). */
-export const LAYERED_METHODS: StatMethod[] = ["distribution", "breakdown", "translations"];
-
-const UNIT_KIND: Record<string, LayerKind> = { pos: "pos", deprel: "dep", span_label: "span", relation_label: "relation" };
-
-/** The kinds of layer a result was counted on. The search page hands over every layer in effect, read or not. */
-function kindsOf(stat: StatResult): LayerKind[] {
+/** The annotation layers a frequency list was counted on. One that is gone says so; while the project's layers load
+ * they are left out. */
+export function frequencyLayers(stat: StatResult, all: Layer[] | undefined): string[] {
+  if (stat.method !== "frequency" || !all) return [];
   const p = stat.params as Body;
-  if (stat.method === "frequency") return KINDS.filter((k) => k === UNIT_KIND[String(p.unit)] || (k === "pos" && !!p.pos));
-  const read: LayerKind[] = kindsRead(String(p.query ?? p.node ?? ""));
-  if (stat.method === "breakdown" && p.by === "pos" && !read.includes("pos")) read.unshift("pos");
-  return read;
-}
-
-/** The conditions of a stored result, as its request took them. */
-export function statConditions(stat: StatResult): CountConditions {
-  const p = stat.params as { aligned?: AlignedCondition | null; layers?: Layers | null; query_layers?: (Layers | null)[] | null };
-  if (stat.method === "compare") {
-    const of = (k: LayerKind) => [...new Set((p.query_layers ?? []).flatMap((x) => x?.[k] ?? []))];
-    return { layers: Object.fromEntries(KINDS.filter((k) => of(k).length).map((k) => [k, of(k)])) };
-  }
-  const layers = Object.fromEntries(kindsOf(stat).flatMap((k) => (p.layers?.[k] ? [[k, p.layers[k]]] : []))) as Layers;
-  return { aligned: p.aligned?.query ? p.aligned : undefined, layers: Object.keys(layers).length ? layers : undefined };
-}
-
-/** The conditions as tags. A layer that is gone says so; while the project's layers load they are left out. */
-export function conditionTags({ aligned, layers }: CountConditions, all: Layer[] | undefined): ConditionTag[] {
-  const names = (ids: string | string[]) => [ids].flat().map((id) => all?.find((l) => l.id === id)?.name ?? "（已删除）").join("、");
-  const tags: ConditionTag[] = KINDS.flatMap((k) => (all && layers?.[k] ? [{ key: k, text: `${LAYER_NAMES[k]} ${names(layers[k])}` }] : []));
-  return aligned ? [{ key: "aligned", text: alignedText(aligned) }, ...tags] : tags;
+  const layers = (p.layers ?? {}) as Record<string, string | null>;
+  const read = new Set([p.unit, p.pos && "pos"].filter((u) => !!u && UNIT_LAYERS[String(u)]).map(String));
+  return [...read].flatMap((u) => {
+    const [kind, name] = UNIT_LAYERS[u];
+    const id = layers[kind];
+    return id ? [`${name} ${all.find((l) => l.id === id)?.name ?? "（已删除）"}`] : [];
+  });
 }

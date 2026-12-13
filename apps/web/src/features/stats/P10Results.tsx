@@ -1,15 +1,14 @@
 import { Select } from "antd";
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
-import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
+import type { CompareTestResult, SearchDefinition, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
 import { ClipText, Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
-import { rowSearch, searchHref } from "../search/links";
+import { useOpenSearch } from "../search/links";
 import { COLUMN_TIPS, columnDigits, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
-import { fieldLabel } from "./formParts";
+import { fieldLabel, toScope } from "./formParts";
+import { NO_SEARCH } from "./measures";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
-import { rowHref } from "./StatTable";
 
 type Ref = React.Ref<EChartHandle>;
 
@@ -21,11 +20,10 @@ const measure = (v: unknown, key?: string) => {
   return n == null ? "—" : fmtFixed(n, key ? Math.max(2, columnDigits(key)) : 2);
 };
 
-/** p values: three decimals, small ones in scientific notation. */
+/** p values: three decimals, small ones as < 0.001. */
 export function fmtP(p: number | null | undefined): string {
   if (p == null || !Number.isFinite(p)) return "—";
-  if (p === 0) return "0";
-  return p < 0.001 ? p.toExponential(2) : p.toFixed(3);
+  return p < 0.001 ? "< 0.001" : p.toFixed(3);
 }
 
 function HeadLabel({ k, label }: { k: string; label: string }) {
@@ -197,10 +195,10 @@ function vocabSeries(stat: StatResult): { categories: string[]; series: (Series 
 
 /** by=corpus: the most frequent off-list words (totals.off_list), each back to its examples. */
 function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string }) {
-  const navigate = useNavigate();
+  const open = useOpenSearch(projectId);
   const words = stat.totals.off_list ?? [];
   if (!words.length) return null;
-  const scope = stat.rows[0]?.search_scope ?? { corpus_id: stat.scope.corpus_id };
+  const scope = toScope(stat.params.scope) ?? toScope(stat.scope);
   // compact columns of 词 · 词次 under the chart
   return (
     <div className="card" aria-label="表外词">
@@ -215,7 +213,7 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
               {w.item}
             </span>
             {w.search_query ? (
-              <button className="numlink" type="button" onClick={() => navigate(searchHref(projectId, rowSearch({ search_scope: scope, ...w })!))}>
+              <button className="numlink" type="button" onClick={() => open({ scope, query: w.search_query! })}>
                 {colText("freq", w.freq)}
               </button>
             ) : (
@@ -260,38 +258,44 @@ function pmColumns(stat: StatResult): StatColumn[] {
   return pm.length ? pm : nums;
 }
 
-/** Test results in one strip above the comparison: label, then value pairs on one line. */
+const PARTLY = "两组文档有部分重叠，只做描述性对比";
+type Cell = (label: string, v: string, more?: { tip?: string; /** the words after the number */ unit?: string }) => React.ReactNode;
+const TEST_NAMES = { wilcoxon: "Wilcoxon 符号秩检验", mann_whitney: "Mann-Whitney 检验" };
+
+/** What two items differ in and the test, in one strip above the comparison: a name, then value pairs on one line. */
 function TestCard({ stat }: { stat: StatResult }) {
-  const t = stat.totals;
-  const test = t.test as CompareTestResult | null | undefined;
-  const ll = num(t.comparison?.ll);
-  const lr = num(t.comparison?.log_ratio);
-  if (!test && ll == null && lr == null) return null;
-  const cell = (label: string, v: string) => (
-    <span className="tv">
-      <span className="tk">{label}</span>
-      <b className="num">{v}</b>
-    </span>
-  );
+  const test = stat.totals.test;
+  const diff = stat.totals.comparison;
+  if (!test && !diff) return null;
+  const cell: Cell = (label, v, { tip, unit } = {}) => {
+    const pair = (
+      <span className="tv">
+        <span className="tk">{label}</span>
+        <b className="num">{v}</b>
+        {unit && <span> {unit}</span>}
+      </span>
+    );
+    return tip ? <Tip title={tip}>{pair}</Tip> : pair;
+  };
+  const partly = diff?.documents === "overlap";
   return (
     <div className="card test-strip" aria-label="检验结果">
-      {(ll != null || lr != null) && (
+      {diff && (
         <div className="test-line">
           <h3>两项差异</h3>
-          {ll != null && cell("LL", `${measure(ll)}${t.comparison?.significance ? ` ${t.comparison.significance}` : ""}`)}
-          {lr != null && cell("Log Ratio", colText("log_ratio", lr))}
+          {diff.documents === "same" && cell("频率比", diff.ratio == null ? "—" : measure(diff.ratio))}
+          {diff.documents === "disjoint" && (
+            <>
+              {cell("LL", `${measure(diff.ll)}${diff.significance ? ` ${diff.significance}` : ""}`)}
+              {cell("Log Ratio", colText("log_ratio", diff.log_ratio))}
+            </>
+          )}
+          {partly && <span>{PARTLY}</span>}
         </div>
       )}
-      {test?.method === "mann_whitney" && (
-        <div className="test-line">
-          <h3>Mann-Whitney U</h3>
-          {cell("U", measure(test.u))}
-          {cell("z", measure(test.z))}
-          {cell("p", fmtP(test.p))}
-          {cell("r", measure(test.r))}
-          {cell("n", `${fmt(test.n1)} / ${fmt(test.n2)} 篇`)}
-        </div>
-      )}
+      {diff?.parallel && <div className="test-line">两项分别来自原文和译文，不是独立样本</div>}
+      {/* the reason of an overlap is the line above */}
+      {test && test.method !== "spearman" && !(partly && test.reason) && <GroupTest test={test} cell={cell} />}
       {/* one row per item, so the numbers line up */}
       {test?.method === "spearman" && (
         <div className="test-line">
@@ -306,17 +310,47 @@ function TestCard({ stat }: { stat: StatResult }) {
               </tr>
             </thead>
             <tbody>
-              {test.items.map((it) => (
-                <tr key={it.label}>
-                  <td style={{ fontWeight: 500 }}>{it.label}</td>
-                  <td className="r num">{measure(it.rho)}</td>
-                  <td className="r num">{fmtP(it.p)}</td>
-                  <td className="r num">{fmtValue(it.n)}</td>
-                </tr>
-              ))}
+              {test.items.map((it) => {
+                const tip = it.rho == null ? "文档不足 3 篇，或数值全部相同" : undefined;
+                return (
+                  <tr key={it.label}>
+                    <td style={{ fontWeight: 500 }}>{it.label}</td>
+                    <td className="r num" title={tip}>
+                      {measure(it.rho)}
+                    </td>
+                    <td className="r num" title={tip}>
+                      {fmtP(it.p)}
+                    </td>
+                    <td className="r num">{fmtValue(it.n)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 两组比较: the test the system chose by the documents of the two items, or why there is none. */
+function GroupTest({ test, cell }: { test: Exclude<CompareTestResult, { method: "spearman" }>; cell: Cell }) {
+  const paired = test.method === "wilcoxon";
+  const n = fmt(test.n ?? 0);
+  const unit = paired ? "对" : "篇";
+  return (
+    <div className="test-line">
+      <h3>{test.method ? TEST_NAMES[test.method] : "两组比较"}</h3>
+      {test.reason ? (
+        <span>{test.reason}</span>
+      ) : (
+        <>
+          {paired ? cell("V", fmtValue(test.v)) : cell("U", fmtValue(test.u))}
+          {cell("Z", test.z == null ? "—" : fmtFixed(test.z, 3))}
+          {cell("p", fmtP(test.p))}
+          {cell("r", test.r == null ? "—" : fmtFixed(test.r, 3), { tip: `r = |Z| / √n，n 为 ${n} ${unit}` })}
+          {cell("n", n, { unit: `${unit}${paired ? (test.zeros ? `（另有 ${fmt(test.zeros)} 对相同，未计入）` : "") : `（${fmt(test.n1)} / ${fmt(test.n2)}）`}` })}
+        </>
       )}
     </div>
   );
@@ -386,28 +420,20 @@ function collocateOf(stat: StatResult, r: StatRow): string {
   return s && r.values[s.key] != null ? String(r.values[s.key]) : r.key;
 }
 
-function useGo(stat: StatResult, projectId: string) {
-  const navigate = useNavigate();
-  return (r: StatRow, q: string | null | undefined = r.search_query) => {
-    const href = rowHref(projectId, stat, { ...r, search_query: q });
-    if (href) navigate(href);
-  };
-}
-
-/** The collocate, a link to its examples when the relation has an equivalent query (sketch diff B: search_query_b). */
-function Collocate({ stat, row, go, query = row.search_query }: { stat: StatResult; row: StatRow; go: (r: StatRow, q?: string | null) => void; query?: string | null }) {
+/** The collocate, a link to its examples when the relation has an equivalent query. */
+function Collocate({ stat, row, projectId, search = row.search }: { stat: StatResult; row: StatRow; projectId: string; search?: SearchDefinition | null }) {
+  const open = useOpenSearch(projectId);
   const text = collocateOf(stat, row);
-  return query ? (
-    <button className="wordlink" type="button" onClick={() => go(row, query)} title="回到例句">
+  return search ? (
+    <button className="wordlink" type="button" onClick={() => open(search)} title="回到例句">
       {text}
     </button>
   ) : (
-    <span>{text}</span>
+    <span title={NO_SEARCH}>{text}</span>
   );
 }
 
 function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: string; head: React.ReactNode }) {
-  const go = useGo(stat, projectId);
   const rels = relationsOf(stat);
   return (
     <div className="col gap-20">
@@ -452,7 +478,7 @@ function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: st
                     {rel.rows.map((r, i) => (
                       <tr key={r.key + i}>
                         <td>
-                          <Collocate stat={stat} row={r} go={go} />
+                          <Collocate stat={stat} row={r} projectId={projectId} />
                         </td>
                         <td className="r num">{colText("freq", r.values.freq)}</td>
                         <td className="r num">{colText("logdice", r.values.logdice)}</td>
@@ -487,7 +513,6 @@ export function sideOf(r: StatRow): Side {
 }
 
 function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId: string; head: React.ReactNode }) {
-  const go = useGo(stat, projectId);
   const p = stat.params as { lemma_a?: string; lemma_b?: string };
   const a = p.lemma_a ?? "A";
   const b = p.lemma_b ?? "B";
@@ -518,7 +543,8 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
           {sorted.map((r, i) => (
             <tr key={r.key + i}>
               <td>
-                <Collocate stat={stat} row={r} go={go} query={side === "b" ? (r.search_query_b ?? r.search_query) : r.search_query} />
+                {/* a collocate of both words opens the examples with A: none to give on the side of B */}
+                {side === "b" && (num(r.values.freq_a) ?? 0) > 0 ? collocateOf(stat, r) : <Collocate stat={stat} row={r} projectId={projectId} />}
               </td>
               {side !== "b" && <td className="r num">{colText("freq_a", r.values.freq_a)}</td>}
               {side !== "a" && <td className="r num">{colText("freq_b", r.values.freq_b)}</td>}

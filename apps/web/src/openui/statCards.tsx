@@ -1,8 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { Empty } from "../components/common";
-import { Card, ResultContext, RowLink, useNoLinkTip, useOpenRow } from "../components/results/cards";
-import type { RowSearch } from "../features/search/links";
+import { Card, ResultContext, type RowKey, RowLink, useOpenRow } from "../components/results/cards";
 import { Icon } from "../components/Icon";
 import { fmt, fmtFixed } from "../lib/format";
 
@@ -24,13 +23,12 @@ export interface BreakdownTableProps {
   stat_id: string;
   query: string;
   by: string;
-  rows: ({ item: string; hits: number; pct: number; per_million: number } & RowSearch)[];
+  rows: ({ item: string; hits: number; pct: number; per_million: number } & RowKey)[];
 }
 
 export function BreakdownTableCard(p: BreakdownTableProps) {
-  const open = useOpenRow();
+  const open = useOpenRow(p.stat_id);
   const rows = p.rows ?? [];
-  const noLink = useNoLinkTip(p.stat_id, rows);
   return (
     <Card component="BreakdownTable" icon="listordered" title="命中分解" meta={`${p.query} · 按${byLabel(p.by)}`} right={`${fmt(rows.length)} 项`} foot={<StatFoot statId={p.stat_id} />}>
       <div className="ou-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
@@ -55,7 +53,7 @@ export function BreakdownTableCard(p: BreakdownTableProps) {
                   <td className="r num">{fmtFixed(r.pct, 3)}</td>
                   <td className="r num">{fmtFixed(r.per_million, 3)}</td>
                   <td className="r">
-                    <RowLink row={r} tip={noLink} onOpen={() => open(r)} />
+                    <RowLink row={r} open={open} />
                   </td>
                 </tr>
               ))}
@@ -72,14 +70,12 @@ export interface TranslationTableProps {
   stat_id: string;
   query: string;
   measure: string;
-  rows: ({ item: string; cooc: number; pct: number; score: number } & RowSearch)[];
+  rows: ({ item: string; cooc: number; pct: number; score: number } & RowKey)[];
 }
 
-/** A translation row opens the search page with its search_query plus search_aligned; a row without both has no 例句 link. */
 export function TranslationTableCard(p: TranslationTableProps) {
-  const open = useOpenRow();
+  const open = useOpenRow(p.stat_id);
   const rows = p.rows ?? [];
-  const noLink = useNoLinkTip(p.stat_id, rows);
   const measure = p.measure === "ll" ? "LL" : "Dice";
   return (
     <Card component="TranslationTable" icon="languages" title="译法" meta={p.query} right={`${fmt(rows.length)} 项`} foot={<StatFoot statId={p.stat_id} />}>
@@ -107,11 +103,7 @@ export function TranslationTableCard(p: TranslationTableProps) {
                     {fmtFixed(r.score, 2)}
                   </td>
                   <td className="r">
-                    <RowLink
-                      row={{ ...r, search_query: r.search_aligned?.query ? r.search_query : null }}
-                      tip={noLink}
-                      onOpen={() => open(r)}
-                    />
+                    <RowLink row={r} open={open} />
                   </td>
                 </tr>
               ))}

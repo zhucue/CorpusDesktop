@@ -38,95 +38,6 @@ export function useTypewriter(text: string, active: boolean): number {
   return active ? Math.min(shown, text.length) : text.length;
 }
 
-function argText(v: unknown): string {
-  // a value that is already quoted (a query such as "翻译") keeps its own quotes
-  const s = typeof v === "string" ? (/^(["“']).*(["”'])$/s.test(v.trim()) ? v.trim() : `"${v}"`) : JSON.stringify(v);
-  return s && s.length > 60 ? `${s.slice(0, 60)}…` : (s ?? "");
-}
-
-const KEY_ARGS = ["query", "q", "node", "term", "text", "title", "word"];
-/** Arguments whose values are query strings, numbers or codes: mono. Labels, words and Chinese values keep the interface font. */
-const MONO_ARGS = ["query", "q", "window", "n", "top", "min_freq", "bins", "unit", "measure", "measures", "pos", "pos_pattern", "field", "format", "sort", "token_index"];
-
-/** The argument shown in bold on the step row (query, node word, term…). */
-function keyArg(args: Record<string, unknown>): { k: string; text: string } | null {
-  for (const k of KEY_ARGS) {
-    const v = args?.[k];
-    if (typeof v === "string" && v.trim()) return { k, text: argText(v) };
-  }
-  return null;
-}
-
-/** Chinese names of the arguments shown in the expanded step; IDs and scope objects are never shown. */
-const ARG_LABELS: Record<string, string> = {
-  query: "查询式",
-  q: "检索词",
-  node: "节点词",
-  window: "窗口",
-  unit: "单位",
-  n: "n",
-  top: "前",
-  min_freq: "最低频次",
-  measures: "指标",
-  measure: "指标",
-  pos: "词性",
-  pos_pattern: "词性序列",
-  field: "字段",
-  bins: "区间",
-  kind: "类型",
-  name: "名称",
-  title: "标题",
-  format: "格式",
-  source: "来源",
-  method: "方法",
-  label: "标签",
-  head: "head",
-  document_title: "文档",
-  document_ordinal: "文档",
-  sentence_index: "句",
-  token_index: "词",
-  sort: "排序",
-};
-
-/** Index arguments shown as Chinese ordinals (第 2 句); `base` turns a 0-based index into the count shown. */
-const ORDINAL_ARGS: Record<string, { base: number; unit: string }> = {
-  sentence_index: { base: 1, unit: "句" },
-  src_sentence_index: { base: 1, unit: "句" },
-  document_ordinal: { base: 0, unit: "篇" },
-};
-
-function argValue(v: unknown): string {
-  if (Array.isArray(v) && v.every((x) => typeof x !== "object")) return v.join("、");
-  return typeof v === "string" ? v : JSON.stringify(v);
-}
-
-function argsText(args: Record<string, unknown>): React.ReactNode[] {
-  return Object.entries(args ?? {})
-    .filter(([k, v]) => ARG_LABELS[k] && v !== null && v !== undefined && !(typeof v === "object" && !Array.isArray(v)))
-    .slice(0, 6)
-    .map(([k, v], i) => {
-      const ord = ORDINAL_ARGS[k];
-      const text = ord ? "" : scrubIds(argValue(v));
-      const cut = text.length > 60 ? `${text.slice(0, 60)}…` : text;
-      // numbers are mono, also inside a Chinese ordinal: 第 <mono>2</mono> 句
-      const shown = ord ? (
-        <>
-          第 <span className="mono">{Number(v) + ord.base}</span> {ord.unit}
-        </>
-      ) : MONO_ARGS.includes(k) ? (
-        <span className="mono">{cut}</span>
-      ) : (
-        cut
-      );
-      return (
-        <span key={k}>
-          {i > 0 && "　"}
-          {ARG_LABELS[k]} {KEY_ARGS.includes(k) ? <b>{shown}</b> : shown}
-        </span>
-      );
-    });
-}
-
 const STATE_TEXT: Partial<Record<ToolCall["state"], string>> = {
   running: "运行中",
   cancelled: "已取消",
@@ -144,25 +55,25 @@ const STATE_CLASS: Record<ToolCall["state"], string> = {
   declined: "failed",
 };
 
-/** One tool call as a compact row: family icon, title, key argument, result, state dot; `detail` adds the arguments. */
+/** One tool call as a compact row: family icon, title, arguments, result, state dot; with `detail` the arguments take the
+ * second line, in full. */
 function Step({ call, detail }: { call: ToolCall; detail?: boolean }) {
   const view = TOOL_VIEW[call.name];
   const cls = STATE_CLASS[call.state] ?? "done";
-  const res = scrubIds(call.state === "failed" ? call.result_summary || "失败" : (STATE_TEXT[call.state] ?? call.result_summary));
-  const key = keyArg(call.args);
-  const args = detail ? argsText(call.args) : [];
+  const res = scrubIds(call.state === "failed" ? call.error_message || "失败" : (STATE_TEXT[call.state] ?? call.result_summary));
+  const args = scrubIds(call.args_summary ?? "");
   return (
-    <li className={`step ${cls}`} data-state={call.state}>
+    <li className={`step ${cls} ${detail ? "full" : ""}`} data-state={call.state}>
       <Icon name={view?.icon ?? "tool"} size={14} className="step-ic" />
       <div className="step-row">
         <span className="step-title">{view?.title ?? call.name}</span>
-        {key && <b className={MONO_ARGS.includes(key.k) ? "step-key mono" : "step-key"}>{scrubIds(key.text)}</b>}
+        {args && !detail && <b className="step-key">{args}</b>}
         <span className="step-res" title={res}>
           {res}
         </span>
         <span className="step-dot" aria-hidden />
       </div>
-      {args.length > 0 && <div className="step-args">{args}</div>}
+      {args && detail && <div className="step-args">{args}</div>}
     </li>
   );
 }
@@ -354,25 +265,33 @@ function canonical(value: unknown): string {
 }
 
 /**
- * Each confirmed proposal's own call in `next`, the run that executes them (new ids, same name and arguments, one
- * after another): matched one by one, so a tool proposed twice is told apart; undefined while not started.
+ * Each confirmed proposal's own call in `next`, the run that executes them; undefined while not started. Conversations
+ * of before do not say which proposal a call is of: there it is the one of the same name and arguments, one by one, so
+ * that a tool proposed twice is told apart.
  */
 function executions(confirmed: ToolCall[], next?: ChainMessage): (ToolCall | undefined)[] {
   const left = [...(next?.tools ?? [])];
   return confirmed.map((p) => {
     const args = canonical(p.args);
-    const at = left.findIndex((r) => r.name === p.name && canonical(r.args) === args);
+    const at = left.findIndex((r) => (r.proposal_id ? r.proposal_id === p.id : r.name === p.name && canonical(r.args) === args));
     return at < 0 ? undefined : left.splice(at, 1)[0];
   });
 }
 
 const ran = (call?: ToolCall) => call?.state === "succeeded" || call?.state === "failed";
 
+/** What became of a confirmed proposal, by its own call. A failed call of before has no reason to give. */
+function resultOf(call?: ToolCall): "已执行" | "执行失败" | "已取消" | "未执行" {
+  if (call?.proposal_id && call.state === "failed") return "执行失败";
+  if (call?.proposal_id && call.state === "cancelled") return "已取消";
+  return ran(call) ? "已执行" : "未执行";
+}
+
 /**
  * Confirm card for the write tools the assistant proposed (contracts/p2.md 第十二节). Buttons only on the latest
  * message (`onConfirm` given); older cards show what happened, item by item, from the run that executed them
- * (`next`): 已执行 once every item has its result; 执行中 while that run goes on; otherwise 部分执行 with a mark per
- * item when some ran, 已取消 when all were cancelled, else 未执行. An item never confirmed counts as not executed.
+ * (`next`): 执行中 while that run goes on, then what became of them all. Where they differ, 部分执行 if one was executed,
+ * else 执行失败 if one failed, with a mark per item. A failed item says why. One never confirmed counts as not executed.
  */
 export function ConfirmCard({
   m,
@@ -383,6 +302,7 @@ export function ConfirmCard({
   next?: ChainMessage;
   onConfirm?: (ids: string[], action: "execute" | "decline") => Promise<void>;
 }) {
+  const { projectId } = useContext(ResultContext);
   const [busy, setBusy] = useState<"execute" | "decline" | null>(null);
   const proposals = m.tools.filter((t) => t.confirm && ["needs_confirmation", "confirmed", "declined"].includes(t.state));
   if (!proposals.length) return null;
@@ -390,21 +310,25 @@ export function ConfirmCard({
   const open = pending.length > 0 && !!onConfirm && m.status !== "running";
   const confirmed = proposals.filter((t) => t.state === "confirmed");
   const calls = executions(confirmed, next);
-  const outcome = (t: ToolCall) => (t.state === "declined" ? "已取消" : t.state === "confirmed" && ran(calls[confirmed.indexOf(t)]) ? "已执行" : "未执行");
+  const callOf = (t: ToolCall) => calls[confirmed.indexOf(t)];
+  const outcome = (t: ToolCall) => (t.state === "declined" ? "已取消" : resultOf(callOf(t)));
   const outcomes = proposals.map(outcome);
+  const same = outcomes.every((o) => o === outcomes[0]);
   const state = open
     ? null
-    : outcomes.every((o) => o === "已执行")
-      ? "已执行"
-      : next?.status === "running" && calls.some((c) => !ran(c))
-        ? "执行中"
+    : next?.status === "running" && calls.some((c) => !ran(c))
+      ? "执行中"
+      : same
+        ? outcomes[0]
         : outcomes.includes("已执行")
           ? "部分执行"
-          : outcomes.every((o) => o === "已取消")
-            ? "已取消"
+          : outcomes.includes("执行失败")
+            ? "执行失败"
             : "未执行";
-  /** 部分执行: what happened to each item. */
-  const mark = (t: ToolCall) => (state === "部分执行" ? outcome(t) : null);
+  /** The layers these items drew a sample into, each to be coded by the user. */
+  const samples = calls.filter((c) => c?.name === "sample.create" && c.state === "succeeded" && c.result_ref);
+  /** What happened to each item, where they differ. */
+  const mark = (t: ToolCall) => (!same && (state === "部分执行" || state === "执行失败") ? outcome(t) : null);
   const act = async (action: "execute" | "decline") => {
     setBusy(action);
     try {
@@ -425,7 +349,7 @@ export function ConfirmCard({
             <div className="cc-title">
               {t.confirm!.title}
               {mark(t) && (
-                <span className="cc-mark" data-done={mark(t) === "已执行"}>
+                <span className="cc-mark" data-state={mark(t)}>
                   {mark(t)}
                 </span>
               )}
@@ -437,6 +361,7 @@ export function ConfirmCard({
                 ))}
               </ul>
             )}
+            {state !== "执行中" && callOf(t)?.error_message && <div className="cc-error">{callOf(t)!.error_message}</div>}
           </div>
         </div>
       ))}
@@ -457,6 +382,12 @@ export function ConfirmCard({
             {state}
           </span>
         )}
+        {samples.map((c) => (
+          <Link key={c!.id} className="btn s" to={`/p/${projectId}/annotate?layer=${c!.result_ref!.id}`}>
+            <Icon name="highlighter" size={14} />
+            开始编码
+          </Link>
+        ))}
       </div>
     </div>
   );

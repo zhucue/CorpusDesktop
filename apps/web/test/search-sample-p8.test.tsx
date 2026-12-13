@@ -7,7 +7,7 @@ import type { Layer } from "../src/api";
 import type { SampleSummary } from "../src/features/annotate/spanData";
 import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
 import { sampleKeyCommand, sampleState } from "../src/features/annotate/spanModel";
-import { labelsFromText, parseAlignedParam } from "../src/features/search/SearchTools";
+import { labelsFromText } from "../src/features/search/SearchTools";
 
 vi.mock("../src/components/global/MethodAppendix", () => ({
   MethodAppendix: (p: { layerIds?: string[] }) => <div data-testid="appendix">{p.layerIds?.join(",")}</div>,
@@ -15,15 +15,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("translation condition helpers", () => {
-  it("reads ?aligned= and ignores malformed values", () => {
-    expect(parseAlignedParam(JSON.stringify({ op: "+", query: '"translate"' }))).toEqual({ op: "+", query: '"translate"' });
-    expect(parseAlignedParam(JSON.stringify({ op: "-", query: "x" }))?.op).toBe("-");
-    expect(parseAlignedParam("{bad")).toBeNull();
-    expect(parseAlignedParam(JSON.stringify({ op: "?", query: "x" }))).toBeNull();
-    expect(parseAlignedParam(JSON.stringify({ op: "+", query: " " }))).toBeNull();
-  });
-
+describe("labels of a sample", () => {
   it("makes label ids from names", () => {
     expect(labelsFromText("字面\n比 喻, 字面")).toEqual([
       { id: "字面", name: "字面" },
@@ -158,6 +150,21 @@ describe("sample mode", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /方法说明/ }));
     expect(screen.getByTestId("appendix").textContent).toBe("S1");
+  });
+
+  it.each([
+    [{ year: 2021 }, "language · 年份 = 2021"],
+    [{}, "language"],
+  ])("the title names the temporary filter %j of the sample (B92)", async (filter, title) => {
+    renderSample(HALF, { query: "language", scope: { corpus_id: "c1", filter } });
+    await marked();
+    await waitFor(() => expect(document.querySelector(".sample-q")?.textContent).toBe(title));
+  });
+
+  it("the frame of the hit picked stays inside its row, which the list does not cut off (B94)", async () => {
+    const fs = (await import("node:fs" as string)) as { readFileSync: (path: string, encoding: "utf8") => string };
+    const css = fs.readFileSync("src/features/annotate/annotate.css", "utf8");
+    expect(css.match(/^\.sent:focus-visible \{ outline-offset: (.+?); \}/m)?.[1]).toBe("-2px");
   });
 });
 
