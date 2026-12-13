@@ -43,12 +43,14 @@ describe("help page", () => {
   it("lists every section, shows metrics from the api and opens an example on the search page", async () => {
     const metric = (key: string) => ({ key, name: key.toUpperCase(), formula: `${key} = …`, references: [{ key: `r-${key}`, label: `Ref ${key}`, text: `REF ${key}.` }] });
     const keys = [...new Set(METRIC_GROUPS.flatMap((g) => g.keys))];
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ style: "gbt7714", items: keys.map(metric) }));
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => json(String(input).startsWith("/api/corpora") ? { items: [], total: 0 } : { style: "gbt7714", items: keys.map(metric) }));
     renderHelp();
-    for (const name of ["查询语法", "导入格式", "统计指标", "角色与权限", "数据与隐私", "常见错误"]) expect(screen.getByRole("heading", { name })).toBeTruthy();
+    for (const name of ["查询语法", "计数规则", "导入格式", "统计指标", "角色与权限", "数据与隐私", "常见错误"]) expect(screen.getByRole("heading", { name })).toBeTruthy();
     expect(await screen.findByText("dp = …")).toBeTruthy();
     expect(screen.getByText("REF dp.")).toBeTruthy();
-    expect(String(fetch.mock.calls[0][0])).toBe("/api/help/metrics?style=gbt7714");
+    expect(fetch.mock.calls.map(([url]) => String(url))).toContain("/api/help/metrics?style=gbt7714");
     fireEvent.click(screen.getByRole("button", { name: "检索 语言/n" }));
     expect(screen.getByTestId("where").textContent).toBe("/p/p1/search?q=%E8%AF%AD%E8%A8%80%2Fn");
   });

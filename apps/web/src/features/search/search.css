@@ -75,7 +75,9 @@
 .hist-item:hover { background: var(--fill-hover); }
 .hist-item.on { background: var(--accent-tint); }
 .hist.open .hist-item { animation: rise 320ms var(--ease-out) both; animation-delay: calc(80ms + var(--i, 0) * 40ms); }
-.hist-item .meta { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-item .meta { display: flex; min-width: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.hist-item .meta:last-child { justify-content: flex-end; }
+.hist-item .cond { grid-column: 1 / -1; color: var(--text-2); }
 .hist-item .num { font-size: 12px; color: var(--text-2); text-align: right; }
 .hist-item .q { justify-self: start; }
 .layer-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }

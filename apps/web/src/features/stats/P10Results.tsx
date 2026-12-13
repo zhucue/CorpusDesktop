@@ -7,7 +7,7 @@ import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
 import { COLUMN_TIPS, columnDigits, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
 import { fieldLabel, toScope } from "./formParts";
-import { NO_SEARCH } from "./measures";
+import { NO_SEARCH, sketchExamples } from "./measures";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
 
 type Ref = React.Ref<EChartHandle>;
@@ -125,9 +125,10 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
           <div className="card">
             <div className="card-head">
               <h2>分组汇总 · {fieldLabel(field ?? "")}</h2>
+              <span className="res-meta">均值 ± SD</span>
             </div>
             <div className="stat-scroll">
-              <table className="tbl mid stat-tbl" aria-label="分组汇总">
+              <table className="tbl mid stat-tbl many" aria-label="分组汇总">
                 <thead>
                   <tr>
                     <th className="stat-lead">{fieldLabel(field ?? "")}</th>
@@ -135,7 +136,6 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
                     {metricsInGroups.map((c) => (
                       <th key={c.key} className="r">
                         <HeadLabel k={c.key} label={c.label} />
-                        <span className="muted"> · 均值 ± SD</span>
                       </th>
                     ))}
                   </tr>
@@ -149,7 +149,13 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
                       <td className="r num">{colText("documents", g.documents)}</td>
                       {metricsInGroups.map((c) => (
                         <td key={c.key} className="r num">
-                          {g.mean?.[c.key] == null ? "—" : `${measure(g.mean[c.key], c.key)} ± ${measure(g.sd?.[c.key], c.key)}`}
+                          {g.mean?.[c.key] == null ? (
+                            "—"
+                          ) : (
+                            <>
+                              {measure(g.mean[c.key], c.key)} <span className="sd">± {measure(g.sd?.[c.key], c.key)}</span>
+                            </>
+                          )}
                         </td>
                       ))}
                     </tr>
@@ -420,20 +426,19 @@ function collocateOf(stat: StatResult, r: StatRow): string {
   return s && r.values[s.key] != null ? String(r.values[s.key]) : r.key;
 }
 
-/** The collocate, a link to its examples when the relation has an equivalent query. */
-function Collocate({ stat, row, projectId }: { stat: StatResult; row: StatRow; projectId: string }) {
-  const open = useOpenSearch(projectId);
-  const text = collocateOf(stat, row);
-  return row.search ? (
-    <button className="wordlink" type="button" onClick={() => open(row.search!)} title="回到例句">
+/** A count of 词汇画像 or 近义词对比 and the way to its examples; 0 has none. */
+export function SketchCount({ stat, count, text, onOpen }: { stat: StatResult | null | undefined; count: unknown; text: string; onOpen: (() => void) | null }) {
+  if (!num(count)) return <>{text}</>;
+  if (!onOpen) return <span title={NO_SEARCH}>{text}</span>;
+  return (
+    <button className="numlink" type="button" title={sketchExamples(stat)} onClick={onOpen}>
       {text}
     </button>
-  ) : (
-    <span title={NO_SEARCH}>{text}</span>
   );
 }
 
 function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: string; head: React.ReactNode }) {
+  const open = useOpenSearch(projectId);
   const rels = relationsOf(stat);
   return (
     <div className="col gap-20">
@@ -477,10 +482,10 @@ function SketchView({ stat, projectId, head }: { stat: StatResult; projectId: st
                   <tbody>
                     {rel.rows.map((r, i) => (
                       <tr key={r.key + i}>
-                        <td>
-                          <Collocate stat={stat} row={r} projectId={projectId} />
+                        <td>{collocateOf(stat, r)}</td>
+                        <td className="r num">
+                          <SketchCount stat={stat} count={r.values.freq} text={colText("freq", r.values.freq)} onOpen={r.search ? () => open(r.search!) : null} />
                         </td>
-                        <td className="r num">{colText("freq", r.values.freq)}</td>
                         <td className="r num">{colText("logdice", r.values.logdice)}</td>
                       </tr>
                     ))}
@@ -521,15 +526,10 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
   const diff = (r: StatRow) => num(r.values.diff) ?? 0;
   const list = (rows: StatRow[], side: Side) => {
     const sorted = [...rows].sort((x, y) => (side === "b" ? diff(x) - diff(y) : diff(y) - diff(x)));
-    // each count opens its own examples, where there is a search for that side
-    const freq = (text: string, search: SearchDefinition | null | undefined) =>
-      search ? (
-        <button className="numlink" type="button" onClick={() => open(search)} title="回到例句">
-          {text}
-        </button>
-      ) : (
-        text
-      );
+    // each count opens the examples of its own word
+    const freq = (key: "freq_a" | "freq_b", r: StatRow, search: SearchDefinition | null | undefined) => (
+      <SketchCount stat={stat} count={r.values[key]} text={colText(key, r.values[key])} onOpen={search ? () => open(search) : null} />
+    );
     return (
       <table className="tbl mid stat-tbl">
         <thead>
@@ -552,8 +552,8 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
           {sorted.map((r, i) => (
             <tr key={r.key + i}>
               <td>{collocateOf(stat, r)}</td>
-              <td className="r num">{freq(colText("freq_a", r.values.freq_a), r.search)}</td>
-              <td className="r num">{freq(colText("freq_b", r.values.freq_b), r.search_b)}</td>
+              <td className="r num">{freq("freq_a", r, r.search)}</td>
+              <td className="r num">{freq("freq_b", r, r.search_b)}</td>
               <td className="r num">{colText("diff", r.values.diff)}</td>
             </tr>
           ))}

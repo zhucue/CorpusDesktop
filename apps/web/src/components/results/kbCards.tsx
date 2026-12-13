@@ -69,7 +69,7 @@ export function KbCitationCard(p: KbCitationProps) {
   const { projectId } = useContext(ResultContext);
   const items = (p.items ?? []).filter((x) => x && typeof x.document_id === "string");
   return (
-    <Card component="KbCitation" icon="textquote" title="知识库出处" right={`${items.length} 条`}>
+    <Card component="KbCitation" icon="textquote" title="资料出处" right={`${items.length} 条`}>
       <div className="ou-body">
         {items.length === 0 && <Empty icon="textquote" text="没有出处" />}
         {items.map((x, i) => {

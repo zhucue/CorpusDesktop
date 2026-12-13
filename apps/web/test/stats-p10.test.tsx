@@ -200,8 +200,9 @@ describe("文本指标", () => {
     expect(await screen.findByText("Doc 1", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("1 篇词数 < 100，STTR、MTLD 为空")).toBeTruthy();
     const summary = screen.getByRole("table", { name: "分组汇总" });
-    expect(within(summary).getByText("0.5000 ± 0.0500")).toBeTruthy();
-    expect(within(summary).getByText("70.00 ± 4.20")).toBeTruthy();
+    const cells = [...summary.querySelectorAll("tbody td")].map((c) => c.textContent);
+    expect(cells).toContain("0.5000 ± 0.0500");
+    expect(cells).toContain("70.00 ± 4.20");
     expect(screen.getByText(/STTR 窗口 1,000 词/)).toBeTruthy();
     const tips = Array.from(container.querySelectorAll("th .col-tip")).map((x) => x.textContent);
     expect(tips).toContain("TTR");
@@ -521,6 +522,7 @@ const sketch: StatResult = {
   totals: {
     ...base.totals,
     lemma: "make",
+    examples: "sentence",
     node_freq: 40,
     relations: [
       { key: "object", label: "宾语", freq: 17, rows: 2 },
@@ -561,16 +563,18 @@ describe("词汇画像", () => {
     expect(posted(calls, "/api/stats/word_sketch")).toEqual({ project_id: "p1", scope: { corpus_id: "c2" }, lemma: "打", pos: "VERB", min_freq: 2, top: 25, layers: { dep: "L1" } });
   }, SLOW);
 
-  it("shows one card per relation; a collocate opens its examples", async () => {
+  it("shows one card per relation; a count opens its examples and says how they are found", async () => {
     mockFetch((_m, path) => (path === "/api/stats/ws1" ? sketch : defaults(path)));
     renderAt("/p/p1/stats?stat=ws1");
     const obj = await screen.findByRole("region", { name: "宾语" }, WAIT);
     expect(within(obj).getByText("10.50")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "主语" })).getByText("we")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "with + N" })).getByText("无")).toBeTruthy();
-    // no link when the query cannot be expressed
-    expect(within(obj).queryByRole("button", { name: "sense" })).toBeNull();
-    fireEvent.click(within(obj).getByRole("button", { name: "decision" }));
+    // no link when the query cannot be expressed, and the reason on hover
+    expect(within(obj).queryByRole("button", { name: "5" })).toBeNull();
+    expect(within(obj).getByText("5").title).toBe("这一行写不成检索式，不能回到例句");
+    expect(within(obj).getByRole("button", { name: "12" }).title).toBe("按同句查找，可能多于表中次数");
+    fireEvent.click(within(obj).getByRole("button", { name: "12" }));
     expect(opened()).toMatchObject({ query: '"decision"{dep=obj} + "made"', layers: { dep: "L9" } });
   }, SLOW);
 
@@ -660,7 +664,7 @@ describe("近义词对比", () => {
       id: "sd1",
       method: "sketch_diff",
       params: { scope: { corpus_id: "c1" }, lemma_a: "big", lemma_b: "large", min_freq: 2, top: 25 },
-      totals: { ...base.totals, relations: [{ key: "amod_of", label: "所修饰的词（amod）", freq_a: 16, freq_b: 21, rows: 4 }] },
+      totals: { ...base.totals, examples: "sentence", relations: [{ key: "amod_of", label: "所修饰的词（amod）", freq_a: 16, freq_b: 21, rows: 4 }] },
       columns: [
         { key: "relation", label: "关系", type: "string" },
         { key: "collocate", label: "搭配词", type: "string" },
@@ -690,6 +694,9 @@ describe("近义词对比", () => {
     expect(counts(colA)).toEqual([[["9", true], ["0", false]]]);
     expect(counts(common)).toEqual([[["4", true], ["5", false]]]);
     expect(counts(colB)).toEqual([[["0", false], ["7", true]], [["1", true], ["9", true]]]);
+    expect(within(common).getByRole("button", { name: "4" }).title).toBe("按同句查找，可能多于表中次数");
+    expect(within(common).getByText("5").title).toBe("这一行写不成检索式，不能回到例句");
+    expect(colA.querySelector("tbody td:nth-child(3) [title]")).toBeNull();
     fireEvent.click(within(colB).getByRole("button", { name: "9" }));
     expect(opened().query).toBe('"number" + "large"');
   }, SLOW);
@@ -729,7 +736,7 @@ describe("导出整洁数据", () => {
     await waitFor(() => expect(rows()).toHaveLength(2), WAIT);
     for (const i of [0, 1]) {
       fireEvent.click(within(rows()[i]).getByRole("button", { name: "最近检索" }));
-      fireEvent.click(await screen.findByTitle(`形容词${i + 1}`, {}, WAIT));
+      fireEvent.click(await screen.findByText(`形容词${i + 1}`, {}, WAIT));
       await waitFor(() => expect(rows()[i].textContent).toContain("标注层：词性「词性校对」"), WAIT);
     }
     fireEvent.mouseDown(dialog.querySelector(".tidy-scope .ant-select-selector")!);

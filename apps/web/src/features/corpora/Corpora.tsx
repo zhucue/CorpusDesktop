@@ -99,7 +99,7 @@ export default function Corpora() {
               options={[
                 { value: "all", label: <SegCount label="全部" n={items.length} ready={corpora.isSuccess} /> },
                 { value: "builtin", label: <SegCount label="内置" n={builtin.length} ready={corpora.isSuccess} /> },
-                { value: "project", label: <SegCount label="项目" n={own.length} ready={corpora.isSuccess} /> },
+                { value: "project", label: <SegCount label="课题" n={own.length} ready={corpora.isSuccess} /> },
               ]}
             />
             {isAdmin && (
@@ -135,11 +135,11 @@ export default function Corpora() {
       />
       <div className="content">
         {corpora.isSuccess && items.length === 0 && (
-          <section className="card empty-hero dotgrid" aria-label="新项目">
+          <section className="card empty-hero dotgrid" aria-label="新课题">
             <span className="eh-ic">
               <Icon name="db" />
             </span>
-            <h3>项目还没有语料</h3>
+            <h3>课题还没有语料</h3>
             <div className="row">
               {canUpload && (
                 <button className="btn p" type="button" onClick={() => setUploading(true)}>
@@ -203,7 +203,7 @@ export default function Corpora() {
                   <div className="cname">
                     <span>{c.name}</span>
                     <span className="row" style={{ gap: 6 }}>
-                      {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">项目</span>}
+                      {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">课题</span>}
                       {c.parallel && <span className="tag t-info">平行</span>}
                     </span>
                   </div>

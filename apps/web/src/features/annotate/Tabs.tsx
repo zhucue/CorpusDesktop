@@ -10,7 +10,7 @@ import { hbarOption } from "../stats/StatChart";
 import { searchHref } from "../search/links";
 import { Link } from "react-router";
 import { useProjectId } from "../../lib/data";
-import { diffTokens } from "./model";
+import { diffTokens, modelName } from "./model";
 
 const KIND_VIEW: [DiffKind, string, string][] = [
   ["changed", "改动", "var(--warning-solid)"],
@@ -41,7 +41,7 @@ export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string 
   return (
     <section className="card" aria-label="预标差异">
       <div className="card-head">
-        <DiffKey modelSource={layer.source_model} />
+        <DiffKey modelSource={modelName(layer.source_model)} />
         <div className="grow" />
         <span className="pos-toggle">
           <button className="switch" type="button" role="switch" aria-checked={onlyChanged} aria-label="只看改动" onClick={() => setOnlyChanged((v) => !v)} />

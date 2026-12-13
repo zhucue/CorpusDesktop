@@ -5,13 +5,14 @@ import { Icon } from "../../components/Icon";
 import { fmtValue } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
 import { columnTip, fmtStat, num, rowLabel } from "./columns";
+import { scopeNames } from "./conditions";
 import { effectLabel, NO_SEARCH, statEffect } from "./measures";
 import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
 
 /** Column whose number links to the examples (frequency-like). */
 function linkColumn(stat: StatResult): string | undefined {
-  // 译法: the co-occurring sentences open the search with the translation condition (target_freq is the target side).
+  // 候选译法: the co-occurring sentences open the search with the translation condition (target_freq is the target side).
   if (stat.method === "translations") return stat.columns.find((c) => c.key === "cooc")?.key;
   const keys = ["freq", "target_freq", "hits"];
   return stat.columns.find((c) => keys.includes(c.key))?.key ?? stat.columns.find((c) => c.type === "number")?.key;
@@ -24,7 +25,7 @@ export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
     kind: "stat_row",
     ref: { stat_id: stat.id, row_key: row.key },
     text: `${rowLabel(stat, row)}${v != null ? ` · ${fmtValue(v)}` : ""}`,
-    source: `${methodLabels[stat.method]} · ${stat.scope.name}`,
+    source: `${methodLabels[stat.method]} · ${scopeNames(stat)}`,
   };
 }
 
@@ -123,7 +124,7 @@ export function StatTable({
           const rowCls = [isSel ? "sel" : "", row.hidden ? "row-hidden" : ""].filter(Boolean).join(" ") || undefined;
           return (
             <tr key={`${row.key}-${row.order ?? i}`} style={{ ["--i" as string]: i }} className={rowCls}>
-              {numbered && <td className="mono muted small">{i + 1}</td>}
+              {numbered && <td className="mono muted small">{fmtValue(row.order ?? i + 1)}</td>}
               {columns.map((c) => {
                 const v = row.values[c.key];
                 const isNum = c.type === "number";

@@ -754,6 +754,8 @@ export interface StatResult {
     test?: CompareTestResult | null;
     /** P10 word_sketch / sketch_diff. */
     relations?: SketchRelation[];
+    /** 词汇画像, 近义词对比: `sentence`, the examples of a count are the sentences with both words. */
+    examples?: string;
     lemma?: string;
     lemma_a?: string;
     lemma_b?: string;

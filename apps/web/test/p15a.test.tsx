@@ -240,7 +240,7 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
     expect(entry("分解")).toEqual([breakdown != null, breakdown ?? "命中频次分解，结果在统计页"]);
     expect(entry("每篇文档的分布")).toEqual([dist != null, dist ?? "各篇的命中、每百万词和离散度，结果在统计页"]);
-    if (definition.scope && "corpus_id" in definition.scope && definition.scope.corpus_id === "parallel") expect(entry("统计译法")[0]).toBe(breakdown != null);
+    if (definition.scope && "corpus_id" in definition.scope && definition.scope.corpus_id === "parallel") expect(entry("候选译法")[0]).toBe(breakdown != null);
     expect(entry("抽样编码")[0]).toBe(false);
 
     // 钉住 a row of the page
@@ -292,12 +292,12 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     expect(calls.filter((c) => c.path === "/search")[1].body.scope).toEqual({ corpus_id: "en" });
   }, SLOW);
 
-  it("区分大小写: 分解 and 统计译法 count with it", async () => {
+  it("区分大小写: 分解 and 候选译法 count with it", async () => {
     const calls = mockApi(true, 2);
     page(searchHref("p1", { query: "Meaning", scope: { corpus_id: "parallel" }, case_sensitive: true }));
     await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
     fireEvent.click(button("分析"));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /统计译法/ }, WAIT));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /候选译法/ }, WAIT));
     await waitFor(() => expect(calls.some((c) => c.path === "/stats/translations")).toBe(true), WAIT);
     expect(calls.find((c) => c.path === "/stats/translations")!.body).toMatchObject({ search: { definition: { query: "Meaning", case_sensitive: true, scope: { corpus_id: "parallel" } }, index_version: "v1" } });
   }, SLOW);
@@ -308,35 +308,35 @@ describe("actions of the search page that write to the project (B82)", () => {
     ["viewer", true],
     ["annotator", true],
     ["editor", false],
-  ])("%s: 保存查询 and 抽样编码 off is %s", async (role, off) => {
+  ])("%s: 保存 and 抽样编码 off is %s", async (role, off) => {
     mockApi(false, 3, [], role);
     page(searchHref("p1", { scope: { corpus_id: "en" }, query: "the" }));
     await screen.findByText("命中", { selector: ".hit, .hit *" }, WAIT);
-    await waitFor(() => expect(button("保存查询").disabled).toBe(off), WAIT);
-    if (off) expect(await tipOf(button("保存查询"))).toBe("编辑者和负责人可用");
+    await waitFor(() => expect(button("保存").disabled).toBe(off), WAIT);
+    if (off) expect(await tipOf(button("保存"))).toBe("编辑者和负责人可用");
     fireEvent.click(button("分析"));
     await screen.findByRole("menuitem", { name: /抽样编码/ }, WAIT);
     expect(entry("抽样编码")).toEqual([off, off ? "编辑者和负责人可用" : "从全部命中中抽样并逐条编码"]);
   }, SLOW);
 });
 
-describe("保存查询 (B93)", () => {
+describe("保存 (B93)", () => {
   it("keeps a temporary filter; without a query it is off and says what is missing", async () => {
     const calls = mockApi(false, 3);
     page(searchHref("p1", { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }));
     await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
-    expect(button("保存查询").disabled).toBe(false);
-    fireEvent.click(button("保存查询"));
+    expect(button("保存").disabled).toBe(false);
+    fireEvent.click(button("保存"));
     const dialog = await screen.findByRole("dialog", undefined, WAIT);
     expect(await within(dialog).findByText("年份 = 2021 · 大小写样例", {}, WAIT)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("名称"), { target: { value: "冠词 2021" } });
-    fireEvent.click(button("保存"));
+    fireEvent.click(within(dialog).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/queries")).toBe(true), WAIT);
     expect(calls.find((c) => c.path === "/projects/p1/queries")!.body).toMatchObject({ name: "冠词 2021", definition: { query: "the", scope: { corpus_id: "en", filter: { year: 2021 } } } });
 
     fireEvent.change(document.querySelector("#q")!, { target: { value: "" } });
-    await waitFor(() => expect(button("保存查询").disabled).toBe(true), WAIT);
-    expect(await tipOf(button("保存查询"))).toBe("先输入查询式");
+    await waitFor(() => expect(button("保存").disabled).toBe(true), WAIT);
+    expect(await tipOf(button("保存"))).toBe("先输入查询式");
   }, SLOW);
 });
 
@@ -360,7 +360,7 @@ describe("annotations in the examples (B78)", () => {
 describe("the index changed since the search (contracts/p15-a.md §2.2)", () => {
   const open = async (path: string) => {
     const calls = mockApi(false, 3, [path]);
-    // 统计译法 is offered on a parallel corpus
+    // 候选译法 is offered on a parallel corpus
     page(searchHref("p1", { query: "the", scope: { corpus_id: path === "/stats/translations" ? "parallel" : "en" } }));
     await waitFor(() => expect(document.querySelector(".kwic tr[data-row]")).toBeTruthy(), WAIT);
     return calls;
@@ -382,7 +382,7 @@ describe("the index changed since the search (contracts/p15-a.md §2.2)", () => 
     ["计算分布", "/stats/distribution", async () => void fireEvent.click(button("计算"))],
     ["整洁数据", "/stats/tidy_export", () => menuPick("导出", "整洁数据 CSV")],
     ["命中导出", "/search/export", () => menuPick("导出", "命中 CSV")],
-    ["统计译法", "/stats/translations", () => menuPick("分析", "统计译法")],
+    ["候选译法", "/stats/translations", () => menuPick("分析", "候选译法")],
     [
       "分解",
       "/stats/breakdown",

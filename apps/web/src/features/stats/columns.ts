@@ -2,8 +2,10 @@ import type { SearchDefinition, StatColumn, StatMethod, StatResult, StatRow } fr
 import { fmtFixed, fmtValue } from "../../lib/format";
 import { COOC_TIP, measureDigits, statEffect } from "./measures";
 
+/** Methods that count the documents of each row: their form has 最低文档数. */
+export const RANGE_METHODS: StatMethod[] = ["frequency", "keywords", "ngrams", "collocations", "breakdown"];
 /** Methods whose result is a table in pages with every row kept: ranks, hidden stop words, 3 decimals. */
-export const PAGED_METHODS: StatMethod[] = ["frequency", "keywords", "ngrams", "collocations", "breakdown"];
+export const PAGED_METHODS: StatMethod[] = [...RANGE_METHODS, "translations"];
 
 /** Find a column by key or label pattern; the contract fixes labels but not keys. */
 export function findColumn(columns: StatColumn[], keys: RegExp, labels?: RegExp): StatColumn | undefined {
@@ -79,14 +81,14 @@ export const COLUMN_TIPS: Record<string, string> = {
   ttr: "TTR = 词种数 / 词数",
   sttr: "STTR：按 STTR 窗口词数分段，各段 TTR 的均值；最后不足一段的不计；词数 < 100 为空",
   mtld: "MTLD：顺序累计 TTR 降到 0.72 记一个因子，词数 / 因子数，正反两向取均值（McCarthy & Jarvis 2010）；词数 < 100 为空",
-  lexical_density: "实词数 / 词数；实词 = NOUN、PROPN、VERB、ADJ、ADV（jieba n、v、a、d）",
+  lexical_density: "实词数 / 词数；实词 = NOUN、PROPN、VERB、ADJ、ADV（中文为 n、v、a、d）",
   mean_sentence_length: "词数 / 句数",
   mean_dependency_distance: "有依存的句子中 |head − i| 的均值，不含根；无依存为空",
   flesch_reading_ease: "206.835 − 1.015 × 词数/句数 − 84.6 × 音节数/词数（英文）",
   flesch_kincaid_grade: "0.39 × 词数/句数 + 11.8 × 音节数/词数 − 15.59（英文）",
   // P10 vocab profile and compare
   coverage: "该等级词次 / 词数 × 100",
-  doc_freq_pct: "有命中的文档数 / 文档数 × 100",
+  doc_freq_pct: "有命中的篇数 / 总篇数 × 100",
   logdice_a: "logDice = 14 + log₂(2O / (f节点 + f搭配))，节点为 A",
   logdice_b: "logDice = 14 + log₂(2O / (f节点 + f搭配))，节点为 B",
   diff: "logDice A − logDice B",
@@ -175,7 +177,7 @@ const COUNT_COLUMNS = new Set([
 ]);
 
 /** Measures between 0 and 1 that differ from the third decimal on. */
-const SMALL_COLUMNS = new Set(["dice", "ttr", "sttr", "lexical_density"]);
+const SMALL_COLUMNS = new Set(["ttr", "sttr", "lexical_density"]);
 
 /** Decimals of a numeric column on the page: counts 0, the methods in pages 3 (ΔP 4), other measures 2 (small ones 4). */
 export function columnDigits(key: string, stat?: Pick<StatResult, "method" | "params" | "totals">): number {

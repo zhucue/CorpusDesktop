@@ -419,9 +419,11 @@ export function StoplistSelect({
   value,
   onChange,
   saved,
+  title,
 }: {
   projectId: string;
   editable: boolean;
+  title?: string;
   value?: string;
   onChange?: (id: string | undefined) => void;
   /** Snapshot on an opened result, so a deleted list still displays its saved name instead of an ID. */
@@ -442,6 +444,7 @@ export function StoplistSelect({
   return (
     <>
       <Select
+        title={title}
         style={{ width: 176 }}
         popupMatchSelectWidth={false}
         open={dropdownOpen}
@@ -453,7 +456,7 @@ export function StoplistSelect({
         labelRender={({ label, value: v }) => {
           if (v === NONE_VALUE || !v) return "不使用";
           if (label) return label;
-          if (saved && saved.id === v) return `${saved.name}（已删除）`;
+          if (saved && saved.id === v) return list.data ? `${saved.name}（已删除）` : saved.name;
           return list.data ? "已删除的停用词表" : "";
         }}
         onChange={(v: string) => onChange?.(v === NONE_VALUE ? undefined : v)}

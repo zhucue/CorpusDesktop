@@ -38,7 +38,7 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
         c && (
           <span className="row">
             <span>{c.name}</span>
-            {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">项目</span>}
+            {c.project_id === null ? <span className="tag t-gray">内置</span> : <span className="tag t-line">课题</span>}
             {c.parallel && <span className="tag t-info">平行</span>}
           </span>
         )

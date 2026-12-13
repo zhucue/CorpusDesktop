@@ -173,19 +173,19 @@ const COMPONENT_TITLES: Record<string, string> = {
   DependencyTree: "依存树",
   AnnotationDiff: "标注差异",
   TermCard: "术语卡",
-  KbCitation: "知识库引用",
+  KbCitation: "资料引用",
   SpanView: "片段视图",
   AlignmentGraph: "对齐图",
   BreakdownTable: "命中分解表",
-  TranslationTable: "译法表",
+  TranslationTable: "候选译法表",
   WordSketch: "词汇画像",
   SketchDiff: "近义词对比",
   CompareChart: "对比图",
   "keyword-analysis": "关键词分析",
   "learner-error-analysis": "学习者偏误分析",
-  "methods-section": "方法说明",
+  "methods-section": "方法章节",
   "synonym-comparison": "近义词辨析",
-  "translation-study": "翻译研究",
+  "translation-study": "译法研究",
 };
 const COMPONENT_NAME = new RegExp(`(?<![A-Za-z0-9_-])(${Object.keys(COMPONENT_TITLES).join("|")})(?![A-Za-z0-9_-])`, "g");
 

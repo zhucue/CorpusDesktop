@@ -246,11 +246,11 @@ export default function NewLayerDialog({
 
   const copy = useMutation({
     mutationFn: (s: LabelSet) =>
-      api.post<LabelSet>(`/projects/${projectId}/label-sets`, { name: `${s.name}（项目）`, kind: s.kind, language: s.language ?? undefined, labels: s.labels, copy_from: s.id }),
+      api.post<LabelSet>(`/projects/${projectId}/label-sets`, { name: `${s.name}（课题）`, kind: s.kind, language: s.language ?? undefined, labels: s.labels, copy_from: s.id }),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ["label-sets", projectId] });
       form.setFieldValue("label_set_id", s.id);
-      message.success(`已复制为项目标签集「${s.name}」`);
+      message.success(`已复制为课题标签集「${s.name}」`);
     },
     onError: (e) => message.error(errorText(e)),
   });
@@ -354,7 +354,7 @@ export default function NewLayerDialog({
                 aria-label="标签集"
                 options={[
                   ...(builtin.length ? [{ label: "内置", options: builtin.map((s) => ({ value: s.id, label: `${s.name} · ${s.labels.length} 个` })) }] : []),
-                  ...(own.length ? [{ label: "项目", options: own.map((s) => ({ value: s.id, label: `${s.name} · ${s.labels.length} 个` })) }] : []),
+                  ...(own.length ? [{ label: "课题", options: own.map((s) => ({ value: s.id, label: `${s.name} · ${s.labels.length} 个` })) }] : []),
                 ]}
               />
             </Form.Item>
@@ -371,7 +371,7 @@ export default function NewLayerDialog({
                 {chosen && chosen.project_id == null && (
                   <button className="btn xs ghost" type="button" disabled={copy.isPending} onClick={() => copy.mutate(chosen)}>
                     <Icon name="copy" size={14} />
-                    复制为项目标签集
+                    复制为课题标签集
                   </button>
                 )}
               </div>
@@ -380,7 +380,7 @@ export default function NewLayerDialog({
         )}
         {!tokenKind && kind !== "alignment" && (
           <Form.Item name="guideline_document_id" label="标注规范">
-            <Select allowClear placeholder={guidelines.length ? "不关联" : "知识库没有规范"} loading={kb.isPending} options={guidelines.map((d) => ({ value: d.id, label: d.title }))} />
+            <Select allowClear placeholder={guidelines.length ? "不关联" : "资料里没有规范"} loading={kb.isPending} options={guidelines.map((d) => ({ value: d.id, label: d.title }))} />
           </Form.Item>
         )}
         {!tokenKind && (
@@ -402,7 +402,7 @@ export default function NewLayerDialog({
               >
                 <Select
                   mode="multiple"
-                  placeholder="选择项目成员"
+                  placeholder="选择课题成员"
                   loading={members.isPending}
                   optionFilterProp="label"
                   options={(members.data?.items ?? []).filter((m) => m.role !== "viewer").map((m) => ({ value: m.user_id, label: m.email }))}

@@ -187,7 +187,7 @@ export const TermCard = defineComponent({
 
 export const KbCitation = defineComponent({
   name: "KbCitation",
-  description: "回答所依据的知识库片段。",
+  description: "回答所依据的资料片段。",
   props: z.object({
     items: z.array(z.object({ chunk_id: z.string(), document_id: z.string(), title: z.string(), locator: z.string(), text: z.string() })),
   }),
@@ -245,7 +245,7 @@ export const BreakdownTable = defineComponent({
 
 export const TranslationTable = defineComponent({
   name: "TranslationTable",
-  description: "平行语料译法表。",
+  description: "平行语料的候选译法表。",
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
@@ -365,7 +365,7 @@ export function libraryFor(lang: string): typeof library {
     for (const name of unknown) {
       if (warned.has(name)) continue;
       warned.add(name);
-      console.warn(`[openui] unknown component "${name}" rendered as a plain container`);
+      console.warn(`[ui] unknown component "${name}" rendered as a plain container`);
     }
     const fallbacks = unknown.map((name) =>
       defineComponent({

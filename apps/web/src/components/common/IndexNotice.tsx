@@ -53,7 +53,7 @@ function NoticeLine({ block, projectId, project }: { block: CorpusBlock; project
           {kind === "import" ? "重试" : "重建索引"}
         </button>
       ) : (
-        <span className="nowrap">{builtin ? "请联系管理员" : `请联系项目编辑者${kind === "import" ? "" : "重建索引"}`}</span>
+        <span className="nowrap">{builtin ? "请联系管理员" : `请联系课题编辑者${kind === "import" ? "" : "重建索引"}`}</span>
       )}
     </div>
   );

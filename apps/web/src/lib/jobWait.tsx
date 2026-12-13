@@ -38,7 +38,7 @@ export function JobWait({ job, place, className, children }: { job: (Queued & Pi
 export const queueNoticeKey = (jobId: string) => `queue-${jobId}`;
 
 /**
- * Waits that have only a busy button on the page (exports, 分解 / 统计译法 from the result bar): while the job is
+ * Waits that have only a busy button on the page (exports, 分解 / 候选译法 from the result bar): while the job is
  * queued, a notice at the top says where it stands, e.g. "导出 CSV · 排队中 · 前面还有 2 个任务". It closes once the job
  * runs or ends, or the page is left (the task tray keeps the job).
  */

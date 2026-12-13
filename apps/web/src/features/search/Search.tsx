@@ -25,7 +25,7 @@ import {
   type StatSearch,
   type TidyExportRequest,
 } from "../../api";
-import { ErrorAlert, Empty, IndexPendingNote, OutdatedNote, QueryChip, Tip } from "../../components/common";
+import { ClipText, ErrorAlert, Empty, IndexPendingNote, OutdatedNote, QueryChip, Tip } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
@@ -123,8 +123,8 @@ const CROSS_SENTENCE_OFF = "命中跨句，术语例句和证据篮只收单句"
 
 const DOCUMENT_OFF = "语义检索不能只查一篇文档，请先清除临时筛选";
 const LINK_BROKEN = "这个链接的条件不完整，请核对后检索";
-const LINK_LONG = "这次检索的条件太长，链接里放不下，请让对方保存查询后再打开";
-const SAVED_GONE = "保存的查询不存在或已删除";
+const LINK_LONG = "这次检索的条件太长，链接里放不下，请让对方保存后再打开";
+const SAVED_GONE = "保存的检索不存在或已删除";
 
 const NOT_SUBSTRING = "按字符匹配只用于单个、不带通配符的中文词";
 
@@ -337,13 +337,6 @@ export function SummaryCounts({
 /** Common tags first (the ones most queries use), then the rest of the corpus's tagset. */
 const COMMON_POS = ["n", "v", "a", "d", "p", "r", "m", "q", "NOUN", "VERB", "ADJ", "ADV", "ADP", "PRON", "NUM", "PROPN"];
 
-/** Tagset names as researchers know them (jieba writes the PKU tags). */
-function tagsetText(name: string): string {
-  if (/jieba|pku/i.test(name)) return "北大词性";
-  if (/^u?pos$|^ud|universal/i.test(name)) return "UD 通用词性";
-  return name;
-}
-
 /** 插入 → 词性: the POS tags of the searched corpus's index, inserted as /TAG at the caret (QA Q21). */
 function PosPicker({ info, word, onInsert }: { info: ParseCorpus | undefined; /** an example in the language searched */ word: string; onInsert: (snippet: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -373,7 +366,7 @@ function PosPicker({ info, word, onInsert }: { info: ParseCorpus | undefined; /*
       content={
         <div className="pos-pick">
           <div className="small muted">
-            {info ? `${tagsetText(info.tagset_name)} · 写作 词/标签，如 ${word}/${tags.find((t) => t.tag === "NOUN" || t.tag === "n")?.tag ?? tags[0]?.tag ?? "n"}` : "选择语料库后列出词性"}
+            {info ? `${info.tagset_name} · 写作 词/标签，如 ${word}/${tags.find((t) => t.tag === "NOUN" || t.tag === "n")?.tag ?? tags[0]?.tag ?? "n"}` : "选择语料库后列出词性"}
           </div>
           {common.length > 0 && (
             <>
@@ -688,12 +681,15 @@ function HistoryPanel({
             >
               <QueryChip q={h.definition.query} />
               <span className="num">{h.hits != null ? `${fmt(h.hits)} 次` : ""}</span>
+              {text(h.definition) && (
+                <span className="meta cond">
+                  <ClipText>{text(h.definition)}</ClipText>
+                </span>
+              )}
               <span className="meta">
-                {[text(h.definition), scopeName(h)].filter(Boolean).join(" · ")}
+                <ClipText>{scopeName(h)}</ClipText>
               </span>
-              <span className="meta" style={{ textAlign: "right" }}>
-                {fmtShortTime(h.at)}
-              </span>
+              <span className="meta">{fmtShortTime(h.at)}</span>
             </button>
           );
         })}
@@ -827,6 +823,7 @@ export default function Search() {
   const me = useMe().data;
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(me, projectId));
   const [saving, setSaving] = useState(false);
+  const [saveForm] = Form.useForm<{ name: string }>();
   const [distBase, setDistBase] = useState<SearchDefinition | null>(restored?.distBase ?? null);
   const [picked, setPicked] = useState<number | null>(restored?.picked ?? null);
   const [distPick, setDistPick] = useState<string | null>(restored?.distPick ?? null); // field chosen in the select
@@ -1028,10 +1025,10 @@ export default function Search() {
     lastParams.current = p.toString();
     setParams(p, { replace: true });
   }
-  // Once answered, the search is known whole: the address and the history keep it as the server settled it. An open
-  // distribution part is another view of the same search.
+  // Once answered, the search is known whole: the address and the history keep it as the server settled it, an open
+  // distribution part as the range its examples are from.
   useEffect(() => {
-    if (!req || !resultFresh || picked != null) return;
+    if (!req || !resultFresh) return;
     const order: SearchOrder = { sort: req.sort, sort_mode: req.sort_mode, seed: req.sort === "random" ? (result.seed ?? req.seed) : null };
     writeAddress(result.definition, order);
     setHistory(
@@ -1464,7 +1461,7 @@ export default function Search() {
   };
 
   // 保存查询 keeps the search as it is on the card: the one on screen as the server settled it
-  const settled = !stale && resultFresh ? (picked != null ? distRun?.search.definition : result.definition) : undefined;
+  const settled = !stale && resultFresh ? result.definition : undefined;
   const onCard = settled ?? cardSearch();
   const toSave = onCard && requested(onCard);
   const toSaveText = useConditionText(projectId, saving ? [toSave] : []);
@@ -1481,7 +1478,7 @@ export default function Search() {
     },
     onSuccess: (s) => {
       setSaving(false);
-      message.success(`已保存查询「${s.name}」`);
+      message.success(`已保存「${s.name}」`);
       qc.invalidateQueries({ queryKey: ["queries", projectId] });
     },
   });
@@ -1668,10 +1665,10 @@ export default function Search() {
           <>
             <SearchMode value={shownMode} onChange={setMode} semanticOff={semanticOff} />
             <DemoGuard action="saveQuery">
-              <BarLabel label="保存查询" tip={saveOff ?? undefined}>
+              <BarLabel label="保存" tip={saveOff ?? undefined}>
                 <button className="btn s" type="button" onClick={() => setSaving(true)} disabled={!!saveOff}>
                   <Icon name="plus" size={14} />
-                  <span className="lbl">保存查询</span>
+                  <span className="lbl">保存</span>
                 </button>
               </BarLabel>
             </DemoGuard>
@@ -2205,21 +2202,28 @@ export default function Search() {
         onSearchAgain={() => submit()}
       />
 
-      <Modal title="保存查询" open={saving} footer={null} onCancel={() => setSaving(false)} destroyOnHidden>
-        <Form layout="vertical" onFinish={(v: { name: string }) => saveQuery.mutate(v.name.trim())} requiredMark={false}>
+      <Modal
+        title="保存检索"
+        open={saving}
+        okText="保存"
+        cancelText="取消"
+        onOk={() => saveForm.submit()}
+        onCancel={() => setSaving(false)}
+        okButtonProps={{ loading: saveQuery.isPending }}
+        afterOpenChange={(open) => open && saveForm.focusField("name")}
+        destroyOnHidden
+      >
+        <Form form={saveForm} preserve={false} layout="vertical" onFinish={(v: { name: string }) => saveQuery.mutate(v.name.trim())} requiredMark={false}>
           <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-            <Input maxLength={100} autoFocus />
+            <Input maxLength={100} />
           </Form.Item>
           {toSave && (
-            <div className="row wrap" style={{ gap: 8, marginBottom: 12, fontSize: 13 }}>
+            <div className="row wrap" style={{ gap: 8, fontSize: 13 }}>
               <QueryChip q={toSave.query} />
               <span>{[toSaveText(toSave), describeScope(baseOf(toSave.scope), allCorpora, allSubs).name].filter(Boolean).join(" · ")}</span>
             </div>
           )}
-          <ErrorAlert error={saveQuery.error} style={{ marginBottom: 12 }} />
-          <button className="btn p" type="submit" disabled={saveQuery.isPending}>
-            保存
-          </button>
+          <ErrorAlert error={saveQuery.error} style={{ marginTop: 12 }} />
         </Form>
       </Modal>
     </>

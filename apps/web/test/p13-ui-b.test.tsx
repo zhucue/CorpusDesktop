@@ -67,7 +67,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { savedQueryParams, searchHref } from "../src/features/search/links";
+import { readSearch, savedQueryParams, searchHref } from "../src/features/search/links";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { loadHistory, pushHistory } from "../src/features/search/history";
 import Search from "../src/features/search/Search";
@@ -602,7 +602,7 @@ describe("P13 UI B — collocations", () => {
     expect(screen.getAllByRole("button", { name: /回到例句/ })).toHaveLength(2);
     const meta = document.querySelector(".res-meta")?.textContent ?? "";
     expect(meta).toContain("节点「waste」497 次");
-    expect(meta).toContain("窗口 左 5 — 右 5");
+    expect(meta).toContain("窗口：左 5 — 右 5，文档内跨句、跨标点");
     expect(meta).toContain("p < 0.05 + Bonferroni（180 个搭配词，LL ≥ 14.321）");
     const chartDom = v.container.querySelector<HTMLElement>('[aria-label="collocations 图表"]')!;
     const inst = echarts.getInstanceByDom(chartDom)!;
@@ -1212,11 +1212,11 @@ describe("P13 UI B — history and saved queries", () => {
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "waste", sort: "left3", sort_mode: "alpha", collocate: { word: "food", window_left: 5, window_right: 5 } });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
-    const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
     expect(modal.textContent).toContain("搭配词「food」· 左 5 — 右 5");
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "食物垃圾搭配" } });
-    fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
+    fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
     expect(saved[0]).toEqual({
       name: "食物垃圾搭配",
@@ -1403,10 +1403,10 @@ describe("P13 UI B — results bound to the search on screen", () => {
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
     expect(bodies[1]).toMatchObject({ query: "环保", scope: { corpus_id: "c-zh" }, collocate });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
-    const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "环保政策" } });
-    fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
+    fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
     expect(saved[0]).toMatchObject({ definition: { query: "环保", scope: { corpus_id: "c-zh" }, collocate } });
 
@@ -1588,6 +1588,10 @@ describe("P13 UI B — distribution parts", () => {
     expect(bodies[3]).not.toHaveProperty("search_id");
     expect(bodies[3]).not.toHaveProperty("collocate");
     await settled();
+    // the address and the history have the part, so a reload or a shared link counts the same hits
+    const part = { query: ZH_Q, scope: ZH_PART_SCOPE };
+    await waitFor(() => expect(readSearch(new URLSearchParams(address.split("?")[1])).definition).toMatchObject(part), WAIT);
+    expect(loadHistory(OWNER, "p1")[0].definition).toMatchObject(part);
     expect(document.querySelector('[aria-label="简繁通查"]')?.getAttribute("aria-checked")).toBe("false");
     // opening the part does not recompute the distribution: the part still says 2
     await new Promise((r) => setTimeout(r, 300));
@@ -1601,6 +1605,7 @@ describe("P13 UI B — distribution parts", () => {
     expect(bodies[4]).not.toHaveProperty("search_id");
     expect(bodies[4]).not.toHaveProperty("script_variants");
     await settled();
+    await waitFor(() => expect(address).not.toContain("part="), WAIT);
     expect(document.querySelector(".card-foot .num")?.textContent).toMatch(/^51–/);
     expect(clearPartBtn()).toBeNull();
     expect(distPosts).toHaveLength(1);
@@ -2087,7 +2092,7 @@ describe("P15 — the search on screen and the conditions typed", () => {
     expect(off()).toEqual(ON);
   }, SLOW);
 
-  it("保存查询 keeps every condition and names them, as the history does (contracts/p15-b.md §2.5)", async () => {
+  it("保存 keeps every condition and names them, as the history does (contracts/p15-b.md §2.5)", async () => {
     const bodies: Record<string, unknown>[] = [];
     const saved: Record<string, unknown>[] = [];
     const layers = [layerOf("L-dep", "dep", "c-par", "修订版")];
@@ -2101,15 +2106,15 @@ describe("P15 — the search on screen and the conditions typed", () => {
     renderWorkspace(searchHref("p1", definition));
     await settled();
     const conditions = "译文不含 政策 · 标注层：依存「修订版」";
-    fireEvent.click(screen.getByRole("button", { name: "保存查询" }));
-    const modal = await screen.findByRole("dialog", { name: "保存查询" }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    const modal = await screen.findByRole("dialog", { name: "保存检索" }, WAIT);
     await waitFor(() => expect(modal.textContent).toContain(`${conditions} · 平行语料`), WAIT);
     fireEvent.change(within(modal).getByRole("textbox"), { target: { value: "主语" } });
-    fireEvent.click(within(modal).getByRole("button", { name: "保存" }));
+    fireEvent.click(within(modal).getByRole("button", { name: /保.?存/ }));
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
     expect(saved[0].definition).toMatchObject(definition);
     fireEvent.click(screen.getByRole("button", { name: "查询历史" }));
-    expect(document.querySelector(".hist-item .meta")!.textContent).toBe(`${conditions} · 平行语料`);
+    expect([...document.querySelectorAll(".hist-item .meta")].slice(0, 2).map((x) => x.textContent)).toEqual([conditions, "平行语料"]);
   }, SLOW);
 
   it("抽样编码 is off with the reason when nothing was found (B54)", async () => {

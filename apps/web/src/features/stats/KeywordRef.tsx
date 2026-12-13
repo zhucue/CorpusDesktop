@@ -46,7 +46,7 @@ export function useReferenceWordlists(enabled = true) {
   });
 }
 
-/** 关键词“参照”分组下拉：内置参照词表（BE06）、本项目语料与子库、内置语料（frontend-design.md 4.16.5）。 */
+/** 关键词“参照”分组下拉：内置参照词表（BE06）、本课题语料与子库、内置语料（frontend-design.md 4.16.5）。 */
 export function KeywordRefSelect({
   projectId,
   value,
@@ -102,7 +102,7 @@ export function KeywordRefSelect({
 
   const groups = [
     ...(wlOptions.length ? [{ label: "内置参照词表", options: wlOptions }] : []),
-    ...(projectGroup.length ? [{ label: "本项目语料与子库", options: projectGroup }] : []),
+    ...(projectGroup.length ? [{ label: "本课题语料与子库", options: projectGroup }] : []),
     ...(builtinGroup.length ? [{ label: "内置语料", options: builtinGroup }] : []),
   ];
 

@@ -63,6 +63,11 @@ describe("display details", () => {
     expect(sourceText("human:u1", "deepseek-flash", { modelLabel: null, status: "confirmed" })).toBe("人工");
     expect(sourceText("system", "sentence_alignments")).toBe("导入句对齐");
     expect(modelName("sentence_alignments + deepseek-flash")).toBe("导入句对齐 + deepseek-flash");
+    // contracts/p15-c.md 4.2: what wrote the values, not the name of the software
+    expect(["jieba 0.42.1", "stanza 1.15.0 zh", "MiniLM", "sentence_alignments / MiniLM"].map(modelName)).toEqual(["自动标注", "自动标注", "自动对齐", "导入句对齐 / 自动对齐"]);
+    expect(sourceText("model:minilm", "MiniLM")).toBe("自动对齐");
+    expect(sourceText("model:stanza-zh", "stanza 1.15.0 zh")).toBe("自动标注");
+    expect(sourceText("system", "jieba 0.42.1")).toBe("自动标注");
     expect(labelName([{ id: "correction", name: "更正" }], "correction")).toBe("更正");
   });
 

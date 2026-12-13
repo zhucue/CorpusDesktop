@@ -405,12 +405,14 @@ export function DistributionChartCard(p: DistributionChartProps) {
   return (
     <Card component="DistributionChart" icon="barchart" title="分布" meta={`${distributionBy(p.field)} · 每百万词`} foot={<StatLink statId={p.stat_id} />}>
       <div className="ou-body">
-        <div className="vbars">
+        <div className="hbars dist">
           {rows.map((r, i) => (
-            <div className="vbar" key={i} style={{ ["--i" as string]: i }} title={`${r.bin} · ${fmt(r.hits)} 命中 · ${fmtFixed(r.per_million ?? 0, 1)} 每百万`}>
-              <em>{fmtFixed(r.per_million ?? 0, 1)}</em>
-              <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 82).toFixed(1)}%` }} />
-              <span>{r.bin}</span>
+            <div className="hbar" key={i} style={{ ["--i" as string]: i }} title={`${r.bin} · ${fmt(r.hits)} 命中 · ${fmtFixed(r.per_million ?? 0, 1)} 每百万`}>
+              <span className="lab">{r.bin}</span>
+              <span className="track">
+                <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 100).toFixed(1)}%` }} />
+              </span>
+              <span className="val">{fmtFixed(r.per_million ?? 0, 1)}</span>
             </div>
           ))}
         </div>

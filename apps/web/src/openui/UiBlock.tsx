@@ -76,7 +76,7 @@ function Program({ lang, streaming }: { lang: string; streaming: boolean }) {
           isStreaming={streaming}
           onParseResult={(r) => !streaming && setFinished({ lang, result: r })}
           onError={(errors) => {
-            for (const e of errors) console.warn(`[openui] ${e.source}/${e.code}: ${e.message}`);
+            for (const e of errors) console.warn(`[ui] ${e.source}/${e.code}: ${e.message}`);
             if (errors.some((e) => e.source === "runtime")) setThrew(lang);
           }}
         />

@@ -153,7 +153,7 @@ export default function KbSearch({ projectId }: { projectId: string }) {
   }
 
   return (
-    <section className="card card-pad col gap-12" aria-label="检索知识库">
+    <section className="card card-pad col gap-12" aria-label="检索资料">
       <form
         className="row"
         style={{ gap: 10 }}
@@ -163,7 +163,7 @@ export default function KbSearch({ projectId }: { projectId: string }) {
         }}
       >
         <label htmlFor="kq" className="sr-only">
-          检索知识库
+          检索资料
         </label>
         <input
           id="kq"

@@ -1,15 +1,15 @@
 /**
- * Query box examples by corpus language. The Chinese and English ones hit on every built-in corpus of that
- * language (维基百科、UD、Tatoeba); the others use common words.
+ * Example queries by corpus language, the most telling first; the last one hits in almost any text. The Chinese and
+ * English ones hit on every built-in corpus of that language (维基百科、UD、Tatoeba).
  */
-const EXAMPLES: Record<string, string> = {
-  zh: "需要/v +工作",
-  en: "take/v +place",
-  ja: "言語/n",
-  fr: "langue/n",
-  de: "Sprache/n",
-  es: "lengua/n",
-  ru: "язык/n",
+const EXAMPLES: Record<string, string[]> = {
+  zh: ["需要/v +工作", "语言", "的"],
+  en: ["take/v +place", "language", "the"],
+  ja: ["言語/n", "の"],
+  fr: ["langue/n", "de"],
+  de: ["Sprache/n", "und"],
+  es: ["lengua/n", "de"],
+  ru: ["язык/n", "и"],
 };
 
 type CorpusLike = { language?: string; meta?: { languages?: string[] } } | null | undefined;
@@ -21,7 +21,11 @@ function exampleLanguage(corpus: CorpusLike): string {
   return codes.includes("zh") ? "zh" : (codes.find((c) => c in EXAMPLES) ?? "zh");
 }
 
-export const queryExample = (corpus: CorpusLike): string => EXAMPLES[exampleLanguage(corpus)];
+/** All the examples of the corpus searched: the first search tries them in turn. */
+export const queryExamples = (corpus: CorpusLike): string[] => EXAMPLES[exampleLanguage(corpus)];
+
+/** The one shown in an empty query box. */
+export const queryExample = (corpus: CorpusLike): string => queryExamples(corpus)[0];
 
 /** The same as one plain word. */
 export const wordExample = (corpus: CorpusLike): string =>

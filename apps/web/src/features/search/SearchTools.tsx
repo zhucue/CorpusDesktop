@@ -123,7 +123,7 @@ export function AlignedInput({
 /** The index changed, or the result is gone: the interface says which, and asks for a new search. */
 export const isExpired = (e: unknown) => errorCode(e) === "SEARCH_EXPIRED";
 
-/* ---------- 分解 / 每篇文档的分布 / 统计译法: start a statistic and open its result on the stats page ---------- */
+/* ---------- 分解 / 每篇文档的分布 / 候选译法: start a statistic and open its result on the stats page ---------- */
 
 /** POST /stats/{method}, wait for the job, then go to /stats?stat=<id>. */
 function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: string | undefined) => void) {
@@ -159,7 +159,7 @@ function useStatLaunch(projectId: string, onExpired: (e: unknown, searchId: stri
   return { busy, run: (method: string, body: object, searchId?: string) => start.mutate({ method, body, searchId }) };
 }
 
-const TOOL_NAMES: Record<string, string> = { translations: "统计译法", distribution: "每篇文档的分布" };
+const TOOL_NAMES: Record<string, string> = { translations: "候选译法", distribution: "每篇文档的分布" };
 const BREAKDOWN: [BreakdownBy, string][] = [
   ["word", "按词形"],
   ["lemma", "按词元"],
@@ -176,7 +176,7 @@ const entry = (key: string, text: string, icon: IconName, disabled: boolean, tit
   ({ key, label: <span title={title}>{text}</span>, icon: <Icon name={icon} size={14} />, disabled, ...extra }) as MenuItem;
 
 /**
- * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 每篇文档的分布, 统计译法
+ * 分析 ▾ on the result bar: 分解 (by word form, lemma, POS, neighbours or a metadata field), 每篇文档的分布, 候选译法
  * (parallel ranges or with a translation condition) and 抽样编码, each of the search on screen with all its conditions.
  * The statistics open on the stats page when done.
  */
@@ -216,14 +216,14 @@ export function AnalyzeMenu({
       ],
     }),
     stat("distribution", "每篇文档的分布", "barchart", "各篇的命中、每百万词和离散度，结果在统计页"),
-    ...(translations ? [stat("translations", "统计译法", "align", "对齐句中的译文词，结果在统计页")] : []),
+    ...(translations ? [stat("translations", "候选译法", "align", "对齐句中的译文词，结果在统计页")] : []),
     entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
   const pick = (key: string) => {
     if (key === "sample") return onSample();
     if (!search) return;
     const base = { project_id: projectId, search: { definition: search.definition, index_version: search.index_version } };
-    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 }, search.search_id);
+    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", min_freq: 2 }, search.search_id);
     else if (key === "distribution") launch.run("distribution", { ...base, by: "document" }, search.search_id);
     else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 }, search.search_id);
   };

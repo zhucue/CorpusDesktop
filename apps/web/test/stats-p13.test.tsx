@@ -532,7 +532,7 @@ describe("P13 slice 1 — frequency, pagination, empty scope & index states", ()
     indexState = "failed";
     const second = renderPage("/p/p1/stats", <Stats />);
     expect(await screen.findByText("「EEB 英文」建索引失败：磁盘空间不足", {}, WAIT)).toBeTruthy();
-    expect(screen.getByText("请联系项目编辑者重建索引")).toBeTruthy();
+    expect(screen.getByText("请联系课题编辑者重建索引")).toBeTruthy();
     second.unmount();
 
     role = "owner";
@@ -1589,7 +1589,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
     await waitFor(() => expect(failViewer.container.querySelector(".stat-tbl")?.textContent).toContain("first"), WAIT);
     fireEvent.click(screen.getByText("重算", { selector: "button" }));
     expect(await screen.findByText("「EEB 英文」建索引失败：磁盘空间不足", {}, WAIT)).toBeTruthy();
-    expect(await screen.findByText("请联系项目编辑者重建索引", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("请联系课题编辑者重建索引", {}, WAIT)).toBeTruthy();
     failViewer.unmount();
   }, SLOW);
 });

@@ -35,7 +35,8 @@ const rows: TranslationTableProps["rows"] = [
 describe("TranslationTable", () => {
   it("a row opens the search with the translation as its condition; one of an old conversation has no link", async () => {
     const search = { query: "翻译", scope: { corpus_id: "c9" }, aligned: { op: "+", query: "{lemma=translate}" } };
-    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ search }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const stat = { id: "s1", method: "translations", params: {}, totals: {}, columns: [], rows: [] };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => new Response(JSON.stringify(String(input).includes("/rows/search") ? { search } : stat), { status: 200, headers: { "Content-Type": "application/json" } }));
     wrap(<TranslationTableCard stat_id="s1" query="翻译" measure="dice" rows={rows} />);
     const buttons = screen.getAllByRole("button", { name: /例句/ }) as HTMLButtonElement[];
     expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
@@ -45,6 +46,6 @@ describe("TranslationTable", () => {
     const url = () => new URL(screen.getByTestId("where").textContent!, "http://x");
     await waitFor(() => expect(url().pathname).toBe("/p/p1/search"));
     expect(readSearch(url().searchParams).definition).toMatchObject(search);
-    expect(String(fetch.mock.calls[0][0])).toContain("/stats/s1/rows/search?key=translate");
+    expect(fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/rows/search"))).toEqual(["/api/stats/s1/rows/search?key=translate"]);
   });
 });

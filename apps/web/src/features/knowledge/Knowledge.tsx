@@ -78,7 +78,7 @@ export default function Knowledge() {
   return (
     <>
       <PageHeader
-        title="知识库"
+        title="资料"
         crumbs={1}
         actions={
           <>

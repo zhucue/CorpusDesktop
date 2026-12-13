@@ -3,6 +3,11 @@ import { Link } from "react-router";
 import { Empty } from "../components/common";
 import { Card, ResultContext, type RowKey, RowLink, useOpenRow } from "../components/results/cards";
 import { Icon } from "../components/Icon";
+import type { StatResult, StoplistSnapshot } from "../api";
+import { useConditionText } from "../features/search/definition";
+import { statSearch } from "../features/stats/conditions";
+import { TRANSLATIONS_NOTE } from "../features/stats/measures";
+import { useStatResult } from "../features/stats/useStatJob";
 import { fmt, fmtFixed } from "../lib/format";
 
 export function StatFoot({ statId }: { statId: string }) {
@@ -26,11 +31,35 @@ export interface BreakdownTableProps {
   rows: ({ item: string; hits: number; pct: number; per_million: number } & RowKey)[];
 }
 
+/** The query a card's result counted; the one written on the card until the result is here. */
+const queryOf = (stat: StatResult | undefined, written: string) => (stat && statSearch(stat)?.query) ?? written;
+
+/** The conditions of the search a card's result counted. */
+function Conditions({ stat }: { stat: StatResult | undefined }) {
+  const { projectId } = useContext(ResultContext);
+  const search = stat && statSearch(stat);
+  const text = useConditionText(projectId, [search]);
+  return search && text(search) ? <span className="ou-cond"> · {text(search)}</span> : null;
+}
+
 export function BreakdownTableCard(p: BreakdownTableProps) {
   const open = useOpenRow(p.stat_id);
   const rows = p.rows ?? [];
+  const stat = useStatResult(p.stat_id).data;
   return (
-    <Card component="BreakdownTable" icon="listordered" title="命中分解" meta={`${p.query} · 按${byLabel(p.by)}`} right={`${fmt(rows.length)} 项`} foot={<StatFoot statId={p.stat_id} />}>
+    <Card
+      component="BreakdownTable"
+      icon="listordered"
+      title="命中分解"
+      meta={
+        <>
+          {queryOf(stat, p.query)} · 按{byLabel(p.by)}
+          <Conditions stat={stat} />
+        </>
+      }
+      right={`${fmt(rows.length)} 项`}
+      foot={<StatFoot statId={p.stat_id} />}
+    >
       <div className="ou-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
         {rows.length === 0 ? (
           <Empty icon="barchart" text="无结果" />
@@ -77,8 +106,24 @@ export function TranslationTableCard(p: TranslationTableProps) {
   const open = useOpenRow(p.stat_id);
   const rows = p.rows ?? [];
   const measure = p.measure === "ll" ? "LL" : "Dice";
+  const stat = useStatResult(p.stat_id).data;
+  const stoplist = stat?.params.stoplist as StoplistSnapshot | null | undefined;
   return (
-    <Card component="TranslationTable" icon="languages" title="译法" meta={p.query} right={`${fmt(rows.length)} 项`} foot={<StatFoot statId={p.stat_id} />}>
+    <Card
+      component="TranslationTable"
+      icon="languages"
+      title="候选译法"
+      meta={
+        <>
+          {queryOf(stat, p.query)}
+          <Conditions stat={stat} />
+          {stoplist && <span className="ou-cond"> · 停用词表「{stoplist.name}」隐藏 {fmt(stat?.totals.hidden ?? 0)} 项</span>}
+        </>
+      }
+      right={`${fmt(rows.length)} 项`}
+      foot={<StatFoot statId={p.stat_id} />}
+    >
+      {rows.length > 0 && <p className="ou-caveat">{TRANSLATIONS_NOTE}</p>}
       <div className="ou-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
         {rows.length === 0 ? (
           <Empty icon="barchart" text="无结果" />
@@ -98,9 +143,9 @@ export function TranslationTableCard(p: TranslationTableProps) {
                 <tr key={i} style={{ ["--i" as string]: i }}>
                   <td style={{ fontWeight: 500 }}>{r.item}</td>
                   <td className="r num">{fmt(r.cooc)}</td>
-                  <td className="r num">{fmtFixed(r.pct, 2)}</td>
+                  <td className="r num">{fmtFixed(r.pct, 3)}</td>
                   <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                    {fmtFixed(r.score, 2)}
+                    {fmtFixed(r.score, 3)}
                   </td>
                   <td className="r">
                     <RowLink row={r} open={open} />

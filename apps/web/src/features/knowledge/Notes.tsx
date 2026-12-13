@@ -2,16 +2,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Popconfirm } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, errorCode, errorText, type Evidence, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchRef, type SearchScope } from "../../api";
-import { Empty, ErrorAlert, QueryChip, Skeleton } from "../../components/common";
+import { api, errorCode, errorText, type Evidence, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchDefinition, type SearchScope } from "../../api";
+import { Empty, ErrorAlert, OUTDATED_TEXT, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Markdown } from "../../components/common/Markdown";
 import { useEvidence } from "../../components/global/evidence";
 import { Icon, type IconName } from "../../components/Icon";
 import { useJob, useJobCreated } from "../../lib/data";
-import { fmtShortTime } from "../../lib/format";
+import { fmt, fmtShortTime } from "../../lib/format";
 import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
-import { searchHref } from "../search/links";
+import { useConditionText, useDocumentTitles } from "../search/definition";
+import { searchTo } from "../search/links";
+import { methodLabels } from "../stats/methodLabels";
 import { useAutosave, type SaveState } from "./autosave";
 import { createNote, knowledgeHref, locatorText, useKbDocument } from "./data";
 import { EVIDENCE_MIME, evidenceMarkdown, evidenceRef } from "./NotePicker";
@@ -21,40 +23,86 @@ type EvidenceItem = Pick<Evidence, "id" | "text" | "source" | "ref">;
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 
 export const refIcon: Record<NoteRef["kind"], IconName> = { search: "search", stat: "chart", evidence: "pin", chunk: "book", term: "term" };
-const refKindLabel: Record<NoteRef["kind"], string> = { search: "检索", stat: "统计", evidence: "证据", chunk: "知识片段", term: "术语" };
+const refKindLabel: Record<NoteRef["kind"], string> = { search: "检索", stat: "统计", evidence: "证据", chunk: "资料片段", term: "术语" };
+
+/** The search a reference was kept with: for 检索 its whole record (counts as of then), for a pinned hit or a row of a
+ *  result the definition alone. */
+type KeptSearch = { definition: SearchDefinition; counts?: { hits: number; complete: boolean } };
+function keptSearch(r: NoteRef): KeptSearch | undefined {
+  const s = r.ref?.search as (Partial<KeptSearch> & Partial<SearchDefinition>) | undefined;
+  return s?.definition ? (s as KeptSearch) : s?.query && s.scope ? { definition: s as SearchDefinition } : undefined;
+}
 
 /** Where a note reference points: search, stats, the knowledge page (chunk / term). */
-export function refHref(projectId: string, r: NoteRef): string | null {
+export function refLink(projectId: string, r: NoteRef): { to: string; state?: unknown } | null {
   const x = r.ref ?? {};
-  const q = str(x.search_query ?? x.query);
-  const written = q ? searchHref(projectId, { query: q, scope: x.scope as SearchScope | undefined }) : null;
-  // a pinned hit carries the search it was found by, under all its conditions
-  const found = (x.search as SearchRef | undefined)?.definition;
+  const stat = x.stat_id ? { to: `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}` } : null;
+  const found = keptSearch(r)?.definition;
   switch (r.kind) {
     case "search":
-      return written;
+      return found ? searchTo(projectId, found) : null;
     case "stat":
-      return x.stat_id ? `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}` : null;
-    case "evidence":
-      if (x.stat_id) return `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}`;
-      return found ? searchHref(projectId, found) : written;
+      return stat;
+    case "evidence": {
+      const q = str(x.search_query ?? x.query);
+      return stat ?? (found ? searchTo(projectId, found) : q ? searchTo(projectId, { query: q, scope: x.scope as SearchScope | undefined }) : null);
+    }
     case "chunk":
-      return x.document_id ? knowledgeHref(projectId, { doc: str(x.document_id), chunk: str(x.chunk_id) }) : null;
+      return x.document_id ? { to: knowledgeHref(projectId, { doc: str(x.document_id), chunk: str(x.chunk_id) }) } : null;
     case "term":
-      return x.term_id ? knowledgeHref(projectId, { tab: "terms", term: str(x.term_id), tq: str(x.term) }) : null;
+      return x.term_id ? { to: knowledgeHref(projectId, { tab: "terms", term: str(x.term_id), tq: str(x.term) }) } : null;
     default:
       return null;
   }
 }
 
-function refText(r: NoteRef): React.ReactNode {
+function refText(r: NoteRef): string {
   const x = r.ref ?? {};
-  const q = str(x.search_query ?? x.query);
-  if (r.kind === "search" && q) return <QueryChip q={q} />;
-  if (r.kind === "stat") return str(x.title ?? x.method) || `#${str(x.stat_id).slice(0, 8)}`;
   if (r.kind === "chunk") return [str(x.title), locatorText(x.locator as KbLocator | string | null)].filter(Boolean).join(" · ") || str(x.text).slice(0, 60) || "片段";
   if (r.kind === "term") return str(x.term) || "术语";
-  return str(x.text).slice(0, 80) || str(x.source) || q || refKindLabel[r.kind];
+  return str(x.text).slice(0, 80) || str(x.source) || str(x.search_query ?? x.query) || refKindLabel[r.kind];
+}
+
+/** 引用: what the note cites, each opening where it is from. */
+function NoteRefs({ projectId, refs }: { projectId: string; refs: NoteRef[] }) {
+  const searches = refs.map((r) => keptSearch(r)?.definition);
+  const conditions = useConditionText(projectId, searches);
+  const titles = useDocumentTitles(projectId, searches.map((d) => d?.scope));
+  const textOf = (r: NoteRef): React.ReactNode => {
+    const x = r.ref ?? {};
+    if (r.kind === "search") {
+      const found = keptSearch(r)?.definition;
+      return (
+        <>
+          <QueryChip q={found?.query ?? str(x.search_query ?? x.query)} />
+          {found && conditions(found) && ` · ${conditions(found)}`}
+        </>
+      );
+    }
+    if (r.kind === "stat") {
+      // the rows of 对比 and of a document are known by a number: shown as the query and the title
+      const row = str(x.method === "compare" ? (x.search as SearchDefinition | null)?.query : x.row_key);
+      return [methodLabels[x.method as keyof typeof methodLabels] ?? "统计结果", titles[row] ?? row].filter(Boolean).join(" · ");
+    }
+    return refText(r);
+  };
+  return (
+    <div className="card-pad col" style={{ gap: 6, paddingTop: 10 }}>
+      {refs.map((r, i) => {
+        const link = refLink(projectId, r);
+        const counts = r.kind === "search" ? keptSearch(r)?.counts : undefined;
+        const text = <span className="ellipsis">{link ? <Link {...link}>{textOf(r)}</Link> : textOf(r)}</span>;
+        return (
+          <div className="ref-row" key={i}>
+            <Icon name={refIcon[r.kind] ?? "link"} size={14} />
+            <span className="tag t-gray">{refKindLabel[r.kind] ?? r.kind}</span>
+            {r.kind === "search" && !link ? <Tip title={OUTDATED_TEXT}>{text}</Tip> : text}
+            {counts && <span className="num nowrap">· {counts.complete ? `${fmt(counts.hits)} 次` : "计数未完成"}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 const saveLabel: Record<SaveState, string> = { saved: "已保存", dirty: "未保存", saving: "保存中", error: "保存失败" };
@@ -323,18 +371,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
         {refs.length === 0 ? (
           <Empty icon="link" text={"暂无引用。证据篮\"加入笔记\"或助手保存的内容会出现在这里"} />
         ) : (
-          <div className="card-pad col" style={{ gap: 6, paddingTop: 10 }}>
-            {refs.map((r, i) => {
-              const href = refHref(note.project_id, r);
-              return (
-                <div className="ref-row" key={i}>
-                  <Icon name={refIcon[r.kind] ?? "link"} size={14} />
-                  <span className="tag t-gray">{refKindLabel[r.kind] ?? r.kind}</span>
-                  <span className="grow ellipsis">{href ? <Link to={href}>{refText(r)}</Link> : refText(r)}</span>
-                </div>
-              );
-            })}
-          </div>
+          <NoteRefs projectId={note.project_id} refs={refs} />
         )}
       </section>
     </div>

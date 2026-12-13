@@ -1,5 +1,5 @@
 /**
- * Help page content (contracts/p11.md §三 1), kept with the code. Sources: README 查询语法,
+ * Help page content (contracts/p11.md §三 1), kept with the code. Sources: contracts/p15-c.md 5.3 (查询语法, 计数规则),
  * doc/platform-redesign.md 语料导入 / 统计 / 权限. Metric formulas and references are not copied here:
  * GET /help/metrics serves them from engine/methods.py (the method appendix table); this file only groups
  * the metric keys by method.
@@ -12,6 +12,7 @@ export interface HelpSection {
 
 export const SECTIONS: HelpSection[] = [
   { id: "query", title: "查询语法" },
+  { id: "counting", title: "计数规则" },
   { id: "import", title: "导入格式" },
   { id: "metrics", title: "统计指标" },
   { id: "roles", title: "角色与权限" },
@@ -19,37 +20,104 @@ export const SECTIONS: HelpSection[] = [
   { id: "errors", title: "常见错误" },
 ];
 
+/** An example query: copied, or searched in the built-in corpus of its language. One without a language needs labels
+ *  that no built-in corpus has, and is only copied. */
+export interface QueryExample {
+  q: string;
+  lang?: "zh" | "en";
+  match?: "substring";
+}
+const zh = (q: string): QueryExample => ({ q, lang: "zh" });
+const en = (q: string): QueryExample => ({ q, lang: "en" });
+
 export interface QueryRow {
-  /** Example queries; each can be copied or opened on the search page. */
-  examples: string[];
+  examples: QueryExample[];
+  /** Text between backticks is shown as written in a query, here and below. */
   meaning: string;
-  /** What the corpus needs for the example to match (layer, POS). */
+  /** What the corpus needs for the example to match. */
   needs?: string;
 }
 
 export const QUERY_ROWS: QueryRow[] = [
-  { examples: ["语言", "language"], meaning: "词。默认按完整的词匹配，不区分大小写；中文选“按字符匹配”可跨词，不越过标点" },
-  { examples: ["语言/n", "/v"], meaning: "词 + 词性。UPOS 或 jieba 短标签，按语料的词性体系解析；/v 为任意动词" },
-  { examples: ['/"v"', '{pos="v"}'], meaning: "加引号为原标签：只查标为 v 的词，不含 vn、vd 等细类" },
-  { examples: ["语言 研究"], meaning: "相邻" },
-  { examples: ["研究 $3 方法", "研究 $2-5 方法"], meaning: "词距：间隔 0 至 3 个词；$2-5 为 2 至 5 个。标点和数字不占位" },
-  { examples: ["语言|语法"], meaning: "或（同一个词位）" },
-  { examples: ["研究 +语言", "研究 -语言"], meaning: "同句含 / 不含。以主查询为锚计数" },
-  { examples: ['"the"'], meaning: "与 the 相同，不区分大小写；打开简繁通查时，引号内的词不转换。要区分大小写，勾选“区分大小写”" },
-  { examples: ["the *", "语?"], meaning: "* 任意词；? 任意一个字符" },
+  { examples: [zh("语言"), en("language")], meaning: "一个词，不分大小写" },
+  { examples: [zh("语言/n"), zh("研究/vn"), zh("/v")], meaning: "词加词性；`/v` 为任意动词" },
+  { examples: [zh('/"v"'), zh('{pos="v"}')], meaning: "加引号只查 `v` 这一个标签，不含 `vn`、`vd` 等细类" },
+  { examples: [zh("自己 的 语言"), en("go to")], meaning: "相邻的词，用空格隔开" },
+  { examples: [zh("语言 $3 文化"), zh("语言 $2-5 文化")], meaning: "中间最多隔 3 个词；隔 2 到 5 个词" },
+  { examples: [zh("语言|文化")], meaning: "或" },
+  { examples: [zh("语言 +文化"), zh("语言 -文化"), zh("需要/v +工作")], meaning: "同句有、没有另一个词；数的是前面的词" },
+  { examples: [en('"the"')], meaning: "与 `the` 相同，不分大小写；打开简繁通查时，引号内的词不转换" },
+  { examples: [en("the *"), en("wom?n"), zh("语?")], meaning: "`*` 单独写是任意一个词，写在词里是任意几个字母；`?` 是词里任意一个字符" },
   {
-    examples: ["{dep=nsubj}", "学生{dep=nsubj}", "{pos=VERB,dep=root}", "{lemma=go}"],
-    meaning: "依存、词性、词元属性。可单独作一个词位，或接在词后。cannot、gonna、wanna 各算一个词，{lemma=not} 查不到 cannot，一起查写 not|cannot|t/PART",
-    needs: "需要依存或词元：CoNLL-U、Stanza 导入的语料，或标注层",
+    examples: [en("{lemma=go}"), en("{lemma=take} $3 place")],
+    meaning: "词元：go、goes、went 一起查。cannot、gonna、wanna 各算一个词，`{lemma=not}` 查不到 cannot，一起查写 `not|cannot|t/PART`",
   },
-  { examples: ["[偏误:时态]", "go[时态]"], meaning: "片段标签", needs: "需要片段标注层" },
+  { examples: [en("people{dep=nsubj}"), en("{pos=VERB,dep=root}")], meaning: "依存关系", needs: "需要有依存标注的语料或标注层" },
+  { examples: [{ q: "[偏误:时态]" }, { q: "go[时态]" }], meaning: "片段标签", needs: "需要片段标注层" },
 ];
 
 export const QUERY_NOTES = [
   "布尔只支持“主查询 + 同句条件”，不支持括号嵌套",
-  "用了词性、属性、同句或译文条件时，默认不跨句、不跨标点，可取消勾选",
   "三项计数（命中 / 句 / 文档）分开返回；总数未算完时显示“计算中”",
   "平行语料可加译文条件：只看对齐句含或不含某个查询的命中",
+];
+
+export const WORD_RULES = [
+  "连续的字母（含汉字）是一个词，不分大小写，`well-known` 是 well、known 两个词，`don't` 是 don、t 两个词。",
+  "中文按分词结果数词，`发展经济、社会。` 是 3 个词：发展、经济、社会。",
+  "标点、数字、符号不算词，不计入总词数，隔几个词时也不数，`第 3 章，共 20 页` 是 4 个词：第、章、共、页。",
+];
+
+export const HIT_RULES = [
+  "每百万词 = 命中 ÷ 范围内的总词数 × 1,000,000，加了查询条件，总词数不变。",
+  "一句里出现两次，命中 2、句 1。",
+  "连写的几个词可以跨句、跨标点，与 AntConc 相同；用了词性、词元、标注、同句或译文条件时默认不跨，可在检索页改。",
+  "中文默认查完整的词；选“按字符匹配”查连续的字，`语言` 能查到“语言学”。",
+  "`语言` 查不到“語言”，打开“简繁通查”一起查。",
+  "用 AntConc 核对中文时，两边要用同一份分词。",
+];
+
+export interface SyntaxRow {
+  want: string;
+  ccl: string;
+  bcc: string;
+  here: (string | QueryExample)[];
+}
+
+export const SYNTAX_TITLE = "与 CCL、BCC 的写法";
+export const SYNTAX_HEAD = ["要查的", "CCL", "BCC", "本平台"];
+const UNLISTED = "未列出";
+/** How the same search is written in CCL and BCC, from the pages of SYNTAX_SOURCES. */
+export const SYNTAX_ROWS: SyntaxRow[] = [
+  { want: "连写的词语", ccl: "`自己的语言`", bcc: "`自己的语言`", here: [zh("自己 的 语言"), "或选“按字符匹配”，写", { q: "自己的语言", lang: "zh", match: "substring" }] },
+  { want: "空格", ccl: "两个词在同一段，不限先后", bcc: UNLISTED, here: ["两个词相邻"] },
+  { want: "先后出现，中间隔开", ccl: "`语言$3文化`：最多隔 3 个字", bcc: "`语言*文化`：隔多少字都行，不跨句", here: [zh("语言 $3 文化"), "最多隔 3 个词"] },
+  { want: "隔开的范围", ccl: "`语言$[2-5]文化`：2 到 5 个字", bcc: UNLISTED, here: [zh("语言 $2-5 文化"), "2 到 5 个词"] },
+  { want: "附近没有某个词", ccl: "`语言-5文化`：右边 5 个字内没有", bcc: UNLISTED, here: [zh("语言 -文化"), "同句没有"] },
+  { want: "或", ccl: "`语言|文化`", bcc: UNLISTED, here: [zh("语言|文化")] },
+  { want: "词加词性；只写词性", ccl: "未列出；`爱(v)不(v)`，在“模式查询”里用", bcc: "`研究/vn`；`喜欢n`", here: [zh("研究/vn"), zh("喜欢 /n")] },
+  { want: "任意一个", ccl: "`(X)`：任意几个字", bcc: "`.` 一个字，`~` 一个词", here: ["`?` 词里一个字，`*` 一个词"] },
+  { want: "英文的词形变化", ccl: "查一个词，各种变化一起查", bcc: UNLISTED, here: [en("{lemma=take}")] },
+];
+
+export const SYNTAX_SOURCES = [
+  { name: "CCL 使用说明", url: "https://corpus.pku.edu.cn/CCLCorpus_User_Guide.html" },
+  { name: "BCC 帮助", url: "https://bcc.blcu.edu.cn/help.html" },
+];
+export const SYNTAX_READ = "2026 年 12 月 12 日读取；“未列出”指说明里没有这种写法。";
+
+export const POS_HEAD = ["词类", "中文语料", "英文等语料", "CCL 模式查询", "BCC"];
+export const POS_ROWS = [
+  ["名词；人名、地名、机构名", "n；nr、ns、nt", "NOUN；PROPN", "n；nh、ns、ni", "n；nr、ns、nt"],
+  ["动词；名动词", "v；vn", "VERB，助动词 AUX；无", "v；无", "v；vn"],
+  ["形容词、副词、代词、数词、量词", "a、d、r、m、q", "ADJ、ADV、PRON、NUM、无", "a、d、r、m、q", "a、d、r、m、q"],
+  ["介词、连词、助词", "p、c、u", "ADP、CCONJ 与 SCONJ、PART", "p、c、u", "p、c、u"],
+  ["时间词、方位词、处所词", "t、f、s", "无", "nt、nd、nl", "t、f、s"],
+];
+export const POS_NOTES = [
+  '一个字母包含它的细类，`/n` 含人名、地名、机构名，`/v` 含 `vn`，只要 `v` 写 `/"v"`。',
+  "`nt` 在 CCL 是时间名词，在本平台是机构名。",
+  "英文等语料也可以写 `n`、`v`、`a`、`d`。",
 ];
 
 export interface FormatRow {
@@ -84,7 +152,7 @@ export const IMPORT_LIMITS: [string, string][] = [
   ["去重", "同一语料中正文相同（忽略空白差异）的文档跳过，导入结果列出来源"],
   ["单次上传", "不超过 500 MB"],
   ["解压后", "DOCX、XLSX、.bz2 解压后不超过 500 MB；PDF 不超过 5000 页"],
-  ["知识库", "PDF / DOCX / MD / TXT 每个不超过 50 MB，一次最多 20 个；网页只能是公网地址，不超过 10 MB"],
+  ["资料", "PDF / DOCX / MD / TXT 每个不超过 50 MB，一次最多 20 个；网页只能是公网地址，不超过 10 MB"],
 ];
 
 export interface MetricGroup {
@@ -99,14 +167,14 @@ export const METRIC_GROUPS: MetricGroup[] = [
   { title: "n-gram 与命中分解", keys: ["ngram_per_million", "pct"] },
   { title: "搭配", keys: ["ll4", "ll2", "bonferroni", "chisq", "mi", "mi3", "t", "z", "logdice", "dice", "delta_p_coll", "delta_p_node"] },
   { title: "关键词", keys: ["ll4", "ll2", "bonferroni", "chisq", "dice", "log_ratio", "log_ratio_ci", "pct_diff", "odds_ratio"] },
-  { title: "译法（平行语料）", keys: ["translation_dice", "translation_ll"] },
+  { title: "候选译法（平行语料）", keys: ["translation_dice", "translation_ll"] },
   {
     title: "文本指标",
     keys: ["ttr", "sttr", "mtld", "lexical_density", "mean_sentence_length", "mean_dependency_distance", "flesch_reading_ease", "flesch_kincaid_grade"],
   },
   { title: "词汇等级", keys: ["coverage", "ngsl"] },
   {
-    title: "多项对比",
+    title: "对比",
     keys: ["mann_whitney", "wilcoxon", "spearman"],
     note: "比较两组文档：两组没有相同的文档，用 Mann-Whitney 检验；在同一批文档里比较两个查询式，用 Wilcoxon 符号秩检验；两组部分重叠，不检验",
   },
@@ -122,17 +190,17 @@ export const METRIC_NOTES = [
 ];
 
 export const ROLE_ROWS: [string, string][] = [
-  ["负责人", "项目全部权限；管理成员、改名、删除与恢复项目"],
-  ["编辑者", "上传语料、建子库、建标注层、编辑知识库、上传词表、建语义索引"],
+  ["负责人", "课题全部权限；管理成员、改名、删除与恢复课题"],
+  ["编辑者", "上传语料、建子库、建标注层、编辑资料、上传词表、建语义索引"],
   ["标注者", "标注校对、检索、统计"],
-  ["查看者", "检索、统计、查看标注与知识库"],
-  ["平台管理员", "管理账号与内置语料；看全部项目的名称、负责人、占用空间、任务、用量与审计，不读取项目内容"],
+  ["查看者", "检索、统计、查看标注与资料"],
+  ["平台管理员", "管理账号与内置语料；看全部课题的名称、负责人、占用空间、任务、用量与审计，不读取课题内容"],
 ];
 
 export const PRIVACY_ROWS: [string, string][] = [
-  ["存放", "本机 PostgreSQL 与 Docker 数据卷"],
+  ["存放", "本平台服务器的数据库和文件目录"],
   ["发送到外部模型", "助手对话、LLM 片段与关系预标、对齐候选（选用模型时）、文献摘要、术语抽取"],
-  ["删除", "删除的项目 7 天内可由负责人或管理员恢复，之后清除；导出文件保留 30 天"],
+  ["删除", "删除的课题 7 天内可由负责人或管理员恢复，之后清除；导出文件保留 30 天"],
 ];
 
 export interface ErrorRow {

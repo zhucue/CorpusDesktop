@@ -10,7 +10,8 @@
 .help-sec { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
 .help-sec h3 { font-size: 13px; font-weight: 600; margin: 8px 0 0; }
 .help-sec > .btn { align-self: flex-start; }
-.help-tbl th[scope="row"] { color: var(--text); font-weight: 500; font-size: 13px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: none; }
+.help-tbl th[scope="row"] { color: var(--text); font-weight: 500; font-size: 13px; white-space: nowrap; padding-block: 11px; vertical-align: top; border-bottom: 1px solid var(--line-soft); background: none; }
+.help-tbl tr:last-child th[scope="row"] { border-bottom: 0; }
 .help-tbl td { font-size: 13px; }
 .help-tbl .nowrap { white-space: nowrap; }
 .help-exs { display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -19,6 +20,9 @@
 /* copy / search beside an example: faint until the row or the example group is hovered */
 .help-tbl tr:hover .help-ex .btn.icon.xs, .help-exs:hover .help-ex .btn.icon.xs, .help-ex .btn.icon.xs:focus-visible { opacity: 1; }
 .help-needs { color: var(--text-2); margin-top: 4px; }
+.help-tbl code, .help-notes code { color: var(--text); }
+.help-syntax td, .help-syntax th[scope="row"] { white-space: normal; }
+.help-source { margin: 0; font-size: 13px; color: var(--text-2); }
 .help-notes { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
 .help-style { gap: 8px; }
 .help-refs { margin: 0; padding-left: 22px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }

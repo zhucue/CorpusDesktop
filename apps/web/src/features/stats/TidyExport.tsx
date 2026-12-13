@@ -89,7 +89,7 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
   };
 
   return (
-    <Modal title="导出整洁数据" open={open} onCancel={onClose} okText="导出" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ disabled: exporter.busy || !!block, title: block }} width={560} forceRender>
+    <Modal title="导出整洁数据" open={open} onCancel={onClose} okText="导出" cancelText="取消" onOk={() => form.submit()} okButtonProps={{ disabled: exporter.busy || !!block, title: block }} width={560} centered rootClassName="modal-scroll" forceRender>
       <Form
         form={form}
         layout="vertical"
@@ -132,7 +132,17 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
                 ))
               }
             </Form.List>
-            <button className="btn s" type="button" disabled={searches.length >= MAX_QUERIES} onClick={() => setRows([...searches, { query: "" }])}>
+            <button
+              className="btn s"
+              type="button"
+              disabled={searches.length >= MAX_QUERIES}
+              onClick={(e) => {
+                const button = e.currentTarget;
+                setRows([...searches, { query: "" }]);
+                // the list grows past the dialog: the button stays under the pointer's reach
+                requestAnimationFrame(() => button.scrollIntoView?.({ block: "nearest" }));
+              }}
+            >
               <Icon name="plus" size={14} />
               添加查询
             </button>

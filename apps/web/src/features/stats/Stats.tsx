@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Pagination, Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigationType, useSearchParams } from "react-router";
 import {
   ApiError,
   MAX_PAGE_SIZE,
@@ -41,9 +41,9 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
-import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
-import { num, PAGED_METHODS } from "./columns";
-import { cannotCount, frequencyLayers, olderSearch, SEARCH_METHODS, statSearch } from "./conditions";
+import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
+import { num, PAGED_METHODS, RANGE_METHODS } from "./columns";
+import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import {
   type Body,
@@ -109,21 +109,21 @@ const METHODS: StatMethod[] = [
   "word_sketch",
   "sketch_diff",
 ];
-/** The method tabs: these six always, 译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
+/** The method tabs: these six always, 候选译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
  *  there shows at the end of the row while it is open. */
 const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
-/** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 译法 have it
- * in their search. */
-const CASE_METHODS: StatMethod[] = [...PAGED_METHODS, "translations"];
+/** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 候选译法 have
+ * it in their search. */
+const CASE_METHODS = PAGED_METHODS;
 /** Methods whose tables are wide: chart above the full-width table on a narrower page, else table and chart side by
- *  side with the chart staying in view (stats.css). 译法 has seven columns: side by side at 1280 its row buttons were cut. */
+ *  side with the chart staying in view (stats.css). 候选译法 has seven columns: side by side at 1280 its row buttons were cut. */
 const WIDE_METHODS: StatMethod[] = ["frequency", "collocations", "keywords", "text_metrics", "translations"];
 /** Methods whose form has 最低频次. */
-const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, "translations", "word_sketch", "sketch_diff"];
+const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, "word_sketch", "sketch_diff"];
 /** Methods whose form offers the corpus's metadata fields. */
 const FIELD_METHODS: StatMethod[] = ["frequency", "distribution", "breakdown", "translations"];
 /** Methods whose parameter card offers a stoplist (frontend-design.md 4.16.4). */
-const STOPLIST_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords"];
+const STOPLIST_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "translations"];
 
 const methodIcon = (m: StatMethod): IconName => statIcon[m] ?? "barchart";
 
@@ -149,7 +149,6 @@ const TRANSLATION_MEASURES = [
   { value: "dice", label: "Dice" },
   { value: "ll", label: "LL" },
 ];
-const TOP_OPTIONS = [50, 100, 200].map((n) => ({ value: n, label: `前 ${n}` }));
 const BREAKDOWN_BY = [
   { value: "word", label: "按词形" },
   { value: "lemma", label: "按词元" },
@@ -176,11 +175,11 @@ function resultSearchScope(stat: StatResult): SearchScope | undefined {
 }
 
 /** The range a result was computed on, as named in its summary: with its metadata filter, when it had one that is not
- * listed with the conditions of its search. */
+ * listed with the conditions of its searches. */
 function resultScopeName(stat: StatResult): string {
-  const raw = statSearch(stat) ? undefined : resultSearchScope(stat);
+  const raw = statSearch(stat) || stat.method === "compare" ? undefined : resultSearchScope(stat);
   const filter = raw && "filter" in raw ? filterParts(raw.filter as Filter).map(([, text]) => text) : [];
-  return filter.length ? `${stat.scope.name}（${filter.join("、")}）` : stat.scope.name;
+  return filter.length ? `${stat.scope.name}（${filter.join("、")}）` : scopeNames(stat);
 }
 
 /** The plain corpus / subcorpus base of a scope (without metadata filter), for the top shared scope store. */
@@ -201,7 +200,7 @@ const REQUEST_FIELDS: Record<StatMethod, string[]> = {
   keywords: ["target", "unit", "likelihood", "threshold", "effect", "show_negative", "items", "min_freq", "min_range", "case_sensitive"],
   breakdown: ["search", "by", "min_freq", "min_range"],
   distribution: ["search", "by", "bins"],
-  translations: ["search", "unit", "target_language", "measure", "min_freq", "top"],
+  translations: ["search", "unit", "target_language", "measure", "min_freq"],
   text_metrics: ["scope", "metrics", "group_by", "sttr_window", "top"],
   vocab_profile: ["scope", "list_id", "by", "top"],
   compare: ["items", "by", "test", "top"],
@@ -242,7 +241,6 @@ function formValues(stat: StatResult): Body {
     pos: p.pos,
     min_freq: p.min_freq,
     min_range: p.min_range,
-    top: PAGED_METHODS.includes(stat.method) ? undefined : p.top,
     case_sensitive: p.case_sensitive === true,
     stoplist_id: stoplist?.id,
   };
@@ -345,7 +343,6 @@ function methodDefaults(method: StatMethod): Body {
     layer_id: undefined,
     dispersion: false,
     parts: "document",
-    top: 100,
     case_sensitive: false,
     measure: "dice",
     window_left: 5,
@@ -422,7 +419,7 @@ function MethodForm({
   const refCorpus = method === "keywords" && ref && !isWordlistRef(ref) ? describeScope(ref, allCorpora, allSubs).corpus : null;
   const corpusId = scopeCorpus?.id;
 
-  // 译法 needs a parallel corpus; until the corpora load the range is not judged.
+  // 候选译法 needs a parallel corpus; until the corpora load the range is not judged.
   const notParallel = method === "translations" && !!scopeCorpus && !scopeCorpus.parallel;
   const fields = useQuery({
     queryKey: ["metadata-fields", corpusId],
@@ -528,7 +525,7 @@ function MethodForm({
     const v = form.getFieldsValue(true) as Body;
     const text = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined);
     const body: Body = { project_id: projectId, min_freq: v.min_freq ?? methodDefaults(method).min_freq };
-    if (PAGED_METHODS.includes(method)) body.min_range = v.min_range ?? 1;
+    if (RANGE_METHODS.includes(method)) body.min_range = v.min_range ?? 1;
     if (caseOption) body.case_sensitive = !!v.case_sensitive;
     if (isSearch) body.search = requestSearch(v.search as SearchDraft, (scope ?? v.scope) as Scope, ranges, layers.data ?? []);
     if (stoplistOption && v.stoplist_id) body.stoplist_id = v.stoplist_id;
@@ -567,7 +564,7 @@ function MethodForm({
       Object.assign(body, { by: v.by ?? "document", bins: v.by === "position" ? v.bins : undefined });
     }
     if (method === "breakdown") body.by = v.by ?? "word";
-    if (method === "translations") Object.assign(body, { unit: v.unit ?? "word", measure: v.measure, target_language: v.target_language || undefined, top: v.top });
+    if (method === "translations") Object.assign(body, { unit: v.unit ?? "word", measure: v.measure, target_language: v.target_language || undefined });
     onRun(body);
   };
 
@@ -584,7 +581,7 @@ function MethodForm({
         : Promise.resolve(),
   };
 
-  // 译法 queries are one word or two: one column, so its six fields fit one row
+  // 候选译法 queries are one word or two: one column, so its six fields fit one row
   const searchField = (placeholder: string, className?: string, title?: string) => (
     <Form.Item
       name="search"
@@ -856,21 +853,16 @@ function MethodForm({
             </OffTip>
           </Form.Item>
         )}
-        {PAGED_METHODS.includes(method) && (
+        {RANGE_METHODS.includes(method) && (
           <Form.Item name="min_range" label="最低文档数">
             <OffTip tip={itemsTip}>
               <InputNumber min={1} className="mono" style={{ width: 96 }} />
             </OffTip>
           </Form.Item>
         )}
-        {method === "translations" && (
-          <Form.Item name="top" label="显示">
-            <Select options={TOP_OPTIONS} style={{ width: 96 }} />
-          </Form.Item>
-        )}
         {stoplistOption && (
           <Form.Item name="stoplist_id" label="停用词表" className="wide" rules={[stoplistExists]}>
-            <StoplistSelect projectId={projectId} editable={editable} saved={savedStoplist} />
+            <StoplistSelect projectId={projectId} editable={editable} saved={savedStoplist} title={method === "translations" ? "隐藏表中的译文词，其余各行的数不变" : undefined} />
           </Form.Item>
         )}
         {method === "keywords" && (
@@ -1107,10 +1099,9 @@ function ResultView({
     parts.push(quoted("节点", search?.query, <>{n(t.node_hits ?? 0)} 次</>));
     parts.push(
       <>
-        窗口 左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}
+        窗口：左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}，文档内跨句、跨标点
       </>,
     );
-    parts.push("文档内跨句");
     pushMeasures("搭配词");
   } else if (stat.method === "breakdown") {
     parts.push(quoted("", search?.query, breakdownByText(String(p.by ?? "word"))));
@@ -1131,7 +1122,7 @@ function ResultView({
         </>,
       );
     pushIndexAge();
-  } else if (!inPages) {
+  } else {
     // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
     const parallel = !!corpus?.parallel;
     if (parallel && !stat.scope.subcorpus_id && corpus?.stats.pairs != null) parts.push(<>{n(corpus.stats.pairs)} 句对</>);
@@ -1145,7 +1136,9 @@ function ResultView({
     pushIndexAge();
   }
   const dependencies = p.dependencies as { source?: string; name?: string } | undefined;
-  for (const text of conditions) parts.push(<ClipText>{text}</ClipText>);
+  // the window of 搭配 crosses sentences whatever its search does
+  const of = stat.method === "collocations" ? "检索：" : "";
+  conditions.forEach((text, i) => parts.push(<ClipText>{i === 0 ? of + text : text}</ClipText>));
   parts.push(...frequencyLayers(stat, allLayers.data));
   if (dependencies) parts.push(`依存来源 ${dependencies.source === "layer" ? `标注层「${dependencies.name ?? ""}」` : "语料自带标注"}`);
   if (p.case_sensitive === true) parts.push("区分大小写");
@@ -1162,7 +1155,7 @@ function ResultView({
     parts.push(
       <span className="row" style={{ display: "inline-flex", gap: 8 }}>
         <span>
-          停用词表「{stoplist.name}」{stoplistDeleted ? "（已删除）" : ""}隐藏 {n(hiddenCount)} 项，总词数不变
+          停用词表「{stoplist.name}」{stoplistDeleted ? "（已删除）" : ""}隐藏 {n(hiddenCount)} 项，{stat.method === "translations" ? "其余各行的数" : "总词数"}不变
         </span>
         {hiddenCount > 0 && (
           <span
@@ -1286,6 +1279,7 @@ function ResultView({
           )}
         </div>
       )}
+      {stat.method === "translations" && tableStat.rows.length > 0 && <p className="res-caveat">{TRANSLATIONS_NOTE}</p>}
       {notes.length > 0 && (
         <div className="res-note" role="note">
           <Icon name="info" size={14} />
@@ -1343,7 +1337,7 @@ function ResultView({
           )}
         </Empty>
       );
-    } else if (inPages) {
+    } else if (inPages && stat.method !== "translations") {
       emptyNode = <Empty icon="barchart" text={`当前条件下无结果（共 ${fmt(t.tokens ?? t.target_tokens ?? 0)} 词）`} />;
     } else {
       emptyNode = <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />;
@@ -1409,9 +1403,10 @@ function ResultView({
       )}
     </div>
   );
-  // keywords and collocations chart the table page on screen; the 前 10 charts stay on the first page
+  // keywords and collocations chart the table page on screen; the 前 10 charts stay on the first page, without the
+  // hidden words
   const pageChart = stat.method === "keywords" || stat.method === "collocations";
-  const chartStat = pageChart || page === 1 ? tableStat : stat;
+  const chartStat = pageChart || (page === 1 && !showHidden) ? tableStat : stat;
   const noPositiveNetwork =
     stat.method === "collocations" && view === "network" && chartStat.rows.length > 0 && !chartStat.rows.some((r) => (num(r.values.effect) ?? 0) > 0);
   const hideChartCard =
@@ -1610,7 +1605,7 @@ function SavedResults({
             <div className="grow col" style={{ gap: 2, minWidth: 0 }}>
               <span className="li-title ellipsis">{summary(s, s.outdated ? [] : conditions(s)) || paramLine(s)}</span>
               <span className="saved-meta small muted tnum">
-                <ClipText>{s.outdated ? s.scope.name : `${s.scope.name} · ${fmt(s.row_count)} 项`}</ClipText>
+                <ClipText>{s.outdated ? scopeNames(s) : `${scopeNames(s)} · ${fmt(s.row_count)} 项`}</ClipText>
                 {s.outdated && (
                   <Tip title={OUTDATED_TEXT}>
                     <span className="tag t-gray saved-old">旧版本</span>
@@ -1684,11 +1679,11 @@ function summary(s: StatResult, conditions: string[] = []): string {
     return joinParts(query, `左 ${p.window_left ?? p.window ?? 5} — 右 ${p.window_right ?? p.window ?? 5}`, unit, pos, ...measures, ...conditions, stop);
   if (s.method === "breakdown") return joinParts(query, Boolean(p.by) && breakdownByText(String(p.by)), ...conditions);
   if (s.method === "distribution") return joinParts(query, Boolean(p.by) && distByText(p.by), ...conditions);
-  if (s.method === "translations") return joinParts(query, unit, optText(TRANSLATION_MEASURES, p.measure), ...conditions);
+  if (s.method === "translations") return joinParts(query, unit, optText(TRANSLATION_MEASURES, p.measure), ...conditions, stop);
   if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : p.sttr_window != null && p.sttr_window !== "" ? `STTR 窗口 ${p.sttr_window} 词` : "";
   if (s.method === "vocab_profile") return p.by ? `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}` : "";
   if (s.method === "compare")
-    return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`, ...conditions);
+    return joinParts([...new Set((p.items as Body[] | undefined)?.map(itemText))].join(" / "), Boolean(p.by) && `按 ${fieldText(p.by)}`, ...conditions);
   if (s.method === "word_sketch") return joinParts(String(p.lemma ?? ""), pos);
   if (s.method === "sketch_diff") return joinParts(p.lemma_a || p.lemma_b ? `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}` : "", pos);
   return joinParts(unit, pos, stop);
@@ -1700,23 +1695,23 @@ export function paramLine(s: StatResult, conditions?: string[], layers?: Layer[]
   const refName = s.method === "keywords" ? (p.reference as { name?: string } | undefined)?.name : undefined;
   const hasItems = Array.isArray(p.items) && s.method === "keywords" && p.items.length > 0;
   return joinParts(
-    refName ? `${s.scope.name} 对 ${refName}` : s.scope.name,
+    refName ? `${s.scope.name} 对 ${refName}` : scopeNames(s),
     summary(s, conditions),
     ...frequencyLayers(s, layers),
     s.method === "frequency" && p.dispersion === true && `离散度 · 部分 ${partsLabel(String(p.parts ?? "document"))}`,
     // only the cut-offs the method's form offers (the server stores defaults for the others)
     !hasItems && CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
-    !hasItems && PAGED_METHODS.includes(s.method) && typeof p.min_range === "number" && `最低文档数 ${p.min_range}`,
-    CUTOFF_METHODS.includes(s.method) && !PAGED_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "translations" ? `显示前 ${p.top}` : `每栏 ${p.top}`),
+    !hasItems && RANGE_METHODS.includes(s.method) && typeof p.min_range === "number" && `最低文档数 ${p.min_range}`,
+    (s.method === "word_sketch" || s.method === "sketch_diff") && typeof p.top === "number" && `每栏 ${p.top}`,
     p.case_sensitive === true && "区分大小写",
   );
 }
 
-/** Names the conditions of results' searches; those of 对比 in one text an item, with its label. */
+/** Names the conditions of results' searches; those of 对比 in one text an item, with its name. */
 function useStatConditions(projectId: string, stats: StatResult[]): (s: StatResult) => string[] {
   const of = (s: StatResult): { label?: string; definition?: SearchDefinition }[] =>
     s.method === "compare"
-      ? ((s.params as Body).items as { label: string; search?: StatSearch }[]).map((it) => ({ label: it.label, definition: it.search?.definition }))
+      ? ((s.params as Body).items as { label: string; search?: StatSearch }[]).map((it, i) => ({ label: itemText(it, i), definition: it.search?.definition }))
       : [{ definition: statSearch(s) }];
   const conditions = useConditions(projectId, stats.flatMap(of).map((x) => x.definition));
   return (s) =>
@@ -1813,6 +1808,8 @@ export default function Stats() {
   );
   // 切换到此范围 left the reference empty on this range (see switchToResultScope).
   const [refNoteFor, setRefNoteFor] = useState<SearchScope | null>(null);
+  // the result whose range the project is being switched to
+  const [backOn, setBackOn] = useState<StatResult | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [viewChartOff, setViewChartOff] = useState<string | null>(null);
@@ -1821,8 +1818,13 @@ export default function Stats() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const statParam = params.get("stat");
-  // Every navigation carrying `?stat=` (identified by `location.key`, including re-clicking the same link) is a fresh open.
-  const linkToken = statParam ? `${location.key}:${statParam}` : null;
+  // The address this page wrote itself (the result on screen) opens nothing; nor does going back to the result the page
+  // was left with, whose parameters may have been edited since.
+  const navigation = useNavigationType();
+  const [leftWith] = useState(() => (navigation === "POP" && view.shownStatId === statParam ? location.key : null));
+  const own = navigation === "POP" ? location.key === leftWith : !!(location.state as { shown?: boolean } | null)?.shown;
+  // Every other navigation carrying `?stat=` (identified by `location.key`, including re-clicking the same link) is a fresh open.
+  const linkToken = statParam && !own ? `${location.key}:${statParam}` : null;
   const [dismissedLinkToken, setDismissedLinkToken] = useState<string | null>(null);
   const linkPending = linkToken && dismissedLinkToken !== linkToken ? statParam : null;
   const linked = useStatResult(linkPending);
@@ -1856,18 +1858,7 @@ export default function Stats() {
     const base = baseScope(resultSearchScope(s));
     if (!base) return;
     shell.setScope(base);
-    const own = statSearch(s);
-    if (own) {
-      // the conditions that did not fit the other range come back with it, unless another query was typed
-      updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
-        const { draft } = prev;
-        if ((draft.values.search as SearchDraft | undefined)?.query === own.query) {
-          draft.values = cloneFormValues({ ...draft.values, search: own });
-          draft.rev += 1;
-        }
-        return { ...prev };
-      });
-    }
+    if (statSearch(s)) setBackOn(s);
     if (s.method !== "keywords") return;
     const stored = toKeywordRef((s.params as Body).reference) ?? null;
     const ref = stored && !isWordlistRef(stored) && sameNormalizedScope(stored, base) ? null : stored;
@@ -1879,6 +1870,20 @@ export default function Stats() {
     setReference(ref);
     setRefNoteFor(ref === stored ? null : base);
   };
+  // The conditions that did not fit the other range come back once the card is on this one, unless another query was typed.
+  useEffect(() => {
+    const own = backOn && statSearch(backOn);
+    if (!own || !sameBaseScope(own.scope, shell.scope)) return;
+    setBackOn(null);
+    updateMethodView(qc, projectId, backOn.method, createDraft, (prev) => {
+      const { draft } = prev;
+      if ((draft.values.search as SearchDraft | undefined)?.query === own.query) {
+        draft.values = cloneFormValues({ ...draft.values, search: own });
+        draft.rev += 1;
+      }
+      return { ...prev };
+    });
+  }, [backOn, shell.scope]); // eslint-disable-line react-hooks/exhaustive-deps
   /** 填入参数 on a result of an older version: its range and the parameters that still exist go into the card; 计算 is
    * the user's. */
   const refillFrom = (s: StatResult) => {
@@ -1933,6 +1938,18 @@ export default function Stats() {
   const statBase = stat && !stat.outdated && stat.method !== "compare" ? baseScope(resultSearchScope(stat)) : undefined;
   const otherRange = !!statBase && !sameBaseScope(statBase, shell.scope);
   const currentRangeName = describeScope(shell.scope, allCorpora, allSubs).name;
+  // The address names the result on screen, so a reload or a copied link shows it again. Not while the user is already on
+  // the way to another page.
+  const pathShown = useRef("");
+  useEffect(() => {
+    pathShown.current = window.location.pathname;
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!stat || stat.id === statParam || window.location.pathname !== pathShown.current) return;
+    const next = new URLSearchParams(params);
+    next.set("stat", stat.id);
+    setParams(next, { replace: true, state: { shown: true } });
+  }, [stat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const landingError = landing ? demoList.error : null;
   const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
 
@@ -2010,7 +2027,7 @@ export default function Stats() {
   async function exportChart(kind: "svg" | "png") {
     const h = chartRef.current;
     if (!h || !stat) return;
-    const name = `${methodLabels[stat.method]}-${stat.scope.name}-${stat.id.slice(0, 8)}.${kind}`;
+    const name = `${methodLabels[stat.method]}-${scopeNames(stat).replaceAll(" / ", "-")}-${stat.id.slice(0, 8)}.${kind}`;
     try {
       if (kind === "svg") {
         const svg = h.svg();

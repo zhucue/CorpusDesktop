@@ -24,12 +24,12 @@ import Workspace from "./Workspace";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./annotate.css";
 
-const FORMAT_NAMES: Record<string, string> = { conllu: "CoNLL-U", brat: "brat standoff", json: "JSON", tmx: "TMX", xlsx: "XLSX 统计" };
+const FORMAT_NAMES: Record<string, string> = { conllu: "CoNLL-U", brat: "Standoff（.ann）", json: "JSON", tmx: "TMX", xlsx: "XLSX 统计" };
 const EXPORTS: Record<LayerKind, string[]> = { pos: ["conllu", "json"], dep: ["conllu", "json"], span: ["brat", "json", "xlsx"], relation: ["brat", "json"], alignment: ["tmx", "json"] };
 /** What an export of the layer contains (services/worker/annot_tasks.EXPORT_SCOPE). */
 export const EXPORT_SCOPE: Record<LayerKind, string> = {
-  pos: "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或预标写入的 jieba / Stanza 结果）",
-  dep: "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或预标写入的 jieba / Stanza 结果）",
+  pos: "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或自动标注的结果）",
+  dep: "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或自动标注的结果）",
   span: "已确认、已修改的片段；多人层为各标注者一致或已仲裁的片段；不含未校对的建议",
   relation: "已确认、已修改的关系及其端点片段，端点未确认时一并导出并标为未确认；多人层为一致或已仲裁的关系",
   alignment: "已确认、已修改的对齐和未校对的导入句对；多人层为一致或已仲裁的结果",

@@ -27,11 +27,14 @@
 /* a search a statistic counts: 最近检索 in its input, and its conditions on a line of their own */
 .field-btn { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); cursor: pointer; }
 .field-btn:is(:hover, [aria-expanded="true"]) { background: var(--fill-hover); color: var(--text); }
+/* queries read in one width of letter, as on the search page */
+.ant-input-affix-wrapper.mono, .ant-input-affix-wrapper.mono .ant-input { font-family: var(--mono); }
 .recent { width: 400px; max-height: 360px; overflow: auto; margin: -4px; }
 .recent-h { padding: 8px 10px 4px; font-size: 12px; color: var(--text-3); }
 .recent-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .recent-item:is(:hover, :focus-visible) { background: var(--fill-hover); }
 .recent-item .q { justify-self: start; }
+.recent-item .name { grid-column: 1 / -1; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .recent-item .num, .recent-item .meta { font-size: 12px; color: var(--text-2); }
 .recent-item .meta { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .recent-none { padding: 8px 10px; font-size: 13px; color: var(--text-2); }
@@ -104,6 +107,7 @@
 .meta-line .meta-q > :not(.clip-text) { flex-shrink: 0; }
 .meta-line > span > .clip-text { display: inline-block; max-width: 100%; vertical-align: bottom; }
 .meta-line .sep { position: absolute; left: 0; width: 14px; text-align: center; font-style: normal; color: var(--text-4); }
+.res-caveat { margin: 0; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); }
 .res-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); font-size: 12.5px; line-height: 18px; color: var(--text-2); }
 .res-note .icon, .res-note svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
 .card > .res-meta-row:last-child { border-bottom: 0; }
@@ -118,6 +122,7 @@
 /* 文本指标: up to ten measures. Their names break at a space, so that all of them show at 1280 wide */
 .stat-tbl.many :is(td, th) { padding-inline: 10px; }
 .stat-tbl.many th { white-space: normal; word-break: keep-all; vertical-align: bottom; }
+.stat-tbl .sd { display: block; color: var(--text-2); }
 /* the word or document stays at the left edge, 回到例句 and 钉住 at the right, while the columns scroll under them,
    faded out over the last pixels */
 .stat-tbl { --row-bg: var(--surface); }

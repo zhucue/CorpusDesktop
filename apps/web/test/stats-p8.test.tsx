@@ -143,7 +143,7 @@ describe("stats rows → search with the translation condition", () => {
   it("a translation opens the search with it as the condition, from the number and from 回到例句", () => {
     for (const name of ["21", /回到例句/]) {
       const { unmount } = renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
-      expect(screen.getByText("0.0412")).toBeTruthy();
+      expect(screen.getByText("0.041")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name }));
       expect(JSON.parse(screen.getByTestId("search").textContent!)).toMatchObject({ query: "翻译", scope: { corpus_id: "c2" }, aligned: { op: "+", query: '"translate"' } });
       unmount();
@@ -196,10 +196,10 @@ describe("new columns", () => {
 });
 
 describe("stats page forms", () => {
-  it("命中分解 posts query and by; 译法 is off for a non-parallel range", async () => {
+  it("命中分解 posts query and by; 候选译法 is off for a non-parallel range", async () => {
     const posts = mockFetch((m, path) => (m === "POST" ? { id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
-    // 译法 is not on the tab row for this range; under 更多方法 ▾ it is off
+    // 候选译法 is not on the tab row for this range; under 更多方法 ▾ it is off
     // (role queries are scoped to the tab row and the menu: a page-wide one costs seconds in jsdom)
     fireEvent.click(await screen.findByText("更多方法", {}, WAIT));
     const menu = await waitFor(() => {
@@ -207,8 +207,8 @@ describe("stats page forms", () => {
       if (!m) throw new Error("更多方法 menu not open");
       return m;
     }, WAIT);
-    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: /译法/ }).getAttribute("aria-disabled")).toBe("true"), WAIT);
-    expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /译法/ })).toBeNull();
+    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: /候选译法/ }).getAttribute("aria-disabled")).toBe("true"), WAIT);
+    expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /候选译法/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /命中分解/ }));
     fireEvent.change(await screen.findByPlaceholderText("st*e、* * * waste", {}, WAIT), { target: { value: "翻译/v" } });
@@ -258,7 +258,7 @@ describe("stats page forms", () => {
     expect(posts.find((p) => p.path === "/api/stats/keywords")!.body).toMatchObject({ target: { corpus_id: "c1" }, reference: { corpus_id: "c2" }, threshold: "all", min_freq: 1, show_negative: false, items: ["翻译", "文化"] });
   }, SLOW);
 
-  it("译法 posts on a parallel range and the result offers 方法说明", async () => {
+  it("候选译法 posts on a parallel range and the result offers 方法说明", async () => {
     shell.scope = { corpus_id: "c2" };
     let jobDone = false;
     const posts = mockFetch((m, path) => {
@@ -271,13 +271,13 @@ describe("stats page forms", () => {
       return defaults(path);
     });
     renderAt("/p/p1/stats", <Stats />);
-    // a parallel range shows 译法 on the tab row (queries scoped as above)
+    // a parallel range shows 候选译法 on the tab row (queries scoped as above)
     const tabRow = await waitFor(() => {
       const t = document.querySelector<HTMLElement>(".stat-tabs [role=tablist]");
       if (!t) throw new Error("no tab row");
       return t;
     }, WAIT);
-    const tab = await within(tabRow).findByRole("tab", { name: /译法/ }, WAIT);
+    const tab = await within(tabRow).findByRole("tab", { name: /候选译法/ }, WAIT);
     await waitFor(() => expect(tab.getAttribute("aria-disabled")).toBe("false"), WAIT);
     fireEvent.click(tab);
     fireEvent.change(await screen.findByPlaceholderText("翻译", {}, WAIT), { target: { value: "翻译" } });
@@ -288,7 +288,6 @@ describe("stats page forms", () => {
       unit: "word",
       measure: "dice",
       min_freq: 2,
-      top: 100,
     });
     const card = (await screen.findByText("方法说明", { selector: "button" }, { timeout: 15_000 })).closest(".card") as HTMLElement;
     expect(jobDone).toBe(true);

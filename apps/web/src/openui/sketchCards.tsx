@@ -4,7 +4,8 @@ import { Empty, OUTDATED_TEXT } from "../components/common";
 import { Card, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
 import { num } from "../features/stats/columns";
-import { sideOf } from "../features/stats/P10Results";
+import { sketchExamples } from "../features/stats/measures";
+import { SketchCount, sideOf } from "../features/stats/P10Results";
 import { useStatResult } from "../features/stats/useStatJob";
 import { fmt, fmtFixed } from "../lib/format";
 import { StatFoot } from "./statCards";
@@ -24,6 +25,7 @@ export interface WordSketchProps {
 /** One column per dependency relation: collocate, co-occurrence count, logDice; a row opens its examples. */
 export function WordSketchCard(p: WordSketchProps) {
   const open = useOpenRow(p.stat_id);
+  const stat = useStatResult(p.stat_id || null).data;
   const relations = (p.relations ?? []).filter((r) => r.rows?.length);
   return (
     <Card
@@ -48,7 +50,7 @@ export function WordSketchCard(p: WordSketchProps) {
                 <table>
                   <tbody>
                     {rel.rows.map((r, i) => (
-                      <tr key={i} {...rowButton(r, open)}>
+                      <tr key={i} {...rowButton(r, open)} title={r.key ? sketchExamples(stat) : OUTDATED_TEXT}>
                         <td className="w">{r.collocate}</td>
                         <td className="r">{fmt(r.freq)}</td>
                         <td className="r">{fmtFixed(r.logdice, 2)}</td>
@@ -104,14 +106,10 @@ export function diffSides(stat: StatResult): Sides {
 }
 
 /** The count with A or with B; it opens its own examples, where the result has a search for that side. */
-function SideFreq({ row, side, open }: { row: DiffRow; side: "search" | "search_b"; open: ReturnType<typeof useOpenRow> }) {
+function SideFreq({ stat, row, side, open }: { stat: StatResult | null; row: DiffRow; side: "search" | "search_b"; open: ReturnType<typeof useOpenRow> }) {
   const freq = side === "search" ? row.freq_a : row.freq_b;
-  if (!freq || !row.key || row[side] === null) return <>{fmt(freq)}</>;
-  return (
-    <button className="numlink" type="button" title="打开例句" onClick={() => open(row, side)}>
-      {fmt(freq)}
-    </button>
-  );
+  if (!row.key) return <>{fmt(freq)}</>;
+  return <SketchCount stat={stat} count={freq} text={fmt(freq)} onOpen={row[side] === null ? null : () => open(row, side)} />;
 }
 
 /**
@@ -167,10 +165,10 @@ export function SketchDiffCard(p: SketchDiffProps) {
                             {r.relation && <span className="rel">{r.relation}</span>}
                           </td>
                           <td className="r">
-                            <SideFreq row={r} side="search" open={open} />
+                            <SideFreq stat={stored} row={r} side="search" open={open} />
                           </td>
                           <td className="r">
-                            <SideFreq row={r} side="search_b" open={open} />
+                            <SideFreq stat={stored} row={r} side="search_b" open={open} />
                           </td>
                           <td className="r">{fmtFixed(r.diff, 2)}</td>
                         </tr>

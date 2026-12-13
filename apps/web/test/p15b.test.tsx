@@ -203,7 +203,7 @@ describe("a search kept in an address, the history and a saved query (contracts/
     expect(href).toMatch(/^\/p\/p1\/search\?corpus=en&long=\d+$/);
     let calls = mockApi();
     const other = page(href);
-    expect(await screen.findByText("这次检索的条件太长，链接里放不下，请让对方保存查询后再打开", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("这次检索的条件太长，链接里放不下，请让对方保存后再打开", {}, WAIT)).toBeTruthy();
     expect(searches(calls)).toEqual([]);
     other.unmount();
 

@@ -1,25 +1,38 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Segmented } from "antd";
-import { Fragment, useEffect, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import { api } from "../../api";
+import { api, type Corpus } from "../../api";
 import { ErrorAlert, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
+import { corpusUsable } from "../../lib/corpusReady";
+import { useCorpora } from "../../lib/data";
 import { searchHref } from "../search/links";
 import {
   ERROR_ROWS,
   FORMAT_ROWS,
+  HIT_RULES,
   IMPORT_LIMITS,
   MAPPING_ROWS,
   METRIC_GROUPS,
   METRIC_NAMES,
   METRIC_NOTES,
+  POS_HEAD,
+  POS_NOTES,
+  POS_ROWS,
   PRIVACY_ROWS,
   QUERY_NOTES,
   QUERY_ROWS,
   ROLE_ROWS,
   SECTIONS,
+  SYNTAX_HEAD,
+  SYNTAX_READ,
+  SYNTAX_ROWS,
+  SYNTAX_SOURCES,
+  SYNTAX_TITLE,
+  WORD_RULES,
+  type QueryExample,
 } from "./content";
 import { useIsDemo } from "../demo/demo";
 import "./help.css";
@@ -64,9 +77,38 @@ function KvTable({ rows, head }: { rows: [string, string][]; head?: [string, str
   );
 }
 
-function Example({ q, projectId }: { q: string; projectId?: string }) {
+/** A text of content.ts: what stands between backticks is shown as written in a query. */
+function Rich({ text }: { text: string }) {
+  return <>{text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</>;
+}
+
+function RuleList({ rules }: { rules: string[] }) {
+  return (
+    <ul className="help-notes">
+      {rules.map((r) => (
+        <li key={r}>
+          <Rich text={r} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Where the examples are searched: the project the help was opened from, and its corpora. */
+const Searchable = createContext<{ projectId: string; corpora: Corpus[] } | null>(null);
+
+/** The built-in corpus of one language the examples of that language have hits in: the largest. */
+function exampleCorpus(corpora: Corpus[], lang: string): Corpus | undefined {
+  return corpora
+    .filter((c) => c.project_id == null && !c.parallel && c.language === lang && corpusUsable(c))
+    .sort((a, b) => (b.stats.sentences ?? 0) - (a.stats.sentences ?? 0))[0];
+}
+
+function Example({ ex: { q, lang, match } }: { ex: QueryExample }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const searchable = useContext(Searchable);
+  const corpus = searchable && lang ? exampleCorpus(searchable.corpora, lang) : undefined;
   return (
     <span className="help-ex">
       <QueryChip q={q} />
@@ -85,9 +127,14 @@ function Example({ q, projectId }: { q: string; projectId?: string }) {
           <Icon name="copy" size={14} />
         </button>
       </Tip>
-      {projectId && (
-        <Tip title="在检索页打开">
-          <button type="button" className="btn ghost icon xs" aria-label={`检索 ${q}`} onClick={() => navigate(searchHref(projectId, { query: q }))}>
+      {searchable && lang && (
+        <Tip title={corpus ? `在「${corpus.name}」中检索` : "在当前范围中检索"}>
+          <button
+            type="button"
+            className="btn ghost icon xs"
+            aria-label={`检索 ${q}`}
+            onClick={() => navigate(searchHref(searchable.projectId, { query: q, match, ...(corpus ? { scope: { corpus_id: corpus.id } } : {}) }))}
+          >
             <Icon name="search" size={14} />
           </button>
         </Tip>
@@ -96,7 +143,7 @@ function Example({ q, projectId }: { q: string; projectId?: string }) {
   );
 }
 
-function QuerySection({ projectId }: { projectId?: string }) {
+function QuerySection() {
   return (
     <>
       <table className="tbl help-tbl">
@@ -108,27 +155,103 @@ function QuerySection({ projectId }: { projectId?: string }) {
         </thead>
         <tbody>
           {QUERY_ROWS.map((r) => (
-            <tr key={r.examples[0]}>
+            <tr key={r.examples[0].q}>
               <td>
                 <div className="help-exs">
-                  {r.examples.map((q) => (
-                    <Example key={q} q={q} projectId={projectId} />
+                  {r.examples.map((ex) => (
+                    <Example key={ex.q} ex={ex} />
                   ))}
                 </div>
               </td>
               <td>
-                {r.meaning}
+                <Rich text={r.meaning} />
                 {r.needs && <div className="help-needs">{r.needs}</div>}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <ul className="help-notes">
-        {QUERY_NOTES.map((n) => (
-          <li key={n}>{n}</li>
+      <RuleList rules={QUERY_NOTES} />
+    </>
+  );
+}
+
+function CountingSection() {
+  return (
+    <>
+      <h3>什么算一个词</h3>
+      <RuleList rules={WORD_RULES} />
+      <h3>命中与总词数</h3>
+      <RuleList rules={HIT_RULES} />
+      <h3>{SYNTAX_TITLE}</h3>
+      <table className="tbl help-tbl help-syntax">
+        <thead>
+          <tr>
+            {SYNTAX_HEAD.map((h) => (
+              <th key={h}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {SYNTAX_ROWS.map((r) => (
+            <tr key={r.want}>
+              <th scope="row">{r.want}</th>
+              <td>
+                <Rich text={r.ccl} />
+              </td>
+              <td>
+                <Rich text={r.bcc} />
+              </td>
+              <td>
+                <div className="help-exs">
+                  {r.here.map((x) =>
+                    typeof x === "string" ? (
+                      <span key={x}>
+                        <Rich text={x} />
+                      </span>
+                    ) : (
+                      <Example key={x.q} ex={x} />
+                    ),
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="help-source">
+        取自
+        {SYNTAX_SOURCES.map((s, i) => (
+          <Fragment key={s.url}>
+            {i > 0 && "、"}
+            <a href={s.url} target="_blank" rel="noreferrer">
+              {s.name}
+            </a>
+          </Fragment>
         ))}
-      </ul>
+        ，{SYNTAX_READ}
+      </p>
+      <h3>词性标记</h3>
+      <table className="tbl help-tbl">
+        <thead>
+          <tr>
+            {POS_HEAD.map((h) => (
+              <th key={h}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {POS_ROWS.map(([name, ...tags]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              {tags.map((t, i) => (
+                <td key={i}>{t}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <RuleList rules={POS_NOTES} />
     </>
   );
 }
@@ -295,8 +418,10 @@ function useActiveSection(): string {
 function HelpBody({ projectId }: { projectId?: string }) {
   // the demo visitor has no settings page (contracts/p12.md §7.1)
   const isDemo = useIsDemo();
+  const corpora = useCorpora(projectId).data?.items ?? [];
   const body: Record<string, React.ReactNode> = {
-    query: <QuerySection projectId={projectId} />,
+    query: <QuerySection />,
+    counting: <CountingSection />,
     import: <ImportSection />,
     metrics: <MetricsSection />,
     roles: <KvTable rows={ROLE_ROWS} head={["角色", "权限"]} />,
@@ -336,14 +461,16 @@ function HelpBody({ projectId }: { projectId?: string }) {
         ))}
       </nav>
       <div className="help-main">
-        {SECTIONS.map((s) => (
-          <section key={s.id} id={`help-${s.id}`} className="card" aria-labelledby={`help-${s.id}-h`}>
-            <div className="card-head">
-              <h2 id={`help-${s.id}-h`}>{s.title}</h2>
-            </div>
-            <div className="help-sec">{body[s.id]}</div>
-          </section>
-        ))}
+        <Searchable.Provider value={projectId ? { projectId, corpora } : null}>
+          {SECTIONS.map((s) => (
+            <section key={s.id} id={`help-${s.id}`} className="card" aria-labelledby={`help-${s.id}-h`}>
+              <div className="card-head">
+                <h2 id={`help-${s.id}-h`}>{s.title}</h2>
+              </div>
+              <div className="help-sec">{body[s.id]}</div>
+            </section>
+          ))}
+        </Searchable.Provider>
       </div>
     </div>
   );
@@ -379,7 +506,7 @@ export function HelpStandalone() {
       <header className="row">
         <h1 className="grow">帮助</h1>
         <Link className="btn s" to="/">
-          项目列表
+          课题列表
         </Link>
       </header>
       <HelpBody />

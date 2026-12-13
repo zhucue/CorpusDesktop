@@ -473,7 +473,7 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     const m = measure ?? "dice";
     const rows = stat.rows.slice(0, 10);
     const vals = rows.map((r) => num(r.values[m]) ?? 0);
-    return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat(m, vals[i])} · ${fmtStat("cooc", rows[i].values.cooc)}`, size);
+    return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat(m, vals[i], stat)} · ${fmtStat("cooc", rows[i].values.cooc)}`, size);
   }
   if (stat.method === "breakdown") {
     const rows = stat.rows.slice(0, 10);

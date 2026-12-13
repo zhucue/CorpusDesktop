@@ -57,8 +57,15 @@ export const KEYWORD_ORDER: Record<string, string> = { likelihood: "按 LL 排�
 /** Why a row has no example link (contracts/p15-a.md §2.7): tags of punctuation, neighbours across a sentence end… */
 export const NO_SEARCH = "这一行写不成检索式，不能回到例句";
 
+/** What a count of 词汇画像 or 近义词对比 opens: no query says the relation, so the sentences with both words. */
+export const sketchExamples = (stat: Pick<StatResult, "totals"> | null | undefined) =>
+  stat?.totals.examples === "sentence" ? "按同句查找，可能多于表中次数" : "打开例句";
+
 /** 共现 of a collocation table: its number opens a search, which counts in another way. */
 export const COOC_TIP = "按搭配词计次；同一处命中在例句里只列一次，所以点开的条数可能较少";
+
+/** Above a table of 候选译法: its words are counted in aligned sentences, not matched to the word they translate. */
+export const TRANSLATIONS_NOTE = "按对齐句内共现排序，需核对例句";
 
 /** What a distribution is split by; the metadata fields come after these. */
 export const DISTRIBUTION_BY = [

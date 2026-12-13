@@ -73,7 +73,8 @@ export function metaFromForm(
   return Object.keys(out).length ? out : undefined;
 }
 
-export const tagsetLabels: Record<string, string> = { jieba: "jieba 词性", upos: "UPOS", mixed: "jieba + UPOS" };
+/** POS tag sets as researchers know them. */
+export const tagsetLabels: Record<string, string> = { jieba: "北大词性", upos: "UD 通用词性", mixed: "UD 通用词性、北大词性" };
 export const scriptLabels: Record<string, string> = { simplified: "简体", traditional: "繁体", mixed: "简繁混合" };
 
 /** "zh-en" for corpora whose documents are in several languages (parallel), else the corpus language. */
@@ -84,7 +85,7 @@ export function corpusLanguages(c: Corpus): string {
   return c.language;
 }
 
-/** "zh · 繁体 · UPOS": languages, Chinese script and POS tag set as detected at indexing. */
+/** "zh · 繁体 · UD 通用词性": languages, Chinese script and POS tag set as detected at indexing. */
 export function corpusProfile(c: Corpus): string[] {
   const out = [corpusLanguages(c)];
   if (c.meta?.script) out.push(scriptLabels[c.meta.script] ?? c.meta.script);

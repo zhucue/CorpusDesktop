@@ -337,6 +337,7 @@ export default function UploadDialog({
         onFinish={(v) => pair.ready && !zhSeg.detecting && upload.mutate(v)}
         initialValues={{ corpus: corpusId && own.some((c) => c.id === corpusId) ? corpusId : NEW, language: AUTO_LANGUAGE, metadata: emptyMeta() }}
         requiredMark={false}
+        scrollToFirstError={{ block: "center", focus: true }}
       >
         <Form.Item name="corpus" label="导入到">
           <Select

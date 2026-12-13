@@ -9,6 +9,22 @@ export const SEARCH_METHODS: StatMethod[] = ["distribution", "breakdown", "trans
 export const statSearch = (stat: Pick<StatResult, "params">): SearchDefinition | undefined =>
   (stat.params as { search?: { definition: SearchDefinition } } | null)?.search?.definition;
 
+/** The ranges a result was computed on, by name: 对比 has one an item. */
+export function scopeNames(stat: Pick<StatResult, "method" | "params" | "scope">): string {
+  const items = stat.method === "compare" ? ((stat.params as Body).item_scopes as string[] | undefined) : undefined;
+  return items?.length ? [...new Set(items)].join(" / ") : stat.scope.name;
+}
+
+/** The name an item of 对比 has until the user gives it one. */
+export const defaultLabel = (i: number) => String.fromCharCode(65 + i);
+
+/** An item of 对比: its label, or its query while it has none of its own. */
+export function itemText(item: Body, i: number): string {
+  const label = String(item.label ?? "").trim();
+  const query = (item.search as { definition: SearchDefinition } | undefined)?.definition.query ?? item.query;
+  return label && label !== defaultLabel(i) ? label : String(query ?? label);
+}
+
 /** The search of a result of an older version, from the fields it was kept in. */
 export function olderSearch(p: Body): SearchDraft {
   const layers = Object.fromEntries(Object.entries((p.layers ?? {}) as Record<string, string | null>).filter(([, id]) => id));

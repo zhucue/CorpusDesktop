@@ -164,8 +164,10 @@ describe("note autosave", () => {
     created_at: "2026-10-27T00:00:00Z",
     updated_at: "2026-10-27T00:00:00Z",
     body: "初稿",
-    refs: [{ kind: "search", ref: { search_query: "把/p" } }],
+    refs: [{ kind: "search", ref: { search_query: "把/p", search: { definition: { query: "把/p", scope: { corpus_id: "c1" }, match: "word" }, counts: { hits: 86, complete: true } } } }],
   };
+  /** The requests that write: the references read the names of corpora and layers. */
+  const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 
   it("saves 1 s after the last edit, once, with the latest text", async () => {
     vi.useFakeTimers();
@@ -177,17 +179,17 @@ describe("note autosave", () => {
     fireEvent.change(box, { target: { value: "初稿 ab" } });
     expect(screen.getByTestId("save-state").textContent).toBe("未保存");
     await act(async () => void vi.advanceTimersByTime(999));
-    expect(calls).toHaveLength(0);
+    expect(writes(calls)).toHaveLength(0);
     await act(async () => void vi.advanceTimersByTime(1));
     await act(async () => void (await Promise.resolve()));
     // the save carries the version it started from (409 NOTE_CONFLICT when someone saved in between)
-    expect(calls).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿 ab", base_updated_at: NOTE.updated_at } }]);
+    expect(writes(calls)).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿 ab", base_updated_at: NOTE.updated_at } }]);
     await act(async () => void (await Promise.resolve()));
     expect(screen.getByTestId("save-state").textContent).toBe("已保存");
     // Refs panel links the stored search back to the search page.
     const ref = document.querySelector<HTMLAnchorElement>(".ref-row a")!;
     expect(ref.textContent).toBe("把/p");
-    expect(ref.getAttribute("href")).toBe(`/p/p1/search?q=${encodeURIComponent("把/p")}`);
+    expect(ref.getAttribute("href")).toBe(`/p/p1/search?q=${encodeURIComponent("把/p")}&corpus=c1`);
   });
 
   it("保存 saves at once without waiting", async () => {
@@ -196,10 +198,10 @@ describe("note autosave", () => {
     wrap(<NoteEditor note={NOTE} editable />);
     fireEvent.change(screen.getByLabelText("笔记正文"), { target: { value: "立即保存" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "保存" })));
-    expect(calls).toHaveLength(1);
-    expect((calls[0].body as { body: string }).body).toBe("立即保存");
+    expect(writes(calls)).toHaveLength(1);
+    expect((writes(calls)[0].body as { body: string }).body).toBe("立即保存");
     await act(async () => void vi.advanceTimersByTime(2000));
-    expect(calls).toHaveLength(1);
+    expect(writes(calls)).toHaveLength(1);
   });
 
   it("takes a newer server version (basket append) while nothing is unsaved, and saves on top of it (B12)", async () => {
@@ -224,7 +226,7 @@ describe("note autosave", () => {
     expect(box.value).toBe("初稿\n\n> 新证据");
     fireEvent.change(box, { target: { value: "初稿\n\n> 新证据\n\n补充" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "保存" })));
-    expect(calls).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿\n\n> 新证据\n\n补充", base_updated_at: appended.updated_at } }]);
+    expect(writes(calls)).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿\n\n> 新证据\n\n补充", base_updated_at: appended.updated_at } }]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -275,7 +277,7 @@ describe("P4 OpenUI components", () => {
         lang={'root = KbCitation([{chunk_id: "c7", document_id: "d3", title: "文化负载词研究综述.pdf", locator: "第 7 页", text: "以异化为主、归化为辅"}, {chunk_id: "c8", document_id: "d4", title: "讲义.docx", locator: "3 策略 › 3.2", text: "零翻译"}])'}
       />,
     );
-    expect(await screen.findByText("知识库出处")).toBeTruthy();
+    expect(await screen.findByText("资料出处")).toBeTruthy();
     expect(screen.getByText("2 条")).toBeTruthy();
     expect(screen.getByText(/第 7 页/)).toBeTruthy();
     const links = screen.getAllByRole("link", { name: /打开文档位置/ });

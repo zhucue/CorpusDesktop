@@ -88,7 +88,7 @@ describe("corpus profile", () => {
   it("shows zh-en, script and tag set", () => {
     const c = corpus({ meta: { languages: ["en", "zh"], script: "traditional", tagset: "upos" } });
     expect(corpusLanguages(c)).toBe("zh-en");
-    expect(corpusProfile(c)).toEqual(["zh-en", "繁体", "UPOS"]);
+    expect(corpusProfile(c)).toEqual(["zh-en", "繁体", "UD 通用词性"]);
     expect(corpusLanguages(corpus({ language: "auto", meta: {} }))).toBe("待识别");
   });
 });

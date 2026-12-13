@@ -52,8 +52,8 @@ function DemoDrawer({ onClose }: { onClose: () => void }) {
       <div className="drawer-head">
         <Icon name="spark" />
         <h2 className="grow">助手</h2>
-        <Tip title="在助手页打开">
-          <button className="btn ghost icon" type="button" aria-label="在助手页打开" onClick={() => navigate(`/p/${shell.projectId}/assistant${current ? `/${current}` : ""}`)}>
+        <Tip title="全部对话">
+          <button className="btn ghost icon" type="button" aria-label="全部对话" onClick={() => navigate(`/p/${shell.projectId}/assistant${current ? `/${current}` : ""}`)}>
             <Icon name="external" />
           </button>
         </Tip>
@@ -131,8 +131,8 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
             <Icon name="plus" />
           </button>
         </Tip>
-        <Tip title="在助手页打开">
-          <button className="btn ghost icon" type="button" aria-label="在助手页打开" onClick={() => navigate(`/p/${shell.projectId}/assistant${sessionId ? `/${sessionId}` : ""}`)}>
+        <Tip title="全部对话">
+          <button className="btn ghost icon" type="button" aria-label="全部对话" onClick={() => navigate(`/p/${shell.projectId}/assistant${sessionId ? `/${sessionId}` : ""}`)}>
             <Icon name="external" />
           </button>
         </Tip>

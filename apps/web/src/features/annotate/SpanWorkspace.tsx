@@ -28,7 +28,7 @@ import {
   type SampleMeta,
   type SampleSummary,
 } from "./spanData";
-import { labelName, labelValue, sourceText } from "./model";
+import { labelName, labelValue, modelName, sourceText } from "./model";
 import {
   flowRelations,
   flowSpans,
@@ -870,7 +870,7 @@ function SpanDiffTab({ layer, docId, keep, onOpen }: { layer: Layer; docId: stri
   return (
     <section className="card" aria-label="预标差异">
       <div className="card-head">
-        <DiffKey modelSource={layer.source_model} />
+        <DiffKey modelSource={modelName(layer.source_model)} />
       </div>
       <div className="card-pad" style={{ paddingBottom: 6 }}>
         <div className="diff-sum" role="group" aria-label="差异计数">

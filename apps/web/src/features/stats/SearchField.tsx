@@ -83,7 +83,7 @@ function Recent({ projectId, corpusId, onPick }: { projectId: string; /** only s
   const own = (d: SearchDefinition) => !corpusId || corpusOf(d.scope)?.id === corpusId;
   const groups = [
     { title: "最近检索", items: loadHistory(me, projectId).filter((h) => own(h.definition)).slice(0, 10).map((h) => ({ definition: h.definition, hits: h.hits, name: undefined })) },
-    { title: "保存的查询", items: (saved.data?.items ?? []).filter((s) => own(s.definition)).map((s) => ({ definition: s.definition, hits: null, name: s.name })) },
+    { title: "保存的检索", items: (saved.data?.items ?? []).filter((s) => own(s.definition)).map((s) => ({ definition: s.definition, hits: null, name: s.name })) },
   ].filter((g) => g.items.length > 0);
   const text = useConditionText(projectId, groups.flatMap((g) => g.items.map((i) => i.definition)));
   if (saved.isPending && !groups.length) return <div className="recent-none">加载中…</div>;
@@ -93,7 +93,8 @@ function Recent({ projectId, corpusId, onPick }: { projectId: string; /** only s
         <section key={g.title} aria-label={g.title}>
           <div className="recent-h">{g.title}</div>
           {g.items.map((i, k) => (
-            <button key={k} type="button" className="recent-item" title={i.name} onClick={() => onPick(i.definition)}>
+            <button key={k} type="button" className="recent-item" onClick={() => onPick(i.definition)}>
+              {i.name && <span className="name">{i.name}</span>}
               <QueryChip q={i.definition.query} />
               <span className="num">{i.hits != null ? `${fmt(i.hits)} 次` : ""}</span>
               <span className="meta">{[text(i.definition), nameOf(i.definition.scope)].filter(Boolean).join(" · ")}</span>

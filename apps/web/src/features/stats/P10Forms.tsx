@@ -11,7 +11,7 @@ import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from ".
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, queryRule, scopeRule, toScope, useNotReady } from "./formParts";
-import { olderSearch } from "./conditions";
+import { defaultLabel, olderSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import { baseOf } from "../search/definition";
 import { queryExample } from "../search/examples";
@@ -37,7 +37,6 @@ const TESTS = [
   { value: "spearman", label: "秩相关 Spearman" },
 ];
 const MAX_ITEMS = 10;
-const itemName = (i: number) => String.fromCharCode(65 + i);
 
 function useFields(corpusId: string | undefined) {
   return useQuery({
@@ -170,7 +169,7 @@ export function P10MethodForm({
   useEffect(() => {
     if (isCompare && !form.getFieldValue("items")) {
       const base = scope && ("subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined);
-      const defItems = [0, 1].map((i) => ({ label: itemName(i), scope: base }));
+      const defItems = [0, 1].map((i) => ({ label: defaultLabel(i), scope: base }));
       form.setFieldValue("items", defItems);
       syncFromForm();
     }
@@ -358,7 +357,7 @@ export function P10MethodForm({
                     type="button"
                     disabled={rows.length >= MAX_ITEMS}
                     onClick={() => {
-                      add({ label: itemName(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue });
+                      add({ label: defaultLabel(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue });
                       draft.editedOnVisit = true;
                       syncFromForm();
                     }}
