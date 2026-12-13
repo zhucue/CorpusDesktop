@@ -37,6 +37,7 @@ import {
   sentenceAt,
   shows,
   sourceOf,
+  suggestionsIn,
   textOf,
   withUsed,
   type CardItem,
@@ -131,7 +132,8 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
   const following = segmentsOf(total ?? 0).find((x) => x.from > place.segment);
 
   const busy = layer.status === "preannotating" || layer.status === "created";
-  const [edits, queue] = useEdits(me?.id, { id: layer.id, kind, spanLayer: spanLayer.id, projectId });
+  const [edits, queue] = useEdits(me?.id, { id: layer.id, name: layer.name, kind, spanLayer: spanLayer.id, projectId });
+  // while the relations of another layer are read the spans are those on the page
   const saved = useDocumentSpans(layer.id, outside ? null : docId, who, kind === "span" ? relationLayer?.id : undefined, busy && !queue.length);
   const state = useMemo(() => (saved.data && docId ? (who ? saved.data : edits.view(saved.data, queue, relationLayer?.id, docId)) : null), [saved.data, docId, who, edits, queue, relationLayer?.id]);
   const now = state ?? EMPTY;
@@ -140,18 +142,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
 
   useEffect(() => {
     edits.onRefused = (error) => void message.info(errorText(error));
-    const leaving = (e: BeforeUnloadEvent) => {
-      if (edits.all().length) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", leaving);
-    return () => window.removeEventListener("beforeunload", leaving);
   }, [edits, message]);
-  // a pre-annotation has begun or ended
-  const status = useRef(layer.status);
-  useEffect(() => {
-    if (status.current !== layer.status) edits.reload();
-    status.current = layer.status;
-  }, [layer.status, edits]);
 
   /* ---------- what is shown ---------- */
   const [suggestionsOn, setSuggestions] = useState(true);
@@ -404,7 +395,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
     // those of every relation layer go with it, not only of the one shown
     let n = now.relations.filter(ends).length;
     try {
-      for (const l of relationLayers) if (l.id !== relationLayer?.id) n += (await qc.fetchQuery(documentSpansQuery(spanLayer.id, of, undefined, l.id))).relations.filter(ends).length;
+      for (const l of relationLayers) if (l.id !== relationLayer?.id || saved.isPlaceholderData) n += (await qc.fetchQuery(documentSpansQuery(spanLayer.id, of, undefined, l.id))).relations.filter(ends).length;
     } catch (e) {
       return void message.error(errorText(e));
     }
@@ -427,7 +418,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
     return view && bottom > view.top && top < view.bottom ? { top: Math.max(top, view.top), bottom: Math.min(bottom, view.bottom), left, column: view } : null;
   };
   const onSelectText = ({ start, end, rect, top }: TextSelection) => {
-    if ((!canSpans && !canInsert) || !docId) return;
+    if ((!canSpans && !canInsert) || !docId || !state) return;
     // it goes with the text: kept from the corner of the text, not of the screen
     const box = () => reader.current?.querySelector(".rd-text")?.getBoundingClientRect();
     const origin = box();
@@ -532,12 +523,13 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
   };
   const finish = (idx: number, then?: () => void) => {
     if (demo) return askDemo();
-    const s = items?.[idx - place.segment];
-    if (!canCode || !docId || !s) return;
+    // what is accepted is what was there to be seen: nothing before the annotations have been read
+    if (!canCode || !docId || !items?.[idx - place.segment] || !state) return;
+    const accepted = suggestionsIn(state, kind, idx);
     const stuck = failed.filter((e) => e.document === docId && "line" in e.at && e.at.line === idx);
-    const n = pending.get(idx) ?? 0;
+    const n = accepted.length;
     const run = () => {
-      edits.push(docId, { type: "finish", line: idx, start: s.start_cp, end: s.end_cp }, { line: idx });
+      edits.push(docId, { type: "finish", line: idx, suggestions: accepted }, { line: idx });
       then?.();
     };
     if (stuck.length) edits.retry(stuck.map((e) => e.key));
@@ -775,6 +767,11 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
   // the text follows a card
   const go = selected?.go;
   const ready = !!items && !!state;
+  // another annotator's annotations are waited for with the text where it is
+  const onScreen = useRef("");
+  useEffect(() => {
+    if (ready) onScreen.current = text;
+  }, [ready, text]);
   useLayoutEffect(() => {
     if (go && ready && selectedId) reading.current?.reveal({ mark: selectedId });
   }, [go, ready, text]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -802,7 +799,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
         </ErrorAlert>
       </div>
     );
-  else if (!items || !state || !corpus.data || sets.isPending) body = <Skeleton rows={12} />;
+  else if (!items || (!state && onScreen.current !== text) || !corpus.data || sets.isPending) body = <Skeleton rows={12} />;
   else if (!items.length) body = <Empty icon="filetext" text="没有句子" />;
   else
     body = (
@@ -948,7 +945,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
         </LabelBar>
       )}
       <Hints of={root} labelName={spanLabels.name} />
-      <KeepLine text={reading} of={strips.length} />
+      <KeepLine text={reading} of={`${strips.length}:${relationLayer?.id}:${who}:${!saved.data || saved.isPlaceholderData}`} />
       {demoPlace}
     </div>
   );

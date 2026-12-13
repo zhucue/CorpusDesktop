@@ -224,7 +224,7 @@ describe("阅读编码页", () => {
     key("Enter", { shiftKey: true });
     await waitFor(() => expect(line(0).classList.contains("cur")).toBe(true));
     key("Enter", { shiftKey: true });
-    await waitFor(() => expect(sent().slice(1)).toEqual([["POST", "S/sentences/D/0/confirm", {}]]));
+    await waitFor(() => expect(sent().slice(1)).toEqual([["POST", "S/sentences/D/0/confirm", { suggestions: [] }]]));
   }, SLOW);
 
   it("在改正和备注里打字不触发快捷键；改正按 Tab 保存后到备注", async () => {
@@ -320,7 +320,7 @@ describe("阅读编码页", () => {
     expect((await asked()).textContent).toContain("这一句还有 1 条没有显示的模型建议，完成会全部采纳");
     expect(sent()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "采纳并完成" }));
-    await waitFor(() => expect(sent()).toEqual([["POST", "S/sentences/D/2/confirm", {}]]));
+    await waitFor(() => expect(sent()).toEqual([["POST", "S/sentences/D/2/confirm", { suggestions: [5130] }]]));
     expect(cardIds()).toContain("5130");
   }, SLOW);
 

@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ApiError, errorText } from "./api";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
+import { Unsaved } from "./components/global/Unsaved";
 import AppShell from "./components/shell/AppShell";
 import ChangePassword from "./features/auth/ChangePassword";
 import Login from "./features/auth/Login";
@@ -77,9 +78,12 @@ export default function App() {
   const { pathname } = useLocation();
   // Pages in the shell have their own boundary around the Outlet; the sections of 账号 and 管理后台 stay one page.
   return (
-    <ErrorBoundary key={pathname.split("/")[1]} resetKey={pathname}>
-      <AppRoutes />
-    </ErrorBoundary>
+    <>
+      <Unsaved />
+      <ErrorBoundary key={pathname.split("/")[1]} resetKey={pathname}>
+        <AppRoutes />
+      </ErrorBoundary>
+    </>
   );
 }
 

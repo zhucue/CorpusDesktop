@@ -399,7 +399,7 @@ export default function AlignWorkspace({
   );
 
   const right = (
-    <aside className="col gap-16" aria-label="当前句对">
+    <aside className="col gap-16 ws-right" aria-label="当前句对">
       <section className="card card-pad col gap-12 cur-card" aria-label="当前">
         <div className="row between">
           <h2>当前</h2>

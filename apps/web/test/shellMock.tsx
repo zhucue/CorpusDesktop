@@ -31,7 +31,7 @@ export const job = (over: Record<string, unknown> = {}) => ({
 
 export const SAVED = [savedItem("s1", "work 搭配", "stat", "820 个搭配词"), savedItem("q1", "work 用例", "query", "12 次 · 9 句")];
 
-/** The API of one project. `over` answers a path ("/corpora", "/projects/p1/saved") in its own way: a value, or a Response. */
+/** The API of one project. `over` answers a path ("/corpora", "/projects/p1/saved") in its own way: a value, a Response, or a promise of one. */
 export function mockShellApi(over: Record<string, unknown | (() => unknown)> = {}, user: { role?: string; is_admin?: boolean } = {}) {
   const calls: { method: string; path: string; body: unknown }[] = [];
   const project = { id: P, name: "新闻语言", role: user.role ?? "owner", created_at: "2026-12-01T00:00:00Z" };
@@ -53,7 +53,7 @@ export function mockShellApi(over: Record<string, unknown | (() => unknown)> = {
     const method = init?.method ?? "GET";
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const mine = over[path] ?? over[`${method} ${path}`];
-    const v = typeof mine === "function" ? mine() : mine;
+    const v = typeof mine === "function" ? await mine() : mine;
     if (v instanceof Response) return v;
     return json(v ?? known[path] ?? list([]));
   });

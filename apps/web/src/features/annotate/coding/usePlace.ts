@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import { segmentOf, type LineRange } from "../../../components/reading";
 
-/** The address was brought up to date by the page itself: the text stays where it is. */
+/** The address was brought up to date by the page itself: the text stays where it is. Coming back to such an entry is
+ * going to the place it names. */
 type Own = { own?: true } | null;
 
 const numberIn = (params: URLSearchParams, name: string) => (/^\d+$/.test(params.get(name) ?? "") ? Number(params.get(name)) : null);
@@ -22,13 +23,14 @@ const FOLLOWS = 600;
 export function usePlace(fallback: string | null) {
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
+  const back = useNavigationType() === "POP";
   const asked = params.get("doc");
   const document = asked ?? fallback;
   const [at, setAt] = useState(() => ({ key: loc.key, target: placeIn(params), current: placeIn(params) }));
   let place = at;
   if (at.key !== loc.key) {
     const there = placeIn(params);
-    place = (loc.state as Own)?.own ? { ...at, key: loc.key } : { key: loc.key, target: there, current: there };
+    place = !back && (loc.state as Own)?.own ? { ...at, key: loc.key } : { key: loc.key, target: there, current: there };
     setAt(place);
   }
   const { target, current } = place;

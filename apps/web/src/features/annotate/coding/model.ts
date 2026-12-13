@@ -218,6 +218,14 @@ export function pendingOf(state: DocumentState, kind: "span" | "relation"): Map<
   return out;
 }
 
+/** The suggestions of one sentence, by id. */
+export function suggestionsIn(state: DocumentState, kind: "span" | "relation", line: number): string[] {
+  const spans = state.spans.filter((x) => x.sentence_index === line);
+  if (kind === "span") return spans.filter(isSuggested).map((x) => x.id);
+  const starts = new Set(spans.map((x) => x.id));
+  return state.relations.filter((x) => isSuggested(x) && starts.has(x.from_span_id)).map((x) => x.id);
+}
+
 /* ---------- relations over the lines ---------- */
 
 /** About the width of a character: arcs are stacked by it before anything is measured. */

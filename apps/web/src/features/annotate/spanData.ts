@@ -40,6 +40,16 @@ export function useMembers(projectId: string | undefined) {
   });
 }
 
+/**
+ * What each annotator is called, by user id: the name, or the e-mail before @ of an account without one (the full
+ * address as tooltip); the whole address when two annotators are called the same.
+ */
+export function annotatorNames(people: Pick<Member, "user_id" | "email" | "display_name">[]): Map<string, string> {
+  const own = (p: (typeof people)[number]) => personName(p.display_name, p.email?.split("@")[0]) || p.user_id.slice(0, 8);
+  const all = people.map(own);
+  return new Map(people.map((p, i) => [p.user_id, all.filter((n) => n === all[i]).length > 1 ? p.email || all[i] : all[i]]));
+}
+
 /* ---------- spans ---------- */
 
 /** The sentences of a document with their spans: the user's own on a layer of several annotators, or those of `who`. */
@@ -59,7 +69,6 @@ export function useSpanSentences(layerId: string, docId: string | null, who: str
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: !!docId,
-    staleTime: Infinity,
   });
 }
 

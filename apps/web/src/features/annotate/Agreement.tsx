@@ -3,8 +3,9 @@ import { App, Input, Select } from "antd";
 import { useState } from "react";
 import { api, errorText, type Adjudication, type Agreement, type CursorPage, type Disagreement, type LabelDef, type Layer } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
-import { fmt, fmtValue, personName } from "../../lib/format";
+import { fmt, fmtValue } from "../../lib/format";
 import { labelName } from "./model";
+import { annotatorNames } from "./spanData";
 import { fmtKappa, kappaBand } from "./spanModel";
 
 const NONE = "∅";
@@ -59,16 +60,6 @@ export function KappaGauge({ value, annotators }: { value: number | null; annota
       </span>
     </span>
   );
-}
-
-/**
- * What each annotator is called, by user id: the name, or the e-mail before @ of an account without one (the full
- * address as tooltip); the whole address when two annotators are called the same.
- */
-export function annotatorNames(people: Agreement["annotators"]): Map<string, string> {
-  const own = (p: Agreement["annotators"][number]) => personName(p.display_name, p.email?.split("@")[0]) || p.user_id.slice(0, 8);
-  const all = people.map(own);
-  return new Map(people.map((p, i) => [p.user_id, all.filter((n) => n === all[i]).length > 1 ? p.email || all[i] : all[i]]));
 }
 
 /** Annotator progress, pairwise κ matrix, α and per-label κ. */

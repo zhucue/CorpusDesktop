@@ -382,7 +382,7 @@ export default function Workspace({
 
   /* ---------- right: current item and labels ---------- */
   const right = (
-    <aside className="col gap-16" aria-label="标签">
+    <aside className="col gap-16 ws-right" aria-label="标签">
       <section className="card card-pad col gap-12 cur-card" aria-label="当前">
         <div className="row between">
           <h2>当前</h2>

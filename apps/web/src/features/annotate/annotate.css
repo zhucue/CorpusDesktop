@@ -1,6 +1,6 @@
-/* Annotation workspace (doc/ui-design/annotate.html). The left and centre columns fill the viewport below the top bar
-   (56 + 24 padding above, 24 below) and stay put; the right column scrolls with the page. Column widths follow the width
-   the page has (sidebar, assistant drawer), not the viewport. */
+/* Annotation workspace (doc/ui-design/annotate.html). The columns fill the viewport below the top bar (56 + 24 padding
+   above, 24 below) and stay put; what is longer scrolls inside its card. Column widths follow the width the page has
+   (sidebar, assistant drawer), not the viewport. */
 .content:has(> .ws) { container-type: inline-size; }
 .ws {
   --ws-top: calc(var(--top-h) + 24px + var(--banner-h));
@@ -9,7 +9,14 @@
 }
 .ws-center.wide { grid-column: 2 / 4; }
 .ws-center .ant-tabs-nav { margin-bottom: 0; }
-.ws-left, .ws-center:not(.wide) { position: sticky; top: var(--ws-top); height: var(--ws-h); }
+.ws-left, .ws-center:not(.wide), .ws-right { position: sticky; top: var(--ws-top); height: var(--ws-h); }
+/* the labels take what the cards above and below leave */
+.ws-right > .card { flex: none; }
+.ws-right > .lab-card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ws-right > .lab-card > * { flex: none; }
+.ws-right > .lab-card > .lab-list { flex: 0 1 auto; min-height: 0; }
+/* on a low screen they also take the place of the shortcuts under them, which are in 快捷键 (?) as well */
+@media (max-height: 840px) { .ws-right > .lab-card + .card { display: none; } }
 /* the editor card takes the rest of the centre column; its body scrolls inside */
 .ws-center:not(.wide) > .panel-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
@@ -68,7 +75,7 @@
 .sent.done { color: var(--text-3); }
 .sent > .tag { flex-shrink: 0; margin-top: 1px; }
 /* scrolling lists fade at the edges instead of cutting a row in half */
-.stream, .ws-left .layer-list { padding-block: 6px; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
+.stream, .ws-left .layer-list, .ws-right .lab-list { padding-block: 6px; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
 
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-3); align-items: center; white-space: nowrap; }
 /* editor card head: one line; only the document · 句 n part gives way (ellipsis) */
@@ -112,7 +119,7 @@
 .remain-act { display: flex; gap: 6px; margin-left: auto; }
 .lab-card { padding: 12px 10px; }
 .lab-search { width: 100%; height: 30px; margin-bottom: 8px; }
-.lab-list { max-height: 360px; overflow-y: auto; }
+.lab-list { overflow-y: auto; }
 .lab-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: var(--radius); border: 1px solid transparent; background: none; cursor: pointer; font: inherit; font-size: 13px; color: var(--text); transition: background var(--t-fast), border-color var(--t-fast); text-align: left; }
 .lab-opt:hover:not([disabled]) { background: var(--fill-hover); }
 .lab-opt[disabled] { cursor: default; opacity: .6; }
@@ -143,8 +150,10 @@
 }
 @container (max-width: 839px) {
   .ws { grid-template-columns: 220px minmax(0, 1fr); }
-  .ws > aside, .ws-center.wide { grid-column: 2; }
-  .ws-center:not(.wide) { position: static; }
+  .ws-right, .ws-center.wide { grid-column: 2; }
+  .ws-center:not(.wide), .ws-right { position: static; }
+  .ws-right { height: auto; }
+  .ws-right > .lab-card > .lab-list { max-height: 360px; }
 }
 /* table and top-20 chart side by side down to laptop widths; stacked only when the page is narrower */
 @container (max-width: 879px) {

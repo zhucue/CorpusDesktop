@@ -76,7 +76,7 @@ export const TOOL_INVALIDATES: Record<string, string[][]> = {
   "annot.create_layer": [["layers"], ["jobs"]],
   "sample.create": [["layers"]],
   "annot.suggest": [["layer-docs"], ["annot-sentences"], ["layer-diff"], ["layer-stats"]],
-  "annot.suggest_spans": [["layer-docs"], ["span-sentences"], ["span-window"], ["span-one"]],
+  "annot.suggest_spans": [["layers"], ["layer-docs"], ["layer-stats"], ["doc-spans"], ["span-items"], ["span-sentences"]],
   "align.suggest": [["layer-docs"], ["align-pairs"], ["align-one"]],
   "kb.save": [["kb-docs"], ["kb-doc"]],
   "kb.extract_terms": [["kb-terms"], ["jobs"]],

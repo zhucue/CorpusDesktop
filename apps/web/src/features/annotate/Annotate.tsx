@@ -23,6 +23,7 @@ import { AgreementTab, KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import { scrollWithin } from "./Stream";
 import AlignWorkspace from "./AlignWorkspace";
 import { CodingPage } from "./coding/CodingPage";
+import { readAgain } from "./coding/edits";
 import { Seg } from "./coding/Seg";
 import SampleTable from "./SampleTable";
 import { sampleOf } from "./spanData";
@@ -160,7 +161,7 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
         <div className="layer-err">
           <span className="grow">{layer.error ?? "预标任务失败"}</span>
           {canManage && (
-            <button className="btn xs" type="button" onClick={onRetry}>
+            <button className="btn xs" type="button" onClick={() => onRetry()}>
               <Icon name="retry" size={14} />
               重试
             </button>
@@ -183,6 +184,13 @@ function CodingLayer({ view, onView, ...props }: React.ComponentProps<typeof Cod
   const { layer, projectId, canManage } = props;
   const [params] = useSearchParams();
   const sets = useLabelSets(projectId);
+  const qc = useQueryClient();
+  // a pre-annotation has begun or ended: all the pages show what came of it
+  const status = useRef(layer.status);
+  useEffect(() => {
+    if (status.current !== layer.status) readAgain(qc, projectId);
+    status.current = layer.status;
+  }, [layer.status, qc, projectId]);
   useFoldedSide();
   if (view === "edit") return <CodingPage {...props} />;
   if (view === "diff")

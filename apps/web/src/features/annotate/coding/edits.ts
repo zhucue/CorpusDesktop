@@ -1,6 +1,8 @@
 import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, errorCode, type AnnotStatus, type DocumentSpan, type Relation, type SentenceSpans, type Span, type SpanPatch } from "../../../api";
+import { routes } from "../../../components/shell/routes";
+import { unsavedIn } from "../../../lib/unsaved";
 import { isSuggested, patchedSpan } from "../spanModel";
 import type { CardItem, DocumentState } from "./model";
 
@@ -23,8 +25,8 @@ export type Change =
   | { type: "relate"; relation: Relation; layer: string; crosses?: boolean }
   | { type: "relation"; id: string; body: RelationAction; layer: string; crosses?: boolean }
   | { type: "unrelate"; id: string; layer: string }
-  /** 完成: the sentence is reviewed, its suggestions are accepted. */
-  | { type: "finish"; line: number; start: number; end: number };
+  /** 完成: the sentence is reviewed, and the suggestions it had on the page are accepted. */
+  | { type: "finish"; line: number; suggestions: string[] };
 
 export interface Edit {
   key: number;
@@ -46,6 +48,15 @@ function touched({ change: c }: Edit): string[] {
 /* ---------- a change on the page ---------- */
 
 type Kind = "span" | "relation";
+
+interface CodedLayer {
+  id: string;
+  name: string;
+  kind: Kind;
+  /** The layer its spans are in. */
+  spanLayer: string;
+  projectId: string;
+}
 
 /** Finished as soon as a sentence has annotations and none is a suggestion; what the server counts differently comes with
  * the next reading. */
@@ -90,12 +101,9 @@ function apply(state: DocumentState, kind: Kind, { change: c, status }: Edit): D
     case "unrelate":
       return status === "failed" ? state : { ...state, relations: state.relations.filter((r) => r.id !== c.id) };
     case "finish": {
-      const here = (x: DocumentSpan) => x.start_cp >= c.start && x.start_cp < c.end;
       const done = state.done.includes(c.line) ? state.done : [...state.done, c.line];
-      const confirm = <T extends { status: AnnotStatus }>(x: T): T => ({ ...x, status: "confirmed" });
-      if (kind === "span") return { ...state, done, spans: state.spans.map((x) => (isSuggested(x) && here(x) ? confirm(x) : x)) };
-      const starts = new Set(state.spans.filter(here).map((x) => x.id));
-      return { ...state, done, relations: state.relations.map((r) => (isSuggested(r) && starts.has(r.from_span_id) ? confirm(r) : r)) };
+      const confirm = <T extends { id: string; status: AnnotStatus }>(x: T): T => (isSuggested(x) && c.suggestions.includes(x.id) ? { ...x, status: "confirmed" } : x);
+      return kind === "span" ? { ...state, done, spans: state.spans.map(confirm) } : { ...state, done, relations: state.relations.map(confirm) };
     }
   }
 }
@@ -123,10 +131,15 @@ const idOut = (id: string): string | number => (/^\d+$/.test(id) ? Number(id) : 
 /** The annotations of a document as read: `who`: another annotator's; `relations`: the relation layer read with a span layer. */
 export const spansKey = (layerId: string, documentId: string, who = "", relations = "") => ["doc-spans", layerId, documentId, who, relations];
 
-/** Already there: nothing to try again. */
-const THERE = ["SPAN_EXISTS", "RELATION_EXISTS"];
+/** Nothing to try again: it is there already, or the sentence has suggestions that were not on the page. */
+const REFUSED = ["SPAN_EXISTS", "RELATION_EXISTS", "SUGGESTIONS_CHANGED"];
 
 const SETTLED = 1000;
+
+/** The documents and the counts of the layers, read again. A span counts in its own layer and in the relation layers on it. */
+export function readAgain(qc: QueryClient, projectId: string) {
+  for (const key of [["layers", projectId], ["doc-spans"], ["layer-docs"], ["layer-stats"], ["span-items"], ["span-sentences"], ["agreement"], ["disagreements"]]) void qc.invalidateQueries({ queryKey: key });
+}
 
 export class Edits {
   private edits: Edit[] = [];
@@ -138,12 +151,13 @@ export class Edits {
   private here = new Map<string, string>();
   private there = new Map<string, string>();
   private renamed = new WeakMap<object, object>();
-  /** Told of a change that is dropped because the same annotation exists. */
+  /** Told of a change that is dropped because the server has it otherwise. */
   onRefused: (error: unknown) => void = () => {};
 
   constructor(
     private qc: QueryClient,
-    private layer: { id: string; kind: Kind; spanLayer: string; projectId: string },
+    readonly user: string | undefined,
+    private layer: CodedLayer,
   ) {}
 
   subscribe = (fn: () => void) => {
@@ -151,6 +165,12 @@ export class Edits {
     return () => void this.listeners.delete(fn);
   };
   all = () => this.edits;
+  /** What failed, when the page that would show it has been left. */
+  lost = () => {
+    const failed = this.edits.filter((e) => e.status === "failed");
+    const { id, name, projectId } = this.layer;
+    return failed.length && !this.listeners.size ? { key: `unsaved:${id}`, name, count: failed.length, to: routes.layer(projectId, id, failed[0].document) } : null;
+  };
   private set(edits: Edit[]) {
     this.edits = edits;
     this.listeners.forEach((fn) => fn());
@@ -260,10 +280,14 @@ export class Edits {
       });
       this.set(this.edits.filter((e) => e !== sending));
     } catch (error) {
-      if (THERE.includes(errorCode(error) ?? "")) {
+      if (REFUSED.includes(errorCode(error) ?? "")) {
         this.drop([sending.key]);
         this.onRefused(error);
-      } else this.set(this.edits.map((e) => (e === sending ? { ...e, status: "failed", error } : e)));
+      } else {
+        this.set(this.edits.map((e) => (e === sending ? { ...e, status: "failed", error } : e)));
+        const lost = this.lost();
+        if (lost) unsavedIn(this.qc).tell(lost);
+      }
     }
     this.busy = false;
     void this.send();
@@ -324,7 +348,7 @@ export class Edits {
         return (d) => ({ ...d, relations: d.relations.filter((r) => r.id !== real) });
       }
       case "finish": {
-        const answer = await api.post<SentenceSpans>(`/layers/${this.layer.id}/sentences/${document}/${c.line}/confirm`, {});
+        const answer = await api.post<SentenceSpans>(`/layers/${this.layer.id}/sentences/${document}/${c.line}/confirm`, { suggestions: c.suggestions.map(out) });
         const saved = new Map<string, DocumentSpan | Relation>((this.layer.kind === "span" ? answer.spans.map(spanIn) : answer.relations.map(relationIn)).map((x) => [x.id, x]));
         const take = <T extends { id: string; status: string }>(x: T): T => (saved.has(x.id) ? { ...x, status: saved.get(x.id)!.status } : x);
         return (d) => ({
@@ -335,23 +359,18 @@ export class Edits {
     }
   }
 
-  /** The document and the counts of the layer, read again. */
-  reload() {
+  private reload() {
     clearTimeout(this.timer);
-    // a span counts in its own layer and in the relation layers on it
-    for (const key of [["layers", this.layer.projectId], ["doc-spans"], ["layer-docs"], ["layer-stats"], ["span-items"], ["span-sentences"], ["agreement"], ["disagreements"]]) void this.qc.invalidateQueries({ queryKey: key });
+    readAgain(this.qc, this.layer.projectId);
   }
 }
 
-/** The changes of every layer that has been open, so that those not saved are still there on coming back to it. */
-const kept = new WeakMap<QueryClient, Map<string, Edits>>();
-
-export function useEdits(userId: string | undefined, layer: { id: string; kind: Kind; spanLayer: string; projectId: string }): [Edits, Edit[]] {
+/** The changes of a layer. Those of every layer that has been open are kept: what is not saved is still there on coming back to it. */
+export function useEdits(user: string | undefined, layer: CodedLayer): [Edits, Edit[]] {
   const qc = useQueryClient();
-  let layers = kept.get(qc);
-  if (!layers) kept.set(qc, (layers = new Map()));
-  const key = `${userId}:${layer.id}`;
-  let edits = layers.get(key);
-  if (!edits) layers.set(key, (edits = new Edits(qc, layer)));
+  const { queues } = unsavedIn(qc);
+  const key = `${user}:${layer.id}`;
+  let edits = queues.get(key) as Edits | undefined;
+  if (!edits) queues.set(key, (edits = new Edits(qc, user, layer)));
   return [edits, useSyncExternalStore(edits.subscribe, edits.all)];
 }

@@ -1,9 +1,9 @@
 import { replaceEqualDeep, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, type AnnotStatus, type DocumentSpans, type Layer, type LayerDocument, type LayerStats, type SpanItemPage } from "../../../api";
 import { useMe } from "../../../lib/data";
 import { listOf } from "../data";
-import { useMembers } from "../spanData";
+import { annotatorNames, useMembers } from "../spanData";
 import { spansKey, stateIn } from "./edits";
 import { commonLabels, type CardItem, type DocumentState, type Label, type StatusFilter } from "./model";
 
@@ -33,7 +33,8 @@ export function useAnnotators(layer: Layer, canManage: boolean, projectId: strin
   const listed = !!myId && (layer.annotators ?? []).includes(myId);
   const [pick, setPick] = useState<string | null>(null);
   const value = pick ?? (listed ? myId : null);
-  const name = (id: string) => members.data?.items.find((m) => m.user_id === id)?.email ?? id.slice(0, 8);
+  const names = useMemo(() => annotatorNames((members.data?.items ?? []).filter((m) => layer.annotators?.includes(m.user_id))), [members.data, layer.annotators]);
+  const name = (id: string) => names.get(id) ?? id.slice(0, 8);
   return {
     options: shown ? [...(listed ? [] : [{ value: "", label: "全部标注者" }]), ...(layer.annotators ?? []).map((id) => ({ value: id, label: name(id) }))] : [],
     value: value ?? "",
@@ -66,8 +67,16 @@ export const documentSpansQuery = (layerId: string, documentId: string, who: str
   structuralSharing: (before: unknown, now: unknown) => shareState(before as DocumentState | undefined, now as DocumentState),
 });
 
+/** With the relations of another layer, or without any, the spans stay what they were until these have been read. */
 export function useDocumentSpans(layerId: string, documentId: string | null, who: string | undefined, relationLayer: string | undefined, polled: boolean) {
-  return useQuery({ ...documentSpansQuery(layerId, documentId ?? "", who, relationLayer), enabled: !!documentId, refetchInterval: polled ? POLL : false, meta: { background: true } });
+  const query = documentSpansQuery(layerId, documentId ?? "", who, relationLayer);
+  return useQuery({
+    ...query,
+    enabled: !!documentId,
+    refetchInterval: polled ? POLL : false,
+    placeholderData: (before: DocumentState | undefined, of?: { queryKey: readonly unknown[] }) => (before && of && query.queryKey.slice(0, -1).every((part, i) => part === of.queryKey[i]) ? { ...before, relations: [] } : undefined),
+    meta: { background: true },
+  });
 }
 
 /** Counts of the labels of a layer, as on its page 统计. */
