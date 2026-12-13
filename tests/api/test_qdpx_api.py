@@ -1,13 +1,14 @@
-"""P18 exports through the API and worker. Register here until the application is wired."""
+"""P18 exports through the API and worker."""
 
 import io
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
+from urllib.parse import unquote
 from uuid import UUID
 from zipfile import ZipFile
 
-import pytest
 from openpyxl import load_workbook
 
 from tests.api.conftest import drain, upload
@@ -16,19 +17,6 @@ from tests.api.test_p8_samples import corpus, items, sample, span_set  # noqa: F
 from tests.api.test_p12_demo_invites import admin, demo_account, demo_project, visitor  # noqa: F401
 from tests.engine.test_qdpx import validate
 from tests.scripts.check_qdpx import check
-
-
-@pytest.fixture(autouse=True)
-def register(monkeypatch):
-    from services.api import jobs, qdpx
-    from services.api.main import app
-    from services.worker import qdpx_tasks, tasks
-
-    if "qdpx" not in jobs.EXPORT_TYPES:
-        monkeypatch.setattr(app.router, "routes", list(app.routes))
-        app.include_router(qdpx.router)
-        monkeypatch.setitem(jobs.EXPORT_TYPES, "qdpx", "application/zip")
-        monkeypatch.setitem(tasks.EXPORTS, "qdpx", qdpx_tasks.run_export_qdpx)
 
 
 def endpoint(p):
@@ -116,6 +104,25 @@ def verify(c, p, body, expected, software="qualcoder"):
                 "\n", split
             )
     return info, root
+
+
+def test_export_job(owner, project, essay):  # noqa: F811
+    job = post(owner, endpoint(project), dict(request(essay), software="qualcoder"))
+    assert job["kind"] == "export"
+    drain()
+    jobs = owner.get(f"/api/projects/{project['id']}/jobs").json()["items"]
+    listed = next(item for item in jobs if item["id"] == job["id"])
+    assert listed["summary"] == "质性分析软件 · QDPX"
+    assert listed["state"] == "succeeded"
+    filename = listed["result"]["filename"]
+    assert re.fullmatch(r"作文-\d{8}-\d{4}\.qdpx", filename)
+    response = owner.get(f"/api/jobs/{job['id']}/download")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert unquote(response.headers["content-disposition"]) == (
+        f"attachment; filename*=utf-8''{filename}"
+    )
+    validate(io.BytesIO(response.content))
 
 
 def test_essay_and_scopes(owner, project, essay):  # noqa: F811
@@ -297,10 +304,20 @@ def test_roles_and_validation(owner, member, project, essay, admin, make_user): 
     assert failed["state"] == "failed" and failed["error"]["message"] == "标注层已删除"
 
 
-def test_visitor(demo_account, demo_project):  # noqa: F811
+def test_visitor(demo_account, demo_project, admin):  # noqa: F811
+    demo_corpus = post(
+        admin,
+        f"/api/projects/{demo_project['id']}/corpora",
+        {"name": "作文", "language": "en"},
+    )
     guest = visitor()
     for suffix in ("/preview", ""):
-        assert guest.post(endpoint(demo_project) + suffix, json={}).status_code == 403
+        url = endpoint(demo_project) + suffix
+        assert guest.post(url, json={}).status_code == 403
+        body = request(demo_corpus)
+        if not suffix:
+            body["software"] = "qualcoder"
+        assert post(guest, url, body, 403)["error"]["code"] == "DEMO_READ_ONLY"
 
 
 def test_cancel_during_export(monkeypatch, owner, project, essay):  # noqa: F811

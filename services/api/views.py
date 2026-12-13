@@ -139,7 +139,12 @@ def document_view(d):
     }
 
 
-EXPORT_SOURCES = {"excerpts": "摘录", "kb_terms": "术语表", "tidy": "整洁数据"}
+EXPORT_SOURCES = {
+    "excerpts": "摘录",
+    "kb_terms": "术语表",
+    "qdpx": "质性分析软件",
+    "tidy": "整洁数据",
+}
 
 
 def _name(db, model, oid, attr="name"):

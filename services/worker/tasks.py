@@ -65,7 +65,7 @@ from services.api.storage import (
     index_stage,
     text_path,
 )
-from services.worker import annot_tasks, excerpt_export, kb_tasks
+from services.worker import annot_tasks, excerpt_export, kb_tasks, qdpx_tasks
 from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 from services.worker.reading import read
@@ -1268,6 +1268,7 @@ EXPORTS = {
     "tidy": run_export_tidy,
     "excerpts": excerpt_export.run_export_excerpts,
     "layer": run_export_layer,
+    "qdpx": qdpx_tasks.run_export_qdpx,
     "kb_terms": kb_tasks.run_export_terms,
     "kb_note": kb_tasks.run_export_note,
 }

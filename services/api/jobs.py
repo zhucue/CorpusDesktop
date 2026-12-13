@@ -189,6 +189,7 @@ EXPORT_TYPES = {
     "tbx": "application/xml",
     "md": "text/markdown; charset=utf-8",
     "brat": "application/zip",
+    "qdpx": "application/zip",
     "json": "application/json",
     "tmx": "application/xml",
     "zip": "application/zip",  # tidy data as CSV: table and codebook
