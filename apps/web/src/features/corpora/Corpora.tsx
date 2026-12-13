@@ -78,7 +78,7 @@ export default function Corpora() {
       qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
       qc.invalidateQueries({ queryKey: ["jobs", projectId] });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const reindex = useMutation({
     mutationFn: (id: string) => api.post<Job>(`/corpora/${id}/reindex`),
@@ -87,7 +87,7 @@ export default function Corpora() {
       jobCreated(projectId);
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const retry = useMutation({
     mutationFn: (id: string) => api.post<Job>(`/corpora/${id}/retry`),
@@ -96,7 +96,7 @@ export default function Corpora() {
       jobCreated(projectId);
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const canUpload = editable || isAdmin;
   useOpenRequest({ upload: () => setUploading(true), subcorpus: () => setCreatingSub(true) });

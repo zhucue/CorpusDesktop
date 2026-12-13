@@ -84,7 +84,8 @@ function Summary({ data, counts, rejected, labels, show, onShow }: { data: Sampl
       <table>
         <thead>
           <tr>
-            <td />
+            {/* as wide as the names of the rows get, or the columns would move with every code */}
+            <td style={{ minWidth: `calc(17em + ${3 * fmt(data.sampled).length + 4}ch + 40px)` }} />
             {data.labels.map((r) => (
               <th key={r.label} scope="col">
                 {head(r.name, keyOf(r.label, labels), { state: "coded", label: r.label }, colourOf(r.label, labels))}
@@ -298,9 +299,9 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
   /* ---------- rows and the current one ---------- */
   const [show, setShow] = useState<Show>({});
   const [at, setAt] = useCurrent();
-  // a row coded where it stands stays until the next one is the current row, also when it no longer meets the filter
-  const [kept, setKept] = useState<number | null>(null);
-  const shown = useMemo(() => items.filter((x) => meets(x, show) || x.n === kept), [items, show, kept]);
+  // a row coded here stays where it is until the rows are filtered again, also when it no longer meets the filter
+  const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
+  const shown = useMemo(() => items.filter((x) => meets(x, show) || kept.has(x.n)), [items, show, kept]);
   const here = items.find((x) => x.n === at) ?? null;
   const current = here && shown.includes(here) ? here : null;
 
@@ -309,19 +310,15 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
     if (!here && items.length) setAt(firstTodo(items).n);
   }, [here, items, setAt]);
 
-  const go = (x: SampleItem) => {
-    setKept((k) => (k === x.n ? k : null));
-    setAt(x.n);
-  };
   const choose = (next: Show) => {
     const rows = items.filter((x) => meets(x, next));
     setShow(next);
-    setKept(null);
+    setKept(new Set());
     if (rows.length && !(here && rows.includes(here))) setAt(firstTodo(rows).n);
   };
   const move = (delta: 1 | -1) => {
     const next = current ? shown[shown.indexOf(current) + delta] : shown[0];
-    if (next) go(next);
+    if (next) setAt(next.n);
   };
   const pick = (item: SampleItem, to: string | null, onward: boolean) => {
     const state = sampleState(item.span);
@@ -329,9 +326,8 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
     code(item, again ? { action: "clear" } : to === null ? { action: "reject" } : { action: "modify", label: to });
     const i = shown.indexOf(item);
     const next = onward && !again ? [...shown.slice(i + 1), ...shown.slice(0, Math.max(i, 0))].find((x) => sampleState(x.span) === "todo") : undefined;
-    if (next) return go(next);
-    setAt(item.n);
-    setKept(item.n);
+    setKept((now) => new Set(now).add(item.n));
+    setAt((next ?? item).n);
   };
 
   const can = canAnnotate || demo;
@@ -435,12 +431,14 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
               {text}
             </span>
           ) : (
-            <span className={`smp-note-ic${text ? " on" : ""}`} title={text ?? "备注"}>
-              <Icon name="note" size={14} />
-            </span>
+            (text || can) && (
+              <span className={`smp-note-ic${text ? " on" : ""}`} title={text ?? "备注"}>
+                <Icon name="note" size={14} />
+              </span>
+            )
           );
         },
-        edit: { type: "textarea", maxLength: 5000, minWidth: 320, enter: "stay" },
+        edit: { type: "textarea", maxLength: 5000, enter: "stay", ...(!wide && { minWidth: 320, under: true }) },
       },
     ],
     [parallel, wide, can, demo, labels],
@@ -502,7 +500,7 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
           onRow={putNote}
           guard={demo ? (cell) => <DemoGuard action="annotate">{cell}</DemoGuard> : undefined}
           currentRow={current && String(current.n)}
-          onRowClick={go}
+          onRowClick={(x) => setAt(x.n)}
           toolbar={
             <>
               <div className="seg-mini" role="tablist" aria-label="按编码筛选">

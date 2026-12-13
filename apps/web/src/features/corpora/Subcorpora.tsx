@@ -35,7 +35,7 @@ export default function Subcorpora({
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/subcorpora/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["subcorpora", projectId] }),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const items = list.data?.items ?? [];
   const isDemo = useIsDemo();

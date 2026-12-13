@@ -36,7 +36,7 @@ export function Members({ projectId, isOwner }: { projectId: string; isOwner: bo
   const setRole = useMutation({
     mutationFn: ({ user_id, role }: { user_id: string; role: Role }) => api.put<Member>(`/projects/${projectId}/members/${encodeURIComponent(user_id)}`, { role }),
     onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const addMember = useMutation({
     mutationFn: async ({ email, role }: { email: string; role: Role }) => {
@@ -54,7 +54,7 @@ export function Members({ projectId, isOwner }: { projectId: string; isOwner: bo
   const remove = useMutation({
     mutationFn: (userId: string) => api.del(`/projects/${projectId}/members/${userId}`),
     onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   return (

@@ -295,7 +295,9 @@ function compare(stat: StatResult, options: PaperOptions): Paper {
     by && stat.columns[0]?.type === "number" ? { kind: "line", cats, series, ...names } : { kind: "bar", cats, series, text: perMillionText(series.flatMap((s) => s.values)), ...names };
 
   const labels = by ? series.map((s) => s.name) : cats;
-  const named = labels.length > 4 ? `${labels.length} 项` : labels.join("、");
+  // an item called after its query is quoted like the query of every other figure, one with a name of its own is not
+  const isQuery = (label: string) => items.some((it) => it.label === label && it.search?.definition.query === label);
+  const named = labels.length > 4 ? `${labels.length} 项` : labels.map((l) => (isQuery(l) ? `“${l}”` : l)).join("、");
   // one query in several ranges: its items are named after these, so the query is said as well
   const queries = new Set(items.map((it) => it.search?.definition.query ?? ""));
   const query = queries.size === 1 ? [...queries][0] : "";

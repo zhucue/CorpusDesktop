@@ -31,13 +31,13 @@ function useSettled<T>(rows: T[] | undefined, same: (a: T, b: T) => boolean): T[
  */
 export function EditTable<T extends object>(props: EditTableProps<T>) {
   const { label, unit, columns, rows, total, rowId, rowName, loading, error, onReload, view, onView, meetsSearch, editable } = props;
-  const { onSave, onRow, onPasteLines, guard, batch, selectable, toolbar, actions, empty, noMatch, currentRow, onRowClick } = props;
+  const { onSave, onRow, enterTo, goesOn, onPasteLines, guard, batch, selectable, toolbar, actions, empty, noMatch, currentRow, onRowClick } = props;
   const { message } = App.useApp();
   const root = useRef<HTMLDivElement>(null);
   const own = useRef(props);
   own.current = props;
   const [store] = useState(() => new EditStore<T>());
-  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, onPasteLines, onRowClick, guard, onLost: useLostNotice() };
+  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, enterTo, goesOn, onPasteLines, onRowClick, guard, onLost: useLostNotice() };
 
   useLayoutEffect(() => store.rowsChanged(), [store, rows]);
   useEffect(() => {
@@ -45,6 +45,22 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
     return () => store.leave();
   }, [store]);
   const settled = useSettled(rows, (a, b) => rowId(a) === rowId(b) && rowName(a) === rowName(b) && selectable?.(a) === selectable?.(b));
+
+  // The library moves the header with the rows, not the rows with the header, which the browser scrolls to show the
+  // button the focus is on. `told`: where the rows stood last; a header there only followed them.
+  useEffect(() => {
+    const el = root.current!;
+    let told = 0;
+    const follow = ({ target }: Event) => {
+      const { classList, scrollLeft, parentElement } = target as HTMLElement;
+      if (classList?.contains("ant-table-body")) told = scrollLeft;
+      if (!classList?.contains("ant-table-header") || Math.abs(scrollLeft - told) < 1) return;
+      const body = parentElement!.querySelector(".ant-table-body");
+      if (body) body.scrollLeft = scrollLeft;
+    };
+    el.addEventListener("scroll", follow, true);
+    return () => el.removeEventListener("scroll", follow, true);
+  }, []);
 
   // an editor with `enter: "stay"` closed: the keys of the page's rows work again
   const closed = useSyncExternalStore(store.subscribe, () => store.refocus === "root");

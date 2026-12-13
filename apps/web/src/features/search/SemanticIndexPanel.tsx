@@ -30,7 +30,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
   const cancel = useMutation({
     mutationFn: (jobId: string) => api.post(`/jobs/${jobId}/cancel`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["semantic-index", corpusId] }),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   if (q.error) return <ErrorAlert error={q.error} />;
   const s = q.data;

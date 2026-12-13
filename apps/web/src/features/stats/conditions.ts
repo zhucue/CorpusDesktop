@@ -1,4 +1,4 @@
-import type { Layer, SearchDefinition, StatMethod, StatResult } from "../../api";
+import type { Layer, SearchDefinition, SearchScope, StatMethod, StatResult } from "../../api";
 import { type Body, toScope } from "./formParts";
 import type { SearchDraft } from "./SearchField";
 
@@ -13,6 +13,22 @@ export const statSearch = (stat: Pick<StatResult, "params">): SearchDefinition |
 export function scopeNames(stat: Pick<StatResult, "method" | "params" | "scope">): string {
   const items = stat.method === "compare" ? ((stat.params as Body).item_scopes as string[] | undefined) : undefined;
   return items?.length ? [...new Set(items)].join(" / ") : stat.scope.name;
+}
+
+/** The ranges a result was computed on as they were asked for, with their filters: one an item for 对比, the one studied
+ * and the reference for 关键词; a word list has none. */
+export function statRanges(stat: Pick<StatResult, "method" | "params" | "scope">): [scope: SearchScope | undefined, name: string][] {
+  const p = (stat.params ?? {}) as {
+    scope?: SearchScope;
+    target?: SearchScope;
+    reference?: { name: string; wordlist?: string } & SearchScope;
+    items?: { search?: { definition: SearchDefinition }; scope?: SearchScope }[];
+    item_scopes?: string[];
+  };
+  const { name } = stat.scope;
+  if (stat.method === "compare" && p.items) return p.items.map((x, i) => [x.search?.definition.scope ?? x.scope, p.item_scopes?.[i] ?? name]);
+  if (stat.method === "keywords" && p.reference) return [[p.target, name], [p.reference.wordlist ? undefined : p.reference, p.reference.name]];
+  return [[statSearch(stat)?.scope ?? p.scope, name]];
 }
 
 /** The name an item of 对比 had until the user gave it one, in results of before. */

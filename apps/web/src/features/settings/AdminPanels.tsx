@@ -125,7 +125,7 @@ export function AdminProjects() {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       message.success(`已恢复课题「${p.name}」`);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   return (
     <div className="admin-stack">
@@ -248,7 +248,7 @@ export function AdminJobs() {
       void qc.invalidateQueries({ queryKey: ["admin-jobs"] });
       message.success("已取消");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const total = jobs.data?.total ?? 0;
   return (

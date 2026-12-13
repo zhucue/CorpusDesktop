@@ -71,7 +71,7 @@ export function VocabListsPanel({ projectId, editable }: { projectId: string; ed
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/vocab-lists/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["vocab-lists", projectId] }),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const items = lists.data ?? [];
 

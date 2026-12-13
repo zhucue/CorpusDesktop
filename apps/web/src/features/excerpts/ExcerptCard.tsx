@@ -145,7 +145,7 @@ export function ExcerptCard({
   const edit = useMutation({
     mutationFn: (body: { title?: string; note?: string | null }) => api.patch<Excerpt>(`/excerpts/${x.id}`, body),
     onSuccess: (next) => putExcerpt(qc, next),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const remove = useMutation({
     mutationFn: () => api.del(`/excerpts/${x.id}`),
@@ -154,7 +154,7 @@ export function ExcerptCard({
       dropExcerpt(qc, x.project_id, x.id);
       message.success("已删除");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const save = (body: { title?: string; note?: string | null }) =>
     edit.mutateAsync(body).then(

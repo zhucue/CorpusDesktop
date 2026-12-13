@@ -1,7 +1,7 @@
 import { Checkbox, Input, InputNumber } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { TableCondition, TableFilter } from "../../api";
-import { conditionValue } from "../../lib/conditions";
+import { conditionValue, inOrder } from "../../lib/conditions";
 import { Icon } from "../Icon";
 import { composing } from "./cells";
 import { columnLabel, filterField, type ColumnFilter, type EditColumn } from "./types";
@@ -109,7 +109,7 @@ export function withCondition(filter: TableFilter, field: string, condition: Tab
 
 /** The conditions above the table, each with a cross that takes it away. */
 export function FilterChips<T>({ filter, columns, onFilter }: { filter: TableFilter; columns: EditColumn<T>[]; onFilter: (filter: TableFilter) => void }) {
-  return Object.entries(filter).map(([field, condition]) => {
+  return inOrder(filter).map(([field, condition]) => {
     const column = columns.find((c) => c.filter && filterField(c) === field);
     if (column?.filter?.hidden) return null;
     const options = column?.filter?.options;

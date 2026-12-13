@@ -49,6 +49,8 @@ export interface StoreConfig<T> {
   editable: boolean;
   onSave?: (change: CellChange<T>) => Promise<T>;
   onRow?: (row: T) => void;
+  enterTo?: (row: T, key: string) => string | (() => void) | undefined;
+  goesOn?: (from: T, to: T) => boolean;
   onPasteLines?: (cell: { row: T; key: string }, text: string) => void;
   guard?: (cell: ReactElement) => ReactElement;
   onRowClick?: (row: T) => void;
@@ -249,13 +251,15 @@ export class EditStore<T> {
     } else {
       this.send({ ...e, row: cell.row, column: cell.column }, value);
     }
-    const next = move === "none" || move === "stay" ? null : this.neighbour(e.id, e.key, move);
+    const to = move === "down" ? this.config.enterTo?.(cell.row, e.key) : undefined;
+    const next = typeof to === "string" ? { id: e.id, key: to } : to || move === "none" || move === "stay" ? null : this.neighbour(e.id, e.key, move);
     this.editing = null;
     if (next) this.open(next.id, next.key);
     else {
       this.refocus = move === "none" ? null : move === "stay" ? "root" : { id: e.id, key: e.key };
       this.changed();
     }
+    if (typeof to === "function") to();
   }
 
   /** Changes of one row go out one after the other: the answers hold the whole row and must not overtake each other. */
@@ -307,18 +311,18 @@ export class EditStore<T> {
   }
 
   private neighbour(id: string, key: string, move: "down" | "left" | "right"): { id: string; key: string } | null {
-    const { rows, columns, rowId } = this.config;
+    const { rows, columns, rowId, goesOn = () => true } = this.config;
     const r = rows.findIndex((row) => rowId(row) === id);
     const at = (row: T, c: EditColumn<T>) => (editOf(c, row) ? { id: rowId(row), key: c.key } : null);
     if (move === "down") {
       const column = columns.find((c) => c.key === key)!;
-      for (const row of rows.slice(r + 1)) if (editOf(column, row)) return at(row, column);
-      return null;
+      const to = rows.slice(r + 1).find((row) => editOf(column, row));
+      return to !== undefined && goesOn(rows[r], to) ? at(to, column) : null;
     }
     // left and right go on in the row above and below
     const step = move === "right" ? 1 : -1;
     let c = columns.findIndex((col) => col.key === key) + step;
-    for (let i = r; i >= 0 && i < rows.length; i += step) {
+    for (let i = r; i >= 0 && i < rows.length && (i === r || goesOn(rows[r], rows[i])); i += step) {
       for (; c >= 0 && c < columns.length; c += step) {
         const hit = at(rows[i], columns[c]);
         if (hit) return hit;

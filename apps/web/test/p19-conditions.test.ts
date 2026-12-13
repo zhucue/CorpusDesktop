@@ -11,6 +11,7 @@ describe("条件的文字（contracts/p19.md 2.3）", () => {
 
   it("写出“空”和“包含”，一个字段一条；没有条件为空文字", () => {
     expect(filterTexts({ genre: ["新闻", null], author: { contains: "王" }, 版次: [null] })).toEqual(["体裁 新闻、空", "作者 包含“王”", "版次 空"]);
+    expect(filterTexts({ 年份: { gte: 2021, lte: 2021 }, 体裁: ["记叙文"] })).toEqual(["体裁 记叙文", "年份 2021"]);
     expect(filterText({})).toBe("");
     expect(filterText(undefined)).toBe("");
   });

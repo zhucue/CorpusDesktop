@@ -19,6 +19,7 @@ export type DemoAction =
   | "statsCompute"
   | "annotate"
   | "knowledge"
+  | "terms"
   | "switchProject"
   | "methods";
 
@@ -33,6 +34,7 @@ export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   statsCompute: { title: "登录后可重新计算", body: "修改参数并计算新的统计结果。" },
   annotate: { title: "登录后可标注", body: "新建标注层并保存校对结果。" },
   knowledge: { title: "登录后可编辑资料", body: "写研究笔记、上传文献。" },
+  terms: { title: "登录后可编辑术语", body: "新建、抽取和确认术语。" },
   switchProject: { title: "登录后可使用自己的课题", body: "新建和切换自己的研究课题。" },
   methods: { title: "登录后可生成方法说明", body: "按当前结果生成方法说明和参考文献。" },
 };

@@ -391,6 +391,11 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
                   empty={
                     c.status === "importing" ? (
                       <Empty icon="filetext" text="导入完成后显示文档" />
+                    ) : c.status === "indexing" || c.updating ? (
+                      <Empty icon="filetext" text="正在建索引" />
+                    ) : c.stats.documents > 0 ? (
+                      // they are being read
+                      <></>
                     ) : (
                       <Empty icon="filetext" text="这个语料库还没有文档">
                         {editable && upload}

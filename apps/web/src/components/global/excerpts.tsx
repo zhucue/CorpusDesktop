@@ -208,7 +208,7 @@ export function ExcerptsProvider({ projectId, children }: { projectId: string; c
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/excerpts/${id}`),
     onSuccess: (_, id) => dropExcerpt(qc, projectId, id),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const { mutate: undo } = del;
   /** Says that an item is in, with the way to take it out again. `link`: 打开摘录. */

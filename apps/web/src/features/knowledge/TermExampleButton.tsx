@@ -62,7 +62,7 @@ export default function TermExampleButton({ projectId, hit, source }: { projectI
       setOpen(false);
       setTermId(undefined);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   if (target) {
     const place = placeOf({ ...hit, text: "" });
@@ -106,7 +106,7 @@ export default function TermExampleButton({ projectId, hit, source }: { projectI
             options={(terms.data?.items ?? []).map((t) => ({ value: t.id, label: `${t.term}${t.translations?.[0] ? ` / ${t.translations[0].text}` : ""}` }))}
             aria-label="术语"
           />
-          <DemoGuard action="knowledge">
+          <DemoGuard action="terms">
             <button className="btn xs p" type="button" disabled={!termId || add.isPending} onClick={() => termId && add.mutate(termId)}>
               加入
             </button>

@@ -210,7 +210,7 @@ describe("抽样编码表", () => {
     expect([code(1), row(1).querySelector(".smp-reason")]).toEqual(["字面义", null]);
   }, SLOW);
 
-  it("筛选：未编码、某个编码、点汇总表的一列；点编码的那行留到换行", async () => {
+  it("筛选：未编码、某个编码、点汇总表的一列；编完的行留到重新筛选，↑ 回得去", async () => {
     server();
     renderApp(PAGE);
     await loaded();
@@ -220,7 +220,11 @@ describe("抽样编码表", () => {
     fireEvent.click(pill(4, "比喻义"));
     expect([rows(), current(), tab("未编码").textContent]).toEqual([[2, 4, 5], 4, "未编码 2"]);
     press("j");
-    expect([rows(), current()]).toEqual([[2, 5], 5]);
+    expect([rows(), current()]).toEqual([[2, 4, 5], 5]);
+    press("k");
+    expect(current()).toBe(4);
+    fireEvent.click(tab("未编码"));
+    expect([rows(), current()]).toEqual([[2, 5], 2]);
     const head = (name: string) => [...document.querySelectorAll<HTMLElement>(".smp-lab")].find((b) => b.textContent!.startsWith(name))!;
     fireEvent.click(head("比喻义"));
     expect([rows(), current()]).toEqual([[1, 4], 1]);
@@ -230,6 +234,16 @@ describe("抽样编码表", () => {
     expect(document.querySelector(".et-table .empty")!.textContent).toBe("没有这个编码的例句");
     fireEvent.click(head("其他"));
     expect(rows()).toHaveLength(5);
+  }, SLOW);
+
+  it("导出菜单写抽样的内容：编码表含排除和未编码的，其他格式只有已编码的", async () => {
+    server();
+    renderApp(PAGE);
+    await loaded();
+    fireEvent.click(document.querySelector('button[title^="导出所选层"]')!);
+    await seen(() => expect(document.querySelector(".export-menu")).toBeTruthy());
+    const lines = [...document.querySelectorAll(".export-menu :is(.export-scope, .ant-dropdown-menu-item)")].map((x) => x.textContent);
+    expect(lines).toEqual(["编码表，含排除和未编码的", "XLSX 编码表和汇总", "只含已编码的例句", "Standoff（.ann） · 码点偏移", "JSON", "质性分析软件（.qdpx）…"]);
   }, SLOW);
 
   it("超过 6 个标签时从列表里选，第 10 个起用字母键", async () => {

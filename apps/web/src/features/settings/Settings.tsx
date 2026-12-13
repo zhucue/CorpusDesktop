@@ -73,7 +73,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
       void qc.invalidateQueries({ queryKey: ["projects"] });
       message.success("已改名");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const remove = useMutation({
     mutationFn: () => api.del(`/projects/${project.id}`),

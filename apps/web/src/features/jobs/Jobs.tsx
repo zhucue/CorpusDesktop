@@ -253,7 +253,7 @@ export default function Jobs() {
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
       if (v.action === "retry") setParams({ job: j.id });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   const counts = latest.data?.counts;

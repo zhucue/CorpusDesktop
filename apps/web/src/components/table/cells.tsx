@@ -1,6 +1,7 @@
-import { AutoComplete, Input, Select } from "antd";
+import { Input, Select } from "antd";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ClipText } from "../common";
+import { ValueInput } from "../common/ValueInput";
 import { Icon } from "../Icon";
 import { editOf, textOf, type Editing, type EditStore } from "./store";
 import { columnLabel, type Edit, type EditColumn } from "./types";
@@ -25,12 +26,14 @@ function bringIn(el: HTMLElement | null) {
   el?.closest("td")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
-/** Keeps an absolutely placed box inside the scrolling table: flush right with its cell where it would run over. */
-function useFit(on: boolean) {
+/** Keeps an absolutely placed box inside the scrolling table: flush right with its cell where it would run over.
+ * `under`: below its row. */
+function useFit(on: boolean, under = false) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!on || !el) return;
+    if (under) el.style.top = `${el.closest("td")!.clientHeight}px`;
     bringIn(el);
     el.style.left = "0";
     el.style.right = "auto";
@@ -39,7 +42,7 @@ function useFit(on: boolean) {
       el.style.left = "auto";
       el.style.right = "0";
     }
-  }, [on]);
+  }, [on, under]);
   return ref;
 }
 
@@ -164,7 +167,8 @@ function RowCell<T>({ id, row, name: key }: { id: string; row: T; name: string }
 /** The open cell. One place for what all editors share: keys, a click elsewhere, pasted lines. */
 function Editor<T>({ row, column, editing }: { row: T; column: EditColumn<T>; editing: Editing<T> }) {
   const { store } = useContext(Context) as unknown as TableContext<T>;
-  const { edit } = editing;
+  // an own editor may show more of its row, which can change while it is open
+  const edit = (editing.edit.type === "custom" && editOf(column, row)) || editing.edit;
   const [draft, setLocal] = useState(editing.draft);
   const setDraft = (value: unknown) => {
     // the store reads the draft when another cell is opened; typing itself redraws this editor only
@@ -275,7 +279,7 @@ function Field<T>({
   byKey: RefObject<boolean>;
 }) {
   const [typed, setTyped] = useState(false);
-  const fit = useFit(edit.type === "textarea");
+  const fit = useFit(edit.type === "textarea", edit.type === "textarea" && edit.under);
   const text = (draft ?? "") as string;
   if (edit.type === "custom") return <>{edit.editor({ draft, setDraft, save: () => store.commit("none"), cancel: () => store.cancel() })}</>;
   if (edit.type === "textarea")
@@ -290,6 +294,8 @@ function Field<T>({
           value={text}
           onFocus={(e) => e.target.select()}
           onChange={(e) => setDraft(e.target.value)}
+          // it gets its height, and more of it, after it has opened: under the last row that is out of view
+          onResize={edit.under ? () => fit.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }) : undefined}
         />
       </div>
     );
@@ -321,22 +327,7 @@ function Field<T>({
           onSelect={pick}
         />
       );
-    const options = edit.type === "text" ? edit.options! : [];
-    return (
-      <AutoComplete
-        {...shared}
-        defaultActiveFirstOption={false}
-        value={text}
-        options={options.map((value) => ({ value }))}
-        filterOption={(input, o) => !typed || String(o?.value).toLowerCase().includes(input.trim().toLowerCase())}
-        onFocus={(e) => (e.target as HTMLInputElement).select?.()}
-        onChange={(value) => {
-          setTyped(true);
-          setDraft(value ?? "");
-        }}
-        onSelect={pick}
-      />
-    );
+    return <ValueInput {...shared} value={text} values={edit.type === "text" ? edit.options! : []} onFocus={(e) => (e.target as HTMLInputElement).select?.()} onChange={setDraft} onPick={pick} />;
   }
   return (
     <input

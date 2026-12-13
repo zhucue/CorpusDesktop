@@ -104,12 +104,12 @@ describe("插入 at a row of statistics", () => {
 
   it("每篇文档", async () => {
     const posted = show(<DocumentTable stat={DOCUMENTS} projectId="p1" page={1} sort={{ key: "dispersion", desc: true }} onView={() => {}} selectedKey={null} onSelect={() => {}} scrolled={{}} />);
-    expect(await sent(posted, "二")).toEqual({ kind: "table", stat_id: "s1", row_key: "d2", columns: ["document", "hits", "tokens", "per_million", "dispersion"], title: "water 在每篇文档中的分布：二" });
+    expect(await sent(posted, "二")).toEqual({ kind: "table", stat_id: "s1", row_key: "d2", columns: ["document", "hits", "tokens", "per_million", "dispersion"], title: "“water”在每篇文档中的分布：二" });
   }, SLOW);
 
   it.each([
-    ["词汇画像", SKETCH, "make 的词汇画像（按 logDice 排序）：use"],
-    ["近义词对比", DIFF, "make 与 take 的搭配对比：use"],
+    ["词汇画像", SKETCH, "“make”的词汇画像（按 logDice 排序）：use"],
+    ["近义词对比", DIFF, "“make”与“take”的搭配对比：use"],
   ])("%s: a row has the columns of the XLSX and is named by its collocate", async (_, result, title) => {
     const posted = show(<SketchBody stat={result} projectId="p1" selectedKey={null} onSelect={() => {}} />);
     expect(await sent(posted, "use")).toEqual({ kind: "table", stat_id: "s1", row_key: "obj:use", columns: result.columns.map((c) => c.key), title });
@@ -130,13 +130,13 @@ describe("插入 in the cards of the assistant", () => {
   const score = { freq: 3, score: 5 };
   const CARDS: [name: string, node: React.ReactNode, result: StatResult, row: string, title: string][] = [
     ["频次", <FreqChartCard stat_id="s1" title="词频" unit="频次" top={20} rows={[{ label: "water", value: 28, key: "k2" }]} />, FREQUENCY, "k2", "词形频次：water"],
-    ["搭配", <CollocationTableCard stat_id="s1" node="water" window_left={5} window_right={5} measure="ll4" rows={[{ collocate: "clean", ...score, key: "c" }]} />, stat("collocations", { window_left: 5, window_right: 5, search: SEARCH }, [["collocate", "string"], ["freq", "number"]], [["c", ["clean", 3]]]), "c", "water 的搭配词（左 5 右 5，按 LL 排序）：clean"],
+    ["搭配", <CollocationTableCard stat_id="s1" node="water" window_left={5} window_right={5} measure="ll4" rows={[{ collocate: "clean", ...score, key: "c" }]} />, stat("collocations", { window_left: 5, window_right: 5, search: SEARCH }, [["collocate", "string"], ["freq", "number"]], [["c", ["clean", 3]]]), "c", "“water”的搭配词（左 5 右 5，按 LL 排序）：clean"],
     ["关键词", <KeywordTableCard stat_id="s1" target="作文" reference="乙" measure="ll4" rows={[{ word: "water", target_freq: 3, reference_freq: 1, score: 5, key: "w" }]} />, stat("keywords", { reference: { name: "乙" } }, [["word", "string"], ["target_freq", "number"]], [["w", ["water", 3]]]), "w", "作文的关键词（参照语料 乙，按 LL 排序）：water"],
-    ["分布", <DistributionChartCard stat_id="s1" field="year" rows={[{ bin: "2001", hits: 3, per_million: 9 }]} />, stat("distribution", { by: "meta:year", search: SEARCH }, [["bin", "string"], ["hits", "number"]], [["b", ["2001", 3]]]), "b", "water 在各年份的分布：2001"],
-    ["命中分解", <BreakdownTableCard stat_id="s1" query="water" by="left1" rows={[{ item: "clean", hits: 3, pct: 50, per_million: 9, key: "i" }]} />, stat("breakdown", { by: "left1", search: SEARCH }, [["item", "string"], ["freq", "number"]], [["i", ["clean", 3]]]), "i", "water 的命中分解（按左一词）：clean"],
-    ["候选译法", <TranslationTableCard {...({ stat_id: "s1", query: "water", rows: [{ item: "水", cooc: 3, pct: 50, dice: 0.8, ll: 9, key: "t" }] } as unknown as React.ComponentProps<typeof TranslationTableCard>)} />, stat("translations", { measure: "dice", search: SEARCH }, [["item", "string"], ["cooc", "number"]], [["t", ["水", 3]]]), "t", "water 的候选译法（按 Dice 排序）：水"],
-    ["词汇画像", <WordSketchCard stat_id="s1" lemma="make" relations={[{ relation: "宾语", rows: [{ collocate: "use", freq: 3, logdice: 10, key: "obj:use" }] }]} />, SKETCH, "obj:use", "make 的词汇画像（按 logDice 排序）：use"],
-    ["近义词对比", <SketchDiffCard {...({ stat_id: "s1", lemma_a: "make", lemma_b: "take", a: [], common: [], b: [] } as unknown as React.ComponentProps<typeof SketchDiffCard>)} />, DIFF, "obj:use", "make 与 take 的搭配对比：use"],
+    ["分布", <DistributionChartCard stat_id="s1" field="year" rows={[{ bin: "2001", hits: 3, per_million: 9 }]} />, stat("distribution", { by: "meta:year", search: SEARCH }, [["bin", "string"], ["hits", "number"]], [["b", ["2001", 3]]]), "b", "“water”在各年份的分布：2001"],
+    ["命中分解", <BreakdownTableCard stat_id="s1" query="water" by="left1" rows={[{ item: "clean", hits: 3, pct: 50, per_million: 9, key: "i" }]} />, stat("breakdown", { by: "left1", search: SEARCH }, [["item", "string"], ["freq", "number"]], [["i", ["clean", 3]]]), "i", "“water”的命中分解（按左一词）：clean"],
+    ["候选译法", <TranslationTableCard {...({ stat_id: "s1", query: "water", rows: [{ item: "水", cooc: 3, pct: 50, dice: 0.8, ll: 9, key: "t" }] } as unknown as React.ComponentProps<typeof TranslationTableCard>)} />, stat("translations", { measure: "dice", search: SEARCH }, [["item", "string"], ["cooc", "number"]], [["t", ["水", 3]]]), "t", "“water”的候选译法（按 Dice 排序）：水"],
+    ["词汇画像", <WordSketchCard stat_id="s1" lemma="make" relations={[{ relation: "宾语", rows: [{ collocate: "use", freq: 3, logdice: 10, key: "obj:use" }] }]} />, SKETCH, "obj:use", "“make”的词汇画像（按 logDice 排序）：use"],
+    ["近义词对比", <SketchDiffCard {...({ stat_id: "s1", lemma_a: "make", lemma_b: "take", a: [], common: [], b: [] } as unknown as React.ComponentProps<typeof SketchDiffCard>)} />, DIFF, "obj:use", "“make”与“take”的搭配对比：use"],
   ];
   it.each(CARDS)("%s: a row is a table of it, as on the result's page", async (_, node, result, row_key, title) => {
     const posted = show(node, result);

@@ -1,13 +1,14 @@
 import { useMutation } from "@tanstack/react-query";
 import { Checkbox, Input, Modal, Pagination } from "antd";
 import { useState } from "react";
-import { api, type Excerpt, type SearchRequest, type SearchResult, type SearchScope, type StatResult, type StatRow, type StatSearch, type TableContent } from "../../api";
+import { api, type Excerpt, type SearchRequest, type SearchResult, type StatResult, type StatRow, type TableContent } from "../../api";
 import { useLayers } from "../../features/annotate/data";
 import { sampleBase, type SampleSummary } from "../../features/annotate/spanData";
 import { DemoGuard } from "../../features/demo/demo";
 import { headText, type CellSource } from "../../features/excerpts/cell";
 import { ThreeLines } from "../../features/excerpts/ThreeLines";
 import { scopeText, searchRef, useDocumentTitles } from "../../features/search/definition";
+import { statRanges } from "../../features/stats/conditions";
 import { effectLabel, statEffect } from "../../features/stats/measures";
 import { methodLabels } from "../../features/stats/methodLabels";
 import { STAT_PAGE_SIZE, useStatPage } from "../../features/stats/useStatJob";
@@ -226,24 +227,11 @@ function useStatLine(projectId: string, stat: StatResult): string {
   const p = stat.params as {
     window_left?: number;
     window_right?: number;
-    scope?: SearchScope;
-    search?: StatSearch;
-    target?: SearchScope;
-    reference?: { name: string; wordlist?: string } & SearchScope;
-    items?: { search: StatSearch }[];
-    item_scopes?: string[];
+    reference?: object;
   };
   const { method, totals } = stat;
   const keywords = method === "keywords" && p.reference;
-  const ranges: [SearchScope | undefined, string][] =
-    method === "compare"
-      ? p.items!.map((x, i) => [x.search.definition.scope, p.item_scopes![i]])
-      : keywords
-        ? [
-            [p.target, stat.scope.name],
-            [keywords.wordlist ? undefined : keywords, keywords.name],
-          ]
-        : [[p.search?.definition.scope ?? p.scope, stat.scope.name]];
+  const ranges = statRanges(stat);
   const documents = useDocumentTitles(projectId, ranges.map(([scope]) => scope));
   const names = ranges.map(([scope, name]) => scopeText(scope, name, documents));
   return [

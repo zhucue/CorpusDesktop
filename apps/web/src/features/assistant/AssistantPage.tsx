@@ -67,7 +67,7 @@ function SessionList({ projectId, current }: { projectId: string; current: strin
       qc.invalidateQueries({ queryKey: ["agent-sessions", projectId] });
       if (id === current) navigate(`/p/${projectId}/assistant`);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const items = [...(sessions.data?.items ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   let group = "";

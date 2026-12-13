@@ -279,7 +279,7 @@ function Adjudicate({
       qc.invalidateQueries({ queryKey: ["disagreements", layerId] });
       qc.invalidateQueries({ queryKey: ["agreement", layerId] });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const final = d.final ?? (d.adjudicated && typeof d.adjudicated === "object" ? d.adjudicated.final : undefined);
   function customValue(): unknown {

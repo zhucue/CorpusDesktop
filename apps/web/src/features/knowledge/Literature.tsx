@@ -137,7 +137,7 @@ export function useReimport(projectId: string) {
       void qc.invalidateQueries({ queryKey: ["kb-doc", id] });
       message.success("已重新导入");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 }
 
@@ -171,7 +171,7 @@ function useKbImport(projectId: string) {
       done(list);
       message.success(`已提交 ${list.length} 个文件`);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   const addUrl = useMutation({
@@ -180,7 +180,7 @@ function useKbImport(projectId: string) {
       done([d]);
       message.success("已提交网页导入");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   function pick(list: FileList | File[] | null) {
@@ -526,7 +526,7 @@ function DocDetails({ doc, editable, tags, source, after }: { doc: KbDocument; e
       void qc.invalidateQueries({ queryKey: ["kb-docs", doc.project_id] });
       setEditing(false);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   return (
     <div className="col" style={{ gap: 12 }}>
@@ -605,7 +605,7 @@ export function DocDrawer({
       message.success("已删除");
       onClose();
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const asGuideline = useMutation({
     mutationFn: () => api.patch<KbDocument>(`/kb/documents/${docId}`, { kind: "guideline" }),
@@ -616,7 +616,7 @@ export function DocDrawer({
       message.success("已设为规范");
       onOpenGuideline?.(g.id);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const list = chunks.data?.pages.flatMap((p) => p.items) ?? [];
   const found = !!chunkId && list.some((c) => String(c.id) === chunkId); // ids are JSON numbers (bigint), the URL param a string

@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AutoComplete, Checkbox, Modal } from "antd";
+import { Checkbox, Modal, type RefSelectProps } from "antd";
 import { useRef, useState } from "react";
 import { api, type TableFilter, type Term, type TermPage } from "../../api";
 import { ErrorAlert } from "../../components/common";
+import { ValueInput } from "../../components/common/ValueInput";
 import { composing, type TableView } from "../../components/table";
 import { fmt } from "../../lib/format";
 
@@ -48,8 +49,8 @@ export default function TermDomain({
   });
   const replaced = !ready ? 0 : chosen ? chosen.filter((t) => t.domain && t.domain !== domain).length : kept.length ? count - (others.data ?? count) : count;
   const apply = useMutation({ mutationFn: () => onApply(domain), onSuccess: (r) => onDone(r.updated) });
-  const field = useRef<React.ComponentRef<typeof AutoComplete>>(null);
-  // Enter takes a domain from the list first, and applies the change when there is none to take
+  const field = useRef<RefSelectProps>(null);
+  // Enter takes the domain the arrow keys chose first, and applies the change when there is none to take
   const took = useRef(false);
   const submit = () => {
     if (ready && !apply.isPending) apply.mutate();
@@ -69,18 +70,17 @@ export default function TermDomain({
     >
       <div className="col gap-16">
         <div className="row" onKeyDownCapture={() => (took.current = false)}>
-          <AutoComplete
+          <ValueInput
             ref={field}
             className="grow"
             aria-label="领域"
             placeholder="领域"
-            defaultActiveFirstOption={false}
             disabled={clear}
             maxLength={200}
             value={text}
-            options={domains.filter((d) => d !== text && d.toLowerCase().includes(text.trim().toLowerCase())).map((value) => ({ value }))}
-            onChange={(v: string) => setText(v ?? "")}
-            onSelect={() => (took.current = true)}
+            values={domains}
+            onChange={setText}
+            onPick={() => (took.current = true)}
             onKeyDown={(e) => e.key === "Enter" && !composing(e) && !took.current && submit()}
           />
           <Checkbox checked={clear} onChange={(e) => setClear(e.target.checked)}>

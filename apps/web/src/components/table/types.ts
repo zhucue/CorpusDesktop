@@ -28,8 +28,9 @@ export type Edit =
   /** One line. `options`: values in use, offered below the input; others can be typed. */
   | (EditBase & { type: "text"; options?: string[]; maxLength?: number })
   | (EditBase & { type: "number" })
-  /** Several lines, over the cell; Shift+Enter breaks the line. `minWidth` for a column narrower than the text needs. */
-  | (EditBase & { type: "textarea"; maxLength?: number; minWidth?: number })
+  /** Several lines, over the cell; Shift+Enter breaks the line. `minWidth` for a column narrower than the text needs;
+   * `under`: opens below the row, whose other cells stay in view. */
+  | (EditBase & { type: "textarea"; maxLength?: number; minWidth?: number; under?: boolean })
   | (EditBase & { type: "select"; options: Option[] })
   /** An own editor in place of the cell, also one that opens a popover. */
   | (EditBase & { type: "custom"; editor: (props: EditorProps) => ReactNode });
@@ -161,6 +162,11 @@ export interface EditTableProps<T> {
   onSave?: (change: CellChange<T>) => Promise<T>;
   /** The latest version of a row, after saving and after a conflict: put it into the rows. */
   onRow?: (row: T) => void;
+  /** Where Enter goes from this cell when it is not the next row: another column of the same row, or what the page does
+   * once the cell is closed. */
+  enterTo?: (row: T, key: string) => string | (() => void) | undefined;
+  /** Whether Enter and Tab go on from one row into the next one; without it they do. */
+  goesOn?: (from: T, to: T) => boolean;
   /** Several lines pasted into a one-line cell: nothing is written there, the page opens its dialog. */
   onPasteLines?: (cell: { row: T; key: string }, text: string) => void;
   /** Wraps what opens a cell (the cell itself, or its pencil) and stops it, e.g. in DemoGuard. */

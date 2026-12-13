@@ -1,9 +1,12 @@
 import { Dropdown } from "antd";
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { Scope } from "../../api";
 import { Icon } from "../../components/Icon";
 import { ErrorAlert, Tip } from "../../components/common";
 import { useShell } from "../../components/shell/shell";
+import { corpusUsable } from "../../lib/corpusReady";
+import { useCorpora } from "../../lib/data";
 import { fmtShortTime } from "../../lib/format";
 import { readJson, writeJson } from "../../lib/storage";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
@@ -87,15 +90,18 @@ function DemoDrawer({ onClose }: { onClose: () => void }) {
 function MemberDrawer({ onClose }: { onClose: () => void }) {
   const shell = useShell();
   const navigate = useNavigate();
-  const pageId = useLocation().pathname.split("/")[3]; // /p/{project}/{page}
+  const [, , , pageId, itemId] = useLocation().pathname.split("/"); // /p/{project}/{page}/{item}
   const key = `drawer-session:${shell.projectId}`;
   const [sessionId, setSessionId] = useState<string | null>(() => readJson<string | null>(key, null));
   const sessions = useSessions(shell.projectId);
   // The search page gives its search only while it is on the search's range (B16). The search of a distribution part
   // has a range of its own, so it is not compared with the shell's here.
   const ctx = shell.assistantContext;
-  const scope = shell.scope;
-  const label = ctx?.label ?? shell.scopeInfo.name;
+  // The page of a corpus is about that corpus, whatever range was searched last.
+  const corpora = useCorpora(shell.projectId).data?.items;
+  const viewed = pageId === "corpora" ? corpora?.find((c) => c.id === itemId && corpusUsable(c)) : undefined;
+  const scope = useMemo<Scope | null>(() => (viewed ? { corpus_id: viewed.id } : shell.scope), [viewed?.id, shell.scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  const label = ctx?.label ?? viewed?.name ?? shell.scopeInfo.name;
 
   const page = CONTEXT_PAGES.find((p) => p === pageId);
   const context = useMemo<AgentPageContext | null>(() => {

@@ -277,7 +277,7 @@ describe("文档表页", () => {
     const u = user();
     await u.click(cell(2, "年份"));
     paste("1981\n\n约1983\n1984\n");
-    const box = within(await dialog("粘贴到“年份”"));
+    const box = within(await dialog("粘贴到「年份」"));
     expect(await box.findByText("「年份」这一列都是数字，请改正或去掉标红的 1 行")).toBeTruthy();
     expect(box.getByText("从「news_002」起依次往下 3 篇")).toBeTruthy();
     expect(box.getByText("最后 1 行没有对应的文档")).toBeTruthy();
@@ -297,7 +297,7 @@ describe("文档表页", () => {
     const u = user();
     await u.click(cell(1, "年份"));
     paste("1981\n1982\n1983");
-    const box = await dialog("粘贴到“年份”");
+    const box = await dialog("粘贴到「年份」");
     await within(box).findByText("应用到 3 篇");
     const online = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
@@ -317,7 +317,7 @@ describe("文档表页", () => {
     const u = user();
     await u.click(cell(1, "体裁"));
     paste("标题\t体裁\nnews_003\t评论\n无此文\t新闻\nnews_001\t报道");
-    const box = within(await dialog("粘贴到“体裁”"));
+    const box = within(await dialog("粘贴到「体裁」"));
     expect(await box.findByText("1 个标题没有对应的文档")).toBeTruthy();
     expect(box.getByText("无此文")).toBeTruthy();
     await u.click(box.getByText("应用到 2 篇"));

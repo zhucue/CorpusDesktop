@@ -115,7 +115,7 @@ function ExcerptsOf({ projectId }: { projectId: string }) {
       void qc.invalidateQueries({ queryKey: ["excerpts", projectId] });
       message.success("已清空");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const askClear = () =>
     modal.confirm({

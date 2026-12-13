@@ -15,17 +15,19 @@ export interface Place {
 export const FIRST: Place = { line: 0, field: "text" };
 
 /** The translations of a term in one small window, each with its language (contracts/p19.md §2.5). `language`: the term's
- * own. */
+ * own; a new term gets it a moment after the window opened. */
 export function TranslationsEditor({ draft, setDraft, language, start }: Pick<EditorProps, "draft" | "setDraft"> & { language: string; start: RefObject<Place> }) {
   const [given] = useState(() => (draft ?? []) as TermTranslation[]);
-  const blank: TermTranslation = { language: language === "zh" ? "en" : "zh", text: "" };
-  const [lines, setLines] = useState(() => (given.length ? given : [blank]));
+  const other = language === "zh" ? "en" : "zh";
+  // a line whose language was not chosen has the other one of the two
+  const [kept, setLines] = useState(() => (given.length ? given : [{ language: "", text: "" }]));
+  const lines = kept.map((t) => ({ ...t, language: t.language || other }));
   const change = (next: TermTranslation[]) => {
     setLines(next);
     setDraft(next.map((t) => ({ language: t.language, text: t.text.trim() })).filter((t) => t.text));
   };
   return (
-    <Popover open trigger={[]} placement="bottomLeft" arrow={false} content={<Lines lines={lines} start={start} onChange={change} onAdd={() => change([...lines, { ...blank, language: lines.at(-1)?.language ?? blank.language }])} />}>
+    <Popover open trigger={[]} placement="bottomLeft" arrow={false} content={<Lines lines={lines} start={start} onChange={change} onAdd={() => change([...lines, { language: lines.at(-1)?.language ?? other, text: "" }])} />}>
       <div className="et-cell ellipsis term-open">{given.map((t) => t.text).join("；")}</div>
     </Popover>
   );

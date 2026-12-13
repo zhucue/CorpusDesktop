@@ -94,7 +94,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
   const del = useMutation({
     mutationFn: () => api.del(`/kb/documents/${doc.id}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["kb-docs", doc.project_id] }),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const ls = (labelSets.data ?? []).find((l) => l.id === (editing ? labelSet : doc.meta?.label_set_id));
   const setName = (id: string | undefined) => {
@@ -271,7 +271,7 @@ export default function GuidelinesTab({
       onSelect(d.id);
       setNaming(false);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   function openNaming() {
     setNewName("");

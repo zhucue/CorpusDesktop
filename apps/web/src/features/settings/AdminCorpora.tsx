@@ -89,7 +89,7 @@ export default function AdminCorpora() {
   const act = useMutation({
     mutationFn: (path: string) => api.post<Job>(path),
     onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const active = (c: Corpus) => (jobs.data?.items ?? []).filter((j) => j.corpus_id === c.id && isActiveJob(j)).sort((a, b) => Number(b.state === "running") - Number(a.state === "running"))[0];
   const button = (label: string, path: string) => (

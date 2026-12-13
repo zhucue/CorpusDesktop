@@ -126,12 +126,12 @@ export default function Users() {
         ? api.post<AdminUser>(`/admin/users/${user.id}/admin`, { is_admin: action === "admin" })
         : api.post<AdminUser>(`/admin/users/${user.id}/${action}`),
     onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const reset = useMutation({
     mutationFn: (user: AdminUser) => api.post<{ temporary_password: string }>(`/admin/users/${user.id}/reset-password`),
     onSuccess: (r, user) => setIssued({ email: user.email, password: r.temporary_password, created: false }),
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   /** rowDanger: the row button turns red on hover; the dialog's confirm button follows `danger`. */

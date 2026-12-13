@@ -31,7 +31,7 @@ function NoticeLine({ block, projectId, project }: { block: CorpusBlock; project
       void qc.invalidateQueries({ queryKey: ["corpora", projectId] });
       jobCreated(projectId);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   if (kind === "wait" || kind === "empty")
     return (

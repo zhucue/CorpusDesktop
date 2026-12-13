@@ -256,7 +256,7 @@ export default function NewLayerDialog({
       form.setFieldValue("label_set_id", s.id);
       message.success(`已复制为课题标签集「${s.name}」`);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   const defaultName = () =>

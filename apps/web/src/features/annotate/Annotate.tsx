@@ -29,6 +29,11 @@ import Workspace from "./Workspace";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./annotate.css";
 
+/** A layer of drawn hits: one file with all of them, the others with those that have a code. */
+const SAMPLE_EXPORTS = [
+  { scope: "编码表，含排除和未编码的", formats: ["xlsx"] },
+  { scope: "只含已编码的例句", formats: ["brat", "json"] },
+];
 const FORMAT_NAMES: Record<string, string> = { conllu: "CoNLL-U", brat: "Standoff（.ann）", json: "JSON", tmx: "TMX", xlsx: "XLSX 统计" };
 const EXPORTS: Record<LayerKind, string[]> = { pos: ["conllu", "json"], dep: ["conllu", "json"], span: ["brat", "json", "xlsx"], relation: ["brat", "json"], alignment: ["tmx", "json"] };
 /** What an export of the layer contains (services/worker/annot_tasks.EXPORT_SCOPE). */
@@ -39,6 +44,7 @@ export const EXPORT_SCOPE: Record<LayerKind, string> = {
   relation: "已确认、已修改的关系及其端点片段，端点未确认时一并导出并标为未确认；多人层为一致或已仲裁的关系",
   alignment: "已确认、已修改的对齐和未校对的导入句对；多人层为一致或已仲裁的结果",
 };
+const formatName = (layer: Layer, format: string) => (format === "xlsx" && sampleOf(layer) ? "XLSX 编码表和汇总" : (FORMAT_NAMES[format] ?? format));
 const FORMAT_NOTE: Record<string, string> = { conllu: "sent_id = 文档名-句号", tmx: "词对序号从 1 起", brat: "码点偏移" };
 const COLLAPSE_KEY = "annotate.layers.collapsed";
 
@@ -229,16 +235,16 @@ export default function Annotate() {
       qc.invalidateQueries({ queryKey: ["layers", projectId] });
       message.success(`已提交预标注任务 #${job.id.slice(0, 8)}`);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   // Same flow as search / stats exports: "已开始导出", auto-download and a 下载 toast when the job finishes.
   const exporter = useExportJob(projectId);
-  const exportLayer = (id: string, format: string, annotators: boolean) =>
+  const exportLayer = (layer: Layer, format: string, annotators: boolean) =>
     exporter.start({
-      url: `/layers/${id}/export`,
+      url: `/layers/${layer.id}/export`,
       body: { format, ...(annotators ? { annotators: true } : {}) },
-      label: `${FORMAT_NAMES[format] ?? format}${annotators ? "（含各标注者原始标注）" : ""}`,
+      label: `${formatName(layer, format)}${annotators ? "（含各标注者原始标注）" : ""}`,
     });
 
   const del = useMutation({
@@ -248,7 +254,7 @@ export default function Annotate() {
       if (layerParam === id) setParams({}, { replace: true });
       message.success("已删除标注层");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   const hasCorpora = (corpora.data?.items ?? []).some((c) => c.status !== "empty");
@@ -380,19 +386,19 @@ export default function Annotate() {
                   style: { maxWidth: 340 },
                   items: layer
                     ? [
-                        {
-                          type: "group",
-                          label: <span className="export-scope">{EXPORT_SCOPE[layer.kind]}</span>,
-                          children: EXPORTS[layer.kind].map((f) => {
+                        ...(sample ? SAMPLE_EXPORTS : [{ scope: EXPORT_SCOPE[layer.kind], formats: EXPORTS[layer.kind] }]).map(({ scope, formats }) => ({
+                          type: "group" as const,
+                          label: <span className="export-scope">{scope}</span>,
+                          children: formats.map((f) => {
                             const note = f === "tmx" && layer.level !== "word" ? undefined : FORMAT_NOTE[f];
-                            return { key: f, label: note ? `${FORMAT_NAMES[f]} · ${note}` : FORMAT_NAMES[f] };
+                            return { key: f, label: note ? `${formatName(layer, f)} · ${note}` : formatName(layer, f) };
                           }),
-                        },
+                        })),
                         ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
                         ...(layer.kind === "span" ? [{ type: "divider" as const }, { key: "qdpx", label: "质性分析软件（.qdpx）…" }] : []),
                       ]
                     : [],
-                  onClick: ({ key }) => (key === "qdpx" ? setQdpx(true) : layer && exportLayer(layer.id, key === "json+annotators" ? "json" : key, key === "json+annotators")),
+                  onClick: ({ key }) => (key === "qdpx" ? setQdpx(true) : layer && exportLayer(layer, key === "json+annotators" ? "json" : key, key === "json+annotators")),
                 }}
               >
                 <BarLabel label="导出">

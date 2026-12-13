@@ -9,7 +9,7 @@ import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
 import { EditTable, TableSearch, useTableView, viewQuery, withCondition, type CellChange, type EditColumn, type EditTableHandle, type Selection } from "../../components/table";
 import { scopeBlock } from "../../lib/corpusReady";
-import { canEdit, canWriteTerms, useCorpora, useJob, useJobCreated, useMe, useProject, useSubcorpora } from "../../lib/data";
+import { canEdit, canWriteTerms, notifiedJobs, quietJobs, useCorpora, useJob, useJobCreated, useMe, useProject, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { languageOptions, languageText } from "../corpora/CorpusMeta";
@@ -130,8 +130,14 @@ function ExtractWatcher({ jobId, onDone, onAdded, onShow }: { jobId: string; onD
   show.current = onShow;
   const { message } = App.useApp();
   const state = job.data?.state;
+  // told here: no second notice by the task tray, which tells those that finish after the page was left
+  useEffect(() => {
+    quietJobs.add(jobId);
+    return () => void quietJobs.delete(jobId);
+  }, [jobId]);
   useEffect(() => {
     if (!state || state === "queued" || state === "running") return;
+    notifiedJobs.add(jobId);
     if (state === "succeeded") {
       const r = job.data?.result ?? {};
       const text = extractSummary(r);
@@ -289,11 +295,20 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
   const rowId = useCallback((t: Term) => keys.current.get(t.id) ?? t.id, []);
   const rows = useMemo(() => items && [...added, ...items.filter((t) => !added.some((a) => rowId(a) === rowId(t)))], [added, items, rowId]);
   const numbered = useRef(0);
+  // new rows on their way to the server: the next term is another one
+  const sending = useRef(new Set<string>());
   const create = () => {
-    const open = added.find(isNew);
+    const open = added.find((t) => isNew(t) && !sending.current.has(t.id));
     const id = open?.id ?? `new-${++numbered.current}`;
     if (!open) changeAdded((list) => [newRow(id, projectId), ...list]);
     setCreating(id);
+  };
+  /** In a row added here Enter goes 术语, 译名, then to the next new term; it never runs on into the terms that were
+   * there, where the next word typed would replace one. */
+  const isAdded = (t: Term) => added.some((a) => rowId(a) === rowId(t));
+  const enterTo = (t: Term, key: string) => {
+    if (!isAdded(t) || t.translations.length) return undefined;
+    return key === "term" ? "translations" : key === "translations" ? create : undefined;
   };
   useEffect(() => {
     if (!creating) return;
@@ -326,11 +341,12 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
   const save = async ({ row, key, value, base }: CellChange<Term>): Promise<Term> => {
     if (isNew(row)) {
       if (key !== "term") throw new Error("请先填好术语");
-      const t = await api.post<Term>(`/projects/${projectId}/kb/terms`, { term: value });
+      sending.current.add(row.id);
+      const t = await api.post<Term>(`/projects/${projectId}/kb/terms`, { term: value }).finally(() => sending.current.delete(row.id));
       keys.current.set(t.id, row.id);
-      // counted here: reading the page again would move the rows edited on it
-      if (!view.q && Object.keys(view.filter).every((k) => k === "status") && !only(view.filter.status, "confirmed"))
-        qc.setQueryData<TermPage>([...termPages(projectId), query], (p) => p && { ...p, items: [t, ...p.items], total: p.total + 1, counts: { ...p.counts, draft: p.counts.draft + 1 } });
+      // counted here, also where it does not meet the search: it stands in the table. Reading the page again would move
+      // the rows edited on it
+      qc.setQueryData<TermPage>([...termPages(projectId), query], (p) => p && { ...p, items: [t, ...p.items], total: p.total + 1, counts: { ...p.counts, draft: p.counts.draft + 1 } });
       void qc.invalidateQueries({ queryKey: ["kb-terms", projectId], predicate: (q) => q.queryKey[2] !== "table" });
       return t;
     }
@@ -476,7 +492,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
           const done = v === "confirmed";
           if (!may) return <span className={`tag ${done ? "t-ok" : "t-gray"}`}>{done ? "已确认" : "待确认"}</span>;
           return (
-            <DemoGuard action="knowledge">
+            <DemoGuard action="terms">
               <button
                 type="button"
                 className={done ? "tag t-ok term-done" : "btn xs"}
@@ -528,7 +544,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
                   </button>
                 );
                 if (isNew(t)) return icon;
-                if (demo) return <DemoGuard action="knowledge">{icon}</DemoGuard>;
+                if (demo) return <DemoGuard action="terms">{icon}</DemoGuard>;
                 return (
                   <Popconfirm title="删除这条术语？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" placement="topRight" onConfirm={() => act.current.remove(t)}>
                     {icon}
@@ -572,23 +588,25 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
         editable={may}
         onSave={save}
         onRow={putRow}
-        guard={demo ? (cell) => <DemoGuard action="knowledge">{cell}</DemoGuard> : undefined}
+        enterTo={enterTo}
+        goesOn={(from, to) => !isAdded(from) || isAdded(to)}
+        guard={demo ? (cell) => <DemoGuard action="terms">{cell}</DemoGuard> : undefined}
         selectable={(t) => !isNew(t)}
         batch={(s) => (
           <>
             {draftsIn(s) > 0 && (
-              <DemoGuard action="knowledge">
+              <DemoGuard action="terms">
                 <button type="button" className="btn s p" disabled={confirm.isPending} onClick={() => confirm.mutate(s)}>
                   确认 {fmt(draftsIn(s))} 条
                 </button>
               </DemoGuard>
             )}
-            <DemoGuard action="knowledge">
+            <DemoGuard action="terms">
               <button type="button" className="btn s" onClick={() => setDomainFor(s)}>
                 改领域
               </button>
             </DemoGuard>
-            <DemoGuard action="knowledge">
+            <DemoGuard action="terms">
               <button type="button" className="btn s danger" onClick={() => deleteChosen(s)}>
                 删除 {fmt(s.count)} 条
               </button>
@@ -612,12 +630,12 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
             {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} onAdded={() => table.current?.whenIdle(() => act.current.reread())} onShow={() => setView({ q: "", filter: { status: ["draft"] }, sort: null })} />}
             {may && (
               <>
-                <DemoGuard action="knowledge">
+                <DemoGuard action="terms">
                   <button className="btn s" type="button" onClick={() => setExtracting(true)} disabled={!!extractJob}>
                     抽取术语
                   </button>
                 </DemoGuard>
-                <DemoGuard action="knowledge">
+                <DemoGuard action="terms">
                   <button className="btn s p" type="button" onClick={create} disabled={!rows}>
                     新建术语
                   </button>

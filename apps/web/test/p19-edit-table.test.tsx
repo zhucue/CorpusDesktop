@@ -227,6 +227,25 @@ describe("键盘", () => {
     );
   });
 
+  it("输入的是某个取值的开头：Enter、Tab 都照输入的存，除非用方向键选过", async () => {
+    const { user, onSave } = open();
+    for (const [n, key, keyCode] of [[1, "Enter", 13], [2, "Tab", 9]] as const) {
+      // Enter has opened the second one
+      if (n === 1) await user.click(cell(n, "体裁"));
+      await user.keyboard(n === 1 ? "小" : "新");
+      const choice = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`.ant-select-item-option[title="${n === 1 ? "小说" : "新闻"}"]`);
+        expect(found).toBeTruthy();
+        return found!;
+      });
+      // the pointer happens to rest on the list
+      fireEvent.mouseMove(choice);
+      await act(async () => new Promise((r) => setTimeout(r, 20)));
+      fireEvent.keyDown(input("体裁"), { key, keyCode, which: keyCode });
+    }
+    await waitFor(() => expect(sent(onSave)).toEqual([["d1", "genre", "小", "新闻"], ["d2", "genre", "新", "小说"]]));
+  });
+
   it("enter: stay 的格保存后回到表格，行的快捷键接着可用", async () => {
     const noted = columns.map((c) => (c.key === "note" ? { ...c, edit: { type: "textarea" as const, enter: "stay" as const } } : c));
     const { user, onSave } = open({ columns: noted });
@@ -589,6 +608,22 @@ describe("抽样编码表与术语表要用的", () => {
     await settle();
     expect(screen.queryByText("小窗")).toBeNull();
   }, 20_000);
+
+  it("焦点走到被挡住的列名时，表体跟着横向滚动；表体自己滚过的位置不会被拉回", () => {
+    open();
+    const [header, body] = [".ant-table-header", ".ant-table-body"].map((s) => document.querySelector(s)!);
+    const scrolled = (el: Element, left: number) => {
+      el.scrollLeft = left;
+      fireEvent.scroll(el);
+    };
+    scrolled(header, 414);
+    expect(body.scrollLeft).toBe(414);
+    scrolled(body, 100);
+    // the header's event for 100 comes when the rows are further on
+    body.scrollLeft = 130;
+    scrolled(header, 100);
+    expect(body.scrollLeft).toBe(130);
+  });
 
   it("当前行标出并滚到可见处，点一行告诉页面；没有 view 时不筛选、不分页", async () => {
     const scroll = vi.fn();

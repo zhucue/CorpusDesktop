@@ -140,7 +140,7 @@ function MetadataFields({ corpusId }: { corpusId: string }) {
       <tbody>
         {shown.map((f) => (
           <tr key={f.field}>
-            <td className="mono">{f.field}</td>
+            <td className="mono" style={{ whiteSpace: "nowrap" }}>{f.field}</td>
             <td>
               <span className="tag t-gray">{f.type === "number" ? "数值" : "文本"}</span>
             </td>

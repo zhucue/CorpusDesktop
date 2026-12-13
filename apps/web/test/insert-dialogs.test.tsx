@@ -175,7 +175,7 @@ describe("插入表格", () => {
   it("of a search: rows of the page shown, with the order and context they were asked for with", async () => {
     const posted = show(<InsertTable source={{ result: hits(12), request: { context: { unit: "word", size: 8 }, sort: "random", sort_mode: undefined, seed: 7 } }} />);
     const dialog = await open("插入表格");
-    expect((dialog.getByLabelText("表题") as HTMLTextAreaElement).value).toBe("language 的索引行");
+    expect((dialog.getByLabelText("表题") as HTMLTextAreaElement).value).toBe("“language”的索引行");
     expect(dialog.getAllByRole("tab").map((t) => t.textContent)).toEqual(["本页前 10 行", "全部 12 行", "自选"]);
     expect(dialog.queryByRole("checkbox", { name: "译文" })).toBeNull();
     expect(table()[0]).toEqual(["51", "The", "language", "is", "a · 句 1"]);
@@ -188,7 +188,7 @@ describe("插入表格", () => {
       search: { definition: { query: "language", scope: { corpus_id: "c1" } }, search_id: "q1", index_version: "v1", context: { unit: "word", size: 8 }, sort: "random", seed: 7, page: 2, page_size: 50 },
       hit_ids: hits(10).items.map((h) => h.hit_id),
       columns: ["n", "left", "match", "right", "source"],
-      title: "language 的索引行",
+      title: "“language”的索引行",
     }), WAIT);
   }, SLOW);
 

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_INVALIDATES, TOOL_VIEW } from "../src/components/global/tools";
-import { resultName } from "../src/features/results/name";
+import { resultName, resultRange } from "../src/features/results/name";
 import { resetScopeStore } from "../src/lib/scope";
 import { at, corpus, failed, job, mockShellApi, P, renderApp, savedItem } from "./shellMock";
 
@@ -27,9 +27,29 @@ beforeEach(() => {
 
 describe("最近结果", () => {
   it("没起名的结果按参数写名字", () => {
-    expect(resultName(stat() as never)).toBe("搭配 · water · 左5右4");
+    expect(resultName(stat() as never)).toBe("搭配 · water · 左 5 右 4");
     expect(resultName(stat({ method: "ngrams", params: { n: 3 } }) as never)).toBe("n-gram · 3 词");
     expect(resultName(stat({ method: "distribution", params: { query: "能源", by: "meta:year" } }) as never)).toBe("分布 · 能源 · 按年份");
+  });
+
+  it("窗口条件写进名称，临时筛选写进范围；各项、参照各写各的", () => {
+    const collocate = { word: "we", window_left: 5, window_right: 5, unit: "word", pos: null };
+    const search = (filter?: object, more = {}) => ({ definition: { query: "water", scope: { corpus_id: "c1", ...(filter && { filter }) }, ...more } });
+    const texts = (over: Record<string, unknown>) => {
+      const s = stat(over) as never;
+      return [resultName(s), resultRange(s)];
+    };
+    const years = { year: { gte: 2021, lte: 2023 }, grade: ["大一", "大二"] };
+    expect(texts({ method: "distribution", params: { by: "meta:date", search: search(years, { collocate }) } })).toEqual(["分布 · water · 左 1–5、右 1–5 含 we · 按日期", "新闻英文（年份 2021–2023 · 年级 大一、大二）"]);
+    expect(texts({ method: "frequency", params: { unit: "word", scope: { corpus_id: "c1", filter: { year: 2021 } } } })).toEqual(["频次 · 词形", "新闻英文（年份 2021）"]);
+    expect(texts({ method: "keywords", params: { target: { corpus_id: "c1", filter: { year: 2021 } }, reference: { corpus_id: "c2", name: "报刊", filter: { year: 2020 } } } })).toEqual([
+      "关键词 · 对 报刊（年份 2020）",
+      "新闻英文（年份 2021）",
+    ]);
+    expect(texts({ method: "compare", params: { item_scopes: ["新闻英文", "新闻英文"], items: [{ label: "water", search: search({ year: 2021 }) }, { label: "water", search: search({ year: 2022 }, { collocate }) }] } })).toEqual([
+      "对比 · water / water · 左 1–5、右 1–5 含 we",
+      "新闻英文（年份 2021） / 新闻英文（年份 2022）",
+    ]);
   });
 
   it("对比写清比的是哪几个查询；同一个查询写标签或范围", () => {
@@ -44,20 +64,20 @@ describe("最近结果", () => {
     const items = [stat(), stat({ id: "s8", name: "水 搭配", created_by_name: "林青", origin: "search", actions: [] })];
     const calls = mockShellApi({ [`GET /projects/${P}/stats`]: () => list(...items), "PATCH /stats/s9": () => ((items[0].name = "水的搭配" as never), items[0]) });
     renderApp(at("results"));
-    const name = await screen.findByRole("link", { name: "搭配 · water · 左5右4" });
+    const name = await screen.findByRole("link", { name: "搭配 · water · 左 5 右 4" });
     expect(name.getAttribute("href")).toBe(at("stats?stat=s9"));
     const table = name.closest("table")!;
     expect(rows(table).map((r) => r.slice(1, 6))).toEqual([
-      ["搭配 · water · 左5右4", "新闻英文", "12 个搭配词", "周敏", "助手"],
+      ["搭配 · water · 左 5 右 4", "新闻英文", "12 个搭配词", "周敏", "助手"],
       ["水 搭配", "新闻英文", "12 个搭配词", "林青", "检索页分析"],
     ]);
     // 别人的结果没有操作
     expect(screen.queryByRole("button", { name: /「水 搭配」/ })).toBeNull();
 
-    fireEvent.click(await button("保存「搭配 · water · 左5右4」"));
+    fireEvent.click(await button("保存「搭配 · water · 左 5 右 4」"));
     const dialog = await screen.findByRole("dialog", { name: "保存" });
     const field = within(dialog).getByRole("textbox", { name: "名称" }) as HTMLInputElement;
-    expect(field.value).toBe("搭配 · water · 左5右4");
+    expect(field.value).toBe("搭配 · water · 左 5 右 4");
     fireEvent.change(field, { target: { value: "水的搭配" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /保\s*存/ }));
     await waitFor(() => expect(calls).toContainEqual({ method: "PATCH", path: "/stats/s9", body: { name: "水的搭配" } }));

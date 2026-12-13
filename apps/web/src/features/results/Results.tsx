@@ -13,9 +13,11 @@ import { isActiveJob, useMe, useProjectId, useProjectJobs } from "../../lib/data
 import { fitColumns, useWidth, type Fit } from "../../lib/columns";
 import { fmtShortTime, fmtTime } from "../../lib/format";
 import { useIsDemo } from "../demo/demo";
+import { useDocumentTitles, type DocumentTitles } from "../search/definition";
 import "../settings/settings.css";
+import { statRanges } from "../stats/conditions";
 import { refreshSaved, useSaved } from "./data";
-import { resultName } from "./name";
+import { resultName, resultRange } from "./name";
 import { NameDialog } from "./NameDialog";
 import "./results.css";
 
@@ -47,7 +49,7 @@ const statSummary = (s: StatListItem) => {
   return items ? `${items.length} 项` : (s.summary ?? "");
 };
 
-const statRow = (projectId: string, s: StatListItem): Row => ({
+const statRow = (projectId: string, s: StatListItem, documents: DocumentTitles): Row => ({
   kind: "stat",
   id: s.id,
   icon: statIcon[s.method],
@@ -55,7 +57,7 @@ const statRow = (projectId: string, s: StatListItem): Row => ({
   saved: !!s.name,
   outdated: s.outdated,
   time: s.created_at,
-  scope: s.scope.name,
+  scope: resultRange(s, documents),
   summary: statSummary(s),
   person: s.created_by_name ?? "",
   origin: s.origin ? ORIGINS[s.origin] : "—",
@@ -196,7 +198,7 @@ function List({
       qc.removeQueries({ queryKey: ["stat", r.id] });
       refreshSaved(qc, projectId);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const total = list.data?.total ?? 0;
   // the last row of the last page was deleted
@@ -292,12 +294,14 @@ function Recent({ mine }: { mine: boolean }) {
     placeholderData: keepPreviousData,
     meta: { background: true },
   });
+  const items = list.data?.items ?? [];
+  const documents = useDocumentTitles(projectId, items.flatMap((s) => statRanges(s).map(([scope]) => scope)));
   return (
     <>
       {page === 1 && <Unfinished mine={mine} />}
       <List
         list={list}
-        rows={(list.data?.items ?? []).map((s) => statRow(projectId, s))}
+        rows={items.map((s) => statRow(projectId, s, documents))}
         columns={RECENT}
         empty={mine ? "你还没有统计结果" : "还没有统计结果"}
         page={page}

@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { App, AutoComplete, Checkbox, Input, Modal, Select } from "antd";
+import { App, Checkbox, Input, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
 import { api, type CellValue, type Doc, type DocumentBatch, type DocumentBatchResult } from "../../../api";
 import { ErrorAlert } from "../../../components/common";
+import { ValueInput } from "../../../components/common/ValueInput";
 import type { Selection, TableView } from "../../../components/table";
 import { fmt } from "../../../lib/format";
 import { metaValue } from "../MetadataInput";
@@ -112,7 +113,7 @@ export default function BatchEdit({
         <div className="field">
           <label htmlFor="batch-value">填入的值</label>
           <div className="row">
-            <AutoComplete
+            <ValueInput
               id="batch-value"
               className="grow"
               aria-label="填入的值"
@@ -120,8 +121,8 @@ export default function BatchEdit({
               disabled={clear}
               maxLength={1000}
               status={notNumber ? "error" : undefined}
-              options={(chosen?.options ?? []).filter((o) => o !== text && o.toLowerCase().includes(text.toLowerCase())).map((o) => ({ value: o }))}
-              onChange={(v: string) => setText(v ?? "")}
+              values={chosen?.options ?? []}
+              onChange={setText}
             />
             <Checkbox checked={clear} onChange={(e) => setClear(e.target.checked)}>
               清空

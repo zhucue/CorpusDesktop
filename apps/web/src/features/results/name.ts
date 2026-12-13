@@ -1,7 +1,9 @@
-import type { SearchDefinition, StatListItem } from "../../api";
+import type { SearchDefinition, SearchScope, StatListItem } from "../../api";
+import { windowText } from "../../lib/conditions";
+import { captionParts, conditionsOf, type DocumentTitles } from "../search/definition";
 import { fieldLabel } from "../search/fields";
 import { plainQuery } from "../search/script";
-import { defaultLabel, statSearch } from "../stats/conditions";
+import { defaultLabel, statRanges, statSearch } from "../stats/conditions";
 import { DISTRIBUTION_BY } from "../stats/measures";
 import { methodLabels } from "../stats/methodLabels";
 
@@ -18,28 +20,39 @@ const by = (split: string, names: Record<string, string>) => {
 
 type Item = { label?: string; query?: string; search?: { definition: SearchDefinition } };
 
+/** A range with what narrows it: 学习者作文（年份 2021–2023 · 年级 大一、大二）. */
+function narrowed(scope: SearchScope | undefined, name: string, documents?: DocumentTitles): string {
+  const parts = scope ? captionParts(conditionsOf({ query: "", scope }, { documents })) : [];
+  return parts.length ? `${name}（${parts.join(" · ")}）` : name;
+}
+
+/** The query and the words asked for around it: water · 左 1–5、右 1–5 含 we. */
+const searched = (query: unknown, d: SearchDefinition | undefined) => [plainQuery(text(d?.query ?? query)), d?.collocate && windowText(d.collocate)].filter(Boolean).join(" · ");
+
 /** What 对比 sets side by side: the queries, or one query with the names or ranges it was counted under. */
 function compared(items: Item[], scopes: string[]): string[] {
-  const queries = [...new Set(items.map((i) => plainQuery(text(i.search?.definition.query ?? i.query))).filter(Boolean))];
+  const queries = [...new Set(items.map((i) => searched(i.query, i.search?.definition)).filter(Boolean))];
   if (queries.length !== 1) return [queries.join(" / ")];
+  const query = plainQuery(text(items[0].search?.definition.query ?? items[0].query));
   const label = (i: Item, n: number) => (text(i.label) && text(i.label) !== defaultLabel(n) ? text(i.label) : (scopes[n] ?? ""));
   // Its own labels start with the query (itemNames of the form): 甲 / 乙, not energy · 甲 / energy · 乙.
-  const own = items.map((i, n) => label(i, n).replace(`${queries[0]} · `, ""));
-  return [queries[0], [...new Set(own.filter((l) => l !== queries[0]))].join(" / ")];
+  const own = items.map((i, n) => label(i, n).replace(`${query} · `, ""));
+  return [queries[0], [...new Set(own.filter((l) => l !== query))].join(" / ")];
 }
 
 /** What tells a result from the others of its method: the word or query, the window, what it is split by. */
-function keyParams(method: StatListItem["method"], p: Record<string, unknown>, definition: SearchDefinition | undefined): string[] {
-  const query = plainQuery(text(definition?.query ?? p.query ?? p.node));
-  switch (method) {
+function keyParams(s: Pick<StatListItem, "method" | "params" | "scope">): string[] {
+  const p = (s.params ?? {}) as Record<string, unknown>;
+  const query = searched(p.query ?? p.node, statSearch(s));
+  switch (s.method) {
     case "frequency":
       return [UNITS[text(p.unit)] ?? ""];
     case "ngrams":
       return [`${text(p.n)} ${p.unit === "lemma" ? "词元" : "词"}`, text(p.contains) && `含 ${text(p.contains)}`];
     case "collocations":
-      return [query, `左${text(p.window_left ?? p.window)}右${text(p.window_right ?? p.window)}`];
+      return [query, `左 ${text(p.window_left ?? p.window)} 右 ${text(p.window_right ?? p.window)}`];
     case "keywords":
-      return [text((p.reference as { name?: string } | null)?.name) && `对 ${(p.reference as { name: string }).name}`];
+      return statRanges(s).slice(1).map((range) => `对 ${narrowed(...range)}`);
     case "distribution":
       return [query, by(text(p.by), DISTRIBUTIONS)];
     case "breakdown":
@@ -59,7 +72,13 @@ function keyParams(method: StatListItem["method"], p: Record<string, unknown>, d
   }
 }
 
-/** The name of a result nobody named: 搭配 · water · 左5右5. Also what 保存 proposes. */
-export function resultName(s: Pick<StatListItem, "method" | "params">): string {
-  return [methodLabels[s.method], ...keyParams(s.method, (s.params ?? {}) as Record<string, unknown>, statSearch(s))].filter(Boolean).join(" · ");
+/** The name of a result nobody named: 搭配 · water · 左 5 右 5. Also what 保存 proposes. */
+export function resultName(s: Pick<StatListItem, "method" | "params" | "scope">): string {
+  return [methodLabels[s.method], ...keyParams(s)].filter(Boolean).join(" · ");
+}
+
+/** The range a result was computed on, 对比 all of them; the reference of 关键词 is in its name. */
+export function resultRange(s: Pick<StatListItem, "method" | "params" | "scope">, documents?: DocumentTitles): string {
+  const ranges = statRanges(s).slice(0, s.method === "keywords" ? 1 : undefined);
+  return [...new Set(ranges.map((range) => narrowed(...range, documents)))].join(" / ");
 }

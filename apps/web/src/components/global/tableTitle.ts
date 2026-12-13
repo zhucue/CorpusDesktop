@@ -26,12 +26,14 @@ const title = (what: string, inside: (string | false | null | undefined)[]) => {
   return (text ? `${what}（${text}）` : what).slice(0, MAX_TITLE);
 };
 
+const quoted = (query: unknown) => `“${String(query ?? "")}”`;
+
 /** What the table of a result is called in 摘录: its content and its parameters in brackets, like the captions of the
  * figures (contracts/p17.md 2.3). The range is in the source below the table. */
 export function tableTitle(stat: StatResult, names: Names = {}): string {
   const p = stat.params as Record<string, unknown>;
   const search = statSearch(stat);
-  const query = search?.query ?? "";
+  const query = quoted(search?.query);
   const field = (by: string) => UNITS[by] ?? fieldLabel(by.replace(/^meta:/, ""));
   const stoplist = (p.stoplist as { name?: string } | null | undefined)?.name;
   const more = [
@@ -68,19 +70,23 @@ export function tableTitle(stat: StatResult, names: Names = {}): string {
       return title(say(by === "corpus" ? "" : by === "document" ? "各篇文档的" : `各${field(by)}的`, "词汇等级"), [(p.vocab_list as { name?: string } | undefined)?.name, ...more]);
     }
     case "compare": {
-      const items = (p.items as Record<string, unknown>[]).map(itemText);
+      // an item is called after its query, or by a name of its own
+      const items = (p.items as Record<string, unknown>[]).map((x, i) => {
+        const name = itemText(x, i);
+        return name === ((x.search as { definition: SearchDefinition } | undefined)?.definition.query ?? x.query) ? quoted(name) : name;
+      });
       return title(say(items.length > 4 ? `${items.length} 项` : items.join("、"), "的频次对比"), [typeof p.by === "string" && p.by && `按${fieldLabel(p.by)}`, ...more]);
     }
     case "word_sketch":
-      return title(say(String(p.lemma ?? ""), "的词汇画像"), ["按 logDice 排序", ...more]);
+      return title(say(quoted(p.lemma), "的词汇画像"), ["按 logDice 排序", ...more]);
     case "sketch_diff":
-      return title(say(String(p.lemma_a ?? ""), "与", String(p.lemma_b ?? ""), "的搭配对比"), more);
+      return title(say(quoted(p.lemma_a), "与", quoted(p.lemma_b), "的搭配对比"), more);
   }
 }
 
 /** The same for a page of hits. */
 export function searchTableTitle(result: Pick<SearchResult, "definition">, names: Names = {}): string {
-  return title(say(result.definition.query, "的索引行"), captionParts(conditionsOf(result.definition, names)));
+  return title(say(quoted(result.definition.query), "的索引行"), captionParts(conditionsOf(result.definition, names)));
 }
 
 /** tableTitle with the names of the layers and documents its searches name; "" without a result. */

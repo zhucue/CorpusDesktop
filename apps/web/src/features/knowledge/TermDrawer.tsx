@@ -1,11 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { App, Checkbox, Drawer } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, errorText, type Excerpt, type Term, type TermExample } from "../../api";
 import { ErrorAlert, Skeleton } from "../../components/common";
 import { useAllExcerpts } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
+import { useCorpora, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { languageText } from "../corpora/CorpusMeta";
 import { DemoGuard } from "../demo/demo";
@@ -86,6 +87,16 @@ function PickExamples({ term, onChange, onClose }: { term: Term; onChange: (t: T
   );
 }
 
+/** The corpus or sub-corpus the examples of an extracted term are from: their source starts with its name, 报刊《社论》. */
+function useSource(term: Term | null) {
+  const corpora = useCorpora(term?.project_id ?? "").data?.items ?? [];
+  const subs = useSubcorpora(term?.project_id ?? "").data?.items ?? [];
+  const from = (name: string) => term?.examples.some((x) => x.source?.startsWith(`${name}《`));
+  const sub = subs.find((s) => from(s.name));
+  const corpus = corpora.find((c) => from(c.name));
+  return sub ? { subcorpus_id: sub.id } : corpus && { corpus_id: corpus.id };
+}
+
 /** A term with its examples (contracts/p19.md §2.5): the term itself is edited in the table. */
 export function TermDrawer({
   term,
@@ -105,6 +116,10 @@ export function TermDrawer({
 }) {
   const { message } = App.useApp();
   const [pickFor, setPickFor] = useState<string | null>(null);
+  const source = useSource(term);
+  // a button that goes away takes the focus out of the drawer, and Esc would no longer close it
+  const card = useRef<HTMLElement>(null);
+  const stay = () => card.current?.focus({ preventScroll: true });
   const remove = useMutation({
     mutationFn: ({ t, at }: { t: Term; at: number }) => api.patch<Term>(`/kb/terms/${t.id}`, { examples: t.examples.filter((_, i) => i !== at), base: { examples: t.examples } }),
     onSuccess: onChange,
@@ -125,7 +140,7 @@ export function TermDrawer({
   const picking = pickFor === term.id && editable && !full;
   return (
     <Drawer open={open} onClose={onClose} width={560} destroyOnHidden title={term.term}>
-      <article className="col gap-20" data-testid="term-card">
+      <article className="col gap-20 term-card" data-testid="term-card" ref={card} tabIndex={-1}>
         <dl className="term-facts">
           <dt>译名</dt>
           <dd>
@@ -150,20 +165,29 @@ export function TermDrawer({
             {editable && full && <span className="sm">{FULL}</span>}
             {editable && !full && (
               <>
-                <DemoGuard action="knowledge">
+                <DemoGuard action="terms">
                   <button type="button" className="btn s" aria-expanded={picking} onClick={() => setPickFor(picking ? null : term.id)}>
                     从摘录选
                   </button>
                 </DemoGuard>
-                <DemoGuard action="knowledge">
-                  <Link className="btn s" to={searchHref(term.project_id, { query: term.term })} onClick={() => setExampleTerm({ projectId: term.project_id, id: term.id, term: term.term })}>
+                <DemoGuard action="terms">
+                  <Link className="btn s" to={searchHref(term.project_id, { query: term.term, ...(source && { scope: source }) })} onClick={() => setExampleTerm({ projectId: term.project_id, id: term.id, term: term.term })}>
                     去检索里选
                   </Link>
                 </DemoGuard>
               </>
             )}
           </div>
-          {picking && <PickExamples term={term} onChange={onChange} onClose={() => setPickFor(null)} />}
+          {picking && (
+            <PickExamples
+              term={term}
+              onChange={onChange}
+              onClose={() => {
+                setPickFor(null);
+                stay();
+              }}
+            />
+          )}
           {term.examples.map((x, i) => (
             <div className="ex term-ex" key={`${placeOf(x)} ${i}`}>
               <div className="grow">
@@ -171,8 +195,12 @@ export function TermDrawer({
                 {x.source && <span className="term-from">{x.source}</span>}
               </div>
               {editable && (
-                <DemoGuard action="knowledge">
-                  <button type="button" className="btn ghost icon xs" aria-label={`移除例句 ${i + 1}`} title="移除例句" disabled={remove.isPending} onClick={() => remove.mutate({ t: term, at: i })}>
+                <DemoGuard action="terms">
+                  <button type="button" className="btn ghost icon xs" aria-label={`移除例句 ${i + 1}`} title="移除例句" disabled={remove.isPending} onClick={() => {
+                      stay();
+                      remove.mutate({ t: term, at: i });
+                    }}
+                  >
                     <Icon name="x" size={14} />
                   </button>
                 </DemoGuard>

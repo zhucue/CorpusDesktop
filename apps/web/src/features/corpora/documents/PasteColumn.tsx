@@ -73,7 +73,7 @@ export default function PasteColumn({ corpusId, request, rows, view, onDone, onC
   };
   return (
     <Modal
-      title={`粘贴到“${field.label}”`}
+      title={`粘贴到「${field.label}」`}
       open
       width={720}
       centered

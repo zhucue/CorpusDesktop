@@ -245,7 +245,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
         ),
       });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   // a queued export says where it stands; the task tray takes it from there
   useQueueNotice(exportId ? exported.data : null, `导出 ${(exportJob.variables ?? "").toUpperCase()}`.trim());
@@ -255,7 +255,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
       void qc.invalidateQueries({ queryKey: ["kb-docs", note.project_id] });
       message.success("已删除");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const refs = note.refs ?? [];
 
@@ -423,7 +423,7 @@ export default function NotesTab({
       void qc.invalidateQueries({ queryKey: ["kb-docs", projectId] });
       onSelect(n.id);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const isDemo = useIsDemo();
   return (

@@ -9,7 +9,7 @@ import { fieldLabel } from "../features/search/fields";
 /** How one value reads; 空 for an empty cell. */
 const valueText = (v: string | number | null) => (v === null ? "空" : String(v));
 
-/** The value part of a condition: 1990–1999, 1990 起, 1999 止, 新闻、小说, 空, 包含“王”. Numbers print plain (years). */
+/** The value part of a condition: 1990–1999, 1990 起, 1999 止, 1990 when both ends are the same, 新闻、小说, 空, 包含“王”. Numbers print plain (years). */
 export function conditionValue(condition: TableCondition, text: (v: string | number | null) => string = valueText): string {
   if (Array.isArray(condition)) return condition.map(text).join("、");
   if (typeof condition !== "object") return text(condition);
@@ -17,12 +17,19 @@ export function conditionValue(condition: TableCondition, text: (v: string | num
   const { gte, lte } = condition;
   if (lte == null) return `${gte} 起`;
   if (gte == null) return `${lte} 止`;
-  return `${gte}–${lte}`;
+  return gte === lte ? `${gte}` : `${gte}–${lte}`;
 }
 
-/** Each field with its text, in the filter's order: [["year", "年份 1990–1999"], ["genre", "体裁 新闻、小说"]]. */
+/** The fields of a filter in the order the server gives them back in: the shorter name first, then by letter. A filter
+ * just chosen and the same one saved read alike. */
+export function inOrder<C>(filter: Record<string, C>): [field: string, condition: C][] {
+  const size = (field: string) => new TextEncoder().encode(field).length;
+  return Object.entries(filter).sort(([a], [b]) => size(a) - size(b) || (a < b ? -1 : 1));
+}
+
+/** Each field with its text: [["year", "年份 1990–1999"], ["genre", "体裁 新闻、小说"]]. */
 export const filterParts = (filter: TableFilter | null | undefined): [field: string, text: string][] =>
-  Object.entries(filter ?? {}).map(([field, condition]) => [field, `${fieldLabel(field)} ${conditionValue(condition)}`]);
+  inOrder<TableCondition>(filter ?? {}).map(([field, condition]) => [field, `${fieldLabel(field)} ${conditionValue(condition)}`]);
 
 /** The texts alone: ["年份 1990–1999", "体裁 新闻、小说"]. */
 export const filterTexts = (filter: TableFilter | null | undefined): string[] => filterParts(filter).map(([, text]) => text);

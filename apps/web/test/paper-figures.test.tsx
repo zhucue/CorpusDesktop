@@ -320,7 +320,7 @@ describe("suggested captions (contracts/p15-d.md §2.2)", () => {
     expect(caption(translations())).toBe("“意思”的前 10 个候选译法（Dice；Tatoeba）");
     expect(caption(textMetrics())).toBe("按母语分组的平均句长（箱为上下四分位，须为最小值和最大值；学习者作文）");
     expect(caption(vocabulary())).toBe("按水平分组的词汇等级覆盖率（HSK 3.0；学习者作文）");
-    expect(caption(compare(["big", "large"], "genre", ["新闻"]))).toBe("big、large 在各体裁的频次（每百万词；EEB 英文）");
+    expect(caption(compare(["big", "large"], "genre", ["新闻"]))).toBe("“big”、“large”在各体裁的频次（每百万词；EEB 英文）");
     expect(caption(compare(words(6), "genre", ["新闻"]))).toBe("6 项在各体裁的频次（每百万词；EEB 英文）");
   });
 
@@ -329,7 +329,7 @@ describe("suggested captions (contracts/p15-d.md §2.2)", () => {
     filtered.paging = { page: 2, page_size: 100, total: 130, show_hidden: false };
     expect(caption(filtered)).toBe("“文化”的搭配网络（第 101 至 112 个搭配词，MI，左 5 右 5，不跨句、不跨标点；EEB 中文，体裁 news）");
     const own = compare(["big", "large"], "genre", ["新闻"], [{ case_sensitive: true }, {}]);
-    expect(caption(own)).toBe("big、large 在各体裁的频次（每百万词，big：区分大小写；EEB 英文）");
+    expect(caption(own)).toBe("“big”、“large”在各体裁的频次（每百万词，big：区分大小写；EEB 英文）");
     expect(caption(keywords({ reference: { corpus_id: "c2", name: "BE06", filter: { genre: "news" } } }))).toBe("环保英文的关键词（共 25 个，效应量 Dice；参照语料 BE06，体裁 news）");
   });
 

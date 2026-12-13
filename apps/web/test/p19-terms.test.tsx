@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Excerpt, Hit, TableFilter, Term } from "../src/api";
@@ -260,8 +260,47 @@ describe("术语表", () => {
     await u.keyboard("含水层{Enter}");
     await waitFor(() => expect(s.terms()[0]).toMatchObject({ term: "aquifer", language: "en", translations: [{ language: "zh", text: "含水层" }] }), WAIT);
     expect(s.sent("POST", LIST)).toEqual([{ term: "drought" }, { term: "aquifer" }]);
-    expect(names()[0]).toBe("aquifer");
+    // the next empty row is open above it
+    expect(names().slice(0, 2)).toEqual([undefined, "aquifer"]);
     expect(segments()[0]).toBe("全部 5");
+  }, SLOW);
+
+  it("连着新建：Enter 到译名，再按 Enter 开下一个空行，不进入已有的术语", async () => {
+    const s = server();
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    const on = (name: string) => waitFor(() => expect([editor().getAttribute("aria-label"), editor().value]).toEqual([name, ""]), WAIT);
+    await u.click(button("新建术语"));
+    await on("术语");
+    await u.keyboard("aquifer{Enter}");
+    await on("译名 1");
+    await u.keyboard("含水层{Enter}");
+    await on("术语");
+    await u.keyboard("水库{Enter}");
+    await on("译名 1");
+    await waitFor(() => expect(row("水库")).toBeTruthy(), WAIT);
+    await u.keyboard("reservoir{Enter}");
+    await on("术语");
+    // the last cell of a new row is the end too
+    await u.click(cell("aquifer", "定义"));
+    await u.keyboard("{Tab}");
+    expect(document.querySelector(".et-edit")).toBeNull();
+    await waitFor(() => expect(s.terms().slice(0, 2).map((t) => [t.term, t.translations])).toEqual([["水库", [{ language: "en", text: "reservoir" }]], ["aquifer", [{ language: "zh", text: "含水层" }]]]), WAIT);
+    expect(s.terms().slice(2).map((t) => t.term)).toEqual(["water crisis", "drought", "irrigation", "水权"]);
+  }, SLOW);
+
+  it("查找后新建：不含所查文字的也在表里，分段和页脚一起数上", async () => {
+    server();
+    renderApp(`${PAGE}&q=water`);
+    await loaded();
+    expect(segments()).toEqual(["全部 2", "待确认 2", "已确认 0"]);
+    const u = user();
+    await u.click(button("新建术语"));
+    await u.keyboard("glacier{Enter}");
+    await waitFor(() => expect(segments()).toEqual(["全部 3", "待确认 3", "已确认 0"]), WAIT);
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector(".et-foot")!.textContent).toContain("共 3 条");
   }, SLOW);
 
   it("抽取完成时正在改别的术语：存好之后才重新读取，写的内容都在", async () => {
@@ -449,6 +488,9 @@ describe("例句抽屉", () => {
     await u.click(button("移除例句 1", card()));
     await waitFor(() => expect(s.terms()[2].examples).toHaveLength(1), WAIT);
     expect(s.sent("PATCH", "/kb/terms/t3")).toEqual([{ examples: [stored[1]], base: { examples: stored } }]);
+    // the button has gone, the focus has not left the drawer
+    fireEvent.keyDown(document.activeElement!, { key: "Escape", keyCode: 27 });
+    await waitFor(() => expect(where().get("term")).toBeNull(), WAIT);
   }, SLOW);
 
   it("摘录里没有例句时写明", async () => {
@@ -465,6 +507,13 @@ describe("例句抽屉", () => {
     await waitFor(() => expect(card()).toBeTruthy(), WAIT);
     expect(button("去检索里选", card()).getAttribute("href")).toBe("/p/p1/search?q=water+crisis");
     setExampleTerm(null);
+  }, SLOW);
+
+  it("抽取来的术语，去检索里选时打开例句出自的语料", async () => {
+    server({ terms: [term(1, { term: "water crisis", examples: [{ text: "The water crisis.", source: "新闻英文《news_001》" }] })] });
+    renderApp(`${PAGE}&term=t1`);
+    await waitFor(() => expect(card()).toBeTruthy(), WAIT);
+    await waitFor(() => expect(button("去检索里选", card()).getAttribute("href")).toBe("/p/p1/search?q=water+crisis&corpus=c1"), WAIT);
   }, SLOW);
 
   it("从那里来的，行上的按钮点一下就加入这个术语，也能换一个", async () => {
