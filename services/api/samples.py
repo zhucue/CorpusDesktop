@@ -18,9 +18,10 @@ from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import Field
-from sqlalchemy import and_, select
+from sqlalchemy import select
 
 from engine import antconc
+from engine.methods import OUTDATED_SAMPLE
 from engine.model import Context
 from services.api import effective
 from services.api import search as search_api
@@ -34,7 +35,7 @@ from services.api.annotations import (
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
 from services.api.label_sets import load_label_set
-from services.api.models import AnnotationLayer, Document, Sentence, SpanAnnotation
+from services.api.models import AnnotationLayer, Document, SpanAnnotation
 from services.api.search import UPDATED, SearchRef, StrictInput, search_hits
 from services.api.spans import doc_texts, label_ids, span_view
 from services.api.views import SEARCH_SCHEMA
@@ -225,6 +226,7 @@ def proportions(sample, sampled, counts, rejected, labels):
         "exhaustive": exhaustive,
         "estimate_valid": estimate(valid),
         "outdated": record is None,
+        **({"notice": OUTDATED_SAMPLE} if record is None else {}),
         "labels": rows,
     }
 
@@ -241,29 +243,10 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
     corpora, the sentences aligned to them (as in search hits)."""
     layer, sample = _sample_layer(db, layer_id, user)
     spans = _spans(db, layer)
-    by_span = {}  # span id → its sentences in order
-    for span_id, s in db.execute(
-        select(SpanAnnotation.id, Sentence)
-        .join(
-            Sentence,
-            and_(
-                Sentence.document_id == SpanAnnotation.document_id,
-                # no more sentences than characters: the index on idx answers this in a document of any length
-                Sentence.idx.between(
-                    SpanAnnotation.sentence_index,
-                    SpanAnnotation.sentence_index
-                    + SpanAnnotation.end_cp
-                    - SpanAnnotation.start_cp,
-                ),
-                Sentence.start_cp < SpanAnnotation.end_cp,
-            ),
-        )
-        .where(SpanAnnotation.layer_id == layer.id)
-        .order_by(SpanAnnotation.id, Sentence.idx)
-    ):
-        by_span.setdefault(span_id, []).append(s)
-    aligned = search_api.aligned_texts(
-        db, {s.id for found in by_span.values() for s in found}
+    contexts = search_api.hit_sentences(
+        db,
+        [(s.document_id, s.sentence_index, s.start_cp, s.end_cp) for s in spans],
+        with_text=True,
     )
     titles = dict(
         db.execute(
@@ -272,11 +255,11 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
             )
         ).all()
     )
-    across = {s.document_id for s in spans if len(by_span.get(s.id, ())) > 1}
+    across = {s.document_id for s, (found, _) in zip(spans, contexts) if len(found) > 1}
     texts = doc_texts(db, across)
     items = []
-    for i, s in enumerate(spans):
-        found, view = by_span.get(s.id, []), span_view(s)
+    for i, (s, (found, details)) in enumerate(zip(spans, contexts)):
+        view = span_view(s)
         stretch = None
         if found:
             a, b, text = found[0].start_cp, found[-1].end_cp, found[0].text
@@ -290,8 +273,7 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
                 "span": view,
                 "document_title": titles.get(s.document_id, ""),
                 "sentence": stretch,
-                "sentence_end_index": found[-1].idx if found else s.sentence_index,
-                "aligned": [x for one in found for x in aligned.get(one.id, [])],
+                **details,
             }
         )
     return {"items": items, "search": (sample.get("search") or {}).get("definition")}

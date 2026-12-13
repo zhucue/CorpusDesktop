@@ -68,7 +68,7 @@ METHODS = {
     "text_metrics": "文本指标",
     "vocab_profile": "词汇等级",
     "compare": "多项对比",
-    "word_sketch": "Word Sketch",
+    "word_sketch": "词汇画像",
     "sketch_diff": "近义词对比",
 }
 UNITS = {

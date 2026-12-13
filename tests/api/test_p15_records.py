@@ -120,7 +120,9 @@ def test_sample_layers(owner, base, corpus):
     age("annotation_layers", "meta", "{sample,search}")
     assert code(spans[1]) == (True, 2, 2, 1.0, None)  # coding goes on
     md = owner.post(f"{base}/method-appendix", json=appendix).json()["markdown"]
-    assert f"- 抽样：{NOTICE}" in md
+    assert "- 抽样：旧版本结果，请重新检索并抽样" in md
+    summary = owner.get(f"/api/layers/{layer}/sample-summary").json()
+    assert summary["notice"] == "旧版本结果，请重新检索并抽样"
     assert (
         "查询式" not in md
         and "估计" not in md

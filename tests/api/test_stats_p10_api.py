@@ -326,11 +326,20 @@ def test_compare(owner, en, project):
         assert r.status_code == 422, (body, r.text)
 
 
-def test_word_sketch_english_system_dependencies(owner, en):
+def test_word_sketch_english_system_dependencies(owner, en, project):
     scope = {"corpus_id": en["id"]}
     stat = run_stat(
         owner, "word_sketch", {"scope": scope, "lemma": "make", "min_freq": 1, "top": 1}
     )
+    r = owner.post(f"/api/stats/{stat['id']}/export", json={"format": "csv"})
+    drain()
+    data = owner.get(f"/api/jobs/{r.json()['id']}/download").content
+    assert "统计：词汇画像" in data.decode("utf-8-sig")
+    r = owner.post(
+        f"/api/projects/{project['id']}/method-appendix",
+        json={"stat_ids": [stat["id"]]},
+    )
+    assert "### 3.1 词汇画像" in r.json()["markdown"]
     rels = {r["key"]: r for r in stat["totals"]["relations"]}
     assert rels["object"]["freq"] == 4 and rels["subject"]["freq"] == 4
     objs = [r for r in stat["rows"] if r["values"]["relation"] == "object"]

@@ -1294,6 +1294,62 @@ def reject_cross_sentence(db, document_id, start_cp, end_cp, sentence_index=None
     return s
 
 
+def _sentence_ranges(places):
+    names = ("item", "doc", "first", "last", "start", "end")
+    kinds = (Integer, PG_UUID, Integer, Integer, Integer, Integer)
+    return select(
+        *(
+            func.unnest(cast(bindparam(None, list(v), ARRAY(Text)), ARRAY(kind))).label(
+                k
+            )
+            for k, kind, v in zip(names, kinds, zip(*(map(str, p) for p in places)))
+        )
+    ).subquery()
+
+
+def hit_sentences(db, spans, *, with_text=False):
+    """Ordered sentences and translations per (document, first sentence, start cp, end cp)."""
+    if not spans:
+        return []
+    # A hit spans at most one sentence per character. Bound the join on (document_id, idx).
+    shown = _sentence_ranges(
+        [
+            (i, doc, first, first + end - start, start, end)
+            for i, (doc, first, start, end) in enumerate(spans)
+        ]
+    )
+    columns = [Sentence.id, Sentence.idx, Sentence.start_cp, Sentence.end_cp]
+    if with_text:
+        columns.append(Sentence.text)
+    rows = db.execute(
+        select(shown.c.item, *columns)
+        .join(
+            Sentence,
+            and_(
+                Sentence.document_id == shown.c.doc,
+                Sentence.idx.between(shown.c.first, shown.c.last),
+                Sentence.start_cp < shown.c.end,
+                Sentence.end_cp > shown.c.start,
+            ),
+        )
+        .order_by(shown.c.item, Sentence.idx)
+    )
+    groups = [[] for _ in spans]
+    for row in rows:
+        groups[row.item].append(row)
+    aligned = aligned_texts(db, {s.id for group in groups for s in group})
+    return [
+        (
+            group,
+            {
+                "sentence_end_index": group[-1].idx if group else first,
+                "aligned": [a for s in group for a in aligned.get(s.id, [])],
+            },
+        )
+        for group, (_, first, _, _) in zip(groups, spans)
+    ]
+
+
 def enrich(db, hits):
     """Engine hits → HTTP hits with document title, metadata, aligned sentences and cross_sentence (the hit runs
     past its sentence, judged by the sentences' code point spans: one query per page)."""
@@ -1301,25 +1357,13 @@ def enrich(db, hits):
     docs = {
         d.id: d for d in db.scalars(select(Document).where(Document.id.in_(doc_ids)))
     }
-    keys = {(UUID(h.doc_id), h.sentence_index) for h in hits}
-    sentences = {}
-    if keys:
-        rows = db.execute(
-            select(
-                Sentence.id,
-                Sentence.document_id,
-                Sentence.idx,
-                Sentence.start_cp,
-                Sentence.end_cp,
-            ).where(tuple_(Sentence.document_id, Sentence.idx).in_(keys))
-        )
-        sentences = {(doc, idx): (sid, a, b) for sid, doc, idx, a, b in rows}
-    aligned = aligned_texts(db, [s[0] for s in sentences.values()])
+    contexts = hit_sentences(
+        db, [(h.doc_id, h.sentence_index, h.start_cp, h.end_cp) for h in hits]
+    )
     items = []
-    for h in hits:
+    for h, (found, details) in zip(hits, contexts):
         doc = docs.get(UUID(h.doc_id))
-        sent = sentences.get((UUID(h.doc_id), h.sentence_index))
-        sid = sent[0] if sent else None
+        sent = found[0] if found else None
         item = {
             "hit_id": h.hit_id,
             "document_id": h.doc_id,
@@ -1331,9 +1375,10 @@ def enrich(db, hits):
             "start_cp": h.start_cp,
             "end_cp": h.end_cp,
             "metadata": doc.meta if doc else {},
-            "aligned": aligned.get(sid, []),
+            **details,
             "cross_sentence": bool(
-                sent and crosses_sentence(h.start_cp, h.end_cp, sent[1], sent[2])
+                sent
+                and crosses_sentence(h.start_cp, h.end_cp, sent.start_cp, sent.end_cp)
             ),
             "kpf": h.kpf,
             "word_index": h.word_index,
@@ -1355,16 +1400,7 @@ def attach_tokens(db, seq, items) -> None:
         places.append((i, item["document_id"], *sentences, start, end))
     if not places:
         return
-    names = ("item", "doc", "first", "last", "start", "end")
-    kinds = (Integer, PG_UUID, Integer, Integer, Integer, Integer)
-    shown = select(
-        *(
-            func.unnest(cast(bindparam(None, list(v), ARRAY(Text)), ARRAY(kind))).label(
-                k
-            )
-            for k, kind, v in zip(names, kinds, zip(*(map(str, p) for p in places)))
-        )
-    ).subquery()
+    shown = _sentence_ranges(places)
     rows = db.execute(
         select(shown.c.item, Token.start_cp, Token.end_cp, Token.form, Token.pos)
         .join(
@@ -1503,12 +1539,21 @@ def context(
     if not doc:
         raise not_found("文档")
     load_corpus(db, doc.corpus_id, user)
+    window = Sentence.idx.between(sentence_index - before, sentence_index + after)
+    if start_cp is not None and end_cp is not None and start_cp < end_cp:
+        window = or_(
+            window,
+            and_(
+                Sentence.idx.between(
+                    sentence_index, sentence_index + end_cp - start_cp
+                ),
+                Sentence.start_cp < end_cp,
+                Sentence.end_cp > start_cp,
+            ),
+        )
     rows = db.scalars(
         select(Sentence)
-        .where(
-            Sentence.document_id == document_id,
-            Sentence.idx.between(sentence_index - before, sentence_index + after),
-        )
+        .where(Sentence.document_id == document_id, window)
         .order_by(Sentence.idx)
     ).all()
     if not any(s.idx == sentence_index for s in rows):
@@ -1516,12 +1561,11 @@ def context(
     sentences = []
     for s in rows:
         highlight = None
-        if s.idx == sentence_index and start_cp is not None and end_cp is not None:
-            # Hit code points are document-relative; highlight is the intersection with this sentence's span.
-            s_end = min(s.end_cp, s.start_cp + len(s.text))
-            hl_a = min(max(start_cp, s.start_cp), s_end) - s.start_cp
-            hl_b = max(hl_a, min(end_cp, s_end) - s.start_cp)
-            highlight = [hl_a, hl_b]
+        if start_cp is not None and end_cp is not None:
+            a = max(start_cp, s.start_cp)
+            b = min(end_cp, s.end_cp, s.start_cp + len(s.text))
+            if a < b:
+                highlight = [a - s.start_cp, b - s.start_cp]
         sentences.append({"index": s.idx, "text": s.text, "highlight": highlight})
     return {"document": document_view(doc), "sentences": sentences}
 

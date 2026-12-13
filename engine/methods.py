@@ -28,6 +28,7 @@ from engine.metrics import LABELS
 
 STYLES = ("gbt7714", "apa")
 OUTDATED = "旧版本结果，请重新检索或重算"
+OUTDATED_SAMPLE = "旧版本结果，请重新检索并抽样"
 PLATFORM_NAME = "语料检索、分析与标注研究平台"
 PLATFORM_URL = "https://github.com/zhucue/CorpusDesktop"
 
@@ -607,7 +608,7 @@ METRICS = {
         ("spearman1904",),
     ),
     "word_sketch": (
-        "Word Sketch",
+        "词汇画像",
         (
             "按 UD 依存关系（主语、宾语、修饰、并列、介词短语等）分栏列出搭配词元；"
             "logDice = 14 + log₂(2O / (f节点 + f搭配词))，在各关系内计算"
@@ -642,7 +643,7 @@ METHODS = {
     "text_metrics": "文本指标",
     "vocab_profile": "词汇等级画像",
     "compare": "多项对比",
-    "word_sketch": "Word Sketch",
+    "word_sketch": "词汇画像",
     "sketch_diff": "近义词对比（sketch diff）",
 }
 UNITS = {
@@ -1176,7 +1177,7 @@ def _sample_lines(sample, summary, refs):
     complete = not old and m == n
     exact = summary["exhaustive"]
     if old:
-        lines = [f"- 抽样：{OUTDATED}"]
+        lines = [f"- 抽样：{OUTDATED_SAMPLE}"]
         coding = f"- 编码：抽样 {_n(n)} 条，已审阅 {_n(m)} 条，其中有效 {_n(k)} 条，排除 {_n(r)} 条"
     else:
         lines = [

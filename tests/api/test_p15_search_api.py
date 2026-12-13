@@ -396,3 +396,24 @@ def test_a_sampled_hit_shows_every_sentence_it_runs_through(
     # the translations of both sentences
     [item] = sampled(owner, project, parallel, "matters we")
     assert [x["text"] for x in item["aligned"]] == [z for _, z in PAIRS[:2]]
+
+
+def test_search_includes_all_hit_sentences(owner, parallel):
+    [hit] = search(owner, parallel, "matters we")["items"]
+    assert (hit["sentence_index"], hit["sentence_end_index"]) == (0, 1)
+    assert [a["text"] for a in hit["aligned"]] == [z for _, z in PAIRS[:2]]
+    [one] = search(owner, parallel, "books")["items"]
+    assert one["sentence_index"] == one["sentence_end_index"] == 2
+
+
+def test_context_highlights_each_hit_sentence(owner, parallel):
+    [hit] = search(owner, parallel, "matters we")["items"]
+    params = {
+        k: hit[k] for k in ("document_id", "sentence_index", "start_cp", "end_cp")
+    }
+    rows = owner.get("/api/search/context", params={**params, "after": 2}).json()[
+        "sentences"
+    ]
+    assert [s["highlight"] for s in rows] == [[16, 25], [0, 2], None]
+    hit_only = owner.get("/api/search/context", params={**params, "after": 0}).json()
+    assert hit_only["sentences"] == rows[:2]
