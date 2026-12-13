@@ -252,6 +252,20 @@ def test_the_upgrade_queues_one_build_for_every_corpus(owner, project, database)
         ),
     }
     try:
+        # 0019 has no way back of its own (evidence cannot hold tables and figures); no excerpt exists here
+        upgrade(command.downgrade, "0019")
+        with transaction() as db:
+            db.execute(
+                text("""
+                ALTER TABLE excerpts RENAME TO evidence;
+                ALTER TABLE evidence DROP CONSTRAINT ck_excerpts_kind, DROP COLUMN title, DROP COLUMN content,
+                    DROP COLUMN updated_at, ADD CONSTRAINT ck_evidence_kind CHECK (kind IN ('hit','stat_row','text'));
+                ALTER INDEX ix_excerpts_project_id RENAME TO ix_evidence_project_id;
+                ALTER INDEX uq_excerpts_example RENAME TO uq_evidence_hit;
+                ALTER INDEX uq_excerpts_row RENAME TO uq_evidence_stat_row;
+                UPDATE alembic_version SET version_num = '0018';
+                """)
+            )
         upgrade(command.downgrade, "0016")
         with transaction() as db:
             db.execute(
