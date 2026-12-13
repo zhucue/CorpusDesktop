@@ -62,7 +62,7 @@ export function conditionText(d: SearchDefinition, names: Record<string, string>
   if (layers.length) parts.push('标注层：' + layers.join('、'));
   const c = d.collocate;
   if (c) parts.push(`搭配${c.unit === 'lemma' ? '词元' : '词'}「${c.word}${c.pos ? '/' + c.pos : ''}」· 左 ${c.window_left} — 右 ${c.window_right}`);
-  if (d.scope.document_id) parts.push('文档 ' + (names[d.scope.document_id] ?? d.scope.document_id));
+  if (d.scope.document_id) parts.push('文档 = ' + (names[d.scope.document_id] ?? d.scope.document_id));
   const p = d.scope.position;
   if (p) {
     const pct = (n: number) => Number((100 * n / p.bins).toPrecision(6));

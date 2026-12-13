@@ -11,7 +11,7 @@ const rowKey = { key: z.string().optional() };
 
 export const KwicTable = defineComponent({
   name: 'KwicTable',
-  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，mode 写 "query"，之后依次原样复制该次检索的 definition、index_version，保留实际范围和全部条件。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），mode 写 "semantic"。',
+  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，依次原样复制该次检索的 definition、index_version，末尾的 mode 默认 "query"，保留实际范围和全部条件。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），total 之后依次写 {}、""、"semantic"。',
   props: z.object({
     search_id: z.string(),
     query: z.string(),
@@ -22,9 +22,9 @@ export const KwicTable = defineComponent({
       aligned: z.string().optional(), score: z.number().optional(),
     })),
     total: z.number(),
-    mode: z.enum(['query', 'semantic']).optional(),
     definition: z.record(z.string(), z.unknown()).optional(),
     index_version: z.string().optional(),
+    mode: z.enum(['query', 'semantic']).default('query').optional(),
   }),
   component: null,
 });
@@ -259,7 +259,7 @@ const diffRow = z.object({
 
 export const SketchDiff = defineComponent({
   name: 'SketchDiff',
-  description: '近义词对比三列卡（偏 A / 共同 / 偏 B）。stats_sketch_diff 之后使用：a、common、b 分别从工具结果 sides 的 a、common、b 提取（每行保留 relation、collocate、freq_a、freq_b、diff、key）；点击行回到例句；layers 省略；side_totals 从工具结果 side_totals 原样复制（各组全部行数）。',
+  description: '近义词对比三列卡（偏 A / 共同 / 偏 B）。stats_sketch_diff 之后使用：a、common、b 分别从工具结果 sides 的 a、common、b 提取（每行保留 relation、collocate、freq_a、freq_b、diff、key）；按频次分别打开例句；side_totals 从工具结果 side_totals 原样复制（各组全部行数），末尾的 layers 省略。',
   props: z.object({
     stat_id: z.string(),
     lemma_a: z.string(),
@@ -267,8 +267,8 @@ export const SketchDiff = defineComponent({
     a: z.array(diffRow),
     common: z.array(diffRow),
     b: z.array(diffRow),
-    layers: SketchLayers,
     side_totals: z.object({ a: z.number(), common: z.number(), b: z.number() }).optional(),
+    layers: SketchLayers,
   }),
   component: null,
 });

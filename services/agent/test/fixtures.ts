@@ -281,7 +281,7 @@ export const SKETCH_DIFF_STAT = {
   columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'diff', label: '差', type: 'number' }],
   rows: [
     { key: 'a:deal', values: { relation: 'amod', relation_label: '修饰', collocate: 'deal', freq_a: 12, freq_b: 0, logdice_a: 9.1, logdice_b: null, diff: 9.1, group: 'a' }, search: { query: '{lemma=big} {lemma=deal}', scope: { corpus_id: CORPUS }, layers: { dep: 'layer-dep' } } },
-    { key: 'c:house', values: { relation: 'amod', relation_label: '修饰', collocate: 'house', freq_a: 5, freq_b: 6, logdice_a: 7.2, logdice_b: 7.5, diff: -0.3, group: 'common' }, search: null },
+    { key: 'c:house', values: { relation: 'amod', relation_label: '修饰', collocate: 'house', freq_a: 5, freq_b: 6, logdice_a: 7.2, logdice_b: 7.5, diff: -0.3, group: 'common' }, search: { query: 'big house', scope: { corpus_id: CORPUS } }, search_b: { query: 'large house', scope: { corpus_id: CORPUS } } },
     { key: 'b:number', values: { relation: 'amod', relation_label: '修饰', collocate: 'number', freq_a: 0, freq_b: 20, logdice_a: 0, logdice_b: 10.2, diff: -10.2, group: 'b' }, search: { query: '{lemma=large} {lemma=number}', scope: { corpus_id: CORPUS } } },
     { key: 's:scale', values: { relation: 'amod', relation_label: '修饰', collocate: 'scale', freq_a: 1, freq_b: 9, logdice_a: 3, logdice_b: 8, diff: -5, group: 'b' }, search: null },
     { key: 'amod	size', values: { relation: 'amod', relation_label: '修饰', collocate: 'size', freq_a: 3, freq_b: 0, logdice_a: 5, logdice_b: null, diff: 5 }, search: null },

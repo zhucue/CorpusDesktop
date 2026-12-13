@@ -194,3 +194,16 @@ test('document distribution reports the actual order without sorting by hits', a
   assert.equal(data.params.sort, '按篇内离散度从高到低排序');
   assert.deepEqual(data.rows.map((r: any) => r.values.hits), [3, 9]);
 });
+
+test('keyword order is the result order for both specified items and likelihood', async () => {
+  for (const sort of ['items', 'likelihood']) {
+    const items = sort === 'items' ? ['z', 'a'] : undefined;
+    const api = {
+      post: () => ({ state: 'succeeded', result: { stat_id: 'kw' } }),
+      get: () => ({ method: 'keywords', params: { sort, items, threshold: 'all' }, totals: {}, rows: [] }),
+    } as unknown as ApiClient;
+    const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 10, jobPollMs: 1 };
+    const result = await runConfirmed(ctx, 'stats.keywords', { reference: { corpus_id: 'ref' }, items });
+    assert.equal((result.data as any).params.sort, sort);
+  }
+});

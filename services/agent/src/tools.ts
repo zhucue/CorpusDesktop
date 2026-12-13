@@ -385,14 +385,14 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }
     const association = stat.method === 'collocations' || stat.method === 'keywords';
     if (association) {
-      const specified = stat.method === 'keywords' && stat.params.items?.length;
-      stat.params.sort = specified ? '按指定词顺序' : '按 LL 排序';
+      const specified = stat.method === 'keywords' && stat.params.sort === 'items';
+      if (stat.method === 'collocations') stat.params.sort = '按 LL 排序';
       stat.params.threshold = specified ? '不设显著性门槛' : thresholdText(stat.params.threshold);
       delete stat.totals.threshold;
     }
     const compact = (row: any) => ({
       ...(stat.method === 'collocations' ? { frequency_text: row.values.collocate + ' 共现 ' + row.values.freq + ' 次' } : {}),
-      key: row.key, values: row.values, search: row.search, searches: row.searches,
+      key: row.key, values: row.values, search: row.search, search_b: row.search_b, searches: row.searches,
     });
     const rows: any[] = stat.rows ?? [];
     return {
@@ -418,7 +418,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     relation: relationLabel(row), collocate: collocateOf(row),
     freq_a: num(row.values?.freq_a), freq_b: num(row.values?.freq_b),
     logdice_a: num(row.values?.logdice_a), logdice_b: num(row.values?.logdice_b), diff: num(row.values?.diff),
-    key: row.key, search: row.search,
+    key: row.key, search: row.search, search_b: row.search_b,
   });
 
   /**
@@ -826,7 +826,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.sketch_diff',
-      description: '近义词对比（Sketch Diff，后台任务）：两个词元在各依存关系栏的共同与独有搭配，每行 relation、搭配词元、freq_a、freq_b、logdice_a、logdice_b、diff（logDice 差，A 减 B）。返回 stat_id 与分好的 sides：a（偏 A）、common（共同）、b（偏 B），每组按差异最明显的前 15 个，side_totals 为各组全部行数，side_totals.total 为全部搭配数，回答中说总数时用它（SketchDiff 卡按 stat_id 显示全部行）。用户问“A 和 B 的用法有什么区别”“近义词辨析”时用它；依存要求同 stats_word_sketch。',
+      description: '近义词对比（Sketch Diff，后台任务）：两个词元在各依存关系栏的共同与独有搭配，每行 relation、搭配词元、freq_a、freq_b、logdice_a、logdice_b、diff（logDice 差，A 减 B）。search、search_b 分别为 A、B 的例句检索，空值表示该侧无对应检索。返回 stat_id 与分好的 sides：a（偏 A）、common（共同）、b（偏 B），每组按差异最明显的前 15 个，side_totals 为各组全部行数，side_totals.total 为全部搭配数，回答中说总数时用它（SketchDiff 卡按 stat_id 显示全部行）。用户问“A 和 B 的用法有什么区别”“近义词辨析”时用它；依存要求同 stats_word_sketch。',
       parameters: Type.Object({
         scope: ScopeArg,
         lemma_a: Type.String({ minLength: 1 }),
@@ -930,7 +930,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         return {
           data: {
             layer_id: result.layer_id, layer_name: args.layer_name, label_set: labelSet.name, sampled: result.sampled, total: result.total,
-            note: '片段均未编码，由用户在标注页抽样模式中编码；汇总用 sample_summary。',
+            note: '片段均未编码，由用户在抽样编码中编码；汇总用 sample_summary。',
           },
           summary: `已抽样 ${result.sampled} / ${result.total} 条`,
           ref: { kind: 'layer', id: String(result.layer_id) },

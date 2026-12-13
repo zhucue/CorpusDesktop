@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { after, test } from 'node:test';
 import { Value } from 'typebox/value';
 import { createParser } from '@openuidev/lang-core';
-import { COMPONENTS, componentCatalog, library } from '../src/components.ts';
+import { COMPONENTS, KwicTable, componentCatalog, library } from '../src/components.ts';
 import type { Config } from '../src/config.ts';
 import { createModel } from '../src/model.ts';
 import { systemPrompt } from '../src/prompt.ts';
@@ -1472,6 +1472,7 @@ test('sample.create needs confirmation, resolves the span label set by name; sam
   assert.equal(request.headers.authorization, `Bearer ${AGENT_TOKEN}`);
   assert.deepEqual(request.body, { search, n: 2, seed: 7, layer: { name: '翻译策略抽样', label_set_id: 'ls-strategy' } });
   assert.equal(confirmedResults(model, 2)[0].sampled, 2);
+  assert.match(confirmedResults(model, 2)[0].note, /抽样编码/);
 
   const summary = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '编码结果如何' })).text());
   assert.deepEqual(summary.filter(e => e.event === 'tool_result').map(e => [e.data.name, e.data.state, e.data.result_summary]),
@@ -1698,7 +1699,7 @@ test('word_sketch groups rows by relation; sketch_diff splits the sides; WordSke
     'relations = [{relation: "宾语", rows: [{collocate: "decision", freq: 40, logdice: 11, key: "obj-decision"}]}, {relation: "主语", rows: [{collocate: "we", freq: 9, logdice: 8.2}]}]',
   ].join('\n');
   const diff = [
-    'root = SketchDiff("stat-sd", "big", "large", a, common, b, {dep: "layer-dep"})',
+    'root = SketchDiff("stat-sd", "big", "large", a, common, b, {a: 2, common: 1, b: 2}, {dep: "layer-dep"})',
     'a = [{relation: "修饰", collocate: "deal", freq_a: 12, freq_b: 0, diff: 9.1, key: "a:deal"}]',
     'common = [{relation: "修饰", collocate: "house", freq_a: 5, freq_b: 6, diff: -0.3, key: "c:house"}]',
     'b = [{relation: "修饰", collocate: "number", freq_a: 0, freq_b: 20, diff: -10.2}]',
@@ -1729,6 +1730,8 @@ test('word_sketch groups rows by relation; sketch_diff splits the sides; WordSke
   assert.deepEqual(sd.sides.a[0], {
     relation: '修饰', collocate: 'deal', freq_a: 12, freq_b: 0, logdice_a: 9.1, logdice_b: null, diff: 9.1, key: 'a:deal', search: { query: '{lemma=big} {lemma=deal}', scope: { corpus_id: CORPUS }, layers: { dep: 'layer-dep' } },
   });
+  assert.equal(sd.sides.common[0].search.query, 'big house');
+  assert.equal(sd.sides.common[0].search_b.query, 'large house');
   // Layer choices are part of the search matching this key.
   assert.deepEqual(sd.sides.a[0].search.layers, { dep: 'layer-dep' });
   assert.equal('layers' in ws.relations[0].rows[0].search, false);
@@ -1739,6 +1742,7 @@ test('word_sketch groups rows by relation; sketch_diff splits the sides; WordSke
   assert.equal(blocks[0].props.pos, 'VERB');
   assert.equal(blocks[0].props.relations[0].rows[0].collocate, 'decision');
   assert.deepEqual([blocks[1].props.a[0].collocate, blocks[1].props.common[0].key, blocks[1].props.b[0].freq_b], ['deal', 'c:house', 20]);
+  assert.deepEqual(blocks[1].props.side_totals, { a: 2, common: 1, b: 2 });
   assert.deepEqual(blocks[1].props.layers, { dep: 'layer-dep' });
 });
 
@@ -1816,7 +1820,7 @@ test('P10 components: catalog signatures, semantic KwicTable block, prompt rules
   assert.match(catalog, /CompareChart\(stat_id: string, title: string, unit: string, categories: string\[\], series: .*chart: /);
   assert.match(catalog, /KwicTable\(search_id: string, .*rows: .*score\?: number.*mode\?: /);
   const parser = createParser(library.toJSONSchema());
-  const card = parser.parse('root = KwicTable("", "我喜欢读书", "UD 中文", {hits: 2, sentences: 2, documents: 1}, [{hit_id: "doc0:0-6", left: "", match: "我爱看书", right: "", source: "文档 0", score: 0.9}], 2, "semantic")').root as any;
+  const card = parser.parse('root = KwicTable("", "我喜欢读书", "UD 中文", {hits: 2, sentences: 2, documents: 1}, [{hit_id: "doc0:0-6", left: "", match: "我爱看书", right: "", source: "文档 0", score: 0.9}], 2, {}, "", "semantic")').root as any;
   assert.equal(card?.typeName, 'KwicTable');
   assert.equal(card.props.search_id, '');
   assert.equal(card.props.mode, 'semantic');
@@ -1911,9 +1915,12 @@ test('search defaults, query rewrites and the export request use the current API
 
 test('research cards keep the search conditions and asymmetric collocation windows in argument order', () => {
   const parser = createParser(library.toJSONSchema());
-  const search = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, "query", {scope: {corpus_id: "zh"}, query: "能源", match: "substring", no_cross: false, script_variants: true}, "v1")').root as any;
+  const search = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, {scope: {corpus_id: "zh"}, query: "能源", match: "substring", no_cross: false, script_variants: true}, "v1", "query")').root as any;
   assert.deepEqual([search.props.mode, search.props.definition, search.props.index_version],
     ['query', { scope: { corpus_id: 'zh' }, query: '能源', match: 'substring', no_cross: false, script_variants: true }, 'v1']);
+  // Lang maps positional arguments; the component schema applies defaults.
+  const omitted = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, {scope: {corpus_id: "zh"}, query: "能源", match: "substring", no_cross: false, script_variants: true}, "v1")').root as any;
+  assert.deepEqual(KwicTable.props.parse(omitted.props), search.props);
   const table = parser.parse('root = CollocationTable("id", "energy", 0, 4, "mi", [{collocate: "policy", freq: 2, score: 3, key: "policy"}])').root as any;
   assert.deepEqual([table.props.window_left, table.props.window_right, table.props.measure], [0, 4, 'mi']);
   assert.equal(table.props.rows[0].key, 'policy');
