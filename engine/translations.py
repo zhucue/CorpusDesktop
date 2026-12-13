@@ -10,7 +10,7 @@ found by opening the search with its translation condition (Tatoeba links one se
 Only words positively associated with the hits are listed (a/n > b/N); rows sort by the measure, then a, then
 the word. Lemma units skip words without a lemma. Case variants merge by default
 (contracts/p11.md §一: the worker passes lower-cased values and `spellings`); a row then shows the most frequent
-spelling. case_sensitive counts them as spelled, and the rows then have no query: search does not tell case apart.
+spelling. case_sensitive counts them as spelled and also applies to the translation condition.
 """
 
 from collections import Counter
@@ -62,6 +62,7 @@ def table(
     N: int,
     *,
     query_text: str,
+    no_cross: bool = False,
     unit: Unit = WORDS,
     tagset="mixed",
     measure="dice",
@@ -97,9 +98,11 @@ def table(
         item = stats[w]["item"]
         q = unit.slot(w, tagset)
         cond = {"op": "+", "query": q} if q else None
-        rows.append(
-            _row(item, stats[w], query_text if cond else None, search_aligned=cond)
-        )
+        row = _row(item, stats[w], query_text if cond else None, search_aligned=cond)
+        row["search_no_cross"] = no_cross
+        if unit.case_sensitive:
+            row["search_case_sensitive"] = True
+        rows.append(row)
     columns = [
         _col("item", "译文词", "string"),
         _col("cooc", "共现句数"),

@@ -3,7 +3,10 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import object_session
 
-SCHEMA = 2  # of statistics, saved queries, samples and evidence counted by words (contracts/p15.md §7.2)
+SCHEMA = 2  # statistics, saved queries and statistic evidence (contracts/p15.md §7.2)
+SEARCH_SCHEMA = (
+    3  # a search recorded in a sample layer or pinned hit (contracts/p15-a.md)
+)
 
 
 def is_outdated(record: dict | None) -> bool:
@@ -258,6 +261,7 @@ def saved_query_view(q):
         "match": params.get("match") or "word",
         "no_cross": params.get("no_cross"),  # null: the default of the query
         "script_variants": params.get("script_variants", False),
+        "case_sensitive": params.get("case_sensitive", False),
         "sort": params.get("sort") or "right3",
         "sort_mode": params.get("sort_mode") or "freq",
         "seed": params.get("seed"),
@@ -287,6 +291,14 @@ def stat_view(s, rows=None):
     return view
 
 
+def evidence_outdated(e):
+    if e.kind == "hit":
+        return not e.ref.get("schema") or (
+            "search_query" in e.ref and not e.ref.get("search")
+        )
+    return e.kind != "text" and is_outdated(e.ref)
+
+
 def evidence_view(e):
     return {
         "id": e.id,
@@ -296,7 +308,7 @@ def evidence_view(e):
         "text": e.text,
         "source": e.source,
         "note": e.note,
-        "outdated": e.kind != "text" and is_outdated(e.ref),
+        "outdated": evidence_outdated(e),
         "created_by": e.created_by,
         "created_at": e.created_at,
     }

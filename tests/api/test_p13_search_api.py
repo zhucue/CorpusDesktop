@@ -29,7 +29,11 @@ def _wait_counts(client, body: dict, timeout: float = 10.0) -> dict:
         r = client.post("/api/search", json=body)
         assert r.status_code == 200, r.text
         data = r.json()
-        if data["counts"]["complete"] or data["counts"].get("failed") or time.monotonic() > deadline:
+        if (
+            data["counts"]["complete"]
+            or data["counts"].get("failed")
+            or time.monotonic() > deadline
+        ):
             return data
         time.sleep(0.02)
 
@@ -65,7 +69,6 @@ def test_request_fields_and_queries(owner, project):
     for extra in (
         {"profile": "antconc"},
         {"profile": "platform"},
-        {"case_sensitive": True},
         {"exclude_punct": True},
         {"top": 50},
         {"sort": "left"},
@@ -76,6 +79,11 @@ def test_request_fields_and_queries(owner, project):
         error(
             post("/export", query="cat", format="csv", **extra), 422, "VALIDATION_ERROR"
         )
+    assert post(query="cat", case_sensitive=True).status_code == 200
+    assert (
+        post("/export", query="cat", format="csv", case_sensitive=True).status_code
+        == 200
+    )
     error(post("/parse", query="cat", profile="antconc"), 422, "VALIDATION_ERROR")
     # the context of a file is fixed
     for unit in ("word", "sentence"):
@@ -241,7 +249,11 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     )
     row = next(r for r in stat["rows"] if r["key"] == "coll")
     assert row["values"]["freq"] == 5
-    assert row["search_collocate"] == {"word": "coll", "window_left": 2, "window_right": 2}
+    assert row["search_collocate"] == {
+        "word": "coll",
+        "window_left": 2,
+        "window_right": 2,
+    }
 
     # Drill down to search with collocate vs without collocate -> isolated caches
     with_coll = owner.post(
@@ -341,7 +353,9 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     assert ej["state"] == "succeeded" and ej["result"]["hits"] == 2
     csv_lines = list(
         csv.reader(
-            io.StringIO(owner.get(f"/api/jobs/{ej['id']}/download").content.decode("utf-8-sig"))
+            io.StringIO(
+                owner.get(f"/api/jobs/{ej['id']}/download").content.decode("utf-8-sig")
+            )
         )
     )
     assert "搭配条件：coll（左 2 / 右 2）" in csv_lines[0][0]
@@ -359,7 +373,9 @@ def test_saved_queries_context_panel_evidence_and_index_states(
         owner,
         project,
         "语境与保存查询",
-        {"d1.txt": "First sentence here.\nSecond sentence has target word\nand continues here."},
+        {
+            "d1.txt": "First sentence here.\nSecond sentence has target word\nand continues here."
+        },
     )
     sc = scope(c)
     pid = project["id"]
@@ -412,7 +428,9 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     # 2. Context units on search page (word default, sentence/char/paragraph selectable), context panel & evidence pinning
     res = owner.post("/api/search", json={"scope": sc, "query": "word and"}).json()
     hit = res["items"][0]
-    assert hit["match"] == "word and "  # newline converted to space in word context; trailing gap stays on hit
+    assert (
+        hit["match"] == "word and "
+    )  # newline converted to space in word context; trailing gap stays on hit
     assert hit["sentence_index"] == 1  # sentence of hit's FIRST word ("word")
 
     # Cross-sentence highlight on context panel intersects hit span with first sentence's span
@@ -464,7 +482,7 @@ def test_saved_queries_context_panel_evidence_and_index_states(
                 "document_id": sent_res["items"][0]["document_id"],
                 "start_cp": sent_res["items"][0]["start_cp"],
                 "end_cp": sent_res["items"][0]["end_cp"],
-                "search_query": "target",
+                "search": {"definition": {"scope": sc, "query": "target"}},
             },
             "text": "x",
             "source": "y",
@@ -529,7 +547,9 @@ def test_saved_queries_context_panel_evidence_and_index_states(
             open_flips[0] -= 1
             raise antconc.IndexChanged(c_key)
         seq = real_ws(ix_dir, c_key, d_ids)
-        seq.search_rows = lambda *a, **kw: (_ for _ in ()).throw(antconc.IndexChanged(c_key))
+        seq.search_rows = lambda *a, **kw: (_ for _ in ()).throw(
+            antconc.IndexChanged(c_key)
+        )
         return seq
 
     monkeypatch.setattr(antconc, "word_sequence", split_flaky_ws)
@@ -565,7 +585,7 @@ def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
     def first_hit(query):
         r = owner.post("/api/search", json={"scope": sc, "query": query})
         assert r.status_code == 200, r.text
-        return r.json()["items"][0]
+        return {**r.json()["items"][0], "definition": r.json()["definition"]}
 
     newline = first_hit("word and")  # sentence 2 ends at "word", no punctuation
     assert newline["match"] == "word and "
@@ -586,7 +606,7 @@ def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
             "document_id": h["document_id"],
             "start_cp": h["start_cp"],
             "end_cp": h["end_cp"],
-            "search_query": "q",
+            "search": {"definition": h["definition"]},
             **extra,
         }
 
@@ -701,7 +721,12 @@ def test_real_cwb_conllu_multiword_and_permissions(
         )
         assert sr.status_code == 200, sr.text
         item = sr.json()["items"][0]
-        assert (item["word_index"], item["start_cp"], item["end_cp"], item["match"]) == (
+        assert (
+            item["word_index"],
+            item["start_cp"],
+            item["end_cp"],
+            item["match"],
+        ) == (
             want_widx,
             6,
             8,
@@ -742,7 +767,9 @@ def test_real_cwb_conllu_multiword_and_permissions(
 
     # Demo visitor
     with transaction() as db:
-        db.execute(text("INSERT INTO demo_config (id) VALUES (1) ON CONFLICT DO NOTHING"))
+        db.execute(
+            text("INSERT INTO demo_config (id) VALUES (1) ON CONFLICT DO NOTHING")
+        )
         db.execute(
             text(
                 "INSERT INTO users (id, email, display_name, password_hash, is_demo)"
@@ -751,7 +778,9 @@ def test_real_cwb_conllu_multiword_and_permissions(
         )
     admin = make_user("admin_s2b@example.edu", admin=True)
     adm_proj = admin.post("/api/projects", json={"name": "示例项目"}).json()
-    adm_corp = make_corpus(admin, adm_proj, "示例语料", {"demo.txt": "The cat sat on the mat."})
+    adm_corp = make_corpus(
+        admin, adm_proj, "示例语料", {"demo.txt": "The cat sat on the mat."}
+    )
     assert (
         admin.put(
             "/api/admin/demo",
@@ -899,7 +928,9 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_and_budget(
     lines_111 = list(
         csv.reader(
             io.StringIO(
-                owner.get(f"/api/jobs/{ej111['id']}/download").content.decode("utf-8-sig")
+                owner.get(f"/api/jobs/{ej111['id']}/download").content.decode(
+                    "utf-8-sig"
+                )
             )
         )
     )
@@ -932,7 +963,11 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_and_budget(
     ).json()["items"][0]
     assert len(antconc.words(explicit_word_ctx["left"])) == 10
     assert len(antconc.words(explicit_word_ctx["right"])) == 9
-    assert (explicit_word_ctx["left"], explicit_word_ctx["match"], explicit_word_ctx["right"]) == (
+    assert (
+        explicit_word_ctx["left"],
+        explicit_word_ctx["match"],
+        explicit_word_ctx["right"],
+    ) == (
         omitted_ctx["left"],
         omitted_ctx["match"],
         omitted_ctx["right"],
@@ -978,7 +1013,11 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_and_budget(
         "/api/search",
         json={"scope": scope(cc), "query": "node after"},
     ).json()["items"][0]
-    assert (hit_na["sentence_index"], hit_na["start_cp"], hit_na["end_cp"]) == (0, 7, 18)
+    assert (hit_na["sentence_index"], hit_na["start_cp"], hit_na["end_cp"]) == (
+        0,
+        7,
+        18,
+    )
     panel = owner.get(
         "/api/search/context",
         params={
@@ -1099,7 +1138,7 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     j_bound = owner.get(f"/api/jobs/{bound_id}").json()
     assert j_bound["state"] == "failed", j_bound
     assert j_bound["error"]["code"] == "SEARCH_EXPIRED"
-    assert j_bound["error"]["message"] == "语料已变化，请重新检索后导出"
+    assert j_bound["error"]["message"] == "语料已更新，请重新检索"
     assert not export_path(uuid.UUID(bound_id), "csv").exists()
 
     j_unbound = owner.get(f"/api/jobs/{unbound_id}").json()
@@ -1142,7 +1181,7 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     j_ver = owner.get(f"/api/jobs/{bound_ver['id']}").json()
     assert j_ver["state"] == "failed", j_ver
     assert j_ver["error"]["code"] == "SEARCH_EXPIRED"
-    assert j_ver["error"]["message"] == "语料已变化，请重新检索后导出"
+    assert j_ver["error"]["message"] == "语料已更新，请重新检索"
 
     # ---- 2. Whole-corpus document deletion before reindex runs ----
     cd = make_corpus(
@@ -1200,7 +1239,7 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     jb_d = owner.get(f"/api/jobs/{q_bound_d}").json()
     assert jb_d["state"] == "failed", jb_d
     assert jb_d["error"]["code"] == "SEARCH_EXPIRED"
-    assert jb_d["error"]["message"] == "语料已变化，请重新检索后导出"
+    assert jb_d["error"]["message"] == "语料已更新，请重新检索"
 
     ju_d = owner.get(f"/api/jobs/{q_unbound_d}").json()
     assert ju_d["state"] == "succeeded", ju_d
@@ -1253,5 +1292,5 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     failed = owner.get(f"/api/jobs/{queued.json()['id']}").json()
     assert failed["state"] == "failed", failed
     assert failed["error"]["code"] == "SEARCH_EXPIRED"
-    assert failed["error"]["message"] == "语料已变化，请重新检索后导出"
+    assert failed["error"]["message"] == "语料已更新，请重新检索"
     drain()

@@ -377,8 +377,7 @@ def world():
         "POST",
         f"/api/projects/{p}/samples",
         json={
-            "scope": scope,
-            "query": "language",
+            "search": {"definition": {"scope": scope, "query": "language"}},
             "n": 2,
             "seed": 1,
             "layer": {"name": "抽样", "label_set_id": ids["ls_span"]},
@@ -1233,8 +1232,7 @@ def build_cases(w: World):
             lambda c, x, r: c.post(
                 f"/api/projects/{p}/samples",
                 json={
-                    "scope": scope,
-                    "query": "language",
+                    "search": {"definition": {"scope": scope, "query": "language"}},
                     "n": 1,
                     "layer": {"name": f"抽样-{r}", "label_set_id": i["ls_span"]},
                 },
@@ -2212,8 +2210,7 @@ def test_corpus_deletion(world):
             "text": hit["match"],
             "source": "doomed",
             "ref": {
-                "search_query": "language",
-                "scope": scope,
+                "search": {"definition": {"query": "language", "scope": scope}},
                 "hit_id": hit["hit_id"],
                 "document_id": hit["document_id"],
                 "start_cp": hit["start_cp"],

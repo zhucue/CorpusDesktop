@@ -29,8 +29,9 @@ from services.api.search import (
     CollocateInput,
     LayersInput,
     Scope,
+    SearchDefinition,
     aligned_keep,
-    plan_hits,
+    plan_request,
 )
 from services.worker.tasks import _load_documents, source_of
 from tests.api.conftest import (  # noqa: F401 (fixtures)
@@ -216,7 +217,11 @@ def check(client, project_, corpus_id, parallel):
         def count(query, **options):
             nonlocal sequence
             scope = Scope(corpus_id=corpus_id)
-            _, plan = plan_hits(db, user, scope, query, layers=layers, **options)
+            _, plan = plan_request(
+                db,
+                user,
+                SearchDefinition(scope=scope, query=query, layers=layers, **options),
+            )
             sequence = sequence or plan.words()
             key = str(options.get("aligned"))
             if key not in keeps:

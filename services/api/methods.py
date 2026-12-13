@@ -2,7 +2,7 @@
 project, then write the appendix with engine.methods. JSON {markdown, citations}, or ?format=docx (synchronous)."""
 
 import os
-from datetime import UTC, datetime
+from datetime import datetime
 from importlib import metadata as pkg
 from types import SimpleNamespace
 from typing import Literal
@@ -37,7 +37,7 @@ from services.api.models import (
     StatResult,
     Subcorpus,
 )
-from services.api.views import is_outdated
+from services.api.views import evidence_outdated, is_outdated
 
 router = APIRouter(prefix="/api")
 
@@ -52,22 +52,12 @@ LAYER_ROWS = {
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-class SearchSpec(BaseModel):
-    query: str = Field(min_length=1, max_length=1000)
-    scope: search_api.Scope
-    aligned: dict | None = None
-
-
 class AppendixInput(BaseModel):
     stat_ids: list[UUID] = Field(default=[], max_length=50)
-    searches: list[SearchSpec] = Field(default=[], max_length=20)
+    searches: list[search_api.SearchRef] = Field(default=[], max_length=20)
     layer_ids: list[UUID] = Field(default=[], max_length=20)
     evidence: bool = False
     style: Literal["gbt7714", "apa"] = "gbt7714"
-
-
-def _time(t):
-    return f"{t.astimezone(UTC):%Y-%m-%d %H:%M} UTC" if t else None
 
 
 def _date(iso):
@@ -182,37 +172,6 @@ class _Corpora:
         }
 
 
-def _scope_in_project(db, scope: search_api.Scope, project_id) -> bool:
-    """A search scope the appendix may describe: a subcorpus of this project, or a built-in corpus or a corpus
-    of this project (with or without a temporary filter)."""
-    if scope.subcorpus_id:
-        sub = db.get(Subcorpus, scope.subcorpus_id)
-        return sub is not None and sub.project_id == project_id
-    corpus = db.get(Corpus, scope.corpus_id)
-    return corpus is not None and corpus.project_id in (None, project_id)
-
-
-def _count_search(db, user, spec: SearchSpec, corpora: _Corpora):
-    """Count a search whose scope passed _scope_in_project; search() repeats the user's access checks."""
-    item = {
-        "query": spec.query,
-        "scope": corpora.scope(_scope(spec)),
-        "aligned": spec.aligned,
-        "searched_at": _time(datetime.now(UTC)),
-    }
-    fields = {"scope": spec.scope, "query": spec.query, "page_size": 1}
-    if spec.aligned:
-        fields["aligned"] = spec.aligned
-    try:
-        req = search_api.SearchInput.model_validate(fields)
-        item["counts"] = search_api.search(req, user, db)["counts"]
-    except ApiError as e:
-        item["error"] = e.message
-    except ValueError as e:
-        item["error"] = str(e)
-    return item
-
-
 def _stat_view(stat: StatResult, corpora: _Corpora):
     p = stat.params or {}
     reference = p.get("reference")
@@ -224,7 +183,7 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
         "reference": corpora.scope(reference) if reference else None,
         "totals": stat.totals,
         "columns": [c["key"] for c in stat.columns or []],
-        "created_at": _time(stat.created_at),
+        "created_at": stat.created_at,
     }
 
 
@@ -255,19 +214,12 @@ def _agreement(db, layer, user):
     }
 
 
-def _sample(db, layer, user, corpora):
-    """meta.sample of a sampling layer (contracts/p8.md §五) and its coding summary when available."""
-    sample = dict((getattr(layer, "meta", None) or {}).get("sample") or {})
+def _sample(db, layer, user):
+    sample = (layer.meta or {}).get("sample")
     if not sample:
         return None, None
-    sample["scope"] = corpora.scope(sample.get("scope"))
-    if is_outdated(sample):
-        return {"outdated": True}, None
-    try:
-        summary = spans_api.sample_summary(layer_id=layer.id, user=user, db=db)
-    except ApiError:
-        summary = None
-    return sample, summary
+    summary = spans_api.sample_summary(layer_id=layer.id, user=user, db=db)
+    return dict(sample), summary
 
 
 def _layer_view(db, layer, user, corpora):
@@ -275,7 +227,7 @@ def _layer_view(db, layer, user, corpora):
     if layer.tgt_corpus_id:
         corpora.scope({"corpus_id": layer.tgt_corpus_id})
     label_set = db.get(LabelSet, layer.label_set_id) if layer.label_set_id else None
-    sample, summary = _sample(db, layer, user, corpora)
+    sample, summary = _sample(db, layer, user)
     return {
         "name": layer.name,
         "kind": layer.kind,
@@ -290,40 +242,55 @@ def _layer_view(db, layer, user, corpora):
     }
 
 
-def _scope(spec: SearchSpec) -> dict:
-    return spec.scope.model_dump(mode="json", exclude_none=True)
-
-
-def _search_key(spec: SearchSpec):
-    # Sampling layers store `aligned` via model_dump() (None keys kept); agent-passed ones usually omit them.
-    aligned = {k: v for k, v in (spec.aligned or {}).items() if v is not None}
-    return (
-        spec.query,
-        em.as_json(spec.scope.model_dump(mode="json")),
-        em.as_json(aligned or None),
-    )
-
-
 def collect(db, project_id, body: AppendixInput, user) -> dict:
     corpora = _Corpora(db)
     stat_ids = list(dict.fromkeys(body.stat_ids))
-    for spec in body.searches:
-        if not _scope_in_project(db, spec.scope, project_id):
-            raise not_found("检索范围")
-    searches = list(body.searches)
-    seen = {_search_key(s) for s in searches}
-    outdated = {}  # the searches of outdated evidence, by key
+    searches = []
+    numbers = {}
 
-    def add_search(spec, old=False):
-        """A search the appendix found itself (evidence, sampling layer); skipped when out of the project."""
-        key = _search_key(spec)
-        if not _scope_in_project(db, spec.scope, project_id):
-            return
-        if old:
-            outdated[key] = spec
-        elif key not in seen:
-            seen.add(key)
-            searches.append(spec)
+    def add_search(record, *, pinned=False):
+        key = record["key"], record["index_version"], record["doc_sig"]
+        # Layer edits can change the counts without changing the query or the index.
+        # A complete snapshot supersedes an uncounted one, never a different total.
+        versions = numbers.setdefault(key, {})
+        counts = record["counts"]
+        if not counts["complete"] and versions:
+            return next(iter(versions.values()))
+        totals = (
+            (counts["hits"], counts["sentences"], counts["documents"])
+            if counts["complete"]
+            else None
+        )
+        if totals in versions:
+            return versions[totals]
+        number = versions.pop(None, None)
+        definition = record["definition"]
+        corpora.scope(definition["scope"])
+        item = {
+            "query": definition["query"],
+            "conditions": search_api.condition_text(db, definition),
+            "counts": record["counts"],
+            "searched_at": record["searched_at"],
+            "changed": search_api.scope_changed(db, record),
+            "pinned": pinned,
+        }
+        if number:
+            searches[number - 1] = item
+        else:
+            searches.append(item)
+            number = len(searches)
+        versions[totals] = number
+        return number
+
+    for ref in body.searches:
+        try:
+            record = search_api.search_hits(db, user, ref, project_id)[3]
+        except ApiError as e:
+            if e.status != 422:
+                raise
+            searches.append({"query": ref.definition.query, "error": e.message})
+        else:
+            add_search(record)
 
     if body.evidence:
         rows = db.scalars(
@@ -331,19 +298,21 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
             .where(Evidence.project_id == project_id)
             .order_by(Evidence.created_at, Evidence.id)
         )
+        outdated = 0
         for e in rows:
+            if evidence_outdated(e):
+                outdated += 1
+                continue
             ref = e.ref or {}
             if e.kind == "stat_row" and ref.get("stat_id"):
                 sid = UUID(str(ref["stat_id"]))
                 stat = db.get(StatResult, sid)  # deleted results are skipped
                 if sid not in stat_ids and stat and stat.project_id == project_id:
                     stat_ids.append(sid)
-            elif e.kind == "hit" and ref.get("search_query") and ref.get("scope"):
-                try:
-                    spec = SearchSpec(query=ref["search_query"], scope=ref["scope"])
-                except ValueError:
-                    continue
-                add_search(spec, is_outdated(ref))
+            elif e.kind == "hit" and ref.get("search"):
+                add_search(ref["search"], pinned=True)
+        if outdated:
+            searches.append({"outdated": True, "count": outdated})
     stats = []
     for sid in stat_ids:
         stat = db.get(StatResult, sid)
@@ -356,27 +325,13 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
         if layer is None or layer.project_id != project_id:
             raise not_found("标注层")
         layers.append(_layer_view(db, layer, user, corpora))
-        sample = (layer.meta or {}).get("sample") or {}
-        if sample.get("query") and sample.get("scope") and not is_outdated(sample):
-            try:  # the sampled search, counted now like any other search (hits / sentences / documents)
-                spec = SearchSpec(
-                    query=sample["query"],
-                    scope=sample["scope"],
-                    aligned=sample.get("aligned") or None,
-                )
-            except ValueError:
-                continue
-            add_search(spec)
-    counted = [_count_search(db, user, s, corpora) for s in searches]
-    counted += [
-        {"query": s.query, "scope": corpora.scope(_scope(s)), "outdated": True}
-        for key, s in outdated.items()
-        if key not in seen
-    ]
+        sample = layers[-1]["sample"]
+        if sample and sample.get("search"):
+            sample["search_number"] = add_search(sample["search"])
     return {
         "corpora": corpora.view(),
         "tools": corpora.tools(),
-        "searches": counted,
+        "searches": searches,
         "stats": stats,
         "layers": layers,
     }

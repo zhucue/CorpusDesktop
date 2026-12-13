@@ -139,7 +139,9 @@ def test_every_use_of_a_corpus_without_an_index_gives_the_reason(
         "semantic index": owner.post(
             f"/api/corpora/{waiting['id']}/semantic-index", json={}
         ),
-        "sample": owner.post(f"{p}/samples", json={**at, "n": 5, "layer": layer}),
+        "sample": owner.post(
+            f"{p}/samples", json={"search": {"definition": at}, "n": 5, "layer": layer}
+        ),
         "layer": owner.post(
             f"{p}/layers",
             json={

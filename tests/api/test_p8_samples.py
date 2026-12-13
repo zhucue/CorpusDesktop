@@ -4,7 +4,6 @@ export / distribution with the same condition, sample layers, coding summary and
 import csv
 import io
 import json
-import math
 import shutil
 
 import pytest
@@ -192,6 +191,11 @@ def sample(client, project, corpus, span_set, **kw):
         "layer": {"name": "抽样", "label_set_id": span_set["id"]},
         **kw,
     }
+    body["search"] = {
+        "definition": {
+            k: body.pop(k) for k in ("scope", "query", "aligned", "layers") if k in body
+        }
+    }
     return client.post(f"/api/projects/{project['id']}/samples", json=body)
 
 
@@ -216,18 +220,11 @@ def test_same_seed_same_sample(owner, project, corpus, span_set):
     assert first["span"]["text"] == "language"
     assert "language" in first["sentence"]["text"]
     layer = owner.get(f"/api/layers/{a['layer_id']}").json()
-    assert layer["meta"]["sample"]["total_hits"] == 30
+    assert layer["meta"]["sample"]["search"]["counts"]["hits"] == 30
     assert layer["meta"]["sample"]["seed"] == 7
     # n beyond the hits takes all; no seed: one is drawn and recorded
     d = sample(owner, project, corpus, span_set, n=500).json()
     assert d["sampled"] == 30 and isinstance(d["seed"], int)
-
-
-def wilson(k, n, z=1.959963984540054):
-    p = k / n
-    c = (p + z * z / (2 * n)) / (1 + z * z / n)
-    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
-    return c - h, c + h
 
 
 def test_coding_summary_and_label_exclusion(owner, project, corpus, span_set):
@@ -261,7 +258,7 @@ def test_coding_summary_and_label_exclusion(owner, project, corpus, span_set):
         r = owner.patch(f"/api/layers/{lid}/spans/{sid}", json=body)
         assert r.status_code == 200, r.text
     summ = owner.get(f"/api/layers/{lid}/sample-summary").json()
-    assert (summ["total_hits"], summ["sampled"], summ["coded"], summ["rejected"]) == (
+    assert (summ["total_hits"], summ["sampled"], summ["valid"], summ["rejected"]) == (
         30,
         25,
         18,
@@ -270,11 +267,9 @@ def test_coding_summary_and_label_exclusion(owner, project, corpus, span_set):
     by = {x["label"]: x for x in summ["labels"]}
     assert by["lit"]["count"] == 14 and by["fig"]["count"] == 4
     assert by["lit"]["pct"] == pytest.approx(14 / 18)
-    lo, hi = wilson(14, 18)
-    assert by["lit"]["ci_low"] == pytest.approx(lo) and by["lit"][
-        "ci_high"
-    ] == pytest.approx(hi)
-    assert by["fig"]["estimate"] == round(4 / 18 * 30)
+    assert summ["reviewed"] == 20
+    assert by["lit"]["ci_low"] is None and by["lit"]["ci_high"] is None
+    assert by["fig"]["estimate"] is None
     assert by["lit"]["name"] == "字面"
 
     # whole-sentence confirm leaves uncoded hits open
@@ -392,12 +387,14 @@ def test_aligned_condition_runs_on_the_other_language(owner, parallel, monkeypat
         for doc in db.scalars(select(Document)):
             doc.meta = {"side": doc.language}
         db.commit()
-        _, plan = search_api.plan_hits(
+        _, plan = search_api.plan_request(
             db,
             db.get(User, owner.user_id),
-            search_api.Scope(corpus_id=parallel["id"], filter={"side": "en"}),
-            "book",
-            aligned=search_api.AlignedInput(op="+", query="书"),
+            search_api.SearchDefinition(
+                scope=search_api.Scope(corpus_id=parallel["id"], filter={"side": "en"}),
+                query="book",
+                aligned=search_api.AlignedInput(op="+", query="书"),
+            ),
         )
         _, other = plan.aligned
         # the English documents and the Chinese ones, none twice

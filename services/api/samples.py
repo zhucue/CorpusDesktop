@@ -1,4 +1,4 @@
-"""Sampling search hits for manual coding (contracts/p8.md §五).
+"""Sampling search hits for manual coding (contracts/p15-a.md §四).
 
 POST /projects/{id}/samples draws n hits (equal probability, without replacement, `seed`) from the complete
 hits of a query and creates a single-mode span layer with one uncoded span per hit (label "", status
@@ -8,11 +8,10 @@ agreement and exports. GET /layers/{id}/sample-summary gives the coded proportio
 and the estimated hit counts.
 """
 
-import contextlib
 import math
 import random
 import secrets
-import subprocess
+from collections import Counter
 from datetime import UTC, datetime
 from operator import attrgetter
 from uuid import UUID
@@ -21,11 +20,11 @@ from fastapi import APIRouter
 from pydantic import Field
 from sqlalchemy import and_, select
 
-from engine import antconc, cwb
+from engine import antconc
 from engine.model import Context
 from services.api import effective
 from services.api import search as search_api
-from services.api.access import WRITE, load_subcorpus, require_project
+from services.api.access import WRITE, require_project
 from services.api.annotations import (
     empty_progress,
     layer_view,
@@ -36,20 +35,9 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
 from services.api.label_sets import load_label_set
 from services.api.models import AnnotationLayer, Document, Sentence, SpanAnnotation
-from services.api.search import (
-    COUNT_TIMEOUT,
-    AlignedInput,
-    LayersInput,
-    Scope,
-    StrictInput,
-    aligned_keep,
-    plan_hits,
-    searches,
-    too_many_text,
-)
+from services.api.search import UPDATED, SearchRef, StrictInput, search_hits
 from services.api.spans import doc_texts, label_ids, span_view
-from services.api.subcorpora import project_corpus
-from services.api.views import SCHEMA, is_outdated
+from services.api.views import SEARCH_SCHEMA
 
 router = APIRouter(prefix="/api")
 
@@ -62,10 +50,7 @@ class SampleLayerInput(StrictInput):
 
 
 class SampleInput(StrictInput):
-    scope: Scope
-    query: str = Field(min_length=1, max_length=1000)
-    aligned: AlignedInput | None = None
-    layers: LayersInput | None = None
+    search: SearchRef
     n: int = Field(ge=1, le=500)
     seed: int | None = Field(default=None, ge=0, lt=2**31)
     layer: SampleLayerInput
@@ -82,72 +67,31 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float] | tuple[None, 
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
-def _incomplete(message="检索计数未完成，请在计数完成后再抽样"):
-    return ApiError(409, "SEARCH_INCOMPLETE", message)
-
-
-def full_hits(db, user, body: SampleInput):
-    """(corpus, every hit of the query in corpus order, a function turning chosen ones into (document id str, sentence
-    index, start_cp, end_cp)). A finished result set of the same hits is reused; otherwise the search runs with
-    COUNT_TIMEOUT. 409 SEARCH_INCOMPLETE when that is not enough or there are too many hits."""
-    corpus, plan = plan_hits(
-        db, user, body.scope, body.query, aligned=body.aligned, layers=body.layers
-    )
-    try:
-        seq = plan.words()
-        rows = None
-        path = (
-            None
-            if plan.reads_annotations
-            else searches.done_rows(plan.key(seq.version))
-        )
-        if path is not None:
-            with contextlib.suppress(FileNotFoundError):
-                rows = cwb.read_row_set(path)
-        if rows is None:
-            keep = aligned_keep(db, plan, COUNT_TIMEOUT)
-            rows = plan.rows(db, seq, keep, timeout=COUNT_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise _incomplete() from None
-    except cwb.TooManyHits as e:
-        raise _incomplete(too_many_text(e)) from None
-    except antconc.IndexChanged:
-        raise ApiError(409, "INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE) from None
-
-    def to_hits(chosen):
-        hits = seq.hits(chosen, None, Context(unit="sentence", size=0))
-        return [(h.doc_id, h.sentence_index, h.start_cp, h.end_cp) for h in hits]
-
-    # a seed draws the same hits whatever order the stored result set has
-    order = attrgetter("match", "matchend", "start", "end", "doc_id")
-    return corpus, sorted(rows, key=order), to_hits
-
-
-def _check_scope(db, project_id, scope: Scope, user):
-    if scope.subcorpus_id:
-        sub = load_subcorpus(db, scope.subcorpus_id, user)
-        if sub.project_id != project_id:
-            raise not_found("子库")
-    else:
-        project_corpus(db, project_id, scope.corpus_id)
-
-
 @router.post("/projects/{project_id}/samples")
 def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db):
     require_project(db, project_id, user, WRITE)  # the rule for creating layers
-    _check_scope(db, project_id, body.scope, user)
     label_set = load_label_set(db, body.layer.label_set_id, user)
     if label_set.project_id not in (None, project_id):
         raise not_found("标签集")
     if label_set.kind != "span":
         raise ApiError(422, "VALIDATION_ERROR", "抽样编码须使用片段标签集")
-    corpus, rows, to_hits = full_hits(db, user, body)
-    total = len(rows)
+    corpus, seq, rows, record = search_hits(
+        db, user, body.search, project_id, require_complete=True
+    )
+    total = record["counts"]["hits"]
     if total == 0:
         raise ApiError(422, "NO_HITS", "没有命中，无法抽样")
     seed = body.seed if body.seed is not None else secrets.randbelow(2**31)
     picked = random.Random(seed).sample(range(total), min(body.n, total))
-    hits = to_hits([rows[i] for i in picked])
+    # A seed draws the same hits whatever the presentation order.
+    order = attrgetter("match", "matchend", "start", "end", "doc_id")
+    ordered = sorted(rows, key=order)
+    try:
+        hits = seq.hits(
+            [ordered[i] for i in picked], None, Context(unit="sentence", size=0)
+        )
+    except antconc.IndexChanged:
+        raise ApiError(409, "SEARCH_EXPIRED", UPDATED) from None
     now = datetime.now(UTC)
     layer = AnnotationLayer(
         project_id=project_id,
@@ -158,19 +102,16 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
         source_model="human",
         status="ready",
         progress=empty_progress(),
-        document_ids=sorted({h[0] for h in hits}),
+        document_ids=sorted({h.doc_id for h in hits}),
         created_by=user.id,
         mode="single",
         annotators=[user.id],
         meta={
             "sample": {
-                "schema": SCHEMA,
-                "query": body.query,
-                "scope": body.scope.model_dump(mode="json", exclude_none=True),
-                "aligned": body.aligned.model_dump() if body.aligned else None,
-                "n": body.n,
+                "schema": SEARCH_SCHEMA,
+                "search": record,
+                "n": len(hits),
                 "seed": seed,
-                "total_hits": total,
                 "created_at": now.isoformat(),
             }
         },
@@ -181,10 +122,10 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
         SpanAnnotation(
             layer_id=layer.id,
             annotator_id=user.id,
-            document_id=UUID(doc),
-            sentence_index=idx,
-            start_cp=start,
-            end_cp=end,
+            document_id=UUID(h.doc_id),
+            sentence_index=h.sentence_index,
+            start_cp=h.start_cp,
+            end_cp=h.end_cp,
             label="",
             attrs={},
             model_label="",  # not hand-made: cannot be deleted, only rejected
@@ -194,7 +135,7 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
             updated_by=user.id,
             updated_at=now,
         )
-        for doc, idx, start, end in hits
+        for h in hits
     )
     db.flush()
     refresh_progress(db, layer)
@@ -226,40 +167,65 @@ def _spans(db, layer):
 
 def summary(db, layer, sample) -> dict:
     """An outdated sample was drawn from hits counted by earlier rules: it estimates nothing."""
-    outdated = is_outdated(sample)
     spans = _spans(db, layer)
-    coded = [s for s in spans if s.status in effective.HUMAN and s.label != ""]
+    counts = Counter(s.label for s in spans if s.status in effective.HUMAN and s.label)
     rejected = sum(s.status == "rejected" for s in spans)
-    labels = label_ids(db, layer)
-    counts = {}
-    for s in coded:
-        counts[s.label] = counts.get(s.label, 0) + 1
-    order = list(labels) + sorted(k for k in counts if k not in labels)
-    n, total = len(coded), sample["total_hits"]
-    out = []
-    for k in order:
-        c = counts.get(k, 0)
-        lo, hi = wilson(c, n)
-        pct = c / n if n else None
-        out.append(
+    return proportions(
+        sample,
+        sample["n"] if sample.get("search") else len(spans),
+        counts,
+        rejected,
+        label_ids(db, layer),
+    )
+
+
+def proportions(sample, sampled, counts, rejected, labels):
+    """Valid examples are the denominator for proportions. Exclusions count in the sampling base."""
+    record = sample.get("search")
+    total = record["counts"]["hits"] if record else None
+    valid = sum(counts.values())
+    reviewed = valid + rejected
+    exhaustive = total is not None and reviewed == total
+    complete = total is not None and reviewed == sampled and reviewed > 0
+    intervals = complete and not exhaustive
+
+    def estimate(count):
+        # Round halves up, without float rounding or the ties-to-even rule.
+        return (2 * total * count + reviewed) // (2 * reviewed) if complete else None
+
+    rows = []
+    for key in list(labels) + sorted(counts.keys() - labels.keys()):
+        count = counts.get(key, 0)
+        lo = hi = low = high = None
+        if intervals:
+            lo, hi = wilson(count, valid)
+            lower, upper = wilson(count, reviewed)
+            low = max(count, math.floor(total * lower))
+            high = min(total - reviewed + count, math.ceil(total * upper))
+        rows.append(
             {
-                "label": k,
-                "name": labels.get(k, {}).get("name", k),
-                "count": c,
-                "pct": pct,
+                "label": key,
+                "name": labels.get(key, {}).get("name", key),
+                "count": count,
+                "pct": count / valid if valid else None,
                 "ci_low": lo,
                 "ci_high": hi,
-                "estimate": None if pct is None or outdated else round(pct * total),
+                "estimate": estimate(count),
+                "estimate_low": low,
+                "estimate_high": high,
             }
         )
     return {
         "total_hits": total,
-        "sampled": len(spans),
-        "coded": n,
+        "sampled": sampled,
+        "reviewed": reviewed,
+        "valid": valid,
         "rejected": rejected,
         "seed": sample.get("seed"),
-        "outdated": outdated,
-        "labels": out,
+        "exhaustive": exhaustive,
+        "estimate_valid": estimate(valid),
+        "outdated": record is None,
+        "labels": rows,
     }
 
 
@@ -273,7 +239,7 @@ def sample_summary(layer_id: UUID, user: CurrentUser, db: Db):
 def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
     """The sampled spans in sampling order, each with the sentences its hit runs through as one text and, in parallel
     corpora, the sentences aligned to them (as in search hits)."""
-    layer, _ = _sample_layer(db, layer_id, user)
+    layer, sample = _sample_layer(db, layer_id, user)
     spans = _spans(db, layer)
     by_span = {}  # span id → its sentences in order
     for span_id, s in db.execute(
@@ -328,4 +294,4 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
                 "aligned": [x for one in found for x in aligned.get(one.id, [])],
             }
         )
-    return {"items": items}
+    return {"items": items, "search": (sample.get("search") or {}).get("definition")}

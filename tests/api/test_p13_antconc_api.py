@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import uuid
+from datetime import datetime
 
 import pytest
 from openpyxl import load_workbook
@@ -254,11 +255,6 @@ def test_options_without_an_effect_are_refused(owner, project, ca, cb):
         ("frequency", {**at, "unit": "pos", "stoplist_id": s["id"]}, "停用词表"),
         ("frequency", {**at, "unit": "span_label", "pos": "NOUN"}, "词性条件"),
         ("frequency", {**at, "parts": "segments"}, "离散度"),
-        (
-            "breakdown",
-            {**at, "query": "cat", "by": "pos", "case_sensitive": True},
-            "区分大小写",
-        ),
         ("ngrams", {**at, "contains": "the cat"}, "须为一个词"),
         ("ngrams", {**at, "pos_pattern": ["NOUN"]}, "长度须等于 n"),
         ("keywords", {**keys, "items": ["cat", "42"]}, "须为一个词"),
@@ -277,6 +273,14 @@ def test_options_without_an_effect_are_refused(owner, project, ca, cb):
         ),
     ):
         error(submit(owner, method, body), 422, "VALIDATION_ERROR", text)
+    assert (
+        submit(
+            owner,
+            "breakdown",
+            {**at, "query": "cat", "by": "pos", "case_sensitive": True},
+        ).status_code
+        == 200
+    )
     for wl, wr in ((0, 3), (3, 0)):
         r = submit(
             owner, "collocations", {**node, "window_left": wl, "window_right": wr}
@@ -440,6 +444,8 @@ def test_export_visible_rows(owner, project, ca):
         "停用词表「虚词」隐藏 2 项，总词数不变",
     ]
     assert head[3].startswith(f"索引版本：{ca['index_version']}；计算时间：")
+    computed = datetime.fromisoformat(stat["created_at"]).astimezone()
+    assert head[3].endswith(f"计算时间：{computed:%Y-%m-%d %H:%M}")
     table = lines[lines.index([c["label"] for c in stat["columns"]]) :]
     keys = [row[1] for row in table[1:]]
     assert keys == ["cat", "a", "dog", "ran", "sat", "times"]
@@ -454,6 +460,7 @@ def test_export_visible_rows(owner, project, ca):
     )
     ws = wb.active
     rows = list(ws.iter_rows())
+    assert rows[3][0].value == head[3]
     title = next(
         i for i, row in enumerate(rows) if row[0].value == stat["columns"][0]["label"]
     )
@@ -1040,7 +1047,9 @@ def test_ngrams_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
     # CSV, XLSX, DOCX exports hold visible rows only with rank column and 3-decimal numbers
     r = owner.post(f"/api/stats/{stat['id']}/export", json={"format": "csv"})
     drain()
-    csv_text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
+    csv_text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode(
+        "utf-8-sig"
+    )
     assert (
         "统计：n-gram（n = 2；单位 词形；最低频次 1；最低文档数 1；区分大小写：否）"
         in csv_text
@@ -1054,7 +1063,9 @@ def test_ngrams_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
 
     r = owner.post(f"/api/stats/{stat['id']}/export", json={"format": "xlsx"})
     drain()
-    wb = load_workbook(io.BytesIO(owner.get(f"/api/jobs/{r.json()['id']}/download").content))
+    wb = load_workbook(
+        io.BytesIO(owner.get(f"/api/jobs/{r.json()['id']}/download").content)
+    )
     ws = wb.active
     xrows = list(ws.iter_rows())
     hidx = next(i for i, row in enumerate(xrows) if row[0].value == "名次")
@@ -1065,10 +1076,15 @@ def test_ngrams_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
 
     r = owner.post(f"/api/stats/{stat['id']}/export", json={"format": "docx"})
     drain()
-    doc = DocxDocument(io.BytesIO(owner.get(f"/api/jobs/{r.json()['id']}/download").content))
+    doc = DocxDocument(
+        io.BytesIO(owner.get(f"/api/jobs/{r.json()['id']}/download").content)
+    )
     paras = [p.text for p in doc.paragraphs]
     assert paras[0] == "统计-n-gram"
-    assert sum(1 for p in paras if p.startswith("n-gram：")) == stat["totals"]["rows_visible"]
+    assert (
+        sum(1 for p in paras if p.startswith("n-gram："))
+        == stat["totals"]["rows_visible"]
+    )
 
     # Empty words corpus returns empty table without NaN
     empty = without_words(owner, project, "仅数字")
@@ -1171,10 +1187,14 @@ def test_collocations_measures_negative_cells_and_stoplist(owner, project):
     )
     assert stopped["totals"]["m"] == plain["totals"]["m"]
     assert stopped["totals"]["hidden"] > 0
-    assert [r["values"] for r in stopped["rows"]] == [r["values"] for r in plain["rows"]]
+    assert [r["values"] for r in stopped["rows"]] == [
+        r["values"] for r in plain["rows"]
+    ]
     r = owner.post(f"/api/stats/{stopped['id']}/export", json={"format": "csv"})
     drain()
-    csv_text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
+    csv_text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode(
+        "utf-8-sig"
+    )
     lines = list(csv.reader(io.StringIO(csv_text)))
     tbl = lines[lines.index([col["label"] for col in stopped["columns"]]) :]
     assert "Freq(Scaled)" in tbl[0]
@@ -1195,10 +1215,16 @@ def test_collocations_measures_negative_cells_and_stoplist(owner, project):
         },
     )
     assert neg["rows"] == []
-    assert (neg["totals"]["excluded"], neg["totals"]["m"], neg["totals"]["rows_total"]) == (1, 0, 0)
+    assert (
+        neg["totals"]["excluded"],
+        neg["totals"]["m"],
+        neg["totals"]["rows_total"],
+    ) == (1, 0, 0)
     r = owner.post(f"/api/stats/{neg['id']}/export", json={"format": "csv"})
     drain()
-    neg_csv = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
+    neg_csv = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode(
+        "utf-8-sig"
+    )
     assert "1 行因列联表负数格或分母为 0 无法计算，未列出" in neg_csv
 
 
@@ -1227,8 +1253,14 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
         "breakdown",
         {"scope": {"corpus_id": c["id"]}, "query": "t*t", "by": "word"},
     )
-    assert w["rows"][0]["key"] == "target" and w["rows"][0]["values"]["item"] == "target"
-    assert (w["totals"]["hits"], w["totals"]["counted"], w["totals"]["rows_total"]) == (3, 3, 1)
+    assert (
+        w["rows"][0]["key"] == "target" and w["rows"][0]["values"]["item"] == "target"
+    )
+    assert (w["totals"]["hits"], w["totals"]["counted"], w["totals"]["rows_total"]) == (
+        3,
+        3,
+        1,
+    )
 
     # by="left1": hit at start of d1 has no left neighbour -> hits=3, counted=2
     left = run_stat(
@@ -1236,7 +1268,11 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
         "breakdown",
         {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "left1"},
     )
-    assert (left["totals"]["hits"], left["totals"]["counted"], left["totals"]["rows_total"]) == (3, 2, 2)
+    assert (
+        left["totals"]["hits"],
+        left["totals"]["counted"],
+        left["totals"]["rows_total"],
+    ) == (3, 2, 2)
     assert {r["values"]["item"] for r in left["rows"]} == {"alpha", "beta"}
     # pct uses total hits (1 / 3 * 100), not counted
     assert left["rows"][0]["values"]["pct"] == pytest.approx(1 / 3 * 100)
@@ -1247,7 +1283,11 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
         "breakdown",
         {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "right1"},
     )
-    assert (right["totals"]["hits"], right["totals"]["counted"], right["totals"]["rows_total"]) == (3, 2, 2)
+    assert (
+        right["totals"]["hits"],
+        right["totals"]["counted"],
+        right["totals"]["rows_total"],
+    ) == (3, 2, 2)
     assert {r["values"]["item"] for r in right["rows"]} == {"alpha", "gamma"}
 
     # by="meta:genre" & numeric "meta:year": search_scope carries metadata bin filter
@@ -1258,14 +1298,19 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
     )
     by_genre = {r["key"]: r for r in meta_stat["rows"]}
     assert by_genre["news"]["values"]["freq"] == 2
-    assert by_genre["news"]["search_scope"] == {"corpus_id": c["id"], "filter": {"genre": "news"}}
+    assert by_genre["news"]["search_scope"] == {
+        "corpus_id": c["id"],
+        "filter": {"genre": "news"},
+    }
 
     year_stat = run_stat(
         owner,
         "breakdown",
         {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "meta:year"},
     )
-    assert len(year_stat["rows"]) >= 1 and "filter" in year_stat["rows"][0]["search_scope"]
+    assert (
+        len(year_stat["rows"]) >= 1 and "filter" in year_stat["rows"][0]["search_scope"]
+    )
 
 
 def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
@@ -1305,7 +1350,9 @@ def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     )
 
     url = f"/api/projects/{project['id']}/method-appendix"
-    out = owner.post(url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "apa"}).json()
+    out = owner.post(
+        url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "apa"}
+    ).json()
     md, cites = out["markdown"], out["citations"]
     assert "连续的字母（含汉字）为一个词" in md and "口径" not in md
     assert "左 2、右 3 词窗口" in md and "2×2 列联表按窗口宽度 S = 5 放大" in md
@@ -1316,13 +1363,24 @@ def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     assert not any("Anthony, L." in c for c in cites)
     assert any("Dunning, T. (1993)." in c for c in cites)
     assert any("Rychlý, P. (2008)." in c for c in cites)
-    gbt = owner.post(url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "gbt7714"}).json()
+    gbt = owner.post(
+        url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "gbt7714"}
+    ).json()
     assert any("DUNNING T." in c for c in gbt["citations"])
-    assert owner.post(url, params={"format": "docx"}, json={"stat_ids": [ng["id"], co["id"], bd["id"]]}).status_code == 200
+    assert (
+        owner.post(
+            url,
+            params={"format": "docx"},
+            json={"stat_ids": [ng["id"], co["id"], bd["id"]]},
+        ).status_code
+        == 200
+    )
 
     # viewer, annotator, editor and the agent's token may run statistics; the demo visitor and outsiders may not
     viewer, annotator, editor = member("viewer"), member("annotator"), member("editor")
-    token = owner.post("/api/auth/agent-token", json={"project_id": project["id"]}).json()["token"]
+    token = owner.post(
+        "/api/auth/agent-token", json={"project_id": project["id"]}
+    ).json()["token"]
     agent = TestClient(app, headers={"Authorization": f"Bearer {token}"})
     for client in (viewer, annotator, editor, agent):
         assert submit(client, "ngrams", {"scope": scope(ca)}).status_code == 200
@@ -1341,7 +1399,11 @@ def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     drain()
 
     outsider = make_user("outsider2a@example.edu")
-    for method, extra in (("ngrams", {}), ("collocations", {"node": "cat"}), ("breakdown", {"query": "cat"})):
+    for method, extra in (
+        ("ngrams", {}),
+        ("collocations", {"node": "cat"}),
+        ("breakdown", {"query": "cat"}),
+    ):
         assert (
             submit(outsider, method, {"scope": scope(ca), **extra}).status_code == 404
         )
@@ -1350,8 +1412,16 @@ def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     with transaction() as db:
         u = db.get(User, uuid.UUID(demo_client.user_id))
         u.is_demo = True
-        db.add(ProjectMember(project_id=uuid.UUID(project["id"]), user_id=u.id, role="viewer"))
-    for method, extra in (("ngrams", {}), ("collocations", {"node": "cat"}), ("breakdown", {"query": "cat"})):
+        db.add(
+            ProjectMember(
+                project_id=uuid.UUID(project["id"]), user_id=u.id, role="viewer"
+            )
+        )
+    for method, extra in (
+        ("ngrams", {}),
+        ("collocations", {"node": "cat"}),
+        ("breakdown", {"query": "cat"}),
+    ):
         error(
             submit(demo_client, method, {"scope": scope(ca), **extra}),
             403,
@@ -1375,7 +1445,9 @@ def test_real_index_ngrams_collocations_breakdown_and_stoplist(real, owner, proj
 
     ng = run_stat(owner, "ngrams", {"scope": scope(a), "n": 2})
     want_ng = antconc.ngrams(seq_of(A1, A2), n=2)
-    assert [(r["key"], r["values"]) for r in ng["rows"]] == [(r["key"], r["values"]) for r in want_ng.rows]
+    assert [(r["key"], r["values"]) for r in ng["rows"]] == [
+        (r["key"], r["values"]) for r in want_ng.rows
+    ]
     assert ng["totals"] == want_ng.totals
 
     co = run_stat(
@@ -1396,7 +1468,9 @@ def test_real_index_ngrams_collocations_breakdown_and_stoplist(real, owner, proj
         window_right=2,
         threshold="all",
     )
-    assert [(r["key"], r["values"]) for r in co["rows"]] == [(r["key"], r["values"]) for r in want_co.rows]
+    assert [(r["key"], r["values"]) for r in co["rows"]] == [
+        (r["key"], r["values"]) for r in want_co.rows
+    ]
 
     bd = run_stat(
         owner,
@@ -1444,14 +1518,22 @@ def test_stored_pages_and_cleanup(owner, project):
 
     p1 = owner.get(f"/api/stats/{sid}", params={"page": 1, "page_size": 50}).json()
     p3 = owner.get(f"/api/stats/{sid}", params={"page": 3, "page_size": 50}).json()
-    all_p = owner.get(f"/api/stats/{sid}", params={"page": 1, "page_size": 200, "show_hidden": "true"}).json()
-    assert p1["paging"]["total"] == 127 and len(p1["rows"]) == 50 and p1["rows"][0]["key"] == "wad"
+    all_p = owner.get(
+        f"/api/stats/{sid}", params={"page": 1, "page_size": 200, "show_hidden": "true"}
+    ).json()
+    assert (
+        p1["paging"]["total"] == 127
+        and len(p1["rows"]) == 50
+        and p1["rows"][0]["key"] == "wad"
+    )
     assert len(p3["rows"]) == 27
     assert all_p["paging"]["total"] == 130 and len(all_p["rows"]) == 130
 
     exp = owner.post(f"/api/stats/{sid}/export", json={"format": "csv"})
     drain()
-    csv_text = owner.get(f"/api/jobs/{exp.json()['id']}/download").content.decode("utf-8-sig")
+    csv_text = owner.get(f"/api/jobs/{exp.json()['id']}/download").content.decode(
+        "utf-8-sig"
+    )
     assert len([ln for ln in csv.reader(io.StringIO(csv_text)) if len(ln) > 1]) == 128
 
     assert owner.delete(f"/api/stats/{sid}").status_code == 204
@@ -1679,7 +1761,9 @@ def test_real_cqp_error_fails_stats_job_instead_of_empty_result(
         txt = rf.read_text(encoding="utf-8")
         rf.write_text(
             "\n".join(
-                ln for ln in txt.splitlines() if not ln.strip().startswith("STRUCTURE doc")
+                ln
+                for ln in txt.splitlines()
+                if not ln.strip().startswith("STRUCTURE doc")
             )
             + "\n",
             encoding="utf-8",

@@ -37,11 +37,14 @@ from services.api.search import (
     AlignedInput,
     LayersInput,
     Scope,
+    SearchDefinition,
+    SearchLayers,
     StrictInput,
     check_pos,
+    check_version,
     corpus_tagset,
     pinned_layers,
-    plan_hits,
+    plan_request,
     resolve_scope,
 )
 from services.api.views import SCHEMA, is_outdated, job_view, stat_view
@@ -203,28 +206,25 @@ class KeywordsInput(ListInput):
 
 
 class BreakdownInput(PagedInput):
+    index_version: str | None = None
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     by: str = Field(default="word", max_length=210, pattern=_BY.pattern)
-    layers: LayersInput | None = None
-
-    @model_validator(mode="after")
-    def options_fit(self):
-        if self.case_sensitive and (self.by == "pos" or self.by.startswith("meta:")):
-            raise ValueError("区分大小写只用于词形、词元和左右邻词")
-        return self
+    layers: SearchLayers | None = None
 
 
 class DistributionInput(TopInput):
+    index_version: str | None = None
     scope: Scope
     query: str | None = Field(default=None, max_length=1000)
     field: str = Field(min_length=1, max_length=200)
     bins: int = Field(default=10, ge=1, le=100)
-    layers: LayersInput | None = None
+    layers: SearchLayers | None = None
     aligned: AlignedInput | None = None  # translation condition (contracts/p8.md §四)
 
 
 class TranslationsInput(TopInput):
+    index_version: str | None = None
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     unit: Unit = "word"
@@ -233,7 +233,7 @@ class TranslationsInput(TopInput):
     measure: Literal["dice", "ll"] = "dice"
     top: int = Field(default=100, ge=1, le=2000)
     min_freq: int = Field(default=2, ge=1)
-    layers: LayersInput | None = None
+    layers: SearchLayers | None = None
 
 
 class ExportInput(BaseModel):
@@ -248,7 +248,13 @@ def _check_pos(corpus, *tags):
 
 def _hit_query(db, user, scope, text, *, field="query", **conditions):
     """(corpus, plan) of the query of a statistic that counts words of the hits."""
-    corpus, plan = plan_hits(db, user, scope, text, field=field, **conditions)
+    corpus, plan = plan_request(
+        db,
+        user,
+        SearchDefinition(scope=scope, query=text, **conditions),
+        field=field,
+        position=False,
+    )
     if query.pure_span(plan.ast):
         raise ApiError(
             422, "QUERY_INVALID", "该统计不支持单独的 […] 查询，请加上词或词性"
@@ -297,6 +303,8 @@ def _submit(
 ):
     """Queue a stats job; a stoplist_id becomes the snapshot params.stoplist (contracts/p13.md §5.2)."""
     project_id = _project_for(db, user, scope, body.project_id, others, message)
+    if getattr(body, "index_version", None) is not None:
+        check_version(body.index_version, resolve_scope(db, scope, user).index_version)
     dump = body.model_dump(mode="json", exclude={"project_id", "stoplist_id", *exclude})
     params = {"schema": SCHEMA, "method": method, **dump}
     if isinstance(body, ListInput):
@@ -349,7 +357,14 @@ def ngrams(body: NgramsInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/collocations")
 def collocations(body: CollocationsInput, user: CurrentUser, db: Db):
-    corpus, plan = _hit_query(db, user, body.scope, body.node, field="node")
+    corpus, plan = _hit_query(
+        db,
+        user,
+        body.scope,
+        body.node,
+        field="node",
+        case_sensitive=body.case_sensitive,
+    )
     _check_pos(corpus, body.pos)
     extra = {"layers": _plan_layers(plan)}
     return _submit(db, user, "collocations", body, body.scope, extra)
@@ -382,7 +397,14 @@ def keywords(body: KeywordsInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/breakdown")
 def breakdown(body: BreakdownInput, user: CurrentUser, db: Db):
-    corpus, plan = _hit_query(db, user, body.scope, body.query, layers=body.layers)
+    corpus, plan = _hit_query(
+        db,
+        user,
+        body.scope,
+        body.query,
+        layers=body.layers,
+        case_sensitive=body.case_sensitive,
+    )
     if body.by.startswith("meta:"):
         _check_field(db, corpus, body.by[5:])
     return _submit(db, user, "breakdown", _pinned(body, plan), body.scope)
@@ -393,7 +415,14 @@ def translations(body: TranslationsInput, user: CurrentUser, db: Db):
     corpus = resolve_scope(db, body.scope, user)
     if not corpus.parallel:
         raise ApiError(422, "NOT_PARALLEL", "译法统计只能用于平行语料")
-    corpus, plan = _hit_query(db, user, body.scope, body.query, layers=body.layers)
+    corpus, plan = _hit_query(
+        db,
+        user,
+        body.scope,
+        body.query,
+        layers=body.layers,
+        case_sensitive=body.case_sensitive,
+    )
     if body.target_language is not None:
         languages = db.scalars(
             select(Document.language).where(Document.corpus_id == corpus.id).distinct()
@@ -411,7 +440,12 @@ def translations(body: TranslationsInput, user: CurrentUser, db: Db):
 def distribution(body: DistributionInput, user: CurrentUser, db: Db):
     if body.query:
         conditions = {"aligned": body.aligned, "layers": body.layers}
-        _, plan = plan_hits(db, user, body.scope, body.query, **conditions)
+        _, plan = plan_request(
+            db,
+            user,
+            SearchDefinition(scope=body.scope, query=body.query, **conditions),
+            position=False,
+        )
         body = _pinned(body, plan)
     elif body.aligned:
         raise ApiError(422, "VALIDATION_ERROR", "译文条件须与查询式一起使用")
@@ -455,6 +489,7 @@ class VocabProfileInput(TopInput):
 
 
 class TidyExportInput(StrictInput):
+    index_version: str | None = None
     project_id: UUID | None = None  # built-in corpus scope
     scope: Scope
     queries: list[HitQuery] = Field(default=[], max_length=10)
@@ -524,7 +559,9 @@ def _plan_layers(plan) -> dict | None:
 
 def _query_layers(db, user, scope, text, field):
     """Check the query of a tidy export or comparison; the layers its job reads, or None."""
-    _, plan = plan_hits(db, user, scope, text, field=field)
+    _, plan = plan_request(
+        db, user, SearchDefinition(scope=scope, query=text), field=field, position=False
+    )
     return _plan_layers(plan)
 
 
@@ -559,6 +596,10 @@ def vocab_profile(body: VocabProfileInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/tidy_export")
 def tidy_export(body: TidyExportInput, user: CurrentUser, db: Db):
+    if body.index_version is not None:
+        check_version(
+            body.index_version, resolve_scope(db, body.scope, user).index_version
+        )
     project_id = _project_for(db, user, body.scope, body.project_id)
     layers = [
         _query_layers(db, user, body.scope, q, f"queries.{i}")

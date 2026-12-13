@@ -805,14 +805,15 @@ def _values(values: Iterable[str]) -> str:
     return "|".join(cqp_literal(v) for v in values)
 
 
-def _word_cqp(atom: Atom, escaped) -> str:
-    """Regular expression on `lower` for the word of an atom; matches nothing when the index cannot have it."""
+def _word_cqp(atom: Atom, escaped, case_sensitive) -> str:
+    """Regular expression on the selected word attribute for the word of an atom; matches nothing when the index cannot have it."""
+    spelling = atom.text if case_sensitive else atom.low
     if not atom.wild:
-        return cqp_literal(stored(atom.low))
+        return cqp_literal(stored(spelling))
     patterns = []
-    if unicodedata.is_normalized("NFC", atom.low):
-        patterns.append(_wild_cqp(atom.low))
-    rx = _wild_regex(atom.low)
+    if unicodedata.is_normalized("NFC", spelling):
+        patterns.append(_wild_cqp(spelling))
+    rx = _wild_regex(spelling)
     patterns += [cqp_literal(kept) for value, kept in escaped if rx.fullmatch(value)]
     return "|".join(f"({p})" for p in patterns) if patterns else ESCAPE
 
@@ -821,7 +822,12 @@ INDEX_ATTRS = {"pos": "pos", "dep": "deprel", "lemma": "lemma_lower"}
 
 
 def slot_cqp(
-    slot: list[Atom], *, escaped=(), no_punct: bool = False, layered=frozenset()
+    slot: list[Atom],
+    *,
+    escaped=(),
+    no_punct: bool = False,
+    layered=frozenset(),
+    case_sensitive=False,
 ) -> str:
     """CQP token expression for the alternatives of one slot. escaped: (value, stored form) of the escaped entries
     of the `lower` lexicon, for wildcards. no_punct: no punctuation before the word. layered: the attribute keys
@@ -830,15 +836,19 @@ def slot_cqp(
     for atom in slot:
         tests = []
         if atom.kind != "any":
-            tests.append(f'lower="{_word_cqp(atom, escaped)}"')
+            attr = "word" if case_sensitive else "lower"
+            tests.append(f'{attr}="{_word_cqp(atom, escaped, case_sensitive)}"')
         if atom.pos:
             tests.append(f'pos="{_values(atom.pos)}"')
         for key, values in atom.attrs.items():
             if key in layered:
                 continue
+            attr = INDEX_ATTRS[key]
             if key == "lemma":
-                values = [stored(v.lower()) for v in values]
-            tests.append(f'{INDEX_ATTRS[key]}="{_values(values)}"')
+                if case_sensitive:
+                    attr = "lemma"
+                values = [stored(v if case_sensitive else v.lower()) for v in values]
+            tests.append(f'{attr}="{_values(values)}"')
         alternatives.append(" & ".join(tests))
     test = "" if "" in alternatives else " | ".join(dict.fromkeys(alternatives))
     if no_punct:
@@ -849,7 +859,12 @@ def slot_cqp(
 
 
 def sequence_cqp(
-    seq: Sequence, *, escaped=(), no_cross: bool = False, words=None
+    seq: Sequence,
+    *,
+    escaped=(),
+    no_cross: bool = False,
+    words=None,
+    case_sensitive=False,
 ) -> str:
     """CQP for a sequence. no_cross: no punctuation before any word after the first (the caller adds `within s`).
     words: {slot number: name of a CQP query result holding the words of that slot}."""
@@ -864,11 +879,20 @@ def sequence_cqp(
         if words and slot in words:
             out.append(f"<<{words[slot]}>>")
         else:
-            out.append(slot_cqp(item, escaped=escaped, no_punct=inside))
+            out.append(
+                slot_cqp(
+                    item,
+                    escaped=escaped,
+                    no_punct=inside,
+                    case_sensitive=case_sensitive,
+                )
+            )
     return " ".join(out)
 
 
-def match_words(seq: Sequence, lower_words: Words[str]) -> list[tuple[int, int]]:
+def match_words(
+    seq: Sequence, lower_words: Words[str], *, case_sensitive=False
+) -> list[tuple[int, int]]:
     """(first, last) word of every match of a sequence of words, wildcards, alternatives and gaps in the
     lower-cased words of a document: one per first word, the shortest. ValueError for anything that needs an
     annotation."""
@@ -878,8 +902,12 @@ def match_words(seq: Sequence, lower_words: Words[str]) -> list[tuple[int, int]]
             raise ValueError("词序列没有标注，不支持词性、属性与片段标签")
         if any(a.kind == "any" for a in slot):
             return lambda w: True
-        same = frozenset(a.low for a in slot if not a.wild)
-        wild = [_wild_regex(a.low) for a in slot if a.wild]
+        same = frozenset(
+            (a.text if case_sensitive else a.low) for a in slot if not a.wild
+        )
+        wild = [
+            _wild_regex(a.text if case_sensitive else a.low) for a in slot if a.wild
+        ]
         return lambda w: w in same or any(rx.fullmatch(w) for rx in wild)
 
     items = [x if isinstance(x, Gap) else matcher(x) for x in seq.items]

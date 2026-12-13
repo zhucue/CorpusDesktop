@@ -661,16 +661,24 @@ def test_breakdown_modes_boundaries_and_lowercasing():
         ("hong", "hong", 1, 1),
         ("vehicles", "vehicles", 1, 1),
     ]
-    assert r1.rows[0]["search_query"] == "electric buses"
+    assert r1.rows[0]["search_query"] == "electric"
+    assert r1.rows[0]["search_collocate"] == {
+        "word": "buses",
+        "window_left": 0,
+        "window_right": 1,
+    }
 
     # left1: the leading "Electric" at the start of d1 has no left neighbour
     l1 = antconc.breakdown(s, "electric", by="left1")
     assert l1.totals["hits"] == 4 and l1.totals["counted"] == 3
     assert {r["key"] for r in l1.rows} == {"hong", "buses", "stage"}
-    assert (
-        next(r for r in l1.rows if r["key"] == "hong")["search_query"]
-        == "hong electric"
-    )
+    hong = next(r for r in l1.rows if r["key"] == "hong")
+    assert hong["search_query"] == "electric"
+    assert hong["search_collocate"] == {
+        "word": "hong",
+        "window_left": 1,
+        "window_right": 0,
+    }
 
     # word with wildcard
     w = antconc.breakdown(s, "st*e", by="word")
@@ -945,12 +953,10 @@ def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypa
     t0 = time.monotonic()
     timer.start()
     try:
-        with stats.cancellable(cancel):
-            with pytest.raises(cwb.Cancelled):
-                for row in antconc._iter_scan(
-                    tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"]
-                ):
-                    yielded.append(row)
+        with stats.cancellable(cancel), pytest.raises(cwb.Cancelled):
+            yielded.extend(
+                antconc._iter_scan(tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"])
+            )
     finally:
         timer.cancel()
     elapsed = time.monotonic() - t0
@@ -967,13 +973,8 @@ def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypa
     timer2 = threading.Timer(0.05, cancel2.set)
     timer2.start()
     try:
-        with stats.cancellable(cancel2):
-            with pytest.raises(cwb.Cancelled):
-                list(
-                    antconc._iter_scan(
-                        tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"]
-                    )
-                )
+        with stats.cancellable(cancel2), pytest.raises(cwb.Cancelled):
+            list(antconc._iter_scan(tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"]))
     finally:
         timer2.cancel()
 

@@ -257,8 +257,8 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
 
 
 def test_rows_without_a_query(owner, project):
-    """Words have the tag of their token, also when that is the tag of punctuation, which no query asks for; nor does
-    one ask for a spelling."""
+    """Words have the tag of their token, also when that is the tag of punctuation, which no query asks for.
+    Exact spellings can be searched."""
     c = make_corpus(owner, project, "符号", {"a.txt": "C&I R&D works ."})
     tags = "WHEN 'C&I' THEN 'PUNCT' WHEN 'R&D' THEN 'SYM' ELSE 'VERB'"
     sql(f"UPDATE tokens SET pos = CASE form {tags} END, lemma = form")
@@ -274,7 +274,12 @@ def test_rows_without_a_query(owner, project):
         body = {"scope": scope(c), "case_sensitive": True, "unit": unit}
         stat = run_stat(owner, "frequency", body)
         assert {r["key"] for r in stat["rows"]} == {*spelled, "works"}
-        assert all(r["search_query"] is None for r in stat["rows"])
+        for r in stat["rows"]:
+            assert r["search_case_sensitive"] is True
+            assert (
+                count(owner, c, r["search_query"], case_sensitive=True)
+                == r["values"]["freq"]
+            )
 
 
 # ---------------------------------------------------------------- spans counted on their own

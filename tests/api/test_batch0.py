@@ -131,8 +131,9 @@ def test_sample_items_carry_the_aligned_sentence(owner, project, parallel, span_
     r = owner.post(
         f"/api/projects/{project['id']}/samples",
         json={
-            "scope": {"corpus_id": parallel["id"]},
-            "query": "书",
+            "search": {
+                "definition": {"scope": {"corpus_id": parallel["id"]}, "query": "书"}
+            },
             "n": 10,
             "seed": 3,
             "layer": {"name": "译法抽样", "label_set_id": span_set["id"]},
@@ -158,8 +159,9 @@ def test_sample_items_without_parallel_text(owner, project, span_set):
     r = owner.post(
         f"/api/projects/{project['id']}/samples",
         json={
-            "scope": {"corpus_id": c["id"]},
-            "query": "language",
+            "search": {
+                "definition": {"scope": {"corpus_id": c["id"]}, "query": "language"}
+            },
             "n": 5,
             "layer": {"name": "抽样", "label_set_id": span_set["id"]},
         },

@@ -6,22 +6,23 @@ data = {
   "corpora": [{name, language, documents, sentences, tokens, indexed_at (YYYY-MM-DD), meta: {license, attribution,
                source_url, version}, builtin: bool, subcorpora: [{name, filter, documents, sentences, tokens}]}],
   "tools": {platform (None: no release version, nothing written), jieba?, stanza?, cwb?, zh: bool, en: bool, ud: bool},
-  "searches": [{query, scope, aligned?: {op, query}, counts?: {hits, sentences, documents, complete},
+  "searches": [{query, conditions, counts?: {hits, sentences, documents, complete},
                 searched_at?, error?}],
   "stats": [{method, params, scope, reference?, totals, columns: [key], created_at}],
   "layers": [{name, kind, label_set, labels, mode, annotators, items,
-              agreement?: {kappa, alpha, n}, sample?: {query, scope, aligned, n, seed, total_hits, created_at},
-              sample_summary?: {total_hits, sampled, coded, rejected, labels: [{label, count, pct, ci_low,
+              agreement?: {kappa, alpha, n}, sample?: {search_number, n, seed, created_at},
+              sample_summary?: {total_hits, sampled, reviewed, valid, rejected, labels: [{label, count, pct, ci_low,
               ci_high, estimate}]}}],
 }
 Scopes are display names (the API resolves them). Unknown parameters and totals are written as key=value. A search, a
-statistic or a sample with outdated: true is counted by earlier rules: only OUTDATED is written of it.
+statistic or a sample with outdated: true has no usable total. Old samples retain reviewed label counts.
 
 Reference entries are a static table (no lookups); fields not known for certain are left out.
 """
 
 import json
 import re
+from datetime import datetime
 
 from engine.metrics import LABELS
 
@@ -734,6 +735,15 @@ TESTS = {"mann_whitney": "Mann-Whitney U 检验", "spearman": "Spearman 秩相�
 VOCAB_BY = {"corpus": "全部范围", "document": "每篇文档"}
 
 
+def local_time(value: datetime | str | None) -> str:
+    """Appendix and export timestamps use the API and worker's shared TZ."""
+    if not value:
+        return "—"
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace(" UTC", "+00:00"))
+    return value.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 def _n(v):
     if isinstance(v, bool):
         return "是" if v else "否"
@@ -982,22 +992,24 @@ def _tool_lines(t, refs):
 
 
 def _search_line(i, s):
-    parts = [f"{i}. 查询式 `{s['query']}`；范围：{s.get('scope') or '—'}"]
-    if s.get("aligned"):
-        parts.append(f"译文条件：{_aligned(s['aligned'])}")
-    c = s.get("counts")
     if s.get("outdated"):
-        parts.append(OUTDATED)
-    elif s.get("error"):
+        return f"{i}. 旧版本结果 {_n(s['count'])} 条，请重新检索或重算"
+    parts = [f"{i}. 查询式：{s['query']}"]
+    if s.get("conditions"):
+        parts.append(s["conditions"])
+    c = s.get("counts")
+    if s.get("error"):
         parts.append(f"计数失败：{s['error']}")
-    elif c and c.get("complete"):
+    elif c and c["complete"]:
         parts.append(
-            f"命中 {_n(c.get('hits'))} 次，{_n(c.get('sentences'))} 句，{_n(c.get('documents'))} 篇文档"
+            f"命中 {_n(c['hits'])} 次，{_n(c['sentences'])} 句，{_n(c['documents'])} 篇文档"
         )
-    elif c:
-        parts.append("计数未完成")
+    else:
+        parts.append("钉住时计数未完成" if s.get("pinned") else "计数未完成")
     if s.get("searched_at"):
-        parts.append(f"检索时间：{s['searched_at']}")
+        parts.append(f"检索时间：{local_time(s['searched_at'])}")
+    if s.get("changed"):
+        parts.append("语料此后有变动")
     return "；".join(parts)
 
 
@@ -1116,7 +1128,7 @@ def _stat_lines(sec, i, s, refs):
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")
-    lines.append(f"- 计算时间：{s.get('created_at') or '—'}")
+    lines.append(f"- 计算时间：{local_time(s.get('created_at'))}")
     lines.append("")
     return lines
 
@@ -1152,42 +1164,70 @@ def _layer_lines(sec, i, layer, refs):
         lines.append(
             f"- 一致性：{'；'.join(parts)}；比较单元 {_n(ag.get('n', 0))} 个（各标注者均已完成的单元）"
         )
-    sample = layer.get("sample")
-    if sample and sample.get("outdated"):
-        lines.append(f"- 抽样：{OUTDATED}")
-    elif sample:
-        text = (
-            f"- 抽样：查询式 `{sample.get('query', '')}`，范围 {sample.get('scope') or '—'}"
-            + (
-                f"，译文条件 {_aligned(sample['aligned'])}"
-                if sample.get("aligned")
-                else ""
-            )
-            + f"；从全部 {_n(sample.get('total_hits'))} 条命中中按随机种子 {sample.get('seed')} 等概率无放回抽取"
-            f" {_n(sample.get('n'))} 条"
-            + (f"；抽样时间 {sample['created_at']}" if sample.get("created_at") else "")
-        )
-        lines.append(text)
-        summary = layer.get("sample_summary")
-        if summary:
-            lines.append(
-                f"- 编码：已编码 {_n(summary.get('coded'))} / 抽样 {_n(summary.get('sampled'))}，"
-                f"拒绝（不计入）{_n(summary.get('rejected'))}；比例以已编码条目为分母，"
-                f"比例的 95% Wilson 区间（{refs.cite('wilson1927')}）；估计命中数 = 比例 × 全部命中数"
-            )
-            rows = summary.get("labels") or []
-            if rows:
-                lines += [
-                    "",
-                    "| 标签 | 条数 | 比例 | 95% 区间 | 估计命中数 |",
-                    "| --- | --- | --- | --- | --- |",
-                ]
-                for r in rows:
-                    lines.append(
-                        f"| {r.get('label')} | {_n(r.get('count'))} | {_pct(r.get('pct'))} | "
-                        f"{_pct(r.get('ci_low'))} – {_pct(r.get('ci_high'))} | {_n(r.get('estimate'))} |"
-                    )
+    if layer.get("sample"):
+        lines.extend(_sample_lines(layer["sample"], layer["sample_summary"], refs))
     lines.append("")
+    return lines
+
+
+def _sample_lines(sample, summary, refs):
+    n, m, k, r = (summary[key] for key in ("sampled", "reviewed", "valid", "rejected"))
+    old = summary["outdated"]
+    complete = not old and m == n
+    exact = summary["exhaustive"]
+    if old:
+        lines = [f"- 抽样：{OUTDATED}"]
+        coding = f"- 编码：抽样 {_n(n)} 条，已审阅 {_n(m)} 条，其中有效 {_n(k)} 条，排除 {_n(r)} 条"
+    else:
+        lines = [
+            (
+                f"- 抽样：从检索第 {sample['search_number']} 条的全部 {_n(summary['total_hits'])} 条命中中"
+                f"按随机种子 {sample['seed']} 等概率无放回抽取 {_n(n)} 条；抽样时间 {local_time(sample['created_at'])}"
+            )
+        ]
+        reviewed = _n(m) if complete else f"{_n(m)} / {_n(n)}"
+        coding = f"- 编码：已审阅 {reviewed} 条，其中有效 {_n(k)} 条，排除 {_n(r)} 条"
+        if not complete:
+            coding += f"；占有效例句的比例基于已审阅 {reviewed} 条"
+        elif exact:
+            coding += "；全部命中都已审阅，各标签为实际条数"
+        else:
+            coding += (
+                f"；估计有效命中约 {_n(summary['estimate_valid'])} 条。占有效例句的比例以有效例句为分母；"
+                "估计全库条数 = 全部命中 × 条数 ÷ 已审阅条数；"
+                f"区间为 95% Wilson 区间（{refs.cite('wilson1927')}），估计条数的区间下限不低于已审阅中该类的条数，"
+                "上限不超过全部命中减去已审阅中其他类的条数"
+            )
+    lines.append(coding)
+    if not summary["labels"]:
+        return lines
+    proportion = "占有效例句"
+    if m:
+        base = f"，基于已审阅 {_n(m)} / {_n(n)} 条" if not complete and not old else ""
+        proportion += f"（共 {_n(k)} 条{base}）"
+    headings = ["标签", "条数", proportion]
+    if complete:
+        if exact:
+            headings.append("全库条数")
+        else:
+            headings[-1] += " 95% 区间"
+            headings.append(f"估计全库条数（按已审阅 {_n(m)} 条推算） 95% 区间")
+    lines += [
+        "",
+        "| " + " | ".join(headings) + " |",
+        "| " + " | ".join(["---"] * len(headings)) + " |",
+    ]
+    for row in summary["labels"]:
+        pct = _pct(row["pct"])
+        if complete and not exact and row["ci_low"] is not None:
+            pct += f"（{_pct(row['ci_low'])}–{_pct(row['ci_high'])}）"
+        cells = [row.get("name") or row["label"], _n(row["count"]), pct]
+        if complete:
+            estimate = _n(row["estimate"])
+            if not exact:
+                estimate = f"约 {estimate}（{_n(row['estimate_low'])}–{_n(row['estimate_high'])}）"
+            cells.append(estimate)
+        lines.append("| " + " | ".join(cells) + " |")
     return lines
 
 

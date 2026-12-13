@@ -10,7 +10,7 @@ import time
 import uuid
 import zipfile
 from collections import Counter, defaultdict
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -20,6 +20,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import aliased
 
 from engine import antconc, nlp, query, stats
+from engine.methods import local_time
 from services.api import effective, reference_wordlists
 from services.api.db import session, transaction
 from services.api.errors import ApiError
@@ -34,7 +35,14 @@ from services.api.models import (
     VocabEntry,
     VocabList,
 )
-from services.api.search import LayersInput, Scope, resolve_scope, scope_filter
+from services.api.search import (
+    LayersInput,
+    Scope,
+    SearchDefinition,
+    check_version,
+    resolve_scope,
+    scope_filter,
+)
 from services.api.stats import (
     LABEL_UNITS,
     PAGED,
@@ -235,6 +243,7 @@ def _frequency(reader, run, side, params):
         p["min_range"],
         _stop_words(p),
         unit=p["unit"],
+        case_sensitive=p["case_sensitive"],
         ttr=p["unit"] == "word" and not p["pos"],
         link=link,
         parts=parts,
@@ -342,7 +351,14 @@ def _ngrams(reader, run, side, params):
 
 def _collocations(reader, run, side, params):
     p = run.params
-    plan = reader.plan(side.scope, p["node"], p.get("layers"))
+    plan = reader.plan(
+        SearchDefinition(
+            scope=side.scope,
+            query=p["node"],
+            layers=p.get("layers"),
+            case_sensitive=p["case_sensitive"],
+        )
+    )
     with plan.limit(reader.db, stats.TIMEOUT):
         table = antconc.collocations(
             side.seq,
@@ -366,7 +382,14 @@ def _collocations(reader, run, side, params):
 def _breakdown(reader, run, side, params):
     p = run.params
     field = p["by"].removeprefix("meta:")
-    plan = reader.plan(side.scope, p["query"], p.get("layers"))
+    plan = reader.plan(
+        SearchDefinition(
+            scope=side.scope,
+            query=p["query"],
+            layers=p.get("layers"),
+            case_sensitive=p["case_sensitive"],
+        )
+    )
     used = dict(plan.used_layers)
     if p["by"] == "pos" and plan.layers["pos"]:
         used["pos"] = plan.layers["pos"]
@@ -397,7 +420,14 @@ def _distribution(reader, run, side, params):
     field = p["field"]
     plan = hits = None
     if p["query"]:
-        plan = reader.plan(side.scope, p["query"], p.get("layers"), p.get("aligned"))
+        plan = reader.plan(
+            SearchDefinition(
+                scope=side.scope,
+                query=p["query"],
+                layers=p.get("layers"),
+                aligned=p.get("aligned"),
+            )
+        )
         hits = reader.hits(plan, max_hits=None)
     table = stats.distribution(
         side.seq,
@@ -462,7 +492,14 @@ def _translations(reader, run, side, params):
     from engine import translations
 
     db, p = reader.db, run.params
-    plan = reader.plan(side.scope, p["query"], p.get("layers"))
+    plan = reader.plan(
+        SearchDefinition(
+            scope=side.scope,
+            query=p["query"],
+            layers=p.get("layers"),
+            case_sensitive=p["case_sensitive"],
+        )
+    )
     rows = reader.hits(plan)
     keys = {(uuid.UUID(r.doc_id), r.sentence) for r in rows}
     sentence_doc = {}  # hit sentence id → document id
@@ -545,6 +582,7 @@ def _translations(reader, run, side, params):
         b,
         total,
         query_text=p["query"],
+        no_cross=plan.no_cross,
         unit=unit,
         tagset=targets.tagset,
         measure=p["measure"],
@@ -558,7 +596,7 @@ def _translations(reader, run, side, params):
 
 def _doc_hits(reader, side, text, layers) -> tuple[Counter, dict]:
     """(hits per document id, the layers the query reads) of a query in a scope."""
-    plan = reader.plan(side.scope, text, layers)
+    plan = reader.plan(SearchDefinition(scope=side.scope, query=text, layers=layers))
     return Counter(r.doc_id for r in reader.hits(plan)), plan.used_layers
 
 
@@ -712,9 +750,10 @@ def run_stats(run):
     run.progress(0, None, "计算")
 
     def compute(reader):
-        params = {k: v for k, v in p.items() if k != "method"}
+        params = {k: v for k, v in p.items() if k not in {"method", "index_version"}}
         scope = p["target"] if method == "keywords" else p["scope"]
         side = Side(reader, Scope.model_validate(scope))
+        check_version(p.get("index_version"), side.seq.version)
         if method in PAGED:
             params["snapshot"] = {"target": side.snapshot}
         try:
@@ -902,8 +941,7 @@ def _head(stat) -> list[str]:
     if reference := (p.get("snapshot") or {}).get("reference"):
         other = reference.get("index_version") or f"词表 {reference['version']}"
         version = f"目标 {version}，参照 {other}"
-    at = stat.created_at.astimezone(UTC)
-    head.append(f"索引版本：{version}；计算时间：{at:%Y-%m-%d %H:%M} UTC")
+    head.append(f"索引版本：{version}；计算时间：{local_time(stat.created_at)}")
     return head
 
 
@@ -1068,6 +1106,7 @@ def run_export_tidy(run):
 
     def compute(reader):
         side = Side(reader, Scope.model_validate(p["scope"]))
+        check_version(p.get("index_version"), side.seq.version)
         counts = []
         for i, (q, layers) in enumerate(zip(queries, p["query_layers"])):
             run.progress(i, len(queries), f"统计查询 {i + 1}")

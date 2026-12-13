@@ -149,6 +149,8 @@ def default_layer(db, corpus, user, kind):
         .order_by(AnnotationLayer.updated_at.desc(), AnnotationLayer.id)
         .limit(1)
     )
+    if kind == "span":
+        stmt = stmt.where(AnnotationLayer.meta["sample"].is_(None))
     if token_project(user) is not None:
         stmt = stmt.where(AnnotationLayer.project_id == token_project(user))
     layer = db.scalar(stmt)

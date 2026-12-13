@@ -11,12 +11,10 @@ from services.api.jobs import index_missing
 from services.api.models import Corpus, User
 from services.api.search import (
     MAX_HITS,
-    AlignedInput,
     HitPlan,
-    LayersInput,
-    Scope,
+    SearchDefinition,
     aligned_keep,
-    plan_hits,
+    plan_request,
     too_many_text,
 )
 from services.api.storage import corpus_key, index_dir
@@ -57,16 +55,8 @@ class Reader:
         other = plan.aligned and self.plan_words(plan.aligned[1])
         return aligned_keep(self.db, plan, CONDITION_TIMEOUT, self.cancel, other)
 
-    def plan(self, scope: Scope, text: str, layers=None, aligned=None) -> HitPlan:
-        """The plan of a statistic's query; layers, aligned: as stored with the job."""
-        _, plan = plan_hits(
-            self.db,
-            self.user,
-            scope,
-            text,
-            layers=layers and LayersInput.model_validate(layers),
-            aligned=aligned and AlignedInput.model_validate(aligned),
-        )
+    def plan(self, definition: SearchDefinition) -> HitPlan:
+        _, plan = plan_request(self.db, self.user, definition, position=False)
         return plan
 
     def hits(self, plan: HitPlan, max_hits=MAX_HITS) -> cwb.RowSet:

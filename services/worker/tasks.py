@@ -4,7 +4,6 @@ writes results and marks the job succeeded, so a cancel either wins entirely or 
 import contextlib
 import csv
 import itertools
-import json
 import os
 import re
 import shutil
@@ -23,9 +22,10 @@ from openpyxl.styles import Font
 from sqlalchemy import bindparam, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from engine import antconc, cwb, nlp, parsers, stats
+from engine import antconc, cwb, nlp, parsers
 from engine import model as em
 from engine.conllu import write_conllu
+from engine.methods import local_time
 from engine.words import project
 from services.api import effective, semantic
 from services.api.annotations import (
@@ -52,7 +52,9 @@ from services.api.models import (
     User,
 )
 from services.api.search import (
+    UPDATED,
     ExportInput,
+    condition_text,
     enrich,
     plan_request,
     search_context,
@@ -72,7 +74,6 @@ from services.worker.stats_tasks import (
     run_export_stats,
     run_export_tidy,
     run_stats,
-    scope_info,
 )
 
 EXPORT_PAGE = 1000
@@ -863,7 +864,6 @@ def _write_xlsx(path, header, rows, sheet="检索结果", notice=()):
 
 SORT_NAMES = {"position": "按出处", "right3": "右 1–3", "left3": "左 1–3"}
 SORT_MODES = {"freq": "按模式频次", "alpha": "按字母"}
-LAYER_NAMES = {"pos": "词性", "dep": "依存", "span": "片段"}
 
 
 def _export_result_rows(rows_dir):
@@ -962,32 +962,7 @@ def _publish_search_export(
 
 def _export_head(db, corpus, plan, req, counts: cwb.Counts, at):
     """The line above an exported search table: what was searched and counted (as the source lines)."""
-    info = scope_info(db, req.scope, corpus)
-    scope = info["name"]
-    if req.scope.filter is not None:
-        scope += f"（临时筛选 {json.dumps(req.scope.filter, ensure_ascii=False)}）"
-    if req.scope.position is not None:
-        scope += f"（文档位置 {stats.position_label(req.scope.position.bin, req.scope.position.bins)}）"
-    parts = [f"查询式：{req.query}"]
-    parts.append(f"匹配方式：{'按字符' if plan.match == 'substring' else '整词'}")
-    parts.append(f"不跨句、不跨标点：{'是' if plan.no_cross else '否'}")
-    variants = "是" if req.script_variants else "否"
-    if plan.text != req.query:
-        variants += f"（{plan.text}）"
-    parts += [f"简繁通查：{variants}", f"范围：{scope}"]
-    layers = plan.used_layers
-    if plan.aligned is not None:
-        op, other = plan.aligned
-        parts.append(f"译文条件：{'含' if op == '+' else '不含'} {req.aligned.query}")
-        layers = {**other.used_layers, **layers}
-    if layers:
-        names = (f"{LAYER_NAMES[kind]} {layer.name}" for kind, layer in layers.items())
-        parts.append(f"标注层：{'、'.join(names)}")
-    if (c := req.collocate) is not None:
-        words = c.word + (f"/{c.pos}" if c.pos else "")
-        if c.unit == "lemma":
-            words = f"词元 {words}"
-        parts.append(f"搭配条件：{words}（左 {c.window_left} / 右 {c.window_right}）")
+    parts = [f"查询式：{req.query}", condition_text(db, plan.definition(), plan.text)]
     sort = SORT_NAMES.get(req.sort) or f"随机（种子 {req.seed}）"
     if req.sort in ("right3", "left3"):
         sort += f"（{SORT_MODES[req.sort_mode]}）"
@@ -996,7 +971,7 @@ def _export_head(db, corpus, plan, req, counts: cwb.Counts, at):
     parts += [f"排序：{sort}", f"语境：{context}"]
     parts += [f"命中：{counts.hits}", f"句：{counts.sentences}"]
     parts.append(f"文档：{counts.documents}")
-    parts.append(f"导出时间：{at:%Y-%m-%d %H:%M} UTC")
+    parts.append(f"导出时间：{local_time(at)}")
     parts.append(f"索引版本：{corpus.index_version or '—'}")
     return "；".join(parts)
 
@@ -1036,9 +1011,9 @@ def _export_hits(run, reader, req, tmp_path) -> tuple[int, int]:
             and run.params.get("rows_dir")
             and plan.reads_annotations
         ):
-            raise JobFailed("SEARCH_EXPIRED", "检索结果已失效，请重新检索后导出")
+            raise JobFailed("SEARCH_EXPIRED", "检索结果已失效，请重新检索")
     elif req.search_id:
-        raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
+        raise JobFailed("SEARCH_EXPIRED", UPDATED)
     if rows is None:
         rows = plan.rows(
             db,
@@ -1149,10 +1124,15 @@ def run_export_evidence(run):
                         reference.get("corpus_id"),
                     ]
         notice = source_notice(db, corpus_ids)
+        conditions = {
+            e.id: condition_text(db, e.ref["search"]["definition"])
+            for e in items
+            if e.ref.get("search")
+        }
     run.check()
     # hits pinned with their sentence (services.api.evidence.sentence_evidence): 原文 is that sentence alone,
     # 命中 the matched text, 译文 the aligned sentences; older items and other kinds keep their text
-    header = ["原文", "命中", "译文", "出处", "查询式", "备注"]
+    header = ["原文", "命中", "译文", "出处", "查询式", "检索条件", "备注"]
     rows = []
     for e in items:
         sentence, (a, b) = e.ref.get("sentence"), e.ref.get("match") or (0, 0)
@@ -1166,6 +1146,7 @@ def run_export_evidence(run):
                 aligned or None,
                 e.source,
                 e.ref.get("search_query"),
+                conditions.get(e.id),
                 e.note,
             ]
         )

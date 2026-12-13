@@ -54,6 +54,7 @@ def frequency(seq, unit="word", pos=None, case_sensitive=False, **kw):
     return antconc.frequency(
         items.word_list(),
         unit=unit.name,
+        case_sensitive=case_sensitive,
         link=lambda item: unit.slot(item, seq.tagset),
         **kw,
     )
@@ -121,17 +122,21 @@ def test_stats_match_golden(ud, case):
     ids=lambda c: c["name"],
 )
 def test_the_query_of_a_row_finds_its_number(ud, case):
-    """contracts/p15.md §8.3.7: the first 100 rows; those counted by exact spelling have no query."""
+    """contracts/p15-a.md §10.8: the first 100 rows, including exact spellings."""
     table = compute(ud, case)
     target = case["method"] == "keywords"
     search = Search(ud, "ud_en", [f"d{i}" for i in range(8)] if target else None)
     assert table.rows
     for r in table.rows[:100]:
         if case["params"].get("case_sensitive"):
-            assert r["search_query"] is None
-            continue
+            assert r["search_case_sensitive"] is True
         want = r["values"]["target_freq" if target else "freq"]
-        assert search.count(r["search_query"]) == want, r["search_query"]
+        assert (
+            search.count(
+                r["search_query"], case_sensitive=r.get("search_case_sensitive", False)
+            )
+            == want
+        ), r["search_query"]
 
 
 @pytest.mark.cwb
@@ -244,7 +249,11 @@ def test_case_variants_merge(ud):
     assert sum(r["values"]["freq"] for r in bi.rows) == sum(
         r["values"]["freq"] for r in bi_exact.rows
     )
-    assert all(r["search_query"] is None for r in bi_exact.rows)
+    assert all(r["search_case_sensitive"] is True for r in bi_exact.rows)
+    for r in bi_exact.rows[:100]:
+        assert (
+            search.count(r["search_query"], case_sensitive=True) == r["values"]["freq"]
+        )
 
     a, b = words(ud, range(8)), words(ud, range(8, 16))
     kw = keywords(a, b, items=["THE"])
@@ -256,18 +265,25 @@ def test_case_variants_merge(ud):
 
     near = {"node": "of", "window_left": 2, "window_right": 2, "threshold": "all"}
     coll = collocations(seq, **near)
-    coll_exact = collocations(seq, case_sensitive=True, **near)
+    coll_exact = collocations(seq, case_sensitive=True, **{**near, "node": "of|Of|OF"})
     the = next(r for r in coll.rows if r["key"] == "the")
     assert the["values"]["freq"] == sum(
         r["values"]["freq"] for r in coll_exact.rows if r["key"].lower() == "the"
     )
-    assert all("search_collocate" not in r for r in coll_exact.rows)
+    assert all(
+        r["search_collocate"]["word"] == r["key"] and r["search_case_sensitive"]
+        for r in coll_exact.rows
+    )
 
     by_word = antconc.breakdown(seq, "th?", "word")
     row = next(r for r in by_word.rows if r["key"] == "the")
     assert row["values"]["freq"] == both
     assert search.count(row["search_query"]) == both
-    spellings = antconc.breakdown(seq, "th?", "word", case_sensitive=True)
+    assert all(
+        r["key"].startswith("th")
+        for r in antconc.breakdown(seq, "th?", "word", case_sensitive=True).rows
+    )
+    spellings = antconc.breakdown(seq, "th?|Th?", "word", case_sensitive=True)
     got = {r["key"]: r["values"]["freq"] for r in spellings.rows}
     assert (got["The"], got["the"]) == (exact["The"], exact["the"])
 

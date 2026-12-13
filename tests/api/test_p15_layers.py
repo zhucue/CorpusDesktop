@@ -173,9 +173,13 @@ def test_a_span_with_conditions_is_one_hit(owner, project, chinese):
     r = owner.post(
         f"/api/projects/{project['id']}/samples",
         json={
-            "scope": scope(chinese),
-            "query": "[时态] +他",
-            "layers": layers,
+            "search": {
+                "definition": {
+                    "scope": scope(chinese),
+                    "query": "[时态] +他",
+                    "layers": layers,
+                }
+            },
             "n": 5,
             "seed": 1,
             "layer": {

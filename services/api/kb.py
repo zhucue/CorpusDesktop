@@ -179,7 +179,8 @@ class DocumentPatch(BaseModel):
 
 def _file_body(path, name):
     """Text of an uploaded Markdown / TXT file as a guideline body (UTF-8, else GB18030)."""
-    raw = open(path, "rb").read()
+    with open(path, "rb") as src:
+        raw = src.read()
     for enc in ("utf-8-sig", "gb18030"):
         try:
             text_ = raw.decode(enc)
@@ -593,8 +594,8 @@ def _resolve_ref(db, note, kind, ref):
             ref |= {"text": ev.text, "source": ev.source}
             if ev.ref.get("search_query"):
                 ref["search_query"] = ev.ref["search_query"]
-            if ev.ref.get("scope"):
-                ref["scope"] = ev.ref["scope"]
+            if ev.ref.get("search"):
+                ref["search"] = {"definition": ev.ref["search"]["definition"]}
         if not isinstance(ref.get("text"), str) or not ref["text"].strip():
             raise ApiError(422, "VALIDATION_ERROR", "证据引用须含 evidence_id 或 text")
     elif kind == "stat" and ref.get("stat_id"):

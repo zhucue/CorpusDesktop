@@ -129,11 +129,11 @@ def test_every_use_of_a_query_counts_the_same_hits(owner, project, two):
         }
         r = owner.post(
             f"/api/projects/{project['id']}/samples",
-            json={**target, "n": 10, "seed": 1, "layer": layer},
+            json={"search": {"definition": target}, "n": 10, "seed": 1, "layer": layer},
         )
         assert r.status_code == 200, r.text
         sample = owner.get(f"/api/layers/{r.json()['layer']['id']}").json()
-        assert sample["meta"]["sample"]["total_hits"] == hits, q
+        assert sample["meta"]["sample"]["search"]["counts"]["hits"] == hits, q
 
 
 def test_the_first_example(owner, project):
@@ -236,7 +236,7 @@ def test_conditions_are_applied_or_refused(owner, project, parallel):
         "name": "抽样",
         "label_set_id": label_set(owner, "learner-errors")["id"],
     }
-    sample = {**target, "n": 5, "seed": 1, "layer": layer}
+    sample = {"n": 5, "seed": 1, "layer": layer}
     node = {"scope": scope(parallel), "node": "energy"}
     item = {"label": "一", **target}
 
@@ -253,9 +253,19 @@ def test_conditions_are_applied_or_refused(owner, project, parallel):
     uses = (
         (
             lambda extra: owner.post(
-                f"/api/projects/{project['id']}/samples", json={**sample, **extra}
+                f"/api/projects/{project['id']}/samples",
+                json={
+                    **sample,
+                    "search": {
+                        "definition": {
+                            **target,
+                            "query": "能源" if "match" in extra else "energy",
+                            **extra,
+                        }
+                    },
+                },
             ),
-            {"aligned", "layers"},
+            set(conditions),
         ),
         (stat("distribution", {**target, "field": "position"}), {"aligned", "layers"}),
         (stat("breakdown", target), {"layers"}),
@@ -353,8 +363,7 @@ def sampled(client, project, c, query):
     r = client.post(
         f"/api/projects/{project['id']}/samples",
         json={
-            "scope": scope(c),
-            "query": query,
+            "search": {"definition": {"scope": scope(c), "query": query}},
             "n": 5,
             "seed": 1,
             "layer": {"name": "抽样", "label_set_id": labels},

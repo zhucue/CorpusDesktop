@@ -1,0 +1,22 @@
+{
+  "corpora": {
+    "zh": ["语言学 研究 语言 。", "語言 不同 ， 语言 也 不同 。", "新语言 ， 旧 语言学 。"],
+    "en": ["The cat saw the cat.", "Then the dog left The house."],
+    "parallel": [["Meaning matters.", "意思 很 重要 。"], ["the meaning of life", "人生 的 意思 。"], ["a sense", "一种 意思 。"]]
+  },
+  "layers": {
+    "pos": {"name": "人工校对", "corpus": "en", "sentence": 0, "token": 1, "label": "DET"},
+    "span": {"name": "偏误", "corpus": "zh", "text": "研究", "label": "用词"}
+  },
+  "searches": [
+    {"name":"word","definition":{"scope":{"corpus_id":"zh"},"query":"语言"},"hits":2,"conditions":""},
+    {"name":"substring","definition":{"scope":{"corpus_id":"zh"},"query":"语言","match":"substring"},"hits":5,"conditions":"按字符匹配"},
+    {"name":"variants","definition":{"scope":{"corpus_id":"zh"},"query":"语言","script_variants":true},"hits":3,"conditions":"简繁通查"},
+    {"name":"collocate","definition":{"scope":{"corpus_id":"zh"},"query":"语言","collocate":{"word":"研究","window_left":1,"window_right":0}},"hits":1,"conditions":"搭配词「研究」· 左 1 — 右 0"},
+    {"name":"cross","definition":{"scope":{"corpus_id":"zh"},"query":"语言 語言"},"hits":1,"conditions":""},
+    {"name":"pos","definition":{"scope":{"corpus_id":"en"},"query":"The{pos=DET}","layers":{"pos":"pos"},"no_cross":true},"hits":1,"conditions":"不跨句、不跨标点 · 标注层：词性「人工校对」"},
+    {"name":"aligned","definition":{"scope":{"corpus_id":"parallel"},"query":"meaning","aligned":{"op":"+","query":"意思"}},"hits":2,"conditions":"不跨句、不跨标点 · 译文含 意思"},
+    {"name":"span","definition":{"scope":{"corpus_id":"zh"},"query":"[用词]","layers":{"span":"span"},"no_cross":true},"hits":1,"conditions":"不跨句、不跨标点 · 标注层：片段「偏误」"},
+    {"name":"case","definition":{"scope":{"corpus_id":"en"},"query":"The","case_sensitive":true},"hits":2,"conditions":"区分大小写"}
+  ]
+}

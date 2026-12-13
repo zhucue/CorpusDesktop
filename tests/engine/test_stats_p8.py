@@ -170,10 +170,20 @@ def test_breakdown_counts_equal_search(ud):
         ("th??", "word"),
     ):
         t = breakdown(seq, q, by)
+        if q == "I +/v -not":
+            assert len(t.rows) >= 3 and all(r["search_query"] is None for r in t.rows)
+            continue
         rows = [r for r in t.rows if r["search_query"]][:3]
         assert len(rows) == 3
         for r in rows:
-            assert search.count(r["search_query"]) == r["values"]["freq"], r
+            near = (
+                antconc.CollocateFilter(**r["search_collocate"])
+                if by != "word"
+                else None
+            )
+            assert (
+                search.count(r["search_query"], collocate=near) == r["values"]["freq"]
+            ), r
     for r in breakdown(seq, "the /n", "pos").rows:
         query.parse(r["search_query"])
     lemma = breakdown(seq, "/v", "lemma")

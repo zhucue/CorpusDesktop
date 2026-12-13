@@ -3,6 +3,7 @@
 import io
 import uuid
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -13,30 +14,9 @@ from fastapi.testclient import TestClient
 from tests.api.conftest import drain, upload
 
 TEXT = "Language is a system.\nThe language of science."
-SAMPLE = {
-    "schema": 2,
-    "query": '"language"',
-    "n": 2,
-    "seed": 7,
-    "total_hits": 2,
-    "created_at": "2026-11-05T10:00:00Z",
-}
-SUMMARY = {
-    "total_hits": 2,
-    "sampled": 2,
-    "coded": 2,
-    "rejected": 0,
-    "labels": [
-        {
-            "label": "名词",
-            "count": 2,
-            "pct": 1.0,
-            "ci_low": 0.342,
-            "ci_high": 1.0,
-            "estimate": 2,
-        }
-    ],
-}
+CONDITIONS = (
+    "匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文"
+)
 
 
 @pytest.fixture
@@ -109,47 +89,41 @@ def make_stat(project, corpus, owner):
 
 
 @pytest.fixture
-def sample_layer(owner, project, corpus, monkeypatch):
-    from services.api import methods, spans
-    from services.api.db import transaction
-    from services.api.models import AnnotationLayer
-
-    sets = owner.get("/api/label-sets").json()["items"]
-    label_set = next(s for s in sets if s["kind"] == "span")
+def sample_layer(owner, project, corpus):
+    labels = next(
+        s for s in owner.get("/api/label-sets").json()["items"] if s["kind"] == "span"
+    )
     r = owner.post(
-        f"/api/projects/{project['id']}/layers",
+        f"/api/projects/{project['id']}/samples",
         json={
-            "corpus_id": corpus["id"],
-            "kind": "span",
-            "name": "抽样：language",
-            "label_set_id": label_set["id"],
+            "search": {
+                "definition": {
+                    "scope": {"corpus_id": corpus["id"]},
+                    "query": '"language"',
+                }
+            },
+            "n": 2,
+            "seed": 7,
+            "layer": {"name": "抽样：language", "label_set_id": labels["id"]},
         },
     )
     assert r.status_code == 200, r.text
-    drain()
-    layer_id = r.json()["id"]
-    sample = {**SAMPLE, "scope": {"corpus_id": corpus["id"]}}
-    if hasattr(AnnotationLayer, "meta"):  # 0009_layer_meta (implementer Q)
-        with transaction() as db:
-            db.get(AnnotationLayer, uuid.UUID(layer_id)).meta = {"sample": sample}
-    else:
-        real = methods._sample
-
-        def fake(db, layer, user, corpora):
-            layer.meta = {"sample": sample}
-            return real(db, layer, user, corpora)
-
-        monkeypatch.setattr(methods, "_sample", fake)
-    # the appendix writes Q's summary (spans.sample_summary) as given; its numbers are tested with samples
-    monkeypatch.setattr(
-        spans, "sample_summary", lambda layer_id, user, db: SUMMARY, raising=False
-    )
-    return {"id": layer_id, "label_set": label_set}
+    layer_id = r.json()["layer_id"]
+    for item in owner.get(f"/api/layers/{layer_id}/sample-items").json()["items"]:
+        r = owner.patch(
+            f"/api/layers/{layer_id}/spans/{item['span']['id']}",
+            json={"action": "modify", "label": labels["labels"][0]["id"]},
+        )
+        assert r.status_code == 200, r.text
+    return {"id": layer_id, "label_set": labels}
 
 
 def test_appendix_stat_and_sample_layer(
     owner, project, corpus, sample_layer, member, make_user
 ):
+    from services.api.db import transaction
+    from services.api.models import AnnotationLayer, StatResult
+
     stat_id = make_stat(project, corpus, owner)
     url = f"/api/projects/{project['id']}/method-appendix"
     body = {"stat_ids": [stat_id], "layer_ids": [sample_layer["id"]], "style": "apa"}
@@ -157,6 +131,17 @@ def test_appendix_stat_and_sample_layer(
     assert r.status_code == 200, r.text
     out = r.json()
     md = out["markdown"]
+    with transaction() as db:
+        sample = db.get(AnnotationLayer, uuid.UUID(sample_layer["id"])).meta["sample"]
+        searched = datetime.fromisoformat(sample["search"]["searched_at"])
+        sampled = datetime.fromisoformat(sample["created_at"])
+        computed = db.get(StatResult, uuid.UUID(stat_id)).created_at
+    times = [
+        f"检索时间：{searched.astimezone():%Y-%m-%d %H:%M}",
+        f"抽样时间 {sampled.astimezone():%Y-%m-%d %H:%M}",
+        f"计算时间：{computed.astimezone():%Y-%m-%d %H:%M}",
+    ]
+    assert all(t in md for t in times) and " UTC" not in md
     # corpus size, license, index date; tool versions
     assert (
         "**作文**（语言 en）：1 篇文档，2 句" in md
@@ -167,7 +152,7 @@ def test_appendix_stat_and_sample_layer(
     # the sampled search: its own section with the three formal counts (hits / sentences / documents)
     assert (
         "## 3 检索" in md
-        and '1. 查询式 `"language"`；范围：作文；命中 2 次，2 句，1 篇文档' in md
+        and f'1. 查询式："language"；{CONDITIONS}；命中 2 次，2 句，1 篇文档' in md
     )
     # statistics parameters and formula references
     assert "### 4.1 频次" in md and "部分 每篇文档" in md and "部分数 1" in md
@@ -178,11 +163,14 @@ def test_appendix_stat_and_sample_layer(
     )
     # sampling layer: label set, method, coding summary
     assert f"标签集：{sample_layer['label_set']['name']}" in md
-    assert "按随机种子 7 等概率无放回抽取 2 条" in md and "范围 作文" in md
-    assert "已编码 2 / 抽样 2" in md and "（Wilson 1927）" in md
+    assert "按随机种子 7 等概率无放回抽取 2 条" in md and "范围：作文" in md
+    assert (
+        "已审阅 2 条，其中有效 2 条，排除 0 条" in md
+        and "全部命中都已审阅，各标签为实际条数" in md
+    )
     cites = out["citations"]
     assert any(c.startswith("Gries, S. Th. (2008).") for c in cites)
-    assert any(c.startswith("Wilson, E. B. (1927).") for c in cites)
+    assert not any(c.startswith("Wilson, E. B. (1927).") for c in cites)
     assert not any(
         c.startswith("作文") for c in cites
     )  # project corpora are not cited as data sets
@@ -203,7 +191,12 @@ def test_appendix_stat_and_sample_layer(
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         assert "w:shd" not in z.read("word/document.xml").decode("utf-8")
     text = "\n".join(p.text for p in doc.paragraphs)
-    assert "DP = ½ Σ|vᵢ − sᵢ|" in text and "Wilson, E. B. (1927)" in text
+    assert (
+        "DP = ½ Σ|vᵢ − sᵢ|" in text
+        and "Wilson, E. B. (1927)" not in text
+        and "全部命中都已审阅" in text
+    )
+    assert all(t in text for t in times) and " UTC" not in text
     assert doc.tables and doc.tables[0].cell(0, 0).text == "标签"
 
     # viewers read; non-members get 404; other projects' results are not found
@@ -216,9 +209,7 @@ def test_appendix_stat_and_sample_layer(
     assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_appendix_index_date_and_platform_version(
-    owner, project, corpus, monkeypatch
-):
+def test_appendix_index_date_and_platform_version(owner, project, corpus, monkeypatch):
     """Readers get the index date and the release version; the internal index hash and "dev" stay out."""
     from services.api.db import transaction
     from services.api.models import Corpus
@@ -238,7 +229,10 @@ def test_appendix_index_date_and_platform_version(
     assert "索引版本" not in md and f"：{index_hash}" not in md and "：v1" not in md
     assert "- 计算时间：" in md
     assert "- 平台：语料检索、分析与标注研究平台\n" in md and "研究平台 dev" not in md
-    assert out["citations"][-1] == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+    assert (
+        out["citations"][-1]
+        == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+    )
 
     monkeypatch.setenv("APP_VERSION", "dev")
     out_dev = owner.post(url, json=body).json()
@@ -248,35 +242,46 @@ def test_appendix_index_date_and_platform_version(
     monkeypatch.setenv("APP_VERSION", "1.2.0")
     out = owner.post(url, json=body).json()
     assert "- 平台：语料检索、分析与标注研究平台 1.2.0\n" in out["markdown"]
-    assert out["citations"][-1].startswith("语料检索、分析与标注研究平台[CP/OL]. 版本 1.2.0.")
+    assert out["citations"][-1].startswith(
+        "语料检索、分析与标注研究平台[CP/OL]. 版本 1.2.0."
+    )
 
 
-def test_appendix_sampled_aligned_search_listed_once(owner, project, corpus, sample_layer):
-    """The layer's stored aligned condition keeps None keys; the same search passed without them is one search."""
-    from services.api.db import transaction
-    from services.api.models import AnnotationLayer
-
-    scope = {"corpus_id": corpus["id"]}
-    with transaction() as db:
-        db.get(AnnotationLayer, uuid.UUID(sample_layer["id"])).meta = {
-            "sample": {
-                **SAMPLE,
-                "scope": scope,
-                "aligned": {"op": "+", "query": '"x"', "lang": None},
-            }
-        }
-    r = owner.post(
-        f"/api/projects/{project['id']}/method-appendix",
+def test_appendix_sampled_aligned_search_listed_once(
+    owner, project, corpus, sample_layer
+):
+    """The same aligned search from a layer and a direct request is one search."""
+    upload(owner, corpus["id"], {"x.tmx": "Language matters.\t语言 重要 。"})
+    drain()
+    definition = {
+        "scope": {"corpus_id": corpus["id"]},
+        "query": '"language"',
+        "aligned": {"op": "+", "query": "语言"},
+    }
+    base = f"/api/projects/{project['id']}"
+    made = owner.post(
+        f"{base}/samples",
         json={
-            "layer_ids": [sample_layer["id"]],
-            "searches": [
-                {"query": '"language"', "scope": scope, "aligned": {"op": "+", "query": '"x"'}}
-            ],
+            "search": {"definition": definition},
+            "n": 1,
+            "layer": {"name": "对齐", "label_set_id": sample_layer["label_set"]["id"]},
+        },
+    )
+    assert made.status_code == 200, made.text
+    r = owner.post(
+        f"{base}/method-appendix",
+        json={
+            "layer_ids": [made.json()["layer_id"]],
+            "searches": [{"definition": definition}],
         },
     )
     assert r.status_code == 200, r.text
     md = r.json()["markdown"]
-    assert '1. 查询式 `"language"`；范围：作文；译文条件：含' in md and "2. 查询式" not in md
+    assert (
+        '1. 查询式："language"' in md
+        and "范围：作文；译文条件：含 语言；命中 1 次" in md
+        and "2. 查询式" not in md
+    )
 
 
 def test_appendix_searches_evidence_and_bearer(owner, project, corpus):
@@ -293,7 +298,7 @@ def test_appendix_searches_evidence_and_bearer(owner, project, corpus):
         },
         {
             "kind": "hit",
-            "ref": {"search_query": '"language"', "scope": scope},
+            "ref": {"search": {"definition": {"query": '"language"', "scope": scope}}},
             "text": "The language of science.",
             "source": "作文",
         },
@@ -312,13 +317,16 @@ def test_appendix_searches_evidence_and_bearer(owner, project, corpus):
     md = r.json()["markdown"]
     assert "### 4.1 频次" in md  # stat row → its statistics result
     assert (
-        '1. 查询式 `"language"`；范围：作文；命中 2 次，2 句，1 篇文档' in md
-    )  # hit → its query, counted now
+        f'1. 查询式："language"；{CONDITIONS}；命中 2 次，2 句，1 篇文档' in md
+    )  # hit → its query as pinned
     assert "随手记" not in md
 
     r = owner.post(
         f"/api/projects/{project['id']}/method-appendix",
-        json={"searches": [{"query": "[", "scope": scope}], "style": "gbt7714"},
+        json={
+            "searches": [{"definition": {"query": "[", "scope": scope}}],
+            "style": "gbt7714",
+        },
     )
     assert r.status_code == 200, r.text
     assert "计数失败" in r.json()["markdown"]
@@ -399,11 +407,24 @@ def test_appendix_only_describes_this_project(owner, project, corpus, make_user)
     for body in (
         {"stat_ids": [ids["stat"]]},
         {"layer_ids": [ids["layer"]]},
-        {"searches": [{"query": '"a"', "scope": {"subcorpus_id": ids["sub"]}}]},
-        {"searches": [{"query": '"a"', "scope": {"corpus_id": ids["corpus"]}}]},
         {
             "searches": [
-                {"query": '"a"', "scope": {"corpus_id": ids["corpus"], "filter": {}}}
+                {"definition": {"query": '"a"', "scope": {"subcorpus_id": ids["sub"]}}}
+            ]
+        },
+        {
+            "searches": [
+                {"definition": {"query": '"a"', "scope": {"corpus_id": ids["corpus"]}}}
+            ]
+        },
+        {
+            "searches": [
+                {
+                    "definition": {
+                        "query": '"a"',
+                        "scope": {"corpus_id": ids["corpus"], "filter": {}},
+                    }
+                }
             ]
         },
     ):
@@ -414,8 +435,16 @@ def test_appendix_only_describes_this_project(owner, project, corpus, make_user)
         assert r.status_code == 404
 
     for ref in (
-        {"search_query": '"a"', "scope": {"subcorpus_id": ids["sub"]}},
-        {"search_query": '"a"', "scope": {"corpus_id": ids["corpus"]}},
+        {
+            "search": {
+                "definition": {"query": '"a"', "scope": {"subcorpus_id": ids["sub"]}}
+            }
+        },
+        {
+            "search": {
+                "definition": {"query": '"a"', "scope": {"corpus_id": ids["corpus"]}}
+            }
+        },
         {"stat_id": ids["stat"], "row_key": "a"},
     ):
         kind = "stat_row" if "stat_id" in ref else "hit"

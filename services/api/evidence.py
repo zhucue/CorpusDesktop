@@ -20,9 +20,20 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.models import Corpus, Document, Evidence, StatResult
-from services.api.search import aligned_texts, reject_cross_sentence
+from services.api.search import (
+    SearchRef,
+    aligned_texts,
+    reject_cross_sentence,
+    search_hits,
+)
 from services.api.stats import check_current
-from services.api.views import SCHEMA, evidence_view, is_outdated, job_view
+from services.api.views import (
+    SCHEMA,
+    SEARCH_SCHEMA,
+    evidence_outdated,
+    evidence_view,
+    job_view,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -31,6 +42,7 @@ PIN = ("owner", "editor", "annotator")
 
 class EvidenceRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    search: SearchRef | None = None
     search_query: str | None = Field(default=None, max_length=1000)
     scope: dict | None = None
     hit_id: str | None = Field(default=None, max_length=200)
@@ -171,6 +183,14 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
     require_project(db, project_id, user, PIN)
     ref = body.ref
     text, source, extra = body.text, body.source, {}
+    record = None
+    if body.kind == "hit":
+        if {"search_query", "scope"} & ref.model_fields_set:
+            raise ApiError(422, "VALIDATION_ERROR", "请使用检索结果中的完整检索条件")
+        if ref.search:
+            corpus, _, _, record = search_hits(db, user, ref.search, project_id)
+    elif ref.search:
+        raise ApiError(422, "VALIDATION_ERROR", "只有检索命中可以附带检索条件")
     if body.kind == "hit" and not ref.document_id and ref.hit_id:
         # hit_id is "<document id>:<start_cp>-<end_cp>" (engine.model.Hit); assistant cards send only that
         m = HIT_ID.fullmatch(ref.hit_id)
@@ -187,6 +207,8 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
         if not doc:
             raise not_found("文档")
         load_corpus(db, doc.corpus_id, user)
+        if record and doc.corpus_id != corpus.id:
+            raise not_found("文档")
         if body.kind == "hit" and (built := sentence_evidence(db, doc, ref)):
             text, source, extra = built
     if ref.stat_id:
@@ -205,11 +227,13 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
             update={"hit_id": f"{ref.document_id}:{ref.start_cp}-{ref.end_cp}"}
         )
     stored = {
-        "schema": SCHEMA,
-        **ref.model_dump(mode="json", exclude_none=True),
+        "schema": SEARCH_SCHEMA if body.kind == "hit" else SCHEMA,
+        **ref.model_dump(mode="json", exclude_none=True, exclude={"search"}),
     } | extra
+    if record:
+        stored.update(search=record, search_query=record["definition"]["query"])
     if existing := _existing(db, project_id, body.kind, ref):
-        if is_outdated(existing.ref):  # the note and what refers to the item stay
+        if evidence_outdated(existing):  # the note and what refers to the item stay
             existing.text, existing.source, existing.ref = text, source, stored
             db.commit()
         return evidence_view(existing) | {"existing": True}

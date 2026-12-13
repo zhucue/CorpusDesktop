@@ -136,7 +136,7 @@ def test_export_reads_the_result_set(en, owner, fake_engine):
         )
     )
     assert rows[0][0].startswith(
-        "查询式：language；匹配方式：整词；不跨句、不跨标点：否；简繁通查：否；范围：c；"
+        "查询式：language；匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：c；"
         f"排序：右 1–3（按模式频次）；语境：10 个词；命中：{hits}；"
     )
     assert len(rows) - 3 == hits
@@ -269,11 +269,15 @@ def test_limited_rows_fill_up_past_a_translation_condition(en, owner):
     """A first page with a translation condition reads on until enough rows are left."""
     from services.api.db import session
     from services.api.models import User
-    from services.api.search import Scope, plan_hits
+    from services.api.search import Scope, SearchDefinition, plan_request
 
     with session() as db:
         user = db.get(User, owner.user_id)
-        _, plan = plan_hits(db, user, Scope(corpus_id=en["id"]), "{pos=NOUN}")
+        _, plan = plan_request(
+            db,
+            user,
+            SearchDefinition(scope=Scope(corpus_id=en["id"]), query="{pos=NOUN}"),
+        )
         seq = plan.words()
         every = list(plan.rows(db, seq, timeout=20))
         first_doc = every[0].doc_id

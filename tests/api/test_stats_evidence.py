@@ -199,8 +199,7 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
     body = {
         "kind": "hit",
         "ref": {
-            "search_query": "language",
-            "scope": {"corpus_id": corpus["id"]},
+            "search": {"definition": query},
             "hit_id": h["hit_id"],
             "document_id": h["document_id"],
             "start_cp": h["start_cp"],
@@ -262,6 +261,7 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
                 "1. Language is a system.",
                 "出处：a · 句 1 · 作文",
                 "查询式：language",
+                "检索条件：匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文",
                 "备注：定义句",
             ]
             assert [r.text for r in doc.paragraphs[1].runs if r.bold] == ["Language"]
@@ -269,13 +269,14 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
         if fmt == "csv":
             rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
             assert rows == [
-                ["原文", "命中", "译文", "出处", "查询式", "备注"],
+                ["原文", "命中", "译文", "出处", "查询式", "检索条件", "备注"],
                 [
                     "Language is a system.",
                     "Language",
                     "",
                     "a · 句 1 · 作文",
                     "language",
+                    "匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文",
                     "定义句",
                 ],
             ]

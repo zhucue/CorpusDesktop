@@ -120,7 +120,12 @@ def test_breakdown(owner, corpus):
         assert sum(r["values"]["freq"] for r in stat["rows"]) == hits
         for r in stat["rows"]:
             got = search(
-                owner, {"scope": r["search_scope"], "query": r["search_query"]}
+                owner,
+                {
+                    "scope": r["search_scope"],
+                    "query": r["search_query"],
+                    "collocate": r["search_collocate"],
+                },
             )
             assert got["hits"] == r["values"]["freq"], r
     meta = run_stat(
@@ -377,11 +382,17 @@ def test_position_cache_key():
     """B06: the cached result set of a search is per document-position part."""
     from uuid import UUID
 
-    from services.api.search import HitPlan
+    from services.api.search import HitPlan, SearchDefinition
 
     def key(part):
         ast = query.parse("a")
-        plan = HitPlan(UUID(int=1), "甲", ["d"], "a", ast, False, part=part)
+        position = {"bin": part[0], "bins": part[1]} if part else None
+        req = SearchDefinition(
+            scope={"corpus_id": UUID(int=1), "position": position}, query="a"
+        )
+        plan = HitPlan(
+            UUID(int=1), "甲", ["d"], "a", ast, False, request=req, part=part
+        )
         return plan.key("v")
 
     assert len({key(p) for p in (None, (0, 4), (1, 4), (1, 5))}) == 4

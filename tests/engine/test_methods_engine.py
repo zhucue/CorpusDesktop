@@ -93,8 +93,8 @@ LAYER = {
     "annotators": 1,
     "items": 20,
     "sample": {
-        "query": '"了"',
-        "scope": "Tatoeba 中英",
+        "search_number": 1,
+        "created_at": "2026-11-05 08:00 UTC",
         "n": 20,
         "seed": 42,
         "total_hits": 512,
@@ -102,7 +102,11 @@ LAYER = {
     "sample_summary": {
         "total_hits": 512,
         "sampled": 20,
-        "coded": 18,
+        "valid": 18,
+        "reviewed": 20,
+        "outdated": False,
+        "exhaustive": False,
+        "estimate_valid": 461,
         "rejected": 2,
         "labels": [
             {
@@ -111,7 +115,9 @@ LAYER = {
                 "pct": 12 / 18,
                 "ci_low": 0.437,
                 "ci_high": 0.837,
-                "estimate": 341,
+                "estimate": 307,
+                "estimate_low": 197,
+                "estimate_high": 400,
             }
         ],
     },
@@ -177,10 +183,13 @@ def test_sections_and_metric_formulas():
     )
     assert "MI3" not in md and "ogDice" not in md
     # sampling layer: method and coding with Wilson intervals
-    assert "从全部 512 条命中中按随机种子 42 等概率无放回抽取 20 条" in md
-    assert "已编码 18 / 抽样 20，拒绝（不计入）2" in md and "（Wilson 1927）" in md
-    assert "比例的 95% Wilson 区间（Wilson 1927）" in md
-    assert "| 完成 | 12 | 66.7% | 43.7% – 83.7% | 341 |" in md
+    assert "从检索第 1 条的全部 512 条命中中按随机种子 42 等概率无放回抽取 20 条" in md
+    assert (
+        "已审阅 20 条，其中有效 18 条，排除 2 条；估计有效命中约 461 条" in md
+        and "（Wilson 1927）" in md
+    )
+    assert "区间为 95% Wilson 区间（Wilson 1927）" in md
+    assert "| 完成 | 12 | 66.7%（43.7%–83.7%） | 约 307（197–400） |" in md
 
 
 def test_references_apa_and_gbt():
@@ -238,8 +247,7 @@ def test_searches_agreement_and_minimal():
         "searches": [
             {
                 "query": '"翻译"',
-                "scope": "Tatoeba 中英",
-                "aligned": {"op": "+", "query": '"translate"'},
+                "conditions": '范围：Tatoeba 中英；译文条件：含 "translate"',
                 "counts": {
                     "hits": 30,
                     "sentences": 28,
@@ -248,7 +256,7 @@ def test_searches_agreement_and_minimal():
                 },
                 "searched_at": "2026-11-05 10:00 UTC",
             },
-            {"query": "[x", "scope": "作文", "error": "查询式有误"},
+            {"query": "[x", "conditions": "范围：作文", "error": "查询式有误"},
         ],
         "layers": [
             {
@@ -265,10 +273,10 @@ def test_searches_agreement_and_minimal():
     out = methods.build(data, "apa")
     md = out["markdown"]
     assert (
-        '1. 查询式 `"翻译"`；范围：Tatoeba 中英；译文条件：含 `"translate"`；命中 30 次，28 句，1 篇文档'
+        '1. 查询式："翻译"；范围：Tatoeba 中英；译文条件：含 "translate"；命中 30 次，28 句，1 篇文档'
         in md
     )
-    assert "2. 查询式 `[x`；范围：作文；计数失败：查询式有误" in md
+    assert "2. 查询式：[x；范围：作文；计数失败：查询式有误" in md
     assert (
         "Cohen κ（两两平均）0.751" in md
         and "Krippendorff α（名义）0.740" in md

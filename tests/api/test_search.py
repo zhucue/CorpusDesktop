@@ -3,6 +3,7 @@ import io
 import json
 import threading
 import time
+from datetime import datetime
 
 import pytest
 from openpyxl import load_workbook
@@ -196,10 +197,17 @@ def test_export_csv_and_xlsx(owner, project, corpus, member):
     # the search line (as the source lines), a blank row, then the table (contracts/p11.md §一)
     head = rows[0][0]
     assert head.startswith(
-        "查询式：language；匹配方式：整词；不跨句、不跨标点：否；简繁通查：否；范围：作文；"
+        "查询式：language；匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文；"
         "排序：按出处；语境：10 个词；命中：3；句：3；文档：2"
     )
     assert "导出时间：" in head and "索引版本：" in head
+    exported = head.split("导出时间：")[1].split("；")[0]
+    assert (
+        f"{datetime.fromisoformat(job['created_at']).astimezone():%Y-%m-%d %H:%M}"
+        <= exported
+        <= f"{datetime.fromisoformat(done['finished_at']).astimezone():%Y-%m-%d %H:%M}"
+    )
+    assert len(exported) == 16
     assert rows[1] == []
     assert (
         rows[2][:4] == ["命中 ID", "文档", "文档 ID", "句序"] and rows[2][-1] == "year"
@@ -304,7 +312,9 @@ def test_parallel_context_and_evidence_stay_in_sentence(owner, project, fake_eng
         "document_id": hit["document_id"],
         "start_cp": hit["start_cp"],
         "end_cp": hit["end_cp"],
-        "search_query": "language",
+        "search": {
+            "definition": {"scope": {"corpus_id": c["id"]}, "query": "language"}
+        },
     }
     ev = owner.post(
         f"/api/projects/{project['id']}/evidence",

@@ -272,9 +272,7 @@ class Unit:
 
     def slot(self, item: str, tagset: str) -> str | None:
         """The query slot that finds exactly the words counted under an item, None when none does (a tag that is
-        also the prefix of others, punctuation, exact spellings)."""
-        if self.case_sensitive:
-            return None
+        also the prefix of others, punctuation)."""
         if self.name in ("pos", "deprel"):
             key = "pos" if self.name == "pos" else "dep"
             if key == "pos":
@@ -317,7 +315,7 @@ def _slot_value(text, tagset, key):
         return None
     atom = items[0][0]
     if key is None:
-        return atom.low if atom.plain else None
+        return atom.text if atom.plain else None
     return atom.attrs.get(key) or (atom.pos if key == "pos" else None)
 
 
@@ -546,7 +544,7 @@ class CollocateFilter:
     tags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        w = (self.word or "").strip().lower()
+        w = (self.word or "").strip()
         if not w:
             raise ValueError("搭配词不能为空")
         if not (0 <= self.window_left <= 10 and 0 <= self.window_right <= 10):
@@ -584,6 +582,7 @@ class Criteria:
 
     ast: query.QueryAST
     match: str = "word"  # word | substring
+    case_sensitive: bool = False
     no_cross: bool = False  # the main query stays in a sentence and between punctuation
     collocate: CollocateFilter | None = None
     # translation condition: (op, {(document id, sentence)}) keeps hits beginning in (+) / outside (-) those
@@ -886,7 +885,11 @@ class WordSequence:
             hits = (h for h in hits if ((ids[h[2]], h[3]) in sents) == (op == "+"))
         if c.part is not None:
             hits = (h for h in hits if self._in_part(h, *c.part))
-        return hits if c.collocate is None else self._with_collocate(c.collocate, hits)
+        return (
+            hits
+            if c.collocate is None
+            else self._with_collocate(c.collocate, hits, c.case_sensitive)
+        )
 
     def word_index(self, m: int, me: int, d: int) -> int:
         """Number in the document (from 0) of the word a hit counts at: its first; for a span without words the one
@@ -897,8 +900,11 @@ class WordSequence:
         m, me, d, *_ = hit
         return self.word_index(m, me, d) * parts // max(self.entries[d][2], 1) == k
 
-    def _with_collocate(self, near: CollocateFilter, hits):
-        with self._items(Unit(near.unit, tags=near.tags)) as at:
+    def _with_collocate(self, near: CollocateFilter, hits, case_sensitive):
+        word = near.word if case_sensitive else near.word.lower()
+        with self._items(
+            Unit(near.unit, tags=near.tags, case_sensitive=case_sensitive)
+        ) as at:
             for hit in hits:
                 m, me, d, *_ = hit
                 _, first, n = self.entries[d]
@@ -906,7 +912,7 @@ class WordSequence:
                     *range(max(first, m - near.window_left), m),
                     *range(me + 1, min(first + n, me + 1 + near.window_right)),
                 )
-                if any(at(p) == near.word for p in window):
+                if any(at(p) == word for p in window):
                     yield hit
 
     def _condition_sentences(self, c: Criteria, run: _Run) -> list[set]:
@@ -930,25 +936,30 @@ class WordSequence:
     def _sentence_at(self, d: int, cp: int) -> int:
         return max(bisect_right(self._sentence_starts(d), cp) - 1, 0)
 
-    def _characters(self, atoms: list[query.Atom], spaced, run: _Run):
+    def _characters(
+        self, atoms: list[query.Atom], spaced, run: _Run, case_sensitive=False
+    ):
         """(document number, start, end) wherever a text has one of the words as a string, from left to right
-        without overlaps, ignoring case."""
+        without overlaps."""
+
+        def spelling(text):
+            return text if case_sensitive else text.replace("İ", "i").lower()
 
         def pattern(gap):
             # İ is the one letter whose lower case is longer; positions stay those of the text
-            words = [a.text.replace("İ", "i").lower() for a in atoms]
+            words = [spelling(a.text) for a in atoms]
             return re.compile("|".join(gap.join(map(re.escape, w)) for w in words))
 
         plain, blanks = pattern(""), pattern(_BLANKS)
         for d, (doc_id, _, n) in enumerate(self.entries):
             run.check()
             if n:
-                text = self._text(d).replace("İ", "i").lower()
+                text = spelling(self._text(d))
                 for m in (blanks if doc_id in spaced else plain).finditer(text):
                     yield d, m.start(), m.end()
 
     def _character_hits(self, c: Criteria, run: _Run, max_hits):
-        found = self._characters(c.ast.anchor.items[0], c.spaced, run)
+        found = self._characters(c.ast.anchor.items[0], c.spaced, run, c.case_sensitive)
         for i, (d, start, end) in enumerate(found):
             if i == max_hits:
                 raise cwb.TooManyHits(max_hits)
@@ -1328,8 +1339,14 @@ class MemoryWordSequence(WordSequence):
         found = 0
         for d, (_, first, n) in enumerate(self.entries):
             run.check()
-            lowers = self._all_lowers[first : first + n]
-            for a, b in query.match_words(c.ast.anchor, lowers):
+            forms = (
+                self.documents[d][1]
+                if c.case_sensitive
+                else self._all_lowers[first : first + n]
+            )
+            for a, b in query.match_words(
+                c.ast.anchor, forms, case_sensitive=c.case_sensitive
+            ):
                 found += 1
                 if max_hits is not None and found > max_hits:
                     raise cwb.TooManyHits(max_hits)
@@ -1348,8 +1365,13 @@ class MemoryWordSequence(WordSequence):
 
     @contextlib.contextmanager
     def _items(self, unit):
-        self._only_words(unit, WORDS)
-        yield self._all_lowers.__getitem__
+        self._only_words(unit, Unit(case_sensitive=unit.case_sensitive))
+        forms = (
+            [w for _, ws in self.documents for w in ws]
+            if unit.case_sensitive
+            else self._all_lowers
+        )
+        yield forms.__getitem__
 
     @contextlib.contextmanager
     def _lower_ids(self):
@@ -1529,12 +1551,13 @@ class CwbWordSequence(WordSequence):
             with self._reading(), contextlib.closing(lines):
                 yield from lines
 
-    def _escaped(self, atoms) -> list[tuple[str, str]]:
+    def _escaped(self, atoms, case_sensitive=False) -> list[tuple[str, str]]:
         """(word, stored value) of the escaped words of the lexicon, which wildcards are tried on one by one."""
         if not any(a.wild for a in atoms):
             return []
         with self._reading():
-            raw = (self.home / "data" / "lower.lexicon").read_bytes()
+            attr = "word" if case_sensitive else "lower"
+            raw = (self.home / "data" / f"{attr}.lexicon").read_bytes()
         mark = query.ESCAPE.encode()
         stored = [v.decode("utf-8") for v in raw.split(b"\0") if v.startswith(mark)]
         return [(query.restored(v), v) for v in stored]
@@ -1542,13 +1565,17 @@ class CwbWordSequence(WordSequence):
     def _word_hits(self, c, run, cut, max_hits):
         if not self.ranges:
             return
-        escaped = self._escaped(c.atoms)
+        escaped = self._escaped(c.atoms, c.case_sensitive)
         layered = self._layer_words(c, escaped, run, max_hits)
         if not all(layered.values()):
             return
         names = {n: f"L{n}" for n in layered}
         anchor = query.sequence_cqp(
-            c.ast.anchor, escaped=escaped, no_cross=c.no_cross, words=names
+            c.ast.anchor,
+            escaped=escaped,
+            no_cross=c.no_cross,
+            words=names,
+            case_sensitive=c.case_sensitive,
         )
         stop = cut or (max_hits and max_hits + 1)
         within = "s" if c.no_cross else "doc"
@@ -1603,7 +1630,9 @@ class CwbWordSequence(WordSequence):
         found: dict[int, list[int] | None] = dict.fromkeys(slots)
         asked, commands = [], []
         for n, atom in slots.items():
-            own = query.slot_cqp([atom], escaped=escaped, layered=attrs)
+            own = query.slot_cqp(
+                [atom], escaped=escaped, layered=attrs, case_sensitive=c.case_sensitive
+            )
             if own != "[]":
                 found[n] = []
                 asked.append(found[n])
@@ -2055,14 +2084,17 @@ def _col(key, label, type="number"):
     return {"key": key, "label": label, "type": type}
 
 
-def _row(key, values, order, hidden, search_query):
-    return {
+def _row(key, values, order, hidden, search_query, case_sensitive):
+    row = {
         "key": key,
         "values": values,
         "search_query": search_query,
         "order": order,
         "hidden": hidden,
     }
+    if case_sensitive:
+        row["search_case_sensitive"] = True
+    return row
 
 
 def _cut(totals, count, last_key):
@@ -2082,6 +2114,7 @@ def frequency(
     stopwords=None,
     *,
     unit: str = "word",
+    case_sensitive: bool = False,
     ttr: bool = True,
     link=_itself,
     parts=None,
@@ -2112,7 +2145,7 @@ def frequency(
             }
             if spread is not None:
                 values.update(stats.dispersion_measures(spread[k], sizes))
-            rows.append(_row(k, values, i + 1, is_hidden, link(k)))
+            rows.append(_row(k, values, i + 1, is_hidden, link(k), case_sensitive))
     totals = {
         "tokens": wl.tokens,
         "types": len(types),
@@ -2219,7 +2252,7 @@ def keywords(
         if effect == "log_ratio":
             low, high = log_ratio_interval(a, b, r1, r2)
             values.update(log_ratio_ci_low=low, log_ratio_ci_high=high)
-        rows.append(_row(k, values, i + 1, is_hidden, link(k)))
+        rows.append(_row(k, values, i + 1, is_hidden, link(k), unit.case_sensitive))
     totals = {
         "target_tokens": r1,
         "target_types": len(target.types),
@@ -2284,10 +2317,8 @@ def _aggregate_ngrams(
     mask = NGRAM_BUCKETS - 1
     try:
         spilled = False
-        checked = 0
         cancel = stats.cancel_event()
-        for k, df in seq.iter_ngram_doc_counts(grams):
-            checked += 1
+        for checked, (k, df) in enumerate(seq.iter_ngram_doc_counts(grams), 1):
             if (checked & 4095) == 0 and cancel is not None and cancel.is_set():
                 raise cwb.Cancelled("检索已取消")
             if not spilled:
@@ -2414,10 +2445,8 @@ def _aggregate_ngrams(
         return total_types, rows_total, hidden, top_items
     finally:
         for bf in bucket_files:
-            try:
+            with contextlib.suppress(Exception):
                 bf.close()
-            except Exception:  # noqa: BLE001
-                pass
         if tdir_obj is not None:
             tdir_obj.cleanup()
 
@@ -2487,7 +2516,16 @@ def ngrams(
                 "per_million": f / ngram_tokens * 1e6 if ngram_tokens else 0.0,
                 "norm_range": r / seq.docs if seq.docs else 0.0,
             }
-            rows.append(_row(k, values, i + 1, _has_stop_word(k, stop), link(k)))
+            rows.append(
+                _row(
+                    k,
+                    values,
+                    i + 1,
+                    _has_stop_word(k, stop),
+                    link(k),
+                    unit.case_sensitive,
+                )
+            )
         totals = {
             "tokens": seq.tokens,
             "ngram_tokens": ngram_tokens,
@@ -2555,7 +2593,13 @@ def collocations(
 
     def _compute() -> stats.Table:
         node_hits, freq_l, freq_r, cooc_range = seq.window_counts(
-            parsed, window_left, window_right, unit, no_cross=no_cross, layers=layers
+            parsed,
+            window_left,
+            window_right,
+            unit,
+            no_cross=no_cross,
+            layers=layers,
+            case_sensitive=unit.case_sensitive,
         )
         qualifying = {
             k
@@ -2619,10 +2663,8 @@ def collocations(
                 "likelihood": ll,
                 "effect": eff,
             }
-            exact = unit.case_sensitive
-            row = _row(k, values, i + 1, is_hidden, None if exact else node.strip())
-            if not exact:
-                row["search_collocate"] = {"word": k, **near}
+            row = _row(k, values, i + 1, is_hidden, node.strip(), unit.case_sensitive)
+            row["search_collocate"] = {"word": k, **near}
             rows.append(row)
         totals = {
             "tokens": seq.tokens,
@@ -2702,13 +2744,12 @@ def breakdown(
     def link(k):
         if kind == "meta":
             return None if k is None else main + rest
+        if beside:
+            return None if no_cross else query_text
         slots = [None if v is None else unit.slot(v, seq.tagset) for v in k]
         if None in slots:
             return None
-        found = " ".join(slots)
-        if kind == "left1":
-            return f"{found} {main}{rest}"
-        return f"{main} {found}{rest}" if beside else found + rest
+        return " ".join(slots) + rest
 
     def _compute() -> stats.Table:
         total_hits, freq, doc_range, raw_meta = seq.breakdown_counts(
@@ -2719,6 +2760,7 @@ def breakdown(
             unit,
             no_cross=no_cross,
             layers=layers,
+            case_sensitive=case_sensitive,
         )
         keys = [
             k for k, f in freq.items() if f >= min_freq and doc_range[k] >= min_range
@@ -2741,7 +2783,15 @@ def breakdown(
                 "per_million": f / seq.tokens * 1e6 if seq.tokens else 0.0,
                 "pct": f / total_hits * 100 if total_hits else 0.0,
             }
-            row = _row(shown, values, i + 1, False, link(k))
+            row = _row(shown, values, i + 1, False, link(k), case_sensitive)
+            if kind == "lemma":
+                row["search_no_cross"] = no_cross
+            if beside and row["search_query"]:
+                row["search_collocate"] = {
+                    "word": k[0],
+                    "window_left": int(kind == "left1"),
+                    "window_right": int(kind == "right1"),
+                }
             if kind == "meta" and k is not None:
                 row["bin_value"] = stats._number(k) if numeric else raw_meta[k]
             rows.append(row)
