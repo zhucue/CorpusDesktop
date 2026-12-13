@@ -82,7 +82,13 @@
     "method": "translations",
     "key": "dice",
     "value": 0.25,
-    "expected": "0.2500"
+    "expected": "0.250"
+  },
+  {
+    "method": "translations",
+    "key": "ll",
+    "value": 12.3456,
+    "expected": "12.346"
   },
   {
     "method": "frequency",

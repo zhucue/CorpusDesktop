@@ -34,7 +34,14 @@ COUNTS = {
     "estimate_high",
     "n",
 }
-PAGED = {"frequency", "keywords", "ngrams", "collocations", "breakdown"}
+PAGED = {
+    "frequency",
+    "keywords",
+    "ngrams",
+    "collocations",
+    "breakdown",
+    "translations",
+}
 SHARES = {"sample_pct", "ci_low", "ci_high"}
 
 
@@ -57,7 +64,7 @@ def fmt_stat(key, value, method=None, effect=None):
         places = 10
     elif key in COUNTS or re.fullmatch(r"hits_\d+", key):
         places = 0
-    elif key in ("dice", "ttr", "sttr", "lexical_density") or (
+    elif key in ("ttr", "sttr", "lexical_density") or (
         method in PAGED and key == "effect" and (effect or "").startswith("delta_p")
     ):
         places = 4
