@@ -56,7 +56,7 @@ function parseContext(value: unknown): PageContext | undefined {
     page: v.page as PageContext['page'], label: v.label, scope: v.scope == null ? null : checkedScope(v.scope),
   };
   if (v.search !== undefined) {
-    if (!Value.Check(SearchRefArg, v.search)) throw bad('请提供原检索的完整条件、结果编号和索引版本');
+    if (!Value.Check(SearchRefArg, v.search)) throw bad('请检查原检索的条件、结果编号、索引版本和排序');
     const { scope, layers, collocate } = v.search.definition;
     checkedScope(scope);
     if (Object.values(layers ?? {}).some(id => !UUID.test(id))) throw bad('标注层编号无效');

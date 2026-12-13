@@ -575,7 +575,7 @@ def _evidence_block(text_, source, search_query=None):
     return quoted + ("\n>\n" + tail if tail else "")
 
 
-def _resolve_ref(db, user, note, kind, ref):
+def _resolve_ref(db, user, project_id, kind, ref):
     """Validate a ref against the note's project and capture what an export needs."""
     ref = dict(ref)
     if len(json.dumps(ref, ensure_ascii=False)) > 30000:
@@ -586,7 +586,7 @@ def _resolve_ref(db, user, note, kind, ref):
             obj = db.get(model, UUID(str(ref[key]))) if ref.get(key) else None
         except ValueError:
             obj = None
-        if not obj or getattr(obj, "project_id", note.project_id) != note.project_id:
+        if not obj or getattr(obj, "project_id", project_id) != project_id:
             raise not_found(what)
         return obj
 
@@ -599,7 +599,7 @@ def _resolve_ref(db, user, note, kind, ref):
             raise ApiError(
                 422, "VALIDATION_ERROR", "检索引用不完整，请重新检索"
             ) from None
-        _, _, _, record = search_hits(db, user, search, note.project_id)
+        _, _, _, record = search_hits(db, user, search, project_id)
         return {
             "search": record,
             "conditions": condition_text(db, record["definition"]),
@@ -624,7 +624,7 @@ def _resolve_ref(db, user, note, kind, ref):
         key = ref.get("row_key")
         ref = {"stat_id": str(stat.id), "method": stat.method, "scope": stat.scope}
         if key is not None:
-            ref.update(row_key=key, **row_search(stat, key))
+            ref.update(row_key=key, **row_search(stat, key, with_label=True))
     elif kind == "chunk" and ref.get("chunk_id"):
         chunk = (
             db.get(KbChunk, int(ref["chunk_id"]))
@@ -632,7 +632,7 @@ def _resolve_ref(db, user, note, kind, ref):
             else None
         )
         doc = db.get(KbDocument, chunk.document_id) if chunk else None
-        if not doc or doc.project_id != note.project_id:
+        if not doc or doc.project_id != project_id:
             raise not_found("知识片段")
         ref |= {
             "document_id": str(doc.id),
@@ -646,6 +646,18 @@ def _resolve_ref(db, user, note, kind, ref):
     return ref
 
 
+class RefCheck(BaseModel):
+    refs: list[RefInput]
+
+
+@router.post("/projects/{project_id}/kb/refs/validate")
+def validate_refs(project_id: UUID, body: RefCheck, user: CurrentUser, db: Db):
+    require_project(db, project_id, user, EDIT)
+    for item in body.refs:
+        _resolve_ref(db, user, project_id, item.kind, item.ref)
+    return {"valid": True}
+
+
 @router.post("/kb/documents/{note_id}/refs")
 def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
     """Store a ref; an evidence ref also appends the evidence text and its source to the note body (the only
@@ -656,7 +668,7 @@ def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
     note, _ = load_document(db, note_id, user, EDIT, lock=True)
     if note.kind != "note":
         raise ApiError(422, "NOT_A_NOTE", "只能向笔记添加引用")
-    ref = _resolve_ref(db, user, note, body.kind, body.ref)
+    ref = _resolve_ref(db, user, note.project_id, body.kind, body.ref)
     same = _same_evidence(db, note.id, ref) if body.kind == "evidence" else None
     item = same or NoteRef(note_id=note.id, kind=body.kind, ref=ref)
     if same is None:

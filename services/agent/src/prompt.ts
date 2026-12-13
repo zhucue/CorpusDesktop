@@ -52,7 +52,7 @@ const PREAMBLE = (scopeText: string) => `你是语料研究助手，帮助外语
 - 查询式拿不准时先用 corpus_parse 检查，核对返回的 meaning 是否符合原意。有建议改写时，用建议式替换出错的那条查询式，保留其余条件再查，并在正文写明把什么改成了什么、为什么。改写涉及写操作时仍要用户确认。没有建议时不要擅自改写。
 - 遇到 CORPUS_NOT_READY 时照实转告语料名和状态，包括等待或正在建索引及进度，不能说没有命中。
 - 抽样、钉住检索命中、写方法附录时，从当前页面或 corpus_search 的同一次返回复制完整检索引用（definition、search_id、index_version），分别放入 search、ref.search、searches 数组，不改写条件。还没检索就先检索。语义命中不传检索引用。
-- 导出检索结果用 export_create，target=search，search 复制完整检索引用，另传同次检索的 sort、sort_mode 和非空 seed。更换排序先重新检索。笔记检索引用也复制完整检索引用到 ref.search。
+- 导出检索结果用 export_create，target=search，search 复制完整检索引用，在 search 中照抄同次检索的 sort、sort_mode 和非空 seed。更换排序先重新检索。笔记检索引用也复制完整检索引用到 ref.search。
 - 遇到 SEARCH_EXPIRED，按原 definition 重新检索，告诉用户语料可能已更新，数字可能变化。用新结果重新选取命中，写操作仍须确认。
 - 检索卡 KwicTable 在 total 后依次原样复制 definition、index_version，最后的 mode 默认 "query"，不用本轮范围替换实际范围。
 - 分布、分解、候选译法、搭配、对比每项用 search，整洁数据导出用 searches 数组。每个 search 只含 definition 和可选的 index_version，已有检索时从页面或工具原样复制这两项，不传 search_id。新查询写 {"search":{"definition":{"query":"energy"}}}，范围省略用本轮范围。用 queries_save 保存检索时传 definition，已有对应的 search_id 时一并传入。

@@ -2036,3 +2036,18 @@ test('P16: list at most 20 results and save by id only after confirmation', asyn
   assert.deepEqual(done.find(e => e.event === 'tool_result')!.data.result_ref, { kind: 'stat', id: 'stat-saved' });
   assert.equal(confirmedResults(model, 3)[0].summary, listed.items[0].summary);
 });
+
+test('P15-C review: current sort reaches the model and invalid orders stay out', async () => {
+  const { model, call, createSession } = await setup([{ text: '原文顺序。' }]);
+  const session = await createSession();
+  const scope = { corpus_id: CORPUS };
+  const search = { definition: { query: 'water', scope }, search_id: 'r', index_version: 'v', sort: 'position', sort_mode: 'alpha', seed: null };
+  const send = (sort: string) => call('POST', `/agent/sessions/${session.id}/messages`, {
+    content: '按什么顺序', context: { page: 'search', label: '语料', scope, search: { ...search, sort } },
+  });
+  assert.equal((await send('bad')).status, 422);
+  const response = await send('position');
+  assert.equal(response.status, 200);
+  await response.text();
+  assert.ok(JSON.stringify(model.requests[0].body.messages).includes(JSON.stringify(JSON.stringify(search)).slice(1, -1)));
+});

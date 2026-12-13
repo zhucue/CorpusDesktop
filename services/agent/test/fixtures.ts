@@ -385,6 +385,7 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
       const ids: string[] | undefined = body.document_ids;
       return json(response, 200, ids ? { ...KB_SEARCH, items: KB_SEARCH.items.filter(item => ids.includes(item.document.id)) } : KB_SEARCH);
     }
+    if (path === `/projects/${PROJECT}/kb/refs/validate` && request.method === 'POST') return json(response, 200, { valid: true });
     if (path === `/projects/${PROJECT}/kb/documents` && request.method === 'POST') {
       return json(response, 201, {
         id: 'note-1', project_id: PROJECT, kind: body.kind, title: body.title, source: null, meta: {}, status: 'ready', error: null,

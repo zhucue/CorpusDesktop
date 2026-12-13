@@ -912,7 +912,15 @@ def expand_row(stat, row):
     return row
 
 
-def row_search(stat, key):
+def row_label(stat, row):
+    values = row["values"]
+    if stat.method in ("word_sketch", "sketch_diff"):
+        return f"{values['relation_label']} · {values['collocate']}"
+    first = next((c["key"] for c in stat.columns if c["key"] != "rank"), None)
+    return str(values.get(first, row["key"]))
+
+
+def row_search(stat, key, *, with_label=False):
     check_current(stat)
     try:
         with open(stat.rows_path, encoding="utf-8") as f:
@@ -920,11 +928,14 @@ def row_search(stat, key):
             for row in rows:
                 if row["key"] == key:
                     row = expand_row(stat, row)
-                    return {
+                    links = {
                         k: row[k]
                         for k in ("search", "search_b", "searches")
                         if k in row
                     }
+                    if with_label:
+                        links["row_label"] = row_label(stat, row)
+                    return links
     except FileNotFoundError:
         raise not_found("统计结果文件") from None
     raise not_found("统计行")

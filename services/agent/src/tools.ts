@@ -10,7 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
-import { AlignedArg, CorpusScope, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
+import { AlignedArg, CorpusScope, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, SortArgs, StatSearchArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -58,11 +58,9 @@ const stoplistHelp = '用户要求去掉虚词时才用 stoplists_list 选表并
 
 const oneOf = (values: string[]) => Type.Optional(Type.Union(values.map(value => Type.Literal(value))));
 const positiveInt = () => Type.Optional(Type.Integer({ minimum: 1 }));
-const SortArgs = {
-  sort: oneOf(['right3', 'left3', 'position', 'random']),
-  sort_mode: oneOf(['freq', 'alpha']),
-  seed: Type.Optional(Type.Integer()),
-};
+// The result order is part of the page context, but only search export takes it.
+const searchRef = ({ definition, search_id, index_version }: Static<typeof SearchRefArg>) =>
+  ({ definition, search_id, index_version });
 const LayersArg = Type.Optional(Type.Object({
   pos: Type.Optional(Type.String()), dep: Type.Optional(Type.String()),
   span: Type.Optional(Type.String()), relation: Type.Optional(Type.String()),
@@ -199,17 +197,20 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     return `范围：${name}` + (filter ? `（临时筛选：${filter}）` : '');
   }
 
+  async function documentTitle(scope: SearchDefinition['scope'], signal?: AbortSignal) {
+    if (!scope.document_id) return '';
+    const corpus = 'corpus_id' in scope ? scope.corpus_id
+      : (await api.get<{ corpus_id: string }>('/subcorpora/' + seg(scope.subcorpus_id), signal)).corpus_id;
+    return (await api.get<{ title: string }>(
+      '/corpora/' + seg(corpus) + '/documents/' + seg(scope.document_id), signal)).title;
+  }
+
   async function searchLines(d: SearchDefinition, signal?: AbortSignal) {
     const names: Record<string, string> = {};
     for (const id of Object.values(d.layers ?? {})) {
       if (id) names[id] = (await api.get<{ name: string }>('/layers/' + seg(id), signal)).name;
     }
-    if (d.scope.document_id) {
-      const corpus = 'corpus_id' in d.scope ? d.scope.corpus_id
-        : (await api.get<{ corpus_id: string }>('/subcorpora/' + seg(d.scope.subcorpus_id), signal)).corpus_id;
-      names[d.scope.document_id] = (await api.get<{ title: string }>(
-        '/corpora/' + seg(corpus) + '/documents/' + seg(d.scope.document_id), signal)).title;
-    }
+    if (d.scope.document_id) names[d.scope.document_id] = await documentTitle(d.scope, signal);
     const conditions = conditionText(d, names);
     const scope = await scopeLine(d.scope, signal);
     return ['查询式：' + d.query, ...(conditions ? [conditions] : []), scope];
@@ -931,7 +932,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         }
         const result = await api.post<any>(`/projects/${projectId}/method-appendix`, {
           ...(args.stat_ids ? { stat_ids: args.stat_ids } : {}),
-          searches: args.searches,
+          searches: args.searches?.map(searchRef),
           ...(args.layer_ids ? { layer_ids: args.layer_ids } : {}),
           ...(args.evidence !== undefined ? { evidence: args.evidence } : {}),
           style: args.style,
@@ -970,7 +971,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       run: async (args, signal) => {
         const labelSet = await spanLabelSet(args, signal);
         const result = await api.post<any>(`/projects/${projectId}/samples`, {
-          search: args.search, n: args.n,
+          search: searchRef(args.search), n: args.n,
           ...(args.seed !== undefined ? { seed: args.seed } : {}),
           layer: { name: args.layer_name, label_set_id: labelSet.id },
         }, signal);
@@ -1021,7 +1022,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       run: async (args, signal) => {
         const item = await api.post<any>(`/projects/${projectId}/evidence`, args.kind === 'stat_row' ? {
           ...args, ref: { stat_id: args.ref.stat_id, row_key: args.ref.row_key },
-        } : args, signal);
+        } : args.ref.search ? { ...args, ref: { ...args.ref, search: searchRef(args.ref.search) } } : args, signal);
         return {
           data: { evidence_id: item.id, kind: item.kind, text: item.text, source: item.source, ...(item.ref?.search ? { search: item.ref.search } : {}), ...(item.existing ? { note: '证据篮里已有这条，未重复加入' } : {}) },
           summary: item.existing ? '证据篮里已有' : '已加入证据篮',
@@ -1125,7 +1126,8 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           if (!args.search) throw new Error('SEARCH_REQUIRED: 导出检索结果需要完整的检索引用');
           job = await api.post<Job>('/search/export', {
             ...args.search.definition, search_id: args.search.search_id, project_id: projectId,
-            format: args.format, sort: args.sort, sort_mode: args.sort_mode, seed: args.seed,
+            format: args.format, sort: args.search.sort ?? args.sort,
+            sort_mode: args.search.sort_mode ?? args.sort_mode, seed: args.search.seed === null ? undefined : args.search.seed ?? args.seed,
           }, signal);
         }
         return { data: compactJob(job), summary: '已提交导出任务', ref: { kind: 'job', id: job.id } };
@@ -1629,6 +1631,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         return { title: `新建笔记「${args.title ?? (clip(firstLine, 40) || '助手笔记')}」`, lines: [clip(args.body.replace(/\s+/g, ' '), 120)] };
       },
       run: async (args, signal) => {
+        const refs = (args.refs ?? []).map(item => item.kind === 'search'
+          ? { ...item, ref: { search: searchRef(item.ref.search) } } : item);
+        if (refs.length) await api.post(`/projects/${projectId}/kb/refs/validate`, { refs }, signal);
         let note: any;
         if (args.note_id) {
           const current = await api.get<any>(`/kb/documents/${seg(args.note_id)}`, signal);
@@ -1645,7 +1650,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         }
         // the quote is already in body: record the ref without appending it again; a ref the note already has is not added
         let refsAdded = 0;
-        for (const ref of args.refs ?? []) {
+        for (const ref of refs) {
           const r = await api.post<any>(`/kb/documents/${seg(note.id)}/refs`, { ...ref, append: false }, signal);
           if (!r?.existing) refsAdded += 1;
         }
@@ -1671,9 +1676,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           if (!args.document_ids?.length) throw new Error('DOCUMENT_IDS_REQUIRED: 从文献抽取需要 document_ids（先用 kb_documents 查找）');
           return { title: '从文献抽取术语草稿', lines: [`文献：${args.document_ids.length} 篇`, '方法：模型'] };
         }
+        const scope = resolveScope(args.scope);
+        const title = await documentTitle(scope, signal);
         return {
           title: '从语料抽取术语草稿',
-          lines: [await scopeLine(resolveScope(args.scope), signal), `方法：${String(args.method) === 'model' ? '模型' : '词性模式'}，候选 ${args.top ?? 100} 个`],
+          lines: [await scopeLine(scope, signal), ...(title ? ['文档：' + title] : []), `方法：${String(args.method) === 'model' ? '模型' : '词性模式'}，候选 ${args.top ?? 100} 个`],
         };
       },
       run: async (args, signal) => {

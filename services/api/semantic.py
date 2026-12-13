@@ -27,12 +27,10 @@ from services.api.access import (
     token_project,
 )
 from services.api.auth import CurrentUser, Db
-from services.api.effective import scope_clauses
 from services.api.errors import ApiError
 from services.api.jobs import ACTIVE, check_ready, enqueue, queue_ahead
-from services.api.metadata import field_types
 from services.api.models import Document, Job, Sentence, SentenceEmbedding
-from services.api.search import Scope, enrich, resolve_scope, scope_filter
+from services.api.search import Scope, enrich, resolve_scope, scope_where
 from services.api.views import job_view
 
 router = APIRouter(prefix="/api")
@@ -283,9 +281,7 @@ def semantic_search(body: SemanticInput, user: CurrentUser, db: Db):
         vec = embed.embed([body.text], download=False)[0]
     except embed.EmbedUnavailable as e:
         raise ApiError(503, "EMBED_UNAVAILABLE", str(e)) from e
-    where = scope_clauses(
-        corpus, scope_filter(db, body.scope), field_types(db, corpus.id)
-    )
+    where = scope_where(db, corpus, body.scope)
     if sem.get("language"):
         where.append(Document.language == sem["language"])
     rows = nearest(db, corpus, where, vec, body.top)

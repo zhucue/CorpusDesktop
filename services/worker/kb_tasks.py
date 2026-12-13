@@ -22,8 +22,6 @@ from engine.kb import parse as kbparse
 from engine.kb import terms as kbterms
 from engine.kb import text as kbtext
 from services.api.db import session, transaction
-from services.api.effective import scope_clauses
-from services.api.metadata import field_types
 from services.api.models import (
     Document,
     KbChunk,
@@ -36,7 +34,7 @@ from services.api.models import (
 from services.api.search import (
     Scope,
     resolve_scope,
-    scope_filter,
+    scope_where,
 )
 from services.api.storage import export_path, kb_dir
 from services.worker import llm
@@ -311,15 +309,18 @@ CANDIDATES_PROMPT = (
 LITERATURE_PROMPT = "请从下面的文献中抽取不超过 {top} 条领域术语，给出另一种语言（中文或英文）的译名、简短定义和领域。\n\n标题：{title}\n\n{text}"
 
 
-def _aligned_pairs(reader, corpus, filt, fields):
+def _aligned_pairs(reader, corpus, where, document_id):
     """Aligned sentence pairs of the scope (filter on the source side) as terms.translate() takes them,
     plus {sentence id: (text, document_id, start_cp, end_cp, title)} for examples."""
-    db, src = reader.db, aliased(Sentence)
+    db, sentence = reader.db, aliased(Sentence)
+    src, tgt = SentenceAlignment.src_sentence_id, SentenceAlignment.tgt_sentence_id
+    # A single chosen document may be on either side of a bilingual import.
+    side = sentence.id.in_([src, tgt]) if document_id else sentence.id == src
     ids = db.execute(
-        select(SentenceAlignment.src_sentence_id, SentenceAlignment.tgt_sentence_id)
-        .join(src, src.id == SentenceAlignment.src_sentence_id)
-        .join(Document, Document.id == src.document_id)
-        .where(*scope_clauses(corpus, filt, fields))
+        select(src, tgt)
+        .join(sentence, side)
+        .join(Document, Document.id == sentence.document_id)
+        .where(*where)
     ).all()
     needed = sorted({i for pair in ids for i in pair})
     info, places, sentences = {}, {}, {}
@@ -436,14 +437,9 @@ def _corpus_candidates(run, p):
     def compute(reader):
         db, scope = reader.db, Scope.model_validate(p["scope"])
         corpus = resolve_scope(db, scope, reader.user)
-        filt = scope_filter(db, scope)
-        fields = field_types(db, corpus.id) if filt else {}
+        where = scope_where(db, corpus, scope)
         languages = dict(
-            db.execute(
-                select(Document.id, Document.language).where(
-                    *scope_clauses(corpus, filt, fields)
-                )
-            ).all()
+            db.execute(select(Document.id, Document.language).where(*where)).all()
         )
         seq = reader.words(corpus.id, [str(d) for d in languages])
         sentences = (
@@ -458,7 +454,7 @@ def _corpus_candidates(run, p):
         info = {}
         if corpus.parallel and cands:
             run.progress(0, None, "对齐译名")
-            aligned, info = _aligned_pairs(reader, corpus, filt, fields)
+            aligned, info = _aligned_pairs(reader, corpus, where, scope.document_id)
             kbterms.translate(cands, aligned)
         where = {
             "documents": [uuid.UUID(doc) for doc, _, _ in seq.entries],
@@ -827,7 +823,7 @@ def _ref_lines(kind, ref):
         )
     if kind == "stat":
         name = methods.METHODS.get(ref.get("method"), "统计")
-        return label, [f"{name}：{ref['row_key']}" if ref.get("row_key") else name]
+        return label, [f"{name}：{ref['row_label']}" if ref.get("row_label") else name]
     lines = []
     head = (
         ref.get("title")

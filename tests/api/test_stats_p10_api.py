@@ -516,7 +516,7 @@ def test_excel_safe():
     )
 
 
-def test_diff_drops_extra_same_sentence_matches(real, owner, project):
+def test_diff_examples_are_found_by_sentence(real, owner, project):
     # The second "plans" depends on take. A different token in that sentence is make.
     c = make_corpus(
         owner,
@@ -537,5 +537,7 @@ def test_diff_drops_extra_same_sentence_matches(real, owner, project):
     )
     row = next(r for r in diff["rows"] if r["key"] == "object\tplans")
     assert row["values"]["freq_a"] == row["values"]["freq_b"] == 1
-    assert row["search"] is None
+    # contracts/p15-b.md 3.2: the examples may exceed the count, and the result says so.
+    assert search(owner, row["search"])["hits"] == 2
     assert search(owner, row["search_b"])["hits"] == 1
+    assert diff["totals"]["examples"] == "sentence"

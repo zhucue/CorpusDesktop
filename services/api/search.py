@@ -533,15 +533,21 @@ def _collocate_filter(corpus, c: CollocateInput) -> antconc.CollocateFilter:
     return antconc.CollocateFilter(c.word, c.window_left, c.window_right, c.unit, tags)
 
 
-def scope_documents(
-    db, corpus, scope: Scope, indexed
-) -> tuple[list[str], frozenset[str], set[str]]:
-    """(ids of the documents of a scope in corpus order, those imported 保留原分词, their languages)."""
+def scope_where(db, corpus, scope: Scope):
+    """Apply the document selection as well as any saved or temporary filter."""
     filt = scope_filter(db, scope)
     fields = field_types(db, corpus.id) if filt else {}
     where = effective.scope_clauses(corpus, filt, fields)
     if scope.document_id:
         where.append(Document.id == scope.document_id)
+    return where
+
+
+def scope_documents(
+    db, corpus, scope: Scope, indexed
+) -> tuple[list[str], frozenset[str], set[str]]:
+    """(ids of the documents of a scope in corpus order, those imported 保留原分词, their languages)."""
+    where = scope_where(db, corpus, scope)
     result = _documents(db, where, indexed)
     if scope.document_id and not result[0]:
         raise ApiError(
@@ -776,21 +782,15 @@ def resolve_scope(db, scope: Scope, user, position=False):
                     e.details = {"field": "scope.filter", **(e.details or {})}
                 raise
     check_ready(db, corpus)
-    if scope.document_id:
-        filt = scope_filter(db, scope)
-        fields = field_types(db, corpus.id) if filt else {}
-        if not db.scalar(
-            select(Document.id).where(
-                *effective.scope_clauses(corpus, filt, fields),
-                Document.id == scope.document_id,
-            )
-        ):
-            raise ApiError(
-                422,
-                "VALIDATION_ERROR",
-                "这篇文档不在所选范围内",
-                {"field": "scope.document_id"},
-            )
+    if scope.document_id and not db.scalar(
+        select(Document.id).where(*scope_where(db, corpus, scope))
+    ):
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            "这篇文档不在所选范围内",
+            {"field": "scope.document_id"},
+        )
     return corpus
 
 

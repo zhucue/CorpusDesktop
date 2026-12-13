@@ -316,3 +316,43 @@ test('P15-C: scoped calls, stoplists and visible translations', async () => {
   assert.equal(data.summary, '停用词表「虚词」隐藏 2 项，可见 0 项');
   assert.deepEqual(data.params.stoplist, { id: 'i', name: '虚词', count: 2 });
 });
+
+test('P15-C review: page order overrides export defaults and stays out of other search refs', async () => {
+  const calls: any[] = [];
+  const api = { post: async (path: string, body: unknown) => { calls.push([path, JSON.parse(JSON.stringify(body))]); return { id: 'job' }; } } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const ref = { definition: { scope: { corpus_id: 'c' }, query: 'language' }, search_id: 's', index_version: 'v' };
+  for (const order of [{ sort: 'left3', sort_mode: 'alpha' }, { sort: 'position' }, { sort: 'random', seed: 0 }]) {
+    const search = { ...ref, ...order };
+    assert.ok(Value.Check(SearchRefArg, search));
+    await runConfirmed(ctx, 'export.create', { target: 'search', format: 'csv', search, sort: 'right3' });
+    assert.deepEqual(calls.at(-1), ['/search/export', { ...ref.definition, search_id: 's', project_id: 'p', format: 'csv', ...order }]);
+    await runConfirmed(ctx, 'methods.appendix', { searches: [search] });
+    assert.deepEqual(calls.at(-1)[1].searches, [ref]);
+  }
+});
+
+test('P15-C review: extraction confirmation names the selected document', async () => {
+  const api = { get: async (path: string) => path === '/corpora/c/documents/d' ? { title: '课堂记录' } : { name: '英语' } } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const tool = toolSpecs(ctx).find(t => t.name === 'kb.extract_terms')!;
+  const card = await tool.confirm!({ source: 'corpus', scope: { corpus_id: 'c', document_id: 'd' } }, undefined);
+  assert.match(card.lines.join(' '), /课堂记录/);
+});
+
+test('P15-C review: invalid second reference stops before note creation or append', async () => {
+  const saved: any[] = [];
+  const api = {
+    get: async () => ({ kind: 'note', id: 'note' }),
+    patch: async () => { saved.push('patch'); return { id: 'note' }; },
+    post: async (path: string, body: any) => {
+      if (path.endsWith('/refs/validate')) { assert.equal(body.refs.length, 2); throw new Error('missing term'); }
+      if (path.endsWith('/refs') && body.kind === 'term') throw new Error('missing term');
+      saved.push(path); return { id: 'note' };
+    },
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const refs = [{ kind: 'chunk', ref: { chunk_id: 1 } }, { kind: 'term', ref: { term_id: 'absent' } }];
+  for (const note_id of [undefined, 'note']) await assert.rejects(runConfirmed(ctx, 'kb.save', { note_id, body: '记录', refs }), /missing term/);
+  assert.deepEqual(saved, []);
+});

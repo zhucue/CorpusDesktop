@@ -41,11 +41,18 @@ export const StatSearchArg = Type.Object({
   definition: DefinitionArg,
   index_version: Type.Optional(Type.String({ minLength: 1 })),
 }, { ...strict, description: '已有检索时原样复制 definition 和 index_version，不传 search_id。新查询只需 definition.query，省略范围用本轮范围。' });
+export const SortArgs = {
+  sort: Type.Optional(Type.Union(['right3', 'left3', 'position', 'random'].map(k => Type.Literal(k)))),
+  sort_mode: Type.Optional(Type.Union([Type.Literal('freq'), Type.Literal('alpha')])),
+  seed: Type.Optional(Type.Integer()),
+};
 export const SearchRefArg = Type.Object({
+  ...SortArgs,
+  seed: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
   definition: Type.Object({ ...SearchArgs, scope: SearchScope }, strict),
   search_id: id,
   index_version: Type.String({ minLength: 1 }),
-}, { ...strict, description: '从 corpus_search 结果或当前页面原样复制 definition、search_id、index_version，不改写条件' });
+}, { ...strict, description: '从 corpus_search 结果或当前页面原样复制 definition、search_id、index_version 和排序 sort、sort_mode、非空 seed，不改写条件' });
 export type SearchRef = Static<typeof SearchRefArg>;
 export type SearchDefinition = SearchRef['definition'];
 
