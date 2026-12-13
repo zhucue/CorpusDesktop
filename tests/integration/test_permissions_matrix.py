@@ -372,6 +372,7 @@ def world():
         json={"name": "q", "definition": {"scope": scope, "query": "language"}},
     )["id"]
     ids["stat"] = run_stat(o, scope)
+    ids["viewer_stat"] = run_stat(u["viewer"], scope)
     ids["row_key"] = o.ok("GET", f"/api/stats/{ids['stat']}")["rows"][0]["key"]
     # P8 sample layer (contracts/p8.md §五); the corpus is parallel (sample.tmx)
     ids["layer_sample"] = o.ok(
@@ -458,6 +459,13 @@ def build_cases(w: World):
     p = i["project"]
     scope = {"corpus_id": i["corpus"]}
     search = {"definition": {"scope": scope, "query": "language"}}
+    definition = {
+        **search["definition"],
+        "case_sensitive": True,
+        "no_cross": True,
+        "aligned": {"op": "+", "query": "语言"},
+    }
+    ref = {"definition": definition}
     pair = {
         "source": {"file": 0, "language": "en"},
         "target": {"file": 1, "language": "zh"},
@@ -1012,8 +1020,14 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/search/export",
-                json={"scope": scope, "query": "language", "format": "csv"},
+                json={**definition, "sort": "position", "format": "csv"},
             ),
+        ),
+        C(
+            "检索",
+            "GET /projects/{id}/saved",
+            READ,
+            lambda c, x, r: c.get(f"/api/projects/{p}/saved"),
         ),
         C(
             "检索",
@@ -1029,6 +1043,12 @@ def build_cases(w: World):
                 f"/api/projects/{p}/queries",
                 json={"name": r, "definition": {"scope": scope, "query": "language"}},
             ),
+        ),
+        C(
+            "检索",
+            "PATCH /queries/{id}",
+            WRITE_H,
+            lambda c, x, r: c.patch(f"/api/queries/{i['query']}", json={"name": r}),
         ),
         C(
             "检索",
@@ -1101,6 +1121,18 @@ def build_cases(w: World):
             lambda c, x, r: c.post(
                 f"/api/stats/{i['stat']}/export", json={"format": "csv"}
             ),
+        ),
+        C(
+            "统计",
+            "PATCH /stats/{id}",
+            WRITE,
+            lambda c, x, r: c.patch(f"/api/stats/{i['stat']}", json={"name": r}),
+        ),
+        C(
+            "统计",
+            "PATCH /stats/{id} (viewer's result)",
+            JOB_OWN,
+            lambda c, x, r: c.patch(f"/api/stats/{i['viewer_stat']}", json={"name": r}),
         ),
         C(
             "统计",
@@ -1196,7 +1228,7 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/stats/tidy_export",
-                json={"scope": scope, "searches": [search], "format": "csv"},
+                json={"scope": scope, "searches": [ref], "format": "csv"},
             ),
         ),
         # P13 (contracts/p13.md §十二): stop lists are written by owner / editor (cookie only) and read by members;
@@ -1343,7 +1375,12 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 f"/api/projects/{p}/method-appendix",
-                json={"stat_ids": [i["stat"]], "layer_ids": [i["layer_sample"]]},
+                json={
+                    "stat_ids": [i["stat"]],
+                    "layer_ids": [i["layer_sample"]],
+                    "searches": [ref],
+                    "evidence": True,
+                },
             ),
         ),
         # evidence
@@ -1822,6 +1859,15 @@ def build_cases(w: World):
             "POST summarize",
             EDIT,
             lambda c, x, r: c.post(f"/api/kb/documents/{i['note']}/summarize"),
+        ),
+        C(
+            "知识库",
+            "POST /projects/{id}/kb/refs/validate",
+            EDIT,
+            lambda c, x, r: c.post(
+                f"/api/projects/{p}/kb/refs/validate",
+                json={"refs": [{"kind": "search", "ref": {"search": ref}}]},
+            ),
         ),
         C(
             "知识库",
