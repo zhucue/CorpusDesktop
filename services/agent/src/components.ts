@@ -8,11 +8,18 @@ import { z } from 'zod';
 
 
 const searchQuery = z.string().nullable().optional();
-const searchScope = z.record(z.string(), z.unknown()).optional();
+const rowSearch = {
+  search_query: searchQuery,
+  search_scope: z.record(z.string(), z.unknown()).optional(),
+  search_case_sensitive: z.boolean().optional(),
+  search_no_cross: z.boolean().optional(),
+  search_layers: z.record(z.string(), z.string()).optional(),
+};
+const searchCollocate = z.record(z.string(), z.unknown()).optional();
 
 export const KwicTable = defineComponent({
   name: 'KwicTable',
-  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，mode 写 "query"，之后依次复制 match、no_cross、script_variants。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），mode 写 "semantic"。',
+  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，mode 写 "query"，之后依次原样复制该次检索的 definition、index_version，保留实际范围和全部条件。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），mode 写 "semantic"。',
   props: z.object({
     search_id: z.string(),
     query: z.string(),
@@ -24,32 +31,32 @@ export const KwicTable = defineComponent({
     })),
     total: z.number(),
     mode: z.enum(['query', 'semantic']).optional(),
-    match: z.enum(['word', 'substring']).optional(),
-    no_cross: z.boolean().optional(),
-    script_variants: z.boolean().optional(),
+    definition: z.record(z.string(), z.unknown()).optional(),
+    index_version: z.string().optional(),
   }),
   component: null,
 });
 
 export const FreqChart = defineComponent({
   name: 'FreqChart',
-  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；label 取 values.item 或 values.ngram，value 取 values.freq，照抄 search_query 和 search_scope。',
+  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；label 取 values.item 或 values.ngram，value 取 values.freq，照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
     rows: z.array(z.object({
       label: z.string(), value: z.number(), per_million: z.number().optional(),
-      search_query: searchQuery, search_scope: searchScope,
+      ...rowSearch,
     })),
     top: z.number(),
+    total: z.number().optional(),
   }),
   component: null,
 });
 
 export const CollocationTable = defineComponent({
   name: 'CollocationTable',
-  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。measure 取 params.effect 或 params.likelihood，score 对应取 values.effect 或 values.likelihood。照抄 search_query、search_collocate 和 search_scope。',
+  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。按 LL 排序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_collocate、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     node: z.string(),
@@ -58,15 +65,16 @@ export const CollocationTable = defineComponent({
     measure: z.string(),
     rows: z.array(z.object({
       collocate: z.string(), freq: z.number(), score: z.number(),
-      search_query: searchQuery, search_collocate: z.record(z.string(), z.unknown()).optional(), search_scope: searchScope,
+      ...rowSearch, search_collocate: searchCollocate,
     })),
+    total: z.number().optional(),
   }),
   component: null,
 });
 
 export const KeywordTable = defineComponent({
   name: 'KeywordTable',
-  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。measure 取 params.effect 或 params.likelihood，score 对应取 values.effect 或 values.likelihood。照抄 search_query 和 search_scope。',
+  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。按 LL 排序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     target: z.string(),
@@ -74,22 +82,23 @@ export const KeywordTable = defineComponent({
     measure: z.string(),
     rows: z.array(z.object({
       word: z.string(), target_freq: z.number(), reference_freq: z.number(), score: z.number(),
-      search_query: searchQuery, search_scope: searchScope,
+      ...rowSearch,
     })),
+    total: z.number().optional(),
   }),
   component: null,
 });
 
 export const BreakdownTable = defineComponent({
   name: 'BreakdownTable',
-  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；search_query 与 search_scope 从该行复制（没有就省略），用于打开例句。',
+  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；search_query、search_scope、search_collocate、search_case_sensitive、search_no_cross、search_layers 从该行复制（没有就省略），用于打开例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
     by: z.string(),
     rows: z.array(z.object({
       item: z.string(), hits: z.number(), pct: z.number(), per_million: z.number(),
-      search_query: z.string().nullable().optional(), search_scope: z.record(z.string(), z.unknown()).optional(),
+      ...rowSearch, search_collocate: searchCollocate,
     })),
   }),
   component: null,
@@ -97,16 +106,15 @@ export const BreakdownTable = defineComponent({
 
 export const TranslationTable = defineComponent({
   name: 'TranslationTable',
-  description: '平行语料译法表。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；search_query、search_aligned、search_scope 从该行原样复制（没有就省略），点击行打开含该译法的例句。',
+  description: '平行语料译法表。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；search_query、search_aligned、search_scope、search_case_sensitive、search_no_cross、search_layers 从该行原样复制（没有就省略），点击行打开含该译法的例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
     measure: z.string(),
     rows: z.array(z.object({
       item: z.string(), cooc: z.number(), pct: z.number(), score: z.number(),
-      search_query: z.string().nullable().optional(),
+      ...rowSearch,
       search_aligned: z.object({ op: z.enum(['+', '-']), query: z.string() }).optional(),
-      search_scope: z.record(z.string(), z.unknown()).optional(),
     })),
   }),
   component: null,

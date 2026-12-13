@@ -166,6 +166,47 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   assert.ok(stored.pi_session_path.endsWith(session.id));
 });
 
+for (const modelApi of ['openai-completions', 'openai-responses'] as const) {
+  test(`miscalled result cards stay out of live and saved steps and the answer continues (${modelApi})`, async () => {
+    const { call, createSession, model } = await setup([
+      { tool: 'corpus_search', args: { query: '翻译' } },
+      { tool: 'KwicTable', args: { search_id: 'search-1', query: '翻译', total: 2 } },
+      { tool: 'BreakdownTable', args: { stat_id: 'stat-1', query: '翻译', by: 'pos', rows: [] } },
+      { thinking: 'Tool KwicTable not found，接着整理 BreakdownTable。', text: '找到两条。\n```openui-lang\n' + KWIC + '\n```' },
+    ], { modelApi });
+    const session = await createSession();
+    const response = await call('POST', `/agent/sessions/${session.id}/messages`, { content: '查翻译的用法' });
+    const events = parseSse(await response.text());
+    assert.equal(model.requests.length, 4);
+    const nextRequest = JSON.stringify(model.requests[3].body);
+    assert.match(nextRequest, /Tool KwicTable not found/);
+    assert.match(nextRequest, /Tool BreakdownTable not found/);
+    assert.equal(events.at(-1)?.event, 'done');
+    const steps = events.filter(e => ['tool_call', 'tool_result', 'thinking'].includes(e.event));
+    assert.deepEqual(steps.filter(e => e.event !== 'thinking').map(e => e.data.name), ['corpus.search', 'corpus.search']);
+    assert.doesNotMatch(JSON.stringify(steps), /KwicTable|BreakdownTable|not found/);
+    const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
+    const reply = detail.messages.at(-1);
+    assert.deepEqual(reply.tool_calls.map((t: any) => t.name), ['corpus.search']);
+    if (modelApi === 'openai-completions') assert.equal(reply.parts[0].text, '应直接展示结果卡，接着整理 结果卡。');
+    assert.equal(reply.content, '找到两条。');
+    assert.equal(reply.parts.at(-1).lang.trim(), KWIC);
+  });
+}
+
+test('statistics cards take the full row_count after the displayed rows or top', () => {
+  const parser = createParser(library.toJSONSchema());
+  for (const card of [
+    'FreqChart("id", "词频", "次", [{label: "policy", value: 4}], 1, 37)',
+    'CollocationTable("id", "waste", 5, 5, "ll4", [{collocate: "solid", freq: 7, score: 11}], 37)',
+    'KeywordTable("id", "A", "B", "ll4", [{word: "energy", target_freq: 3, reference_freq: 1, score: 5}], 37)',
+  ]) {
+    const { props } = parser.parse('root = ' + card).root as any;
+    assert.equal(props.total, 37);
+    assert.equal(props.rows.length, 1);
+  }
+});
+
 test('second message in a session reuses the Pi session history', async () => {
   const { model, call, createSession } = await setup([{ text: '第一次回答。' }, { text: '第二次回答。' }]);
   const session = await createSession();
@@ -525,7 +566,7 @@ const listed = async (call: Awaited<ReturnType<typeof setup>>['call']) =>
 
 test('a new conversation with its first question: one request creates it and streams the turn, opened by `session`', async () => {
   const { model, call } = await setup([{ text: '翻译腔指译文生硬。' }]);
-  const context = { page: 'search', label: 'UD 中文', query: '翻译/v', scope: { corpus_id: CORPUS } };
+  const context = { page: 'search', label: 'UD 中文', search: { definition: { query: '翻译/v', scope: { corpus_id: CORPUS } }, search_id: 's1', index_version: 'v1' }, scope: { corpus_id: CORPUS } };
   const response = await call('POST', '/agent/sessions', { ...FIRST, content: '  什么是\n翻译腔  ', context });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
@@ -1237,7 +1278,7 @@ test('page context reaches the model before the question; the stored message sho
   const { model, call, createSession } = await setup([{ text: '这两条都是动词用法。' }, { text: '再答一次。' }]);
   const session = await createSession();
   const context = {
-    page: 'search', label: 'UD 中文', query: '翻译/v', search_id: 'search-1', hit_ids: ['doc1:10-12', 'doc2:4-6'],
+    page: 'search', label: 'UD 中文', search: { definition: { query: '翻译/v', scope: { corpus_id: CORPUS }, no_cross: true }, search_id: 'search-1', index_version: 'v1' }, hit_ids: ['doc1:10-12', 'doc2:4-6'],
     scope: { corpus_id: CORPUS },
   };
   const response = await call('POST', `/agent/sessions/${session.id}/messages`, { content: '选中的两条有什么区别', context });
@@ -1250,7 +1291,8 @@ test('page context reaches the model before the question; the stored message sho
     return typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join('');
   };
   const sent = userText(0);
-  assert.match(sent, /^\[当前页面：检索\] 范围：UD 中文（语料库，工具参数 corpus_id=22222222-2222-4222-8222-222222222222）；查询式：翻译\/v；检索结果 search_id=search-1；选中命中 hit_id：doc1:10-12、doc2:4-6\n\n选中的两条有什么区别$/);
+  assert.equal(sent, '[当前页面：检索] 范围：UD 中文（语料库，工具参数 corpus_id=' + CORPUS + '）；查询式：翻译/v；不跨句、不跨标点；检索引用：' +
+    JSON.stringify(context.search) + '；选中命中 hit_id：doc1:10-12、doc2:4-6\n\n选中的两条有什么区别');
   assert.match(model.requests[0].body.messages[0].content, /\[当前页面：…\]/);
 
   const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
@@ -1262,7 +1304,14 @@ test('page context reaches the model before the question; the stored message sho
 
   // regenerate re-asks with the stored context
   parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { regenerate: true })).text());
-  assert.match(userText(1), /^\[当前页面：检索\][^\n]*search_id=search-1/);
+  assert.equal(userText(1), sent);
+  for (const bad of [
+    { ...context, query: '翻译/v' }, { ...context, search_id: 'search-1' },
+    { ...context, search: { definition: context.search.definition } },
+    { ...context, search: { ...context.search, definition: { ...context.search.definition, page: 1 } } },
+  ]) {
+    assert.equal((await call('POST', '/agent/sessions/' + session.id + '/messages', { content: 'x', context: bad })).status, 422);
+  }
 
   // other pages send page, label and scope only; bad context is rejected before the run
   const plain = await call('POST', `/agent/sessions/${session.id}/messages`, { content: 'x', context: { page: 'search', label: 'a', scope: null, hit_ids: Array(21).fill('h') } });
@@ -1328,15 +1377,15 @@ test('stats.translations and stats.breakdown: request bodies, first 50 rows with
   assert.equal(trResult.rows.length, 50);
   assert.equal(trResult.row_count, 55);
   assert.equal(trResult.totals.unaligned, 4);
-  // same scope as the session (null fields aside): no search_scope on the row
+  // Keep the original scope even when the session happens to have the same one.
   assert.deepEqual(trResult.rows[0], {
     key: 'translate', values: { item: 'translate', cooc: 55, pct: 78.6, target_freq: 120, dice: 0.9, ll: 30.5 },
-    search_query: '"翻译"', search_aligned: { op: '+', query: '"translate"' },
+    search_query: '"翻译"', search_aligned: { op: '+', query: '"translate"' }, search_scope: { corpus_id: CORPUS, subcorpus_id: null },
   });
   // meta rows filter the scope: search_scope kept; rows that cannot be searched keep search_query null
   assert.deepEqual(bdResult.rows[0].search_scope, { corpus_id: CORPUS, filter: { year: ['2001'] } });
   assert.equal(bdResult.rows[1].search_query, null);
-  assert.equal(bdResult.rows[1].search_scope, undefined);
+  assert.deepEqual(bdResult.rows[1].search_scope, { corpus_id: CORPUS });
 
   const message = events.at(-1)!.data.message;
   const root = createParser(library.toJSONSchema()).parse(message.parts.find((p: any) => p.type === 'ui').lang).root as any;
@@ -1377,7 +1426,7 @@ test('new stats parameters and corpus.search aligned map onto the api bodies', a
 
 test('methods.appendix posts the sources and returns the markdown without a confirmation', async () => {
   const { api, model, call, createSession } = await setup([
-    { tool: 'methods_appendix', args: { stat_ids: ['stat-1'], searches: [{ query: '"翻译"', aligned: { op: '+', query: '"translate"' } }], layer_ids: [SAMPLE_LAYER] } },
+    { tool: 'methods_appendix', args: { stat_ids: ['stat-1'], searches: [{ definition: { query: '"翻译"', scope: { corpus_id: CORPUS }, aligned: { op: '+', query: '"translate"' } }, search_id: 'search-1', index_version: 'v1' }], layer_ids: [SAMPLE_LAYER] } },
     { text: '方法附录如下。' },
   ]);
   const session = await createSession();
@@ -1387,7 +1436,7 @@ test('methods.appendix posts the sources and returns the markdown without a conf
   const request = api.requests.find(r => r.path === `/projects/${PROJECT}/method-appendix`)!;
   assert.equal(request.method, 'POST');
   assert.deepEqual(request.body, {
-    stat_ids: ['stat-1'], searches: [{ query: '"翻译"', scope: { corpus_id: CORPUS }, aligned: { op: '+', query: '"translate"' } }],
+    stat_ids: ['stat-1'], searches: [{ definition: { query: '"翻译"', scope: { corpus_id: CORPUS }, aligned: { op: '+', query: '"translate"' } }, search_id: 'search-1', index_version: 'v1' }],
     layer_ids: [SAMPLE_LAYER],
   });
   const [data] = toolResults(model, 1);
@@ -1396,7 +1445,8 @@ test('methods.appendix posts the sources and returns the markdown without a conf
 });
 
 test('sample.create needs confirmation, resolves the span label set by name; sample.summary reads the summary', async () => {
-  const args = { query: '"翻译"', n: 2, seed: 7, layer_name: '翻译策略抽样', label_set_name: '翻译策略' };
+  const search = { definition: { scope: { corpus_id: CORPUS }, query: '"翻译"' }, search_id: 'search-1', index_version: 'v1' };
+  const args = { search, n: 2, seed: 7, layer_name: '翻译策略抽样', label_set_name: '翻译策略' };
   const { api, model, call, createSession } = await setup([
     { tool: 'sample_create', args }, { text: '将新建抽样层，请确认。' }, { text: '已抽样 2 条。' },
     { tool: 'sample_summary', args: { layer_id: SAMPLE_LAYER } }, { text: '已编码 1 条。' },
@@ -1415,18 +1465,18 @@ test('sample.create needs confirmation, resolves the span label set by name; sam
     [['sample.create', 'succeeded', { kind: 'layer', id: SAMPLE_LAYER }]]);
   const request = api.requests.find(r => r.path === `/projects/${PROJECT}/samples`)!;
   assert.equal(request.headers.authorization, `Bearer ${AGENT_TOKEN}`);
-  assert.deepEqual(request.body, { scope: { corpus_id: CORPUS }, query: '"翻译"', n: 2, seed: 7, layer: { name: '翻译策略抽样', label_set_id: 'ls-strategy' } });
+  assert.deepEqual(request.body, { search, n: 2, seed: 7, layer: { name: '翻译策略抽样', label_set_id: 'ls-strategy' } });
   assert.equal(confirmedResults(model, 2)[0].sampled, 2);
 
   const summary = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '编码结果如何' })).text());
   assert.deepEqual(summary.filter(e => e.event === 'tool_result').map(e => [e.data.name, e.data.state, e.data.result_summary]),
-    [['sample.summary', 'succeeded', '已编码 1 / 抽样 2']]);
+    [['sample.summary', 'succeeded', '已审阅 1 / 2 条，有效 1 条，排除 0 条']]);
   assert.deepEqual(toolResults(model, 4).at(-1).labels, SAMPLE_SUMMARY.labels);
 });
 
 test('sample.create without a label set fails before any proposal and lists the span label sets', async () => {
   const { api, call, createSession } = await setup([
-    { tool: 'sample_create', args: { query: '"翻译"', n: 5, layer_name: '抽样' } }, { text: '需要标签集。' },
+    { tool: 'sample_create', args: { search: { definition: { scope: { corpus_id: CORPUS }, query: '"翻译"' }, search_id: 'search-1', index_version: 'v1' }, n: 5, layer_name: '抽样' } }, { text: '需要标签集。' },
   ]);
   const session = await createSession();
   const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '抽 5 条' })).text());
@@ -1854,9 +1904,9 @@ test('search defaults, query rewrites and the export request use the current API
 
 test('research cards keep the search conditions and asymmetric collocation windows in argument order', () => {
   const parser = createParser(library.toJSONSchema());
-  const search = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, "query", "substring", false, true)').root as any;
-  assert.deepEqual([search.props.mode, search.props.match, search.props.no_cross, search.props.script_variants],
-    ['query', 'substring', false, true]);
+  const search = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, "query", {scope: {corpus_id: "zh"}, query: "能源", match: "substring", no_cross: false, script_variants: true}, "v1")').root as any;
+  assert.deepEqual([search.props.mode, search.props.definition, search.props.index_version],
+    ['query', { scope: { corpus_id: 'zh' }, query: '能源', match: 'substring', no_cross: false, script_variants: true }, 'v1']);
   const table = parser.parse('root = CollocationTable("id", "energy", 0, 4, "mi", [{collocate: "policy", freq: 2, score: 3, search_query: "energy", search_collocate: {word: "policy", window_left: 0, window_right: 4}, search_scope: {corpus_id: "en"}}])').root as any;
   assert.deepEqual([table.props.window_left, table.props.window_right, table.props.measure], [0, 4, 'mi']);
   assert.deepEqual(table.props.rows[0].search_collocate, { word: 'policy', window_left: 0, window_right: 4 });

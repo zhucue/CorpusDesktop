@@ -27,7 +27,7 @@ description: 关键词分析。用户要找一个语料或子库相对另一个�
 
 ## 呈现
 
-- KeywordTable：前 20 行，measure 取 params.effect 或 params.likelihood，score 对应取 values.effect 或 values.likelihood；reference_freq 取 values.ref_freq。每行原样复制 search_query、search_scope。
+- KeywordTable：按 LL 排序取前 20 行，total 取 row_count。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。reference_freq 取 values.ref_freq。每行原样复制 search_query、search_scope。
 - 需要时 KwicTable 展示例句。
 - 正文说明：目标库与参照库的名称和规模、排序指标、实际显著性门槛和校正方式（默认 Bonferroni）。
 

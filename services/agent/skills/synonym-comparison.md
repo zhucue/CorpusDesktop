@@ -29,8 +29,8 @@ description: 近义词辨析。用户要比较两个近义词（如 big 和 larg
 
 ## 呈现
 
-- 频率：FreqChart（value 为每百万词）；带 by 时 CompareChart。
-- 搭配差异：SketchDiff 三列卡。
+- 频率：FreqChart（value 为每百万词，total 取 row_count）；带 by 时 CompareChart。
+- 搭配差异：SketchDiff 三列卡。搭配统计用 CollocationTable，按 LL 排序取前 20 行，total 取 row_count。
 - 单词画像：WordSketch 分栏卡，只放用户关心的栏。
 - 例句：KwicTable。
 - 正文按关系（宾语、修饰等）概括差异，只写工具给出的搭配与数值；搭配总数与各组数量照抄 side_totals（total、a、common、b），不自己数行或相加。

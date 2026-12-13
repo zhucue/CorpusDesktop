@@ -10,6 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
+import { AlignedArg, conditionText, QueryArgs, SearchArgs, SearchLayers, SearchRefArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -48,7 +49,11 @@ type ScopeInput = { corpus_id?: string; subcorpus_id?: string } | undefined;
 
 const oneOf = (values: string[]) => Type.Optional(Type.Union(values.map(value => Type.Literal(value))));
 const positiveInt = () => Type.Optional(Type.Integer({ minimum: 1 }));
-const MatchArg = oneOf(['word', 'substring']);
+const SortArgs = {
+  sort: oneOf(['right3', 'left3', 'position', 'random']),
+  sort_mode: oneOf(['freq', 'alpha']),
+  seed: Type.Optional(Type.Integer()),
+};
 const LayersArg = Type.Optional(Type.Object({
   pos: Type.Optional(Type.String()), dep: Type.Optional(Type.String()),
   span: Type.Optional(Type.String()), relation: Type.Optional(Type.String()),
@@ -67,20 +72,13 @@ const AssociationArgs = {
 const countBody = (args: { min_freq?: number; min_range?: number; case_sensitive?: boolean }) => ({
   min_freq: args.min_freq, min_range: args.min_range, case_sensitive: args.case_sensitive,
 });
-/** Translation condition of a parallel corpus (contracts/p8.md §四): keep hits whose aligned sentence has (+) or lacks (-) a match. */
-const AlignedArg = Type.Optional(Type.Object({
-  op: Type.Union([Type.Literal('+'), Type.Literal('-')], { description: '+ 对齐句含该译文，- 不含' }),
-  query: Type.String({ minLength: 1, description: '译文一侧的查询式，如 "translate" 或 {lemma=translate}' }),
-}, { additionalProperties: false, description: '译文条件，只用于平行语料：只保留对齐译文含（+）或不含（-）该查询命中的结果' }));
 type AlignedInput = { op: '+' | '-'; query: string } | undefined;
 const alignedBody = (aligned: AlignedInput) => aligned ? { aligned: { op: aligned.op, query: aligned.query } } : {};
-const alignedLine = (aligned: AlignedInput) => aligned ? [`译文条件：${aligned.op === '+' ? '含' : '不含'} ${aligned.query}`] : [];
 /** Scope compared for stat row links: null fields dropped, keys sorted. */
 const scopeKey = (scope: unknown) => JSON.stringify(Object.fromEntries(
   Object.entries((scope ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => a.localeCompare(b))));
 /** Methods whose rows the assistant opens in the search page: rows carry their search link fields. */
-const CHART_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords']);
-const PAGED_METHODS = new Set([...CHART_METHODS, 'breakdown']);
+const PAGED_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords', 'breakdown']);
 const ROW_LINK_METHODS = new Set([...PAGED_METHODS, 'translations', 'vocab_profile', 'compare', 'word_sketch', 'sketch_diff']);
 /** Word sketch: collocates kept per relation column; sketch diff: per side (偏 A / 共同 / 偏 B). */
 const MAX_SKETCH_PER_RELATION = 10;
@@ -195,6 +193,17 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
 
   async function scopeLine(scope: NonNullable<Scope>, signal?: AbortSignal): Promise<string> {
     return `范围：${await scopeName(scope, signal).catch(() => '未知范围')}`;
+  }
+
+  async function searchLines(d: SearchDefinition, signal?: AbortSignal) {
+    const names: Record<string, string> = {};
+    for (const id of Object.values(d.layers ?? {})) {
+      if (id) names[id] = (await api.get<{ name: string }>('/layers/' + seg(id), signal)).name;
+    }
+    const conditions = conditionText(d, names);
+    const scope = await scopeLine(d.scope, signal);
+    const filter = 'filter' in d.scope && d.scope.filter;
+    return ['查询式：' + d.query, ...(conditions ? [conditions] : []), filter ? scope + '（临时筛选：' + filterText(filter) + '）' : scope];
   }
 
   async function waitJob(job: Job, signal?: AbortSignal): Promise<Job> {
@@ -372,13 +381,15 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     const stat = await api.get<any>(`/stats/${statId}${page}`, signal);
     // The charts need the original search scope even when it matches the session.
     const links = ROW_LINK_METHODS.has(stat.method);
-    const sessionScope = CHART_METHODS.has(stat.method) ? null : scopeKey(ctx.scope);
+    const sessionScope = paged || stat.method === 'translations' ? null : scopeKey(ctx.scope);
     const compact = (row: any) => ({
       key: row.key, values: row.values,
       ...(links ? { search_query: row.search_query ?? null } : {}),
       ...(links && row.search_query_b ? { search_query_b: row.search_query_b } : {}),
       ...(links && row.search_collocate ? { search_collocate: row.search_collocate } : {}),
       ...(links && row.search_aligned ? { search_aligned: row.search_aligned } : {}),
+      ...(links && row.search_case_sensitive !== undefined ? { search_case_sensitive: row.search_case_sensitive } : {}),
+      ...(links && row.search_no_cross !== undefined ? { search_no_cross: row.search_no_cross } : {}),
       ...(links && row.search_layers ? { search_layers: row.search_layers } : {}),
       ...(links && row.search_scope && scopeKey(row.search_scope) !== sessionScope ? { search_scope: row.search_scope } : {}),
     });
@@ -532,7 +543,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     spec({
       name: 'corpus.parse',
       description: '检查查询式语法，返回解析结果或错误位置。按范围（默认会话范围）语料的词性体系解析，并检查所需的标注层。',
-      parameters: Type.Object({ query: Type.String({ minLength: 1 }), scope: ScopeArg, match: MatchArg, aligned: AlignedArg }, { additionalProperties: false }),
+      parameters: Type.Object({ query: Type.String({ minLength: 1 }), scope: ScopeArg, match: QueryArgs.match, aligned: AlignedArg }, { additionalProperties: false }),
       run: async (args, signal) => {
         const scope = args.scope?.subcorpus_id || args.scope?.corpus_id ? resolveScope(args.scope) : ctx.scope;
         const result = await api.post<any>('/search/parse', { query: args.query, ...(scope ? { scope } : {}), match: args.match, ...alignedBody(args.aligned) }, signal);
@@ -543,26 +554,22 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'corpus.search',
-      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和 search_id。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
+      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version。没有指定 scope 时使用会话范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
       parameters: Type.Object({
-        query: Type.String({ minLength: 1 }),
-        scope: ScopeArg,
-        match: MatchArg,
-        no_cross: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: '不跨句、不跨标点；省略时按查询式决定' })),
-        script_variants: Type.Optional(Type.Boolean({ description: '简繁通查，默认关闭' })),
-        sort: oneOf(['right3', 'left3', 'position', 'random']),
-        aligned: AlignedArg,
+        ...SearchArgs, ...SortArgs,
+        context: Type.Optional(Type.Object({
+          unit: Type.Union(['word', 'char', 'sentence', 'paragraph'].map(unit => Type.Literal(unit))),
+          size: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+        }, { additionalProperties: false })),
       }, { additionalProperties: false }),
       run: async (args, signal) => {
-        const scope = resolveScope(args.scope);
-        const result = await api.post<any>('/search', {
-          scope, query: args.query, ...alignedBody(args.aligned), match: args.match,
-          no_cross: args.no_cross, script_variants: args.script_variants, sort: args.sort, page_size: MAX_HITS,
-        }, signal);
+        const scope = args.scope ?? resolveScope(undefined);
+        const result = await api.post<any>('/search', { ...args, scope, page_size: MAX_HITS }, signal);
         const counts = result.counts;
         return {
           data: {
-            search_id: result.search_id, query: args.query, ...alignedBody(args.aligned), scope, scope_name: await scopeName(scope, signal), counts,
+            search_id: result.search_id, definition: result.definition, index_version: result.index_version,
+            query: args.query, ...alignedBody(args.aligned), scope, scope_name: await scopeName(scope, signal), counts,
             match: result.match ?? args.match ?? 'word', no_cross: result.no_cross, script_variants: result.script_variants,
             other_script: result.other_script, substring_hits: counts.substring_hits,
             hits: (result.items ?? []).slice(0, MAX_HITS).map((hit: any) => ({
@@ -673,7 +680,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         query: Type.String({ minLength: 1, description: '查询式，与检索相同' }),
         by: Type.Optional(Type.String({ pattern: '^(word|lemma|pos|left1|right1|meta:.+)$' })),
         ...CountArgs,
-        layers: LayersArg,
+        layers: SearchLayers,
       }, { additionalProperties: false }),
       run: (args, signal) => runStat('/stats/breakdown', {
         scope: resolveScope(args.scope), query: args.query, by: args.by, ...countBody(args), layers: args.layers,
@@ -689,11 +696,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         target_language: Type.Optional(Type.String({ description: '译文语言代码，如 en；省略时取平行语料中与命中句不同的一侧' })),
         measure: oneOf(['dice', 'll']),
         top: positiveInt(),
-        min_freq: positiveInt(),
+        min_freq: positiveInt(), case_sensitive: Type.Optional(Type.Boolean()), layers: SearchLayers,
       }, { additionalProperties: false }),
       run: (args, signal) => runStat('/stats/translations', {
         scope: resolveScope(args.scope), query: args.query, unit: args.unit, target_language: args.target_language,
-        measure: args.measure, top: args.top, min_freq: args.min_freq,
+        measure: args.measure, top: args.top, min_freq: args.min_freq, case_sensitive: args.case_sensitive, layers: args.layers,
       }, signal),
     }),
     spec({
@@ -760,10 +767,10 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         query: Type.Optional(Type.String()),
         field: Type.String({ minLength: 1 }),
         bins: Type.Optional(Type.Integer({ minimum: 2, maximum: 50 })),
-        aligned: AlignedArg,
+        aligned: AlignedArg, layers: SearchLayers,
       }, { additionalProperties: false }),
       run: (args, signal) => runStat('/stats/distribution', {
-        scope: resolveScope(args.scope), query: args.query, field: args.field, bins: args.bins, ...alignedBody(args.aligned),
+        scope: resolveScope(args.scope), query: args.query, field: args.field, bins: args.bins, layers: args.layers, ...alignedBody(args.aligned),
       }, signal),
     }),
     // ---- P10 research tools (contracts/p10.md §一–六)
@@ -889,10 +896,10 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'methods.appendix',
-      description: '生成论文方法部分的附录草稿（Markdown）：语料规模与版本、处理工具、检索式与计数、统计方法的全部参数与公式出处、标注与抽样情况、参考文献条目。用户要“写方法部分”“方法说明”“怎么引用语料 / 平台”“列出统计方法的文献”时用它。来源三选：stat_ids（统计结果的 stat_id）、searches（[{query, scope, aligned?}]）、layer_ids（标注层，含抽样层）；evidence=true 时从证据篮收集。style：gbt7714（默认）或 apa。返回 markdown 与 citations，不生成文件。',
+      description: '生成论文方法部分的附录草稿（Markdown）：语料规模与版本、处理工具、检索式与计数、统计方法的全部参数与公式出处、标注与抽样情况、参考文献条目。用户要“写方法部分”“方法说明”“怎么引用语料 / 平台”“列出统计方法的文献”时用它。来源三选：stat_ids（统计结果的 stat_id）、searches（原检索引用数组，没查过先用 corpus_search）、layer_ids（标注层，含抽样层）；evidence=true 时从证据篮收集。style：gbt7714（默认）或 apa。返回 markdown 与 citations，不生成文件。',
       parameters: Type.Object({
         stat_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
-        searches: Type.Optional(Type.Array(Type.Object({ query: Type.String({ minLength: 1 }), scope: ScopeArg, aligned: AlignedArg }), { minItems: 1 })),
+        searches: Type.Optional(Type.Array(SearchRefArg, { minItems: 1 })),
         layer_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
         evidence: Type.Optional(Type.Boolean({ description: '从项目证据篮收集统计与检索' })),
         style: oneOf(['gbt7714', 'apa']),
@@ -903,9 +910,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         }
         const result = await api.post<any>(`/projects/${projectId}/method-appendix`, {
           ...(args.stat_ids ? { stat_ids: args.stat_ids } : {}),
-          ...(args.searches ? {
-            searches: args.searches.map(s => ({ query: s.query, scope: resolveScope(s.scope), ...alignedBody(s.aligned) })),
-          } : {}),
+          searches: args.searches,
           ...(args.layer_ids ? { layer_ids: args.layer_ids } : {}),
           ...(args.evidence !== undefined ? { evidence: args.evidence } : {}),
           style: args.style,
@@ -922,11 +927,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'sample.create',
-      description: '检索结果抽样编码：从一个查询的全部命中中按 seed 等概率无放回抽 n 条，新建一个片段层（抽样层），每条命中一个待编码片段，由用户在标注页逐条编码。用户明确要求“抽样”“抽 n 条来编码 / 人工分类”时用它。label_set_id 或 label_set_name 指定片段标签集（都省略时报错并列出可用标签集）；seed 省略则随机生成并记录。命中计数未完成或超过上限时返回 SEARCH_INCOMPLETE。',
+      description: '检索结果抽样编码。没查过先用 corpus_search，复制原检索引用到 search，从全部命中中按 seed 等概率无放回抽 n 条，新建一个片段层（抽样层），每条命中一个待编码片段，由用户在标注页逐条编码。用户明确要求“抽样”“抽 n 条来编码 / 人工分类”时用它。label_set_id 或 label_set_name 指定片段标签集（都省略时报错并列出可用标签集）；seed 省略则随机生成并记录。命中计数未完成或超过上限时返回 SEARCH_INCOMPLETE。',
       parameters: Type.Object({
-        query: Type.String({ minLength: 1 }),
-        scope: ScopeArg,
-        aligned: AlignedArg,
+        search: SearchRefArg,
         n: Type.Integer({ minimum: 1, maximum: 500 }),
         seed: Type.Optional(Type.Integer()),
         layer_name: Type.String({ minLength: 1, description: '新抽样层名称' }),
@@ -938,7 +941,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         return {
           title: `抽样编码：新建抽样层「${args.layer_name}」`,
           lines: [
-            `查询式：${args.query}`, await scopeLine(resolveScope(args.scope), signal), ...alignedLine(args.aligned),
+            ...await searchLines(args.search.definition, signal),
             `抽样：${args.n} 条${args.seed !== undefined ? `，seed ${args.seed}` : ''}`, `标签集：${labelSet.name}`,
           ],
         };
@@ -946,7 +949,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       run: async (args, signal) => {
         const labelSet = await spanLabelSet(args, signal);
         const result = await api.post<any>(`/projects/${projectId}/samples`, {
-          scope: resolveScope(args.scope), query: args.query, ...alignedBody(args.aligned), n: args.n,
+          search: args.search, n: args.n,
           ...(args.seed !== undefined ? { seed: args.seed } : {}),
           layer: { name: args.layer_name, label_set_id: labelSet.id },
         }, signal);
@@ -962,41 +965,41 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'sample.summary',
-      description: '抽样层的编码汇总：总命中数、抽样数、已编码数、拒绝数，以及各标签的条数、比例（以已编码且未拒绝为分母）、95% Wilson 区间（ci_low / ci_high）和估计命中数 estimate（= 比例 × 总命中，属估计值，回答中注明“估计”）。用户问抽样编码的结果、比例或置信区间时用它。',
+      description: '抽样编码汇总。reviewed 为已审阅条数，含有效 valid 和排除 rejected。pct 为条数占有效例句的比例，ci_low、ci_high 为 95% Wilson 区间。estimate_valid 和各标签 estimate 按已审阅条数推算全库，估计条数区间为 estimate_low、estimate_high。未审完或旧层不推算，exhaustive 时为实际条数、无区间。',
       parameters: Type.Object({ layer_id: Type.String() }),
       run: async (args, signal) => {
         const summary = await api.get<any>(`/layers/${seg(args.layer_id)}/sample-summary`, signal);
         return {
           data: { layer_id: args.layer_id, ...summary },
-          summary: `已编码 ${summary.coded ?? 0} / 抽样 ${summary.sampled ?? 0}`,
+          summary: `已审阅 ${summary.reviewed} / ${summary.sampled} 条，有效 ${summary.valid} 条，排除 ${summary.rejected} 条`,
           ref: { kind: 'layer', id: args.layer_id },
         };
       },
     }),
     spec({
       name: 'evidence.add',
-      description: '把命中、统计行或一段文字钉入项目证据篮。',
+      description: '把命中、统计行或一段文字钉入项目证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。',
       parameters: Type.Object({
         kind: Type.Union([Type.Literal('hit'), Type.Literal('stat_row'), Type.Literal('text')]),
         ref: Type.Object({
-          search_query: Type.Optional(Type.String()),
-          scope: ScopeArg,
+          search: Type.Optional(SearchRefArg),
           hit_id: Type.Optional(Type.String()),
           document_id: Type.Optional(Type.String()),
           start_cp: Type.Optional(Type.Integer()),
           end_cp: Type.Optional(Type.Integer()),
           stat_id: Type.Optional(Type.String()),
           row_key: Type.Optional(Type.String()),
-        }),
+        }, { additionalProperties: false }),
         text: Type.String({ minLength: 1 }),
         source: Type.String({ description: '出处，如文档标题或统计名称' }),
         note: Type.Optional(Type.String()),
       }),
-      confirm: async args => ({ title: '加入证据篮', lines: [clip(args.text, 120), `出处：${args.source}`] }),
+      confirm: async (args, signal) => ({ title: '加入证据篮', lines: [
+        ...(args.ref.search ? await searchLines(args.ref.search.definition, signal) : []), clip(args.text, 120), `出处：${args.source}`] }),
       run: async (args, signal) => {
         const item = await api.post<any>(`/projects/${projectId}/evidence`, args, signal);
         return {
-          data: { evidence_id: item.id, kind: item.kind, text: item.text, source: item.source, ...(item.existing ? { note: '证据篮里已有这条，未重复加入' } : {}) },
+          data: { evidence_id: item.id, kind: item.kind, text: item.text, source: item.source, ...(item.ref?.search ? { search: item.ref.search } : {}), ...(item.existing ? { note: '证据篮里已有这条，未重复加入' } : {}) },
           summary: item.existing ? '证据篮里已有' : '已加入证据篮',
           ref: { kind: 'evidence', id: item.id },
         };
@@ -1020,12 +1023,12 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     spec({
       name: 'queries.save',
       description: '保存查询式到项目。',
-      parameters: Type.Object({ name: Type.String({ minLength: 1 }), query: Type.String({ minLength: 1 }), scope: ScopeArg }, { additionalProperties: false }),
+      parameters: Type.Object({ name: Type.String({ minLength: 1 }), ...QueryArgs, ...SortArgs }, { additionalProperties: false }),
       confirm: async (args, signal) => ({
-        title: `保存查询「${args.name}」`, lines: [`查询式：${args.query}`, await scopeLine(resolveScope(args.scope), signal)],
+        title: `保存查询「${args.name}」`, lines: await searchLines({ ...args, scope: args.scope ?? resolveScope(undefined) }, signal),
       }),
       run: async (args, signal) => {
-        const saved = await api.post<any>(`/projects/${projectId}/queries`, { name: args.name, query: args.query, scope: resolveScope(args.scope) }, signal);
+        const saved = await api.post<any>(`/projects/${projectId}/queries`, { ...args, scope: args.scope ?? resolveScope(undefined) }, signal);
         return { data: saved, summary: `已保存查询 ${saved.name}`, ref: { kind: 'query', id: saved.id } };
       },
     }),
@@ -1044,8 +1047,8 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       parameters: Type.Object({
         target: Type.Union([Type.Literal('search'), Type.Literal('stat')]),
         format: Type.Union([Type.Literal('csv'), Type.Literal('xlsx')]),
-        query: Type.Optional(Type.String()),
-        scope: ScopeArg,
+        ...SearchArgs, ...SortArgs, search_id: Type.Optional(Type.String()),
+        query: Type.Optional(QueryArgs.query),
         stat_id: Type.Optional(Type.String()),
       }, { additionalProperties: false }),
       confirm: async (args, signal) => {
@@ -1056,7 +1059,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           return { title: `导出统计结果（${format}）`, lines: [`${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`, `范围：${stat.scope?.name ?? ''}`] };
         }
         if (!args.query) throw new Error('QUERY_REQUIRED: 导出检索结果需要 query');
-        return { title: `导出检索结果（${format}）`, lines: [`查询式：${args.query}`, await scopeLine(resolveScope(args.scope), signal)] };
+        return { title: `导出检索结果（${format}）`, lines: await searchLines({ ...args, query: args.query, scope: args.scope ?? resolveScope(undefined) }, signal) };
       },
       run: async (args, signal) => {
         let job: Job;
@@ -1065,8 +1068,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           job = await api.post<Job>(`/stats/${args.stat_id}/export`, { format: args.format }, signal);
         } else {
           if (!args.query) throw new Error('QUERY_REQUIRED: 导出检索结果需要 query');
+          const { target, stat_id, ...request } = args;
           job = await api.post<Job>('/search/export', {
-            scope: resolveScope(args.scope), query: args.query, format: args.format, project_id: projectId,
+            ...request, scope: args.scope ?? resolveScope(undefined), project_id: projectId,
           }, signal);
         }
         return { data: compactJob(job), summary: '已提交导出任务', ref: { kind: 'job', id: job.id } };

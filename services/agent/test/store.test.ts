@@ -96,7 +96,7 @@ test('PgStore session and message round trip, llm_usage rows and month total, de
 
   await store.updateSession(id, { title: '搭配', scope: { corpus_id: project }, state: 'running' });
   const now = Date.now();
-  const context = { page: 'search' as const, label: 'UD 中文', query: '翻译/v', search_id: 's1', hit_ids: ['d:1-2'], scope: { corpus_id: project } };
+  const context = { page: 'search' as const, label: 'UD 中文', search: { definition: { scope: { corpus_id: project }, query: '翻译/v' }, search_id: 's1', index_version: 'v1' }, hit_ids: ['d:1-2'], scope: { corpus_id: project } };
   await store.insertMessage(id, { id: randomUUID(), role: 'user', content: '你好', parts: [{ type: 'text', text: '你好' }], tool_calls: [], created_at: new Date(now).toISOString(), context });
   const assistantId = randomUUID();
   await store.insertMessage(id, { id: assistantId, role: 'assistant', content: '', parts: [], tool_calls: [], created_at: new Date(now + 1).toISOString() });

@@ -1,5 +1,7 @@
 /** Wire types from contracts/p2.md §五. */
 
+import type { SearchDefinition, SearchRef } from './search.ts';
+
 export type Scope = { corpus_id: string } | { subcorpus_id: string } | null;
 
 export interface Session {
@@ -29,11 +31,10 @@ export interface ToolCall {
 export interface PageContext {
   page: 'search' | 'stats' | 'annotate' | 'knowledge' | 'corpora';
   label: string;
-  query?: string;
-  search_id?: string;
+  search?: SearchRef;
   /** At most 20. */
   hit_ids?: string[];
-  scope: Scope;
+  scope: SearchDefinition['scope'] | null;
 }
 
 export interface Message {

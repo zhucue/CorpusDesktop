@@ -1,0 +1,65 @@
+import { Type, type Static } from 'typebox';
+
+const strict = { additionalProperties: false };
+const id = Type.String({ minLength: 1, maxLength: 64 });
+const query = Type.String({ minLength: 1, maxLength: 1000 });
+const position = Type.Optional(Type.Object({
+  bin: Type.Integer({ minimum: 0, maximum: 99 }), bins: Type.Integer({ minimum: 1, maximum: 100 }),
+}, strict));
+export const SearchScope = Type.Union([
+  Type.Object({ corpus_id: id, filter: Type.Optional(Type.Record(Type.String(), Type.Unknown())), position }, strict),
+  Type.Object({ subcorpus_id: id, position }, strict),
+]);
+export const AlignedArg = Type.Optional(Type.Object({
+  op: Type.Union([Type.Literal('+'), Type.Literal('-')], { description: '+ 对齐句含该译文，- 不含' }),
+  query,
+}, strict));
+export const SearchLayers = Type.Optional(Type.Object({
+  pos: Type.Optional(id), dep: Type.Optional(id), span: Type.Optional(id),
+}, strict));
+const windowSize = Type.Integer({ minimum: 0, maximum: 10 });
+export const QueryArgs = {
+  query,
+  scope: Type.Optional(SearchScope),
+  match: Type.Optional(Type.Union([Type.Literal('word'), Type.Literal('substring')])),
+  case_sensitive: Type.Optional(Type.Boolean()),
+  no_cross: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: '不跨句、不跨标点；省略时按查询式决定' })),
+  script_variants: Type.Optional(Type.Boolean({ description: '简繁通查，默认关闭' })),
+  collocate: Type.Optional(Type.Object({
+    word: Type.String({ minLength: 1, maxLength: 200 }), window_left: windowSize, window_right: windowSize,
+    unit: Type.Optional(Type.Union([Type.Literal('word'), Type.Literal('lemma')])),
+    pos: Type.Optional(Type.String({ maxLength: 20 })),
+  }, strict)),
+};
+export const SearchArgs = { ...QueryArgs, aligned: AlignedArg, layers: SearchLayers };
+export const SearchRefArg = Type.Object({
+  definition: Type.Object({ ...SearchArgs, scope: SearchScope }, strict),
+  search_id: id,
+  index_version: Type.String({ minLength: 1 }),
+}, { ...strict, description: '从 corpus_search 结果或当前页面原样复制 definition、search_id、index_version，不改写条件' });
+export type SearchRef = Static<typeof SearchRefArg>;
+export type SearchDefinition = SearchRef['definition'];
+
+/** Conditions shown after the original query, in the order of P15-A §2.1. */
+export function conditionText(d: SearchDefinition, names: Record<string, string> = {}): string {
+  const parts = [];
+  if (d.match === 'substring') parts.push('按字符匹配');
+  if (d.case_sensitive) parts.push('区分大小写');
+  if (d.no_cross) parts.push('不跨句、不跨标点');
+  if (d.script_variants) parts.push('简繁通查');
+  if (d.aligned) parts.push(`译文${d.aligned.op === '+' ? '含' : '不含'} ${d.aligned.query}`);
+  const layers = [];
+  for (const kind of ['pos', 'dep', 'span'] as const) {
+    const layer = d.layers?.[kind];
+    if (layer) layers.push(({ pos: '词性', dep: '依存', span: '片段' })[kind] + (names[layer] ? `「${names[layer]}」` : ''));
+  }
+  if (layers.length) parts.push('标注层：' + layers.join('、'));
+  const c = d.collocate;
+  if (c) parts.push(`搭配${c.unit === 'lemma' ? '词元' : '词'}「${c.word}${c.pos ? '/' + c.pos : ''}」· 左 ${c.window_left} — 右 ${c.window_right}`);
+  const p = d.scope.position;
+  if (p) {
+    const pct = (n: number) => Number((100 * n / p.bins).toPrecision(6));
+    parts.push(`文档位置 ${pct(p.bin)}–${pct(p.bin + 1)}%`);
+  }
+  return parts.join(' · ');
+}

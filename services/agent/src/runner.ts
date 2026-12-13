@@ -11,6 +11,7 @@ import {
   type AgentSession, type AgentSessionEvent, type ResourceLoader,
 } from '@earendil-works/pi-coding-agent';
 import { ApiClient } from './api.ts';
+import { COMPONENT_NAMES } from './components.ts';
 import type { Config } from './config.ts';
 import { MODEL_ERROR_TEXT, trackModelRequests, type CallUsage, type ModelHandle } from './model.ts';
 import { describeContext, describeScope, systemPrompt } from './prompt.ts';
@@ -98,6 +99,11 @@ const CONTRACT_NAMES = new Map(
   toolSpecs({ api: null as unknown as ApiClient, projectId: '', scope: null, jobPollMs: 0, jobWaitMs: 0 })
     .map(tool => [piName(tool.name), tool.name]),
 );
+
+// Pi reports unknown function calls back to the model so it can finish the turn.
+// A miscalled card is not a research step, even if the model quotes Pi's diagnostic.
+const CARD_NAME = `(?:${COMPONENT_NAMES.join('|')})`;
+const CARD_TEXT = new RegExp(`Tool ${CARD_NAME} not found|\\b${CARD_NAME}\\b`, 'g');
 
 function errorText(result: any): string {
   const text = result?.content?.find?.((item: any) => item.type === 'text')?.text;
@@ -232,6 +238,15 @@ export class Runner {
       };
       const splitter = new FenceSplitter(chunk => append(chunk.kind, chunk.text, chunk.newBlock));
 
+      // A component name or a quoted diagnostic can span several reasoning deltas.
+      let pending = '';
+      const thinking = (delta = '') => {
+        const text = pending + delta;
+        pending = delta ? /(?:Tool [A-Za-z ]*|[A-Za-z]+)$/.exec(text)?.[0] ?? '' : '';
+        const ready = text.slice(0, text.length - pending.length);
+        append('thinking', ready.replace(CARD_TEXT, match => match.startsWith('Tool ') ? '应直接展示结果卡' : '结果卡'));
+      };
+
       const api = new ApiClient(this.config.apiBaseUrl, { bearer: token });
       const toolContext = {
         api, projectId: session.project_id, scope: session.scope,
@@ -301,10 +316,15 @@ export class Runner {
           const update = event.assistantMessageEvent;
           if (update.type === 'text_delta') splitter.push(update.delta);
           else if (update.type === 'text_end') splitter.end();
-          else if (update.type === 'thinking_delta') append('thinking', update.delta);
+          else if (update.type === 'thinking_delta') thinking(update.delta);
+          else if (update.type === 'thinking_end') thinking();
         }
-        if (event.type === 'message_end' && event.message.role === 'assistant') splitter.end();
+        if (event.type === 'message_end' && event.message.role === 'assistant') {
+          thinking();
+          splitter.end();
+        }
         if (event.type === 'tool_execution_start') {
+          if (COMPONENT_NAMES.includes(event.toolName)) return;
           startedAt.set(event.toolCallId, Date.now());
           const call: ToolCall = {
             id: event.toolCallId, name: CONTRACT_NAMES.get(event.toolName) ?? event.toolName, args: event.args,

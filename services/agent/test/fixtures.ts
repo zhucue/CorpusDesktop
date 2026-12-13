@@ -252,8 +252,8 @@ export const BREAKDOWN_STAT = {
 export const APPENDIX = { markdown: '## 语料\n\nUD 中文，1000 词。\n\n## 统计\n\nlogDice（Rychlý 2008）。', citations: ['Rychlý P. A lexicographer-friendly association score[C]. 2008.'] };
 export const SAMPLE_LAYER = 'layer-sample';
 export const SAMPLE_SUMMARY = {
-  total_hits: 2, sampled: 2, coded: 1, rejected: 0,
-  labels: [{ label: '直译', count: 1, pct: 100, ci_low: 20.65, ci_high: 100, estimate: 2 }],
+  total_hits: 2, sampled: 2, reviewed: 1, valid: 1, rejected: 0, seed: 7, exhaustive: false, outdated: false, estimate_valid: null,
+  labels: [{ label: '直译', name: '直译', count: 1, pct: 1, ci_low: null, ci_high: null, estimate: null, estimate_low: null, estimate_high: null }],
 };
 
 // ---- P10 research tools (contracts/p10.md)
@@ -371,7 +371,7 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     if (path === '/search' && request.method === 'POST') {
       return json(response, 200, {
-        search_id: 'search-1', parse: { ok: true }, counts: { hits: 2, sentences: 2, documents: 2, complete: true, substring_hits: null },
+        search_id: 'search-1', index_version: 'v1', definition: { scope: body.scope, query: body.query, no_cross: body.no_cross ?? true }, parse: { ok: true }, counts: { hits: 2, sentences: 2, documents: 2, complete: true, substring_hits: null },
         no_cross: body.no_cross ?? true, script_variants: body.script_variants ?? false, other_script: null,
         items: HITS, page: 1, page_size: 20,
       });

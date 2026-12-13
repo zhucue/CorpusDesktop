@@ -1,6 +1,8 @@
 /** HTTP surface under /agent (contracts/p2.md §五 会话接口). */
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
+import { Value } from 'typebox/value';
+import { SearchRefArg, SearchScope } from './search.ts';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ApiClient, ApiError, type DemoInfo, type User } from './api.ts';
@@ -43,20 +45,24 @@ function parseContext(value: unknown): PageContext | undefined {
   if (typeof value !== 'object' || Array.isArray(value)) throw bad('context 应为对象');
   const v = value as Record<string, unknown>;
   if (!PAGES.has(v.page as PageContext['page'])) throw bad('context.page 应为 search、stats、annotate、knowledge 或 corpora');
-  const text = (key: string, max: number, required = false) => {
-    const item = v[key];
-    if (item === undefined || item === null || (item === '' && !required)) {
-      if (required) throw bad(`context.${key} 必填`);
-      return undefined;
-    }
-    if (typeof item !== 'string' || item.length > max) throw bad(`context.${key} 应为不超过 ${max} 字的字符串`);
-    return item;
+  if (Object.keys(v).some(k => !['page', 'label', 'scope', 'search', 'hit_ids'].includes(k))) throw bad('页面上下文包含未知字段');
+  if (typeof v.label !== 'string' || !v.label || v.label.length > 200) throw bad('context.label 应为不超过 200 字的字符串');
+  function checkedScope(raw: unknown) {
+    if (!Value.Check(SearchScope, raw) || !UUID.test('corpus_id' in raw ? raw.corpus_id : raw.subcorpus_id) ||
+        (raw.position && raw.position.bin >= raw.position.bins)) throw bad('检索范围或文档位置无效');
+    return raw;
+  }
+  const context: PageContext = {
+    page: v.page as PageContext['page'], label: v.label, scope: v.scope == null ? null : checkedScope(v.scope),
   };
-  const context: PageContext = { page: v.page as PageContext['page'], label: text('label', 200, true)!, scope: parseScope(v.scope) };
-  const query = text('query', 1000);
-  const searchId = text('search_id', 200);
-  if (query !== undefined) context.query = query;
-  if (searchId !== undefined) context.search_id = searchId;
+  if (v.search !== undefined) {
+    if (!Value.Check(SearchRefArg, v.search)) throw bad('请提供原检索的完整条件、结果编号和索引版本');
+    const { scope, layers, collocate } = v.search.definition;
+    checkedScope(scope);
+    if (Object.values(layers ?? {}).some(id => !UUID.test(id))) throw bad('标注层编号无效');
+    if (collocate && !collocate.window_left && !collocate.window_right) throw bad('左右窗口不能都为 0');
+    context.search = v.search;
+  }
   if (v.hit_ids !== undefined && v.hit_ids !== null) {
     const ids = v.hit_ids;
     if (!Array.isArray(ids) || ids.length > MAX_HITS || ids.some(id => typeof id !== 'string' || !id || id.length > 200)) {
