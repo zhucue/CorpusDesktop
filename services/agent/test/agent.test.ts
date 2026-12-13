@@ -1923,3 +1923,39 @@ test('research cards keep the search conditions and asymmetric collocation windo
   const keywords = parser.parse('root = KeywordTable("id", "A", "B", "ll4", [{word: "energy", target_freq: 3, reference_freq: 1, score: 5, key: "energy"}])').root as any;
   assert.equal(keywords.props.rows[0].key, 'energy');
 });
+
+test('B84: confirmation uses filter labels and skips empty filters', async () => {
+  const api = { get: async () => ({ name: '语料' }) } as unknown as ApiClient;
+  const save = toolSpecs({ api, scope: null, projectId: PROJECT, jobPollMs: 1, jobWaitMs: 1 }).find(t => t.name === 'queries.save')!;
+  const lines = async (filter: object) => (await save.confirm!({ name: '检索', definition: { scope: { corpus_id: CORPUS, filter }, query: 'x', no_cross: false } }, undefined)).lines.join(' ');
+  assert.match(await lines({ year: 2021, genre: ['news','book'], score: { gte: 10 } }), /年份 = 2021；体裁 = news、book；分数 10–/);
+  assert.doesNotMatch(await lines({}), /临时筛选/);
+});
+
+test('B88/B90: failed writes identify the exact proposal and explain the failure in Chinese', async () => {
+  const search = { definition: { scope: { corpus_id: CORPUS }, query: '翻译' }, search_id: 'search-1', index_version: 'expired' };
+  const args = { search, n: 3, layer_name: '抽样', label_set_name: '翻译策略' };
+  const { call, createSession } = await setup([{ tool: 'sample_create', args }, { text: '请确认。' }, { text: '未能执行。' }]);
+  const session = await createSession();
+  const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '抽 3 条' })).text());
+  const proposal = events.find(e => e.event === 'tool_result')!.data;
+  const execution = (await confirmAll(call, session.id)).find(e => e.event === 'tool_result')!.data;
+  assert.equal(execution.state, 'failed');
+  assert.equal(execution.proposal_id, proposal.id);
+  assert.equal(execution.result_summary, '语料已更新，请重新检索');
+  assert.equal(execution.args_summary, '抽样 3 条');
+  assert.equal(proposal.args_summary, execution.args_summary);
+  assert.equal(execution.result_ref, undefined);
+});
+
+test('B86: the prompt demonstrates a complete multi-row collocation card', async () => {
+  const { model, call, createSession } = await setup([{ text: '好的' }]);
+  const session = await createSession();
+  await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '搭配' })).text();
+  const prompt = model.requests[0].body.messages[0].content;
+  const example = prompt.match(/root = CollocationTable\([^\n]+/);
+  assert.ok(example);
+  const {root,meta} = createParser(library.toJSONSchema()).parse(example[0]);
+  assert.deepEqual(meta.errors, []);
+  assert.equal((root?.props.rows as unknown[]).length, 2);
+});

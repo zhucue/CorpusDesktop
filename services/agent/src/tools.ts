@@ -10,7 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
-import { AlignedArg, conditionText, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
+import { AlignedArg, conditionText, filterText, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -134,6 +134,7 @@ const METHOD_NAMES: Record<string, string> = {
   frequency: '频次', ngrams: 'n-gram', collocations: '搭配', keywords: '关键词', distribution: '分布', breakdown: '命中分解', translations: '译法',
   text_metrics: '文本指标', vocab_profile: '词汇等级', compare: '对比', word_sketch: '词汇画像', sketch_diff: '近义词对比',
 };
+const JOB_STATUS: Record<string, string> = { queued: '排队中', running: '运行中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const CORPUS_STATUS: Record<string, string> = { ready: '就绪', indexing: '索引中', importing: '导入中', failed: '失败', pending: '等待中' };
 
 function thresholdText(value: string) {
@@ -145,16 +146,6 @@ function thresholdText(value: string) {
 const compactJob = (job: Job) => ({
   job_id: job.id, kind: job.kind, state: job.state, progress: job.progress, result: job.result, error: job.error,
 });
-
-/** Subcorpus filter as text: {"year": {"gte": 2000, "lte": 2010}, "genre": ["news"]} → "year 2000–2010；genre news". */
-const filterText = (filter: Record<string, unknown>) => Object.entries(filter).map(([key, value]) => {
-  if (Array.isArray(value)) return `${key} ${value.join('、')}`;
-  if (value && typeof value === 'object') {
-    const range = value as { gte?: unknown; lte?: unknown };
-    return `${key} ${range.gte ?? ''}–${range.lte ?? ''}`;
-  }
-  return `${key} ${String(value)}`;
-}).join('；') || '无';
 
 export function toolSpecs(ctx: ToolContext): Spec[] {
   const { api, projectId } = ctx;
@@ -195,7 +186,9 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   }
 
   async function scopeLine(scope: NonNullable<Scope>, signal?: AbortSignal): Promise<string> {
-    return `范围：${await scopeName(scope, signal).catch(() => '未知范围')}`;
+    const filter = filterText((scope as { filter?: Record<string, unknown> }).filter);
+    const name = await scopeName(scope, signal).catch(() => '未知范围');
+    return `范围：${name}` + (filter ? `（临时筛选：${filter}）` : '');
   }
 
   async function searchLines(d: SearchDefinition, signal?: AbortSignal) {
@@ -211,8 +204,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }
     const conditions = conditionText(d, names);
     const scope = await scopeLine(d.scope, signal);
-    const filter = 'filter' in d.scope && d.scope.filter;
-    return ['查询式：' + d.query, ...(conditions ? [conditions] : []), filter ? scope + '（临时筛选：' + filterText(filter) + '）' : scope];
+    return ['查询式：' + d.query, ...(conditions ? [conditions] : []), scope];
   }
 
   async function waitJob(job: Job, signal?: AbortSignal): Promise<Job> {
@@ -535,7 +527,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       }),
       confirm: async (args, signal) => ({
         title: `新建子库「${args.name}」`,
-        lines: [`语料库：${(await getCorpus(args.corpus_id, signal)).name}`, `筛选：${filterText(args.filter)}`],
+        lines: [`语料库：${(await getCorpus(args.corpus_id, signal)).name}`, `筛选：${filterText(args.filter) || "全部文档"}`],
       }),
       run: async (args, signal) => {
         const sub = await api.post<any>(`/projects/${projectId}/subcorpora`, args, signal);
@@ -934,6 +926,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           ...(args.seed !== undefined ? { seed: args.seed } : {}),
           layer: { name: args.layer_name, label_set_id: labelSet.id },
         }, signal);
+        if (!result.layer_id) throw new Error('抽样层未建立，请重新抽样');
         return {
           data: {
             layer_id: result.layer_id, layer_name: args.layer_name, label_set: labelSet.name, sampled: result.sampled, total: result.total,
@@ -1114,7 +1107,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       parameters: Type.Object({ job_id: Type.String() }),
       run: async (args, signal) => {
         const job = await api.get<Job>(`/jobs/${args.job_id}`, signal);
-        return { data: compactJob(job), summary: `任务 ${job.state}`, ref: { kind: 'job', id: job.id } };
+        return { data: compactJob(job), summary: `任务${JOB_STATUS[job.state]}`, ref: { kind: 'job', id: job.id } };
       },
     }),
     spec({
@@ -1123,11 +1116,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       parameters: Type.Object({ job_id: Type.String() }),
       confirm: async (args, signal) => {
         const job = await api.get<any>(`/jobs/${seg(args.job_id)}`, signal);
-        return { title: '取消后台任务', lines: [String(job.summary || job.kind), `状态：${job.state}`] };
+        return { title: '取消后台任务', lines: [String(job.summary || job.kind), `状态：${JOB_STATUS[job.state]}`] };
       },
       run: async (args, signal) => {
         const job = await api.post<Job>(`/jobs/${args.job_id}/cancel`, {}, signal);
-        return { data: compactJob(job), summary: `任务 ${job.state}`, ref: { kind: 'job', id: job.id } };
+        return { data: compactJob(job), summary: `任务${JOB_STATUS[job.state]}`, ref: { kind: 'job', id: job.id } };
       },
     }),
     spec({
@@ -1174,7 +1167,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           ...(args.document_ids ? { document_ids: args.document_ids } : {}),
         }, signal);
         const ref = { kind: 'layer', id: layer.id };
-        if (!layer.job_id) return { data: compactLayer(layer), summary: `标注层 ${layer.name}：${layer.status}`, ref };
+        if (!layer.job_id) return { data: compactLayer(layer), summary: `标注层 ${layer.name}：${CORPUS_STATUS[layer.status] ?? '已创建'}`, ref };
         const job = await waitJob(await api.get<Job>(`/jobs/${seg(layer.job_id)}`, signal), signal);
         if (job.state === 'failed' || job.state === 'cancelled') {
           throw new Error(`${job.error?.code ?? 'JOB_' + job.state.toUpperCase()}: ${job.error?.message ?? '预标任务未成功'}（layer_id ${layer.id}）`);
@@ -1191,7 +1184,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
             ref: { kind: 'job', id: job.id },
           };
         }
-        return { data: compactLayer(layer), summary: `标注层 ${layer.name}：${layer.status}`, ref };
+        return { data: compactLayer(layer), summary: `标注层 ${layer.name}：${CORPUS_STATUS[layer.status] ?? '已创建'}`, ref };
       },
     }),
     spec({
@@ -1318,7 +1311,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
             annotation_id: annot.id, document_id: args.document_id, sentence_index: args.sentence_index,
             token_index: annot.token_index ?? args.token_index, label: annot.label, head: annot.head, status: annot.status, source: annot.source,
           },
-          summary: `已建议第 ${annot.token_index ?? args.token_index} 个词：${annot.status}`,
+          summary: `已建议第 ${annot.token_index ?? args.token_index} 个词，待人工确认`,
           ref: { kind: 'layer', id: layerId },
         };
       },

@@ -105,6 +105,38 @@ const CONTRACT_NAMES = new Map(
 const CARD_NAME = `(?:${COMPONENT_NAMES.join('|')})`;
 const CARD_TEXT = new RegExp(`Tool ${CARD_NAME} not found|\\b${CARD_NAME}\\b`, 'g');
 
+/** Pi diagnostics also go to the model. Only the explanation belongs in the step. */
+function explanation(message: string): string {
+  if (message.startsWith('Validation failed for tool')) return '参数不符合要求，请检查后重试';
+  const reason = message.replace(/^(?:Error: )?(?:[A-Z][A-Z0-9_]+:\s*)*/, '').replace(/（layer_id [^）]+）$/, '');
+  return /[\u4e00-\u9fff]/.test(reason) ? reason.slice(0, 300) : '操作失败，请检查参数后重试';
+}
+
+function stepArgs(name: string, args: any): string {
+  if (!args) return '';
+  if (name === 'sample.create') return `抽样 ${args.n} 条`;
+  const parts: string[] = [];
+  const query = args.query ?? args.search?.definition?.query ?? args.definition?.query ?? args.q;
+  if (typeof query === 'string') parts.push('查询式：' + query);
+  if (name === 'stats.ngrams') parts.push(`${args.n ?? 2} 元组`);
+  if (name === 'stats.collocations') parts.push(`左 ${args.window_left ?? 5} 词，右 ${args.window_right ?? 5} 词`);
+  if (name === 'stats.compare' && Array.isArray(args.items)) parts.push(args.items.map((item: any) => item?.label).join('、'));
+  if (name === 'search.semantic' && args.text) parts.push('例句：' + args.text);
+  if (args.lemma) parts.push('词元：' + args.lemma);
+  if (args.lemma_a && args.lemma_b) parts.push(args.lemma_a + ' 与 ' + args.lemma_b);
+  if (args.pos) parts.push('词性：' + args.pos);
+  if (args.min_freq) parts.push('最低频次：' + args.min_freq);
+  if (args.min_range) parts.push('最少篇数：' + args.min_range);
+  if (args.case_sensitive) parts.push('区分大小写');
+  if (args.top) parts.push(`前 ${args.top} 项`);
+  if (typeof args.format === 'string') parts.push('格式：' + (args.format === 'brat' ? 'Standoff' : args.format.toUpperCase()));
+  const sentence = args.sentence_index ?? args.src_sentence_index;
+  if (Number.isInteger(sentence)) parts.push(`第 ${sentence + 1} 句`);
+  if (Number.isInteger(args.token_index)) parts.push(`第 ${args.token_index} 个词`);
+  if (args.title) parts.push('标题：' + args.title);
+  return parts.join(' · ').slice(0, 300);
+}
+
 function errorText(result: any): string {
   const text = result?.content?.find?.((item: any) => item.type === 'text')?.text;
   return String(text ?? 'tool failed').slice(0, 300);
@@ -262,7 +294,7 @@ export class Runner {
         const reports: string[] = [];
         for (const proposed of confirmed) {
           if (run.cancelled) break;
-          const call: ToolCall = { id: randomUUID(), name: proposed.name, args: proposed.args, state: 'running', result_summary: '', duration_ms: 0 };
+          const call: ToolCall = { id: randomUUID(), proposal_id: proposed.id, name: proposed.name, args: proposed.args, args_summary: stepArgs(proposed.name, proposed.args), state: 'running', result_summary: '', duration_ms: 0 };
           const callStarted = Date.now();
           calls.push(call);
           emit('tool_call', call);
@@ -276,7 +308,8 @@ export class Runner {
             reports.push(`- ${title}（${piName(proposed.name)}）：已执行，结果 ${JSON.stringify(output.data)}`);
           } catch (error) {
             call.state = run.cancelled ? 'cancelled' : 'failed';
-            call.result_summary = String((error as Error).message ?? error).slice(0, 300);
+            call.result_summary = run.cancelled ? '已取消' : explanation(String((error as Error).message ?? error));
+            if (!run.cancelled) call.error_message = call.result_summary;
             reports.push(`- ${title}（${piName(proposed.name)}）：执行失败，${call.result_summary}`);
           }
           call.duration_ms = Date.now() - callStarted;
@@ -284,7 +317,7 @@ export class Runner {
           save();
         }
         prompt = [
-          '[平台消息] 用户点了“执行”，平台已执行你上次提出的操作：', ...reports,
+          '[平台消息] 用户点了“执行”，以下是每项操作的实际结果：', ...reports,
           '请用中文简要告诉用户结果，需要时用组件呈现；不要再次调用这些工具。',
         ].join('\n');
       } else if (declined.length) {
@@ -330,6 +363,7 @@ export class Runner {
             id: event.toolCallId, name: CONTRACT_NAMES.get(event.toolName) ?? event.toolName, args: event.args,
             state: 'running', result_summary: '', duration_ms: 0,
           };
+          call.args_summary = stepArgs(call.name, call.args);
           calls.push(call);
           emit('tool_call', call);
           save();
@@ -340,6 +374,7 @@ export class Runner {
           const output = event.result?.details as ToolOutput | undefined;
           call.state = event.isError ? (run.cancelled ? 'cancelled' : 'failed') : output?.proposal ? 'needs_confirmation' : 'succeeded';
           call.result_summary = event.isError ? errorText(event.result) : output?.summary ?? '';
+          if (call.state === 'failed') call.error_message = explanation(call.result_summary);
           if (!event.isError && output?.ref) call.result_ref = output.ref;
           if (!event.isError && output?.proposal) call.confirm = output.proposal;
           call.duration_ms = event.durationMs ?? Date.now() - (startedAt.get(event.toolCallId) ?? Date.now());

@@ -1,5 +1,5 @@
 /** System prompt: short Chinese instructions + the OpenUI component catalog. */
-import { conditionText } from './search.ts';
+import { conditionText, filterText } from './search.ts';
 import { library } from './components.ts';
 import type { PageContext, Scope } from './types.ts';
 
@@ -21,6 +21,9 @@ export function describeContext(context: PageContext): string {
     ? 'subcorpus_id' in context.scope ? `子库，工具参数 subcorpus_id=${context.scope.subcorpus_id}` : `语料库，工具参数 corpus_id=${context.scope.corpus_id}`
     : '未指定';
   const items = [`范围：${oneLine(context.label) || '未命名'}（${scope}）`];
+  const current = context.search?.definition.scope ?? context.scope;
+  const filter = current && 'filter' in current && filterText(current.filter);
+  if (filter) items.push('临时筛选：' + filter);
   if (context.search) {
     const d = context.search.definition;
     items.push('查询式：' + oneLine(d.query));
@@ -50,6 +53,7 @@ const PREAMBLE = (scopeText: string) => `你是语料研究助手，帮助外语
 - 统计卡每行照抄工具返回的 key，不写检索条件，不用行名拼查询式。需要另取例句时，把该行 search 的字段原样传给 corpus_search，保留 false。search 为 null 时不查。钉住统计行的 ref 只传 stat_id、row_key（取 key）。
 - 对比的检验结果由系统按文档关系选择，reason 原样转述。文档部分重叠时只列各项的命中数、词数、每百万词和文档数，写出原因后结束。不给显著性结论，不报告 LL、p 值或星号，不自行计算倍数、比值或差额。
 - FreqChart、CollocationTable、KeywordTable 的最后一个参数 total 复制统计结果的 row_count，缺失时省略。最多展示前 20 项，保留原排序。搭配和关键词的排序与门槛照抄工具返回的 params.sort 和 params.threshold，正文不写内部参数名或代号。LL 衡量显著性，效应量衡量差异大小，不能把 LL 排名解释为效应量排名。
+- 搭配查询里的 | 表示“或”，整个查询式原样传给一次 stats_collocations，不拆开查，除非用户明确要求分别统计。前几项只限制展示行数，不传 top。
 - CollocationTable 和 KeywordTable 默认展示 LL 列，measure 取 params.likelihood，score 取同一行 values.likelihood。用户要求效应量时再展示对应的分值。正文写搭配频次时照抄该行的 frequency_text，不把排名、左右频次或效应量当作共现次数。
 - 统计工具等待超时会返回任务：用 JobStatus 组件告知用户到任务页查看，不要重复提交。
 - 用用户的语言回答，默认中文。
@@ -109,6 +113,7 @@ export function systemPrompt(scopeText: string): string {
       '回答由正文和组件组成：组件代码放在 ```openui-lang 代码块里，块外是正文；openui-lang 不是工具，不要用工具调用输出组件。只要回答里有检索、统计、证据、标注、对齐、知识库或任务结果，就用组件呈现。',
       '每个 openui-lang 代码块是独立的完整程序，只能使用上面列出的组件，没有 Stack、Card、Row 等布局组件；root 直接写成某个组件，例如 root = KwicTable(...)。要呈现多个结果就写多个代码块。',
       '结果卡的回答格式示例（示例数据不能用于实际回答）：\n```openui-lang\nroot = FreqChart("id", "词频", "次", [{label: "policy", value: 4}], 1, 37)\n```',
+      '表格的 rows 是一个数组，每行单独写成一个对象，用逗号隔开，不能把多行字段写进一个对象。搭配示例（仅演示格式）：\n```openui-lang\nroot = CollocationTable("id", "language", 4, 4, "ll4", [{collocate:"use",freq:8,score:14.2,key:"use"},{collocate:"study",freq:5,score:9.3,key:"study"}], 2)\n```',
       '组件的 rows 从工具结果复制，不改动数值、hit_id 和 stat_id；每个表格或图最多 20 行（DependencyTree、SpanView、AlignmentGraph 给出整句全部 token、片段与连线）。',
       '一个回答可以包含多个代码块，代码块之间用简短文字衔接。正文可用 Markdown（标题、列表、粗体、短表格）。',
     ],

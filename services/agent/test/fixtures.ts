@@ -446,6 +446,9 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     // ---- P8 method appendix and samples (contracts/p8.md §五–六)
     if (path === `/projects/${PROJECT}/method-appendix` && request.method === 'POST') return json(response, 200, APPENDIX);
+    if (path === `/projects/${PROJECT}/samples` && body.search.index_version === 'expired') {
+      return json(response, 409, { error: { code: 'SEARCH_EXPIRED', message: '语料已更新，请重新检索' } });
+    }
     if (path === `/projects/${PROJECT}/samples` && request.method === 'POST') return json(response, 201, { layer_id: SAMPLE_LAYER, sampled: body.n, total: 2 });
     if (path === `/layers/${SAMPLE_LAYER}/sample-summary`) return json(response, 200, SAMPLE_SUMMARY);
     // ---- P3 annotation (contracts/p3.md §三)

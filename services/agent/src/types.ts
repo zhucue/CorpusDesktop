@@ -22,6 +22,10 @@ export interface ToolCall {
   /** needs_confirmation: a write tool proposed but not run; confirmed / declined: the user's answer to it. */
   state: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'needs_confirmation' | 'confirmed' | 'declined';
   result_summary: string;
+  args_summary?: string;
+  error_message?: string;
+  /** Execution calls point to the proposal in the previous message. */
+  proposal_id?: string;
   result_ref?: { kind: string; id: string };
   duration_ms: number;
   confirm?: Proposal;

@@ -70,3 +70,47 @@ export function conditionText(d: SearchDefinition, names: Record<string, string>
   }
   return parts.join(' · ');
 }
+
+const fieldLabels: Record<string, string> = {
+  position: '文档位置',
+  year: '年份',
+  date: '日期',
+  pub_date: '发布日期',
+  publish_date: '发布日期',
+  revision_time: '修订时间',
+  decade: '年代',
+  period: '时期',
+  genre: '体裁',
+  type: '类型',
+  category: '类别',
+  topic: '主题',
+  register: '语域',
+  source: '来源',
+  author: '作者',
+  level: '水平',
+  grade: '年级',
+  gender: '性别',
+  native_language: '母语',
+  l1: '母语',
+  score: '分数',
+  split: '数据划分',
+  lang: '语言',
+  language: '语言',
+  tatoeba_lang: '语言',
+  url: '链接',
+  page_title: '页面标题',
+  title: '标题',
+  matched_terms: '匹配词',
+};
+
+export function filterText(filters: Record<string, unknown> = {}): string {
+  return Object.entries(filters).map(([key, value]) => {
+    const label = Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : key;
+    if (Array.isArray(value)) return `${label} = ${value.join('、')}`;
+    if (value && typeof value === 'object') {
+      const range = value as { gte?: unknown; lte?: unknown };
+      return `${label} ${range.gte ?? ''}–${range.lte ?? ''}`;
+    }
+    return `${label} = ${String(value)}`;
+  }).join('；');
+}
