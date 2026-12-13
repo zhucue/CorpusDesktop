@@ -57,8 +57,7 @@ const busy = (c: Corpus) =>
   c.status === "indexing" ||
   !!c.updating ||
   !!c.index_pending ||
-  c.antconc_index?.state === "building" ||
-  !!c.antconc_index?.updating;
+  !!c.index_progress;
 
 export function useCorpora(projectId: string | undefined) {
   return useQuery({

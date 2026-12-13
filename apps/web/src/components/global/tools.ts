@@ -43,7 +43,7 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "vocab.lists": { title: "列出词表", label: "正在读取词表…", icon: "booka" },
   "stats.vocab_profile": { title: "词汇等级画像", label: "正在统计词汇等级…", icon: "chartpie" },
   "stats.compare": { title: "多项对比", label: "正在对比…", icon: "chartline" },
-  "stats.word_sketch": { title: "Word Sketch", label: "正在生成 Word Sketch…", icon: "columns" },
+  "stats.word_sketch": { title: "词汇画像", label: "正在生成词汇画像…", icon: "columns" },
   "stats.sketch_diff": { title: "近义词对比", label: "正在对比搭配…", icon: "arrowleftright" },
   "search.semantic": { title: "语义检索", label: "正在检索相近句子…", icon: "brain" },
   "export.tidy": { title: "导出整洁数据", label: "正在创建导出…", icon: "filespreadsheet" },

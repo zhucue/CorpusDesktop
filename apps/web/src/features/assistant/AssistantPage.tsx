@@ -10,7 +10,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell, useViewportWidth } from "../../components/shell/shell";
 import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
-import { dayGroup, fmt, fmtRelative, fmtShortTime } from "../../lib/format";
+import { dayGroup, fmt, fmtCount, fmtRelative, fmtShortTime } from "../../lib/format";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
 import "./assistant.css";
 import AssistantPanel, { HealthNotice } from "./AssistantPanel";
@@ -215,7 +215,7 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
                 <dt>句</dt>
                 <dd className="num">{fmt(stats.sentences)}</dd>
                 <dt>词</dt>
-                <dd className="num">{fmt(stats.tokens)}</dd>
+                <dd className="num">{fmtCount(stats.tokens)}</dd>
               </>
             )}
             {info.corpus.meta?.indexed_at && (

@@ -7,7 +7,7 @@
 .params-fields > .ant-form-item { min-width: 0; }
 .params-fields > .ant-form-item:is(.wide, :has(.scope-select, .scope-readonly, .ant-select-multiple)) { grid-column: span 2; }
 .params-fields > .ant-form-item.span3 { grid-column: span 3; }
-/* AntConc 搭配窗口：左 [5] — 右 [5] in one field */
+/* 搭配的窗口：左 [5] — 右 [5] in one field */
 .win-pair-row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .win-pair-row .ant-input-number { flex: 1 1 0; }
 .params-run-cell { grid-column: -2 / -1; justify-self: end; display: flex; align-items: center; gap: 8px; }
@@ -23,6 +23,11 @@
 .params-foot { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; min-height: 48px; padding: 8px 18px; background: var(--surface-2); border-top: 1px solid var(--line-soft); border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
 .params-foot .ant-form-item { margin-bottom: 0; }
 .params-run { flex-shrink: 0; white-space: nowrap; }
+.params-run[data-next]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a condition an opened result was counted with, × drops it */
+.cond-tag { padding-right: 3px; }
+.cond-tag button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: none; color: inherit; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.cond-tag button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .params .ant-form-item { margin-bottom: 0; }
 .params .ant-form-item-control { position: relative; }
 .params .ant-form-item-control > div:not(.ant-form-item-control-input) { position: absolute; top: 100%; left: 0; white-space: nowrap; z-index: 1; }
@@ -41,6 +46,8 @@
   .res.res-wide > .chart-card { order: -1; position: static; padding: 12px 18px; gap: 8px; }
   /* the chart above keeps to a band that scales with viewport height (floor ~152px) so ≥5 table rows show at 1280×720 */
   .res.res-wide > .chart-card [role="img"] { max-height: clamp(152px, calc(35vh - 100px), 260px); }
+  /* the keyword scatter has two axes to fit: 160px are left for its points at 1280×720 */
+  .res.res-wide > .chart-card.chart-xy [role="img"] { max-height: clamp(248px, calc(35vh - 20px), 320px); }
 }
 @media (max-height: 800px) {
   .content:has(> .stat-tabs) { padding-top: 12px; gap: 12px; }
@@ -78,6 +85,13 @@
 .stat-scroll { max-height: 640px; overflow: auto; }
 .stat-tbl td, .stat-tbl th { padding: 9px 12px; white-space: nowrap; }
 .stat-tbl thead th { position: sticky; top: 0; z-index: 1; }
+/* 回到例句 and 钉住 stay at the right edge while the columns scroll under them, faded out over the last pixels */
+.stat-tbl { --row-bg: var(--surface); }
+.stat-tbl tbody tr:is(:hover, .row-hidden) { --row-bg: var(--surface-2); }
+.stat-tbl tbody tr.sel { --row-bg: var(--accent-fill); }
+.stat-tbl .stat-acts { position: sticky; right: 0; background: var(--row-bg); }
+.stat-tbl thead .stat-acts { z-index: 2; }
+.stat-tbl .stat-acts::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 12px; background: linear-gradient(to left, var(--row-bg), transparent); pointer-events: none; }
 .back[disabled] { opacity: .4; cursor: not-allowed; }
 .stat-tabs .ant-tabs-nav { margin-bottom: 0; }
 /* 更多方法 ▾ right after the last tab, not at the far end of the row */
@@ -140,14 +154,18 @@
 .test-line .test-tbl { width: auto; min-width: 320px; }
 .test-line .test-tbl :is(td, th) { padding: 4px 14px 4px 0; }
 
-/* P13 AntConc profile switch, stop lists, hidden rows and table pagination */
-.profile-bar { display: inline-flex; align-items: center; gap: 6px; }
-.profile-help { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-3); font-family: var(--font); font-size: 12px; font-weight: 600; line-height: 1; display: inline-grid; place-items: center; padding: 0; cursor: help; flex-shrink: 0; transition: border-color var(--t-fast), color var(--t-fast); }
-.profile-help:hover { color: var(--text); border-color: var(--accent); }
+/* a control that is off fills its cell as the others do; its reason shows on hover */
+.params-fields .off-tip { display: flex; }
+/* 改为「…」 after the server's message under a query */
+.help-fill { margin-left: 8px; font-size: 12px; }
+
+/* Stop lists, hidden rows and table pagination */
 .stoplist-pop-foot { border-top: 1px solid var(--line-soft); margin-top: 4px; padding-top: 4px; display: flex; flex-direction: column; gap: 2px; }
 .stoplist-pop-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .stoplist-pop-btn:hover { background: var(--fill-hover); color: var(--text); }
 .stat-tbl tr.row-hidden td { color: var(--text-3); opacity: 0.65; background: var(--surface-2); }
+.stat-tbl tr.row-hidden .stat-acts { opacity: 1; }
+.stat-tbl tr.row-hidden .stat-acts > * { opacity: .65; }
 .stat-tbl tr.row-hidden :is(.numlink, .back) { color: var(--text-3); }
 .stop-tag { height: 18px; padding: 0 6px; font-size: 11px; font-weight: 500; flex-shrink: 0; }
 .meta-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-2); user-select: none; }

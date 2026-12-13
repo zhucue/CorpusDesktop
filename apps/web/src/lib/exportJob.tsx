@@ -20,14 +20,18 @@ export function useExportJob(projectId: string) {
   pending.current = jobId;
 
   const start = useMutation({
-    mutationFn: (req: { url: string; body: object; label: string }) => api.post<Job>(req.url, req.body),
+    /** onRefused: the caller shows the error itself when it returns true. */
+    mutationFn: (req: { url: string; body: object; label: string; onStarted?: () => void; onRefused?: (e: unknown) => boolean }) => api.post<Job>(req.url, req.body),
     onSuccess: (j, req) => {
       quietJobs.add(j.id);
       setJobId(j.id);
       jobCreated(projectId);
+      req.onStarted?.();
       message.info({ key: queueNoticeKey(j.id), content: `已开始导出 ${req.label}` });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e, req) => {
+      if (!req.onRefused?.(e)) message.error(errorText(e));
+    },
   });
 
   // a queued export says where it stands (the button only spins)

@@ -104,7 +104,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
               />
             )}
             <span className="small sub tnum">
-              {langs.length > 1 ? "" : `${fmt(target)} 句 · `}预计 {estimateText(target / (s.rate || 200))}
+              {langs.length > 1 ? "" : `${fmt(target)} 句 · `}{estimateText(target / (s.rate || 200))}
             </span>
             <button className="btn xs" type="button" disabled={tooLarge || build.isPending} onClick={() => build.mutate(language || undefined)}>
               <Icon name="databasezap" size={14} />

@@ -13,6 +13,7 @@ import {
   IMPORT_LIMITS,
   MAPPING_ROWS,
   METRIC_GROUPS,
+  METRIC_NAMES,
   METRIC_NOTES,
   PRIVACY_ROWS,
   QUERY_NOTES,
@@ -108,10 +109,12 @@ function QuerySection({ projectId }: { projectId?: string }) {
         <tbody>
           {QUERY_ROWS.map((r) => (
             <tr key={r.examples[0]}>
-              <td className="help-exs">
-                {r.examples.map((q) => (
-                  <Example key={q} q={q} projectId={projectId} />
-                ))}
+              <td>
+                <div className="help-exs">
+                  {r.examples.map((q) => (
+                    <Example key={q} q={q} projectId={projectId} />
+                  ))}
+                </div>
               </td>
               <td>
                 {r.meaning}
@@ -203,7 +206,7 @@ function MetricsSection() {
                       return (
                         <tr key={k}>
                           <th scope="row" className="nowrap">
-                            {m.name}
+                            {METRIC_NAMES[k] ?? m.name}
                           </th>
                           <td>{m.formula}</td>
                           <td className="nowrap">{m.references.map((r) => r.label).join("；")}</td>

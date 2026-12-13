@@ -42,9 +42,9 @@ describe("job text", () => {
     expect(jobErrorText({ message: "原上传文件已不存在，请重新上传" })).toBe("原上传文件已不存在，请重新上传");
   });
 
-  it("an AntConc index job names its kind once", () => {
-    const j = { kind: "antconc_index", summary: "AntConc 口径索引 · 小说", progress: { done: 0, total: null, message: "" } } as unknown as Parameters<typeof jobTitle>[0];
-    expect(jobTitle(j)).toBe("AntConc 口径索引 · 小说");
+  it("an index job names its kind and corpus", () => {
+    const j = { kind: "index", summary: "小说", progress: { done: 0, total: null, message: "" } } as unknown as Parameters<typeof jobTitle>[0];
+    expect(jobTitle(j)).toBe("建索引 · 小说");
   });
 
   it("the 60 px rail badge stops at 99+", () => {

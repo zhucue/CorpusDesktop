@@ -5,15 +5,12 @@ import {
   api,
   errorCode,
   type Job,
-  type KeywordReference,
-  type SearchScope,
   type StatMethod,
-  type StatProfile,
   type StatResult,
   type User,
 } from "../../api";
 import { isActiveJob, notifiedJobs, quietJobs, useJob, useJobCreated } from "../../lib/data";
-import type { MethodDraft } from "./formParts";
+import { type MethodDraft, queryErrorOf } from "./formParts";
 
 /**
  * Start a statistics job for `body` (once per distinct url, body and runKey), poll it, then load the StatResult.
@@ -69,24 +66,12 @@ export function useStatJob(
   return { job: current, stat: stat.data, running, error, failed: current?.state === "failed" || current?.state === "cancelled" };
 }
 
-export type StatSubmitKind = "compute" | "recompute" | "relax";
-
-export interface StatSubmitContext {
-  profile: StatProfile;
-  scope: SearchScope | null;
-  reference: KeywordReference | null;
-}
-
 export interface PendingStatTask {
   token: number;
   submitting: boolean;
   jobId: string | null;
   error: unknown;
   errorAt?: number;
-  kind: StatSubmitKind;
-  /** Source StatResult ID when `recompute` was initiated (used to match 409 index notices to the preserved result). */
-  sourceStatId: string | null;
-  context?: StatSubmitContext;
 }
 
 export interface MethodViewState {
@@ -103,6 +88,8 @@ export interface MethodViewState {
 export interface ProjectStatsState {
   tab: StatMethod;
   demoLanded: boolean;
+  /** The project range the page was last on; undefined before the first visit. */
+  range?: string;
 }
 
 interface WatchedStatJobItem {
@@ -332,15 +319,24 @@ export function clearDeletedMethodViews(qc: QueryClient, projectId: string, dele
       if (mv.pending?.jobId) quietJobs.delete(mv.pending.jobId);
       s.views.set(k, { ...mv, shownStatId: null, unfolded: false, pending: null });
       changed = true;
-    } else if (mv.pending?.sourceStatId === deletedId) {
-      const nextPending =
-        !mv.pending.jobId && !mv.pending.submitting ? null : { ...mv.pending, sourceStatId: null };
-      s.views.set(k, { ...mv, pending: nextPending });
-      changed = true;
     }
   }
   if (changed) emitStatsStore(qc);
   refreshProjectWatchedJobs(qc, projectId);
+}
+
+/** Another range was chosen: the reason a calculation on the last one was refused goes away, on every method tab (对比
+ * has ranges of its own). */
+export function clearRangeErrors(qc: QueryClient, projectId: string) {
+  const s = getStatsStore(qc);
+  const prefix = `${projectId}\0`;
+  let changed = false;
+  for (const [k, mv] of s.views.entries()) {
+    if (!k.startsWith(prefix) || k === viewMapKey(projectId, "compare") || !mv.pending?.error) continue;
+    s.views.set(k, { ...mv, pending: null });
+    changed = true;
+  }
+  if (changed) emitStatsStore(qc);
 }
 
 export function hasAnyShownMethodView(qc: QueryClient, projectId: string): boolean {
@@ -442,10 +438,8 @@ export function useStatsPageQuiet(projectId: string) {
   }, [projectId, qc]);
 }
 
-function isAntconcIndexError(err: unknown): boolean {
-  const c = errorCode(err);
-  return c === "ANTCONC_INDEX_PENDING" || c === "ANTCONC_INDEX_FAILED";
-}
+/** The corpus has no index to count on yet: its own state (index_progress, error) says why. */
+const isNotReady = (err: unknown) => errorCode(err) === "CORPUS_NOT_READY";
 
 function SingleStatJobWatcher({
   jobId,
@@ -496,10 +490,7 @@ function SingleStatJobWatcher({
           void qc.invalidateQueries({ queryKey: ["jobs", projectId] });
         }
       } else {
-        if (
-          data.error &&
-          (data.error.code === "ANTCONC_INDEX_PENDING" || data.error.code === "ANTCONC_INDEX_FAILED")
-        ) {
+        if (data.error?.code === "CORPUS_NOT_READY") {
           void qc.invalidateQueries({ queryKey: ["corpora", projectId] });
         }
         if (isStillPending) {
@@ -597,9 +588,6 @@ export function StatsPageJobWatchers({
 export interface SubmitStatOptions {
   url?: string;
   method?: StatMethod;
-  kind?: StatSubmitKind;
-  sourceStatId?: string | null;
-  context?: StatSubmitContext;
 }
 
 /**
@@ -642,9 +630,6 @@ export function useStatSubmit(
     const targetProjectId = projectId;
     const targetMethod = submitOpts.method ?? method;
     const postUrl = submitOpts.url ?? `/stats/${targetMethod}`;
-    const kind = submitOpts.kind ?? "compute";
-    const sourceStatId = submitOpts.sourceStatId ?? null;
-    const context = submitOpts.context;
     const token = ++nextSubmitToken;
 
     // Rule 1: Only record `pending`; NEVER clear or overwrite `shownStatId` on submit.
@@ -655,9 +640,6 @@ export function useStatSubmit(
         submitting: true,
         jobId: null,
         error: null,
-        kind,
-        sourceStatId,
-        context,
       },
     }));
 
@@ -701,10 +683,7 @@ export function useStatSubmit(
         }
 
         if (createdJob.state === "failed" || createdJob.state === "cancelled") {
-          if (
-            createdJob.error &&
-            (createdJob.error.code === "ANTCONC_INDEX_PENDING" || createdJob.error.code === "ANTCONC_INDEX_FAILED")
-          ) {
+          if (createdJob.error?.code === "CORPUS_NOT_READY") {
             void qc.invalidateQueries({ queryKey: ["corpora", targetProjectId] });
           }
           if (stillPending) {
@@ -726,9 +705,6 @@ export function useStatSubmit(
                           jobId: null,
                           error: jobErr,
                           errorAt: Date.now(),
-                          kind,
-                          sourceStatId,
-                          context,
                         }
                       : null,
                   },
@@ -752,16 +728,13 @@ export function useStatSubmit(
                     submitting: false,
                     jobId: createdJob.id,
                     error: null,
-                    kind,
-                    sourceStatId,
-                    context,
                   },
                 },
           );
         }
       })
       .catch((err: unknown) => {
-        if (isAntconcIndexError(err)) {
+        if (isNotReady(err)) {
           void qc.invalidateQueries({ queryKey: ["corpora", targetProjectId] });
         }
         updateMethodView(qc, targetProjectId, targetMethod, createDraftRef.current, (prev) =>
@@ -769,31 +742,32 @@ export function useStatSubmit(
             ? prev
             : {
                 ...prev,
+                // a refused query shows its reason under the input: the card opens
+                unfolded: prev.unfolded || !!queryErrorOf(err),
                 pending: {
                   token,
                   submitting: false,
                   jobId: null,
                   error: err,
                   errorAt: Date.now(),
-                  kind,
-                  sourceStatId,
-                  context,
                 },
               },
         );
       });
   };
 
+  /** The error has been answered (the query was edited, the page says why itself). */
+  const clearError = () =>
+    updateMethodView(qc, projectId, method, createDraftRef.current, (prev) => (prev.pending?.error ? { ...prev, pending: null } : prev));
+
   return {
     submit,
+    clearError,
     token: pending?.token,
     job: current,
     running,
     error,
     errorAt: pending?.errorAt ?? (id && job.error ? job.errorUpdatedAt : undefined),
-    kind: pending?.kind,
-    sourceStatId: pending?.sourceStatId ?? null,
-    context: pending?.context,
     failed,
   };
 }
@@ -807,9 +781,9 @@ export function useStatResult(statId: string | null | undefined) {
   });
 }
 
-export const ANTCONC_PAGE_SIZE = 100;
+export const STAT_PAGE_SIZE = 100;
 
-/** Fetch a specific page / show_hidden slice of an AntConc result; page 1 without hidden rows reuses ["stat", statId]. */
+/** Fetch a specific page / show_hidden slice of a result kept in pages; page 1 without hidden rows reuses ["stat", statId]. */
 export function useStatPage(statId: string | null | undefined, page: number, showHidden: boolean, enabled: boolean) {
   const isDefault = page === 1 && !showHidden;
   return useQuery({
@@ -819,7 +793,7 @@ export function useStatPage(statId: string | null | undefined, page: number, sho
         ? api.get<StatResult>(`/stats/${statId}`)
         : api.get<StatResult>(`/stats/${statId}`, {
             page,
-            page_size: ANTCONC_PAGE_SIZE,
+            page_size: STAT_PAGE_SIZE,
             show_hidden: showHidden ? "true" : undefined,
           }),
     enabled: !!statId && enabled,

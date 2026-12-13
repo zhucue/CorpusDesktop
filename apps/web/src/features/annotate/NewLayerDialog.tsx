@@ -2,9 +2,10 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { App, Checkbox, Form, Input, Modal, Select } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type Doc, type LabelSet, type Layer, type LayerKind, type Page } from "../../api";
-import { ErrorAlert } from "../../components/common";
+import { ErrorAlert, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { layerIcon } from "../../components/iconSets";
+import { corpusBlocks, corpusState, corpusUsable } from "../../lib/corpusReady";
 import { useCorpora, useJobCreated, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { useKbDocuments } from "../knowledge/data";
@@ -156,9 +157,11 @@ export default function NewLayerDialog({
   const subcorpusId = Form.useWatch("subcorpus_id", form);
   const documentIds = Form.useWatch("document_ids", form);
   const baseLayerId = Form.useWatch("base_layer_id", form);
-  const usable = (corpora.data?.items ?? []).filter((c) => c.status === "ready" || c.status === "stale");
-  const corpus = usable.find((c) => c.id === corpusId);
-  const tgt = usable.find((c) => c.id === tgtId);
+  const list = (corpora.data?.items ?? []).filter((c) => c.status !== "empty");
+  const corpus = list.find((c) => c.id === corpusId);
+  const tgt = list.find((c) => c.id === tgtId);
+  // a layer needs the corpus's index: one still building can be chosen, and the button says why it waits
+  const block = corpusBlocks([corpus, kind === "alignment" ? tgt : null])[0];
   const tokenKind = kind === "pos" || kind === "dep";
   const usesLabels = kind !== "alignment";
   // the chat model preannotates span / relation layers and word alignments (sentence pairs use the local vector model);
@@ -185,7 +188,7 @@ export default function NewLayerDialog({
         ...(kind === "relation" ? { base_layer_id: baseLayerId } : {}),
         ...scopeBody(),
       }),
-    enabled: open && usesModel && !!corpusId && (kind !== "relation" || !!baseLayerId) && (scope !== "subcorpus" || !!subcorpusId),
+    enabled: open && usesModel && !!corpusId && !block && (kind !== "relation" || !!baseLayerId) && (scope !== "subcorpus" || !!subcorpusId),
     staleTime: 60 * 1000,
   });
 
@@ -224,7 +227,7 @@ export default function NewLayerDialog({
 
   useEffect(() => {
     if (open && !form.getFieldValue("corpus_id")) {
-      const first = usable.find((c) => c.id === initialCorpus) ?? usable[0];
+      const first = list.find((c) => c.id === initialCorpus) ?? list.find(corpusUsable) ?? list[0];
       if (first) form.setFieldValue("corpus_id", first.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -288,7 +291,7 @@ export default function NewLayerDialog({
     },
   });
 
-  const corpusOptions = usable.map((c) => ({ value: c.id, label: `${c.name} · ${c.language}` }));
+  const corpusOptions = list.map((c) => ({ value: c.id, label: [c.name, c.language, corpusState(c)].filter(Boolean).join(" · ") }));
 
   return (
     <Modal
@@ -318,7 +321,7 @@ export default function NewLayerDialog({
           </div>
         </Form.Item>
         <Form.Item name="corpus_id" label={kind === "alignment" ? "源语料库" : "语料库"} rules={[{ required: true, message: "选择语料库" }]}>
-          <Select placeholder={usable.length ? "选择语料库" : "没有可用语料库"} options={corpusOptions} loading={corpora.isPending} />
+          <Select placeholder={list.length ? "选择语料库" : "没有可用语料库"} options={corpusOptions} loading={corpora.isPending} />
         </Form.Item>
         {kind === "alignment" && (
           <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
@@ -459,10 +462,14 @@ export default function NewLayerDialog({
           <button className="btn" type="button" onClick={onClose}>
             取消
           </button>
-          <button className="btn p" type="submit" disabled={create.isPending}>
-            {create.isPending && <span className="spin" />}
-            {askPreannotate && !preannotate ? "新建" : "新建并预标"}
-          </button>
+          <Tip title={block?.text}>
+            <span className="tip-host">
+              <button className="btn p" type="submit" disabled={create.isPending || !!block}>
+                {create.isPending && <span className="spin" />}
+                {askPreannotate && !preannotate ? "新建" : "新建并预标"}
+              </button>
+            </span>
+          </Tip>
         </div>
       </Form>
     </Modal>

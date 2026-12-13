@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Corpus, type SearchScope } from "../../api";
-import { Empty, ErrorAlert } from "../../components/common";
+import { Empty, ErrorAlert, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
+import { corpusBlock } from "../../lib/corpusReady";
 import { fmt } from "../../lib/format";
 import ContextInspector, { hitEvidence } from "./ContextInspector";
 import { SemanticIndexPanel } from "./SemanticIndexPanel";
@@ -97,6 +98,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
     retry: false,
   });
   const ready = !!index.data?.searchable;
+  const block = corpusBlock(corpus);
   const corpusName = corpus?.name ?? "";
   const items = result.data?.items ?? [];
   const selectedHit = items.find((h) => h.hit_id === selected) ?? null;
@@ -104,7 +106,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
   const length = Array.from(text).length;
 
   function run() {
-    if (!scope || !t || !ready) return;
+    if (!scope || !t || !ready || block) return;
     setReq({ scope, text: t, top: TOP });
     setSelected(null);
   }
@@ -139,10 +141,14 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
               </span>
             )}
           </div>
-          <button className="btn p lg" type="submit" disabled={!scope || !t || !ready || result.isFetching}>
-            {result.isFetching ? <span className="spin" /> : <Icon name="search" />}
-            检索
-          </button>
+          <Tip title={block?.text}>
+            <span className="tip-host">
+              <button className="btn p lg" type="submit" disabled={!scope || !t || !ready || !!block || result.isFetching}>
+                {result.isFetching ? <span className="spin" /> : <Icon name="search" />}
+                检索
+              </button>
+            </span>
+          </Tip>
         </form>
         {!scope && (
           <div className="alert info">

@@ -3,12 +3,15 @@ import { Form, Input, InputNumber, Select } from "antd";
 import { useLayoutEffect, useEffect, useState } from "react";
 import { api, type MetadataField, type Scope, type SearchScope, type StatMethod, type StatResult } from "../../api";
 import { IndexPendingNote } from "../../components/common";
+import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
+import { corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, useCorpora, useProject, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
 import { TEXT_METRICS } from "./columns";
-import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
+import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, scopeRule, toScope, useNotReady } from "./formParts";
+import { queryExample } from "../search/examples";
 import { rowIndexField } from "../search/fields";
 import { useVocabLists, VocabListsDialog, vocabListLabel } from "./VocabLists";
 
@@ -72,6 +75,8 @@ export function P10MethodForm({
   onScope,
   running,
   onRun,
+  error,
+  onErrorSeen,
   fold,
 }: {
   method: StatMethod;
@@ -81,6 +86,9 @@ export function P10MethodForm({
   onScope: (s: Scope) => void;
   running: boolean;
   onRun: (body: Body) => void;
+  /** Why the last 计算 was refused: one about an item's query shows under it. */
+  error: unknown;
+  onErrorSeen: () => void;
   fold?: ParamsFold;
 }) {
   const [form] = Form.useForm();
@@ -94,6 +102,9 @@ export function P10MethodForm({
   // compare: the first item's corpus offers the fields
   const fieldScope = isCompare ? (items[0]?.scope ?? null) : (formScope ?? null);
   const corpus = describeScope(fieldScope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
+  const ranges = isCompare ? items.map((it) => describeScope(it?.scope ?? null, corpora.data?.items ?? [], subs.data?.items ?? []).corpus) : [corpus];
+  const notReady = useNotReady(ranges, error, onErrorSeen);
+  const queryError = queryErrorOf(error);
   const fields = useFields(method === "text_metrics" || method === "vocab_profile" || isCompare ? corpus?.id : undefined);
   const fieldOptions = (fields.data ?? []).filter((f) => !rowIndexField(f.field)).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const lists = useVocabLists(projectId);
@@ -223,13 +234,12 @@ export function P10MethodForm({
         form={form}
         onSubmit={submit}
         running={running}
+        blocked={!!notReady}
+        blockedReason={notReady}
         fold={fold}
         onValuesChange={(changed) => {
-          for (const k of Object.keys(changed)) {
-            if (k === "scope") continue;
-            draft.touched.add(k);
-            draft.editedOnVisit = true;
-          }
+          if (Object.keys(changed).some((k) => k !== "scope")) draft.editedOnVisit = true;
+          if (queryError) onErrorSeen();
           syncFromForm();
         }}
       >
@@ -284,8 +294,15 @@ export function P10MethodForm({
                       <Form.Item name={[row.name, "scope"]} label={i === 0 ? "范围" : undefined} rules={scopeRule()}>
                         <ScopeSelect projectId={projectId} value={items[i]?.scope} onChange={() => {}} width={200} />
                       </Form.Item>
-                      <Form.Item name={[row.name, "query"]} label={i === 0 ? "查询式" : undefined} rules={required("请输入查询式")}>
-                        <Input className="mono" style={{ width: 220 }} placeholder="翻译/v" aria-label={`第 ${i + 1} 项查询式`} />
+                      <Form.Item name={[row.name, "query"]} label={i === 0 ? "查询式" : undefined} rules={required("请输入查询式")}
+                        {...queryHelp(queryError?.field === `items.${i}.query` ? queryError : null, (q) => {
+                          form.setFieldValue(["items", row.name, "query"], q);
+                          draft.editedOnVisit = true;
+                          syncFromForm();
+                          onErrorSeen();
+                        })}
+                      >
+                        <Input className="mono" style={{ width: 220 }} placeholder={queryExample(corpus)} aria-label={`第 ${i + 1} 项查询式`} />
                       </Form.Item>
                       {/* two items at least: × shows from the third */}
                       {rows.length > 2 && (
@@ -377,7 +394,8 @@ export function P10MethodForm({
           </>
         )}
       </ParamsCard>
-      <IndexPendingNote corpus={corpus?.index_pending ? corpus : null} />
+      <IndexNotice corpora={ranges} projectId={projectId} project={project.data} />
+      <IndexPendingNote corpus={corpus && corpusUsable(corpus) ? corpus : null} />
       {method === "vocab_profile" && <VocabListsDialog open={vocabOpen} onClose={() => setVocabOpen(false)} projectId={projectId} editable={canEdit(project.data)} />}
     </>
   );

@@ -9,13 +9,13 @@ function stat(values: number[]): StatResult {
   return {
     id: "s1",
     method: "collocations",
-    params: { node: "make" },
+    params: { node: "make", effect: "delta_p_node" },
     columns: [
       { key: "collocate", label: "搭配词", type: "string" },
       { key: "freq", label: "共现频次", type: "number" },
-      { key: "delta_p_node", label: "ΔP 节点→搭配词", type: "number" },
+      { key: "effect", label: "ΔP 搭配词→节点", type: "number" },
     ],
-    rows: values.map((v, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 5, delta_p_node: v }, search_query: null, search_scope: { corpus_id: "c1" } })),
+    rows: values.map((v, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 5, effect: v }, search_query: null, search_scope: { corpus_id: "c1" } })),
     row_count: values.length,
   } as unknown as StatResult;
 }
@@ -26,20 +26,20 @@ const fills = (o: object) => styles(o).map((s) => s.color);
 
 describe("collocation network without POS", () => {
   it("spreads the shades over the drawn nodes' own range, even for small ΔP values", () => {
-    const f = fills(networkOption(t, stat([0.009, 0.005, 0.001]), "delta_p"));
+    const f = fills(networkOption(t, stat([0.009, 0.005, 0.001])));
     expect(new Set(f).size).toBe(3);
     expect(f[0]).toBe(mixColor(t.paletteBg[0], t.palette[0], 0.8));
     expect(f[2]).toBe(mixColor(t.paletteBg[0], t.palette[0], 0.2));
   });
 
   it("rings fade and thin with the measure too", () => {
-    const s = styles(networkOption(t, stat([0.009, 0.005, 0.001]), "delta_p"));
+    const s = styles(networkOption(t, stat([0.009, 0.005, 0.001])));
     expect(s[0]).toMatchObject({ borderColor: mixColor(t.paletteBg[0], t.palette[0], 1), borderWidth: 2 });
     expect(s[2]).toMatchObject({ borderColor: mixColor(t.paletteBg[0], t.palette[0], 0.6), borderWidth: 1 });
   });
 
   it("uses one shade when all values are equal", () => {
-    const f = fills(networkOption(t, stat([0.004, 0.004, 0.004]), "delta_p"));
+    const f = fills(networkOption(t, stat([0.004, 0.004, 0.004])));
     expect(new Set(f).size).toBe(1);
   });
 
@@ -49,13 +49,13 @@ describe("collocation network without POS", () => {
     const s: StatResult = {
       id: "s2",
       method: "collocations",
-      params: { node: "翻译" },
+      params: { node: "翻译", effect: "logdice" },
       columns: [
         { key: "collocate", label: "搭配词", type: "string" },
         { key: "freq", label: "共现频次", type: "number" },
-        { key: "logdice", label: "logDice", type: "number" },
+        { key: "effect", label: "LogDice", type: "number" },
       ],
-      rows: words.map((w, i) => ({ key: w, values: { collocate: w, freq: 3, logdice: scores[i] }, search_query: null, search_scope: { corpus_id: "c1" } })),
+      rows: words.map((w, i) => ({ key: w, values: { collocate: w, freq: 3, effect: scores[i] }, search_query: null, search_scope: { corpus_id: "c1" } })),
       row_count: words.length,
     } as unknown as StatResult;
 
@@ -65,7 +65,7 @@ describe("collocation network without POS", () => {
       { width: 1080, height: 215 },
       { width: 380, height: 320 },
     ]) {
-      const data = (networkOption(t, s, "logdice", size) as { series: { data: Node[] }[] }).series[0].data;
+      const data = (networkOption(t, s, size) as { series: { data: Node[] }[] }).series[0].data;
       const center = data.find((n) => n.id === "node")!;
       const cols = data.filter((n) => /^c\d+$/.test(n.id));
       expect(cols).toHaveLength(12);

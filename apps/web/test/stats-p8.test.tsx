@@ -157,7 +157,7 @@ describe("stats rows → search with the translation condition", () => {
 
   it("回到例句 and the co-occurrence number carry search_aligned", () => {
     renderAt("/p/p1/stats", <StatTable stat={translations} projectId="p1" />);
-    expect(screen.getByText("0.04")).toBeTruthy();
+    expect(screen.getByText("0.0412")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "21" }));
     expect(screen.getByTestId("q").textContent).toBe("翻译");
     expect(JSON.parse(screen.getByTestId("aligned").textContent!)).toEqual({ op: "+", query: '"translate"' });
@@ -170,29 +170,28 @@ describe("new columns", () => {
       ...base,
       id: "k1",
       method: "keywords",
-      params: {},
+      params: { effect: "pct_diff", likelihood: "ll4" },
       columns: [
-        { key: "item", label: "词", type: "string" },
+        { key: "word", label: "词", type: "string" },
         { key: "target_freq", label: "目标频次", type: "number" },
-        { key: "pct_diff", label: "%DIFF", type: "number" },
-        { key: "odds_ratio", label: "Odds Ratio", type: "number" },
+        { key: "likelihood", label: "LL", type: "number" },
+        { key: "effect", label: "%DIFF", type: "number" },
         { key: "log_ratio_ci_low", label: "LR 下限", type: "number" },
         { key: "log_ratio_ci_high", label: "LR 上限", type: "number" },
-        { key: "bonferroni", label: "Bonferroni", type: "string" },
         { key: "dp", label: "DP", type: "number" },
       ],
       rows: [
         {
           key: "的",
-          values: { item: "的", target_freq: 12345, smoothed: true, pct_diff: -42.123, odds_ratio: 0.57, log_ratio_ci_low: -1.2345, log_ratio_ci_high: 0.25, bonferroni: "**", dp: null },
-          search_query: '"的"',
+          values: { word: "的", target_freq: 12345, likelihood: 80.5, effect: -42.123, log_ratio_ci_low: -1.2341, log_ratio_ci_high: 0.25, dp: null },
+          search_query: "的",
           search_scope: { corpus_id: "c1" },
         },
         // a column empty in every row is left out (dispersion over one part): this row keeps DP on the page
         {
           key: "了",
-          values: { item: "了", target_freq: 7, pct_diff: 5, odds_ratio: 1.1, log_ratio_ci_low: 0.1, log_ratio_ci_high: 0.3, bonferroni: "", dp: 0.31 },
-          search_query: '"了"',
+          values: { word: "了", target_freq: 7, likelihood: 4.2, effect: 5, log_ratio_ci_low: 0.1, log_ratio_ci_high: 0.3, dp: 0.31 },
+          search_query: "了",
           search_scope: { corpus_id: "c1" },
         },
       ],
@@ -200,16 +199,14 @@ describe("new columns", () => {
     };
     const { container } = renderAt("/p/p1/stats", <StatTable stat={stat} projectId="p1" />);
     expect(screen.getByText("12,345")).toBeTruthy();
-    expect(screen.getByText("−42.12")).toBeTruthy();
-    expect(screen.getByText("−1.23")).toBeTruthy();
-    expect(screen.getByText("**")).toBeTruthy();
-    expect(screen.getAllByText("平滑")).toHaveLength(2);
+    expect(screen.getByText("−42.123")).toBeTruthy();
+    expect(screen.getByText("−1.234")).toBeTruthy();
     // DP is null when there are fewer than two parts
     const cells = container.querySelectorAll("tbody td");
-    expect(cells[8].textContent).toBe("—");
+    expect(cells[7].textContent).toBe("—");
     // headers with a formula are hover targets
     const tips = Array.from(container.querySelectorAll("th .col-tip")).map((x) => x.textContent);
-    expect(tips).toEqual(["%DIFF", "Odds Ratio", "LR 下限", "LR 上限", "Bonferroni", "DP"]);
+    expect(tips).toEqual(["LL", "%DIFF", "LR 下限", "LR 上限", "DP"]);
   });
 });
 
@@ -229,13 +226,12 @@ describe("stats page forms", () => {
     expect(within(document.querySelector<HTMLElement>(".stat-tabs [role=tablist]")!).queryByRole("tab", { name: /译法/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /命中分解/ }));
-    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
-    fireEvent.change(await screen.findByPlaceholderText("翻译/v", {}, WAIT), { target: { value: "翻译/v" } });
-    await pick("按", "左一词");
+    fireEvent.change(await screen.findByPlaceholderText("st*e、* * * waste", {}, WAIT), { target: { value: "翻译/v" } });
+    await pick("分解方式", "左一词");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/breakdown")).toBe(true), WAIT);
     const body = posts.find((p) => p.path === "/api/stats/breakdown")!.body;
-    expect(body).toMatchObject({ project_id: "p1", scope: { corpus_id: "c1" }, query: "翻译/v", by: "left1", top: 200, min_freq: 1 });
+    expect(body).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, query: "翻译/v", by: "left1", min_freq: 1, min_range: 1, case_sensitive: false });
   }, SLOW);
 
   it("a queued statistic shows its place in the queue, then 计算中 once it runs", async () => {
@@ -243,8 +239,7 @@ describe("stats page forms", () => {
     const job = () => ({ id: "j1", kind: "stats", state: ahead == null ? "running" : "queued", queue_ahead: ahead, progress: { done: 0, total: 0, message: "" }, result: null });
     mockFetch((m, path) => (m === "POST" || path === "/api/jobs/j1" ? job() : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
-    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
-    await screen.findByText("部分", { selector: "label" }, WAIT);
+    await waitFor(() => expect((screen.getByRole("button", { name: /计算/ }) as HTMLButtonElement).disabled).toBe(false), WAIT);
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     expect(await screen.findByText("排队中 · 前面还有 2 个任务", {}, WAIT)).toBeTruthy();
     ahead = 0;
@@ -254,10 +249,10 @@ describe("stats page forms", () => {
     expect(screen.queryByText(/排队中/)).toBeNull();
   }, SLOW);
 
-  it("频次 sends parts; 关键词 sends direction and items", async () => {
+  it("频次 sends parts with 离散度; 关键词 sends items without thresholds", async () => {
     const posts = mockFetch((m, path) => (m === "POST" ? { id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats", <Stats />);
-    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "离散度" }, WAIT));
     await screen.findByText("部分", { selector: "label" }, WAIT);
     await pick("部分", "等分 10 段");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
@@ -265,19 +260,17 @@ describe("stats page forms", () => {
     expect(posts.find((p) => p.path === "/api/stats/frequency")!.body).toMatchObject({ parts: "segments", dispersion: true });
 
     fireEvent.click(screen.getByRole("tab", { name: /关键词/ }));
-    fireEvent.click(await screen.findByText("平台口径", {}, WAIT));
-    await screen.findByText("方向", { selector: "label" }, WAIT);
-    await pick("方向", "双向");
-    const itemsField = screen.getByText("指定词对比", { selector: "label" }).closest(".ant-form-item")!;
+    await screen.findByText("指定词", { selector: "label" }, WAIT);
+    const itemsField = screen.getByText("指定词", { selector: "label" }).closest(".ant-form-item")!;
     fireEvent.mouseDown(itemsField.querySelector(".ant-select-selector")!);
     fireEvent.change(itemsField.querySelector("input")!, { target: { value: "翻译 文化 " } });
-    // a word list ignores 最低频次 and 方向
+    // chosen words are listed whatever their frequency
     await waitFor(() => expect(screen.getByText("最低频次", { selector: "label" }).closest(".ant-form-item")!.querySelector("input")!.disabled).toBe(true), WAIT);
     // target and reference ranges are required; fill them from the corpora
     await pick("参照", "Tatoeba 中英");
     fireEvent.click(screen.getByRole("button", { name: /计算/ }));
     await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/keywords")).toBe(true), WAIT);
-    expect(posts.find((p) => p.path === "/api/stats/keywords")!.body).toMatchObject({ target: { corpus_id: "c1" }, reference: { corpus_id: "c2" }, direction: "both", items: ["翻译", "文化"] });
+    expect(posts.find((p) => p.path === "/api/stats/keywords")!.body).toMatchObject({ target: { corpus_id: "c1" }, reference: { corpus_id: "c2" }, threshold: "all", min_freq: 1, show_negative: false, items: ["翻译", "文化"] });
   }, SLOW);
 
   it("译法 posts on a parallel range and the result offers 方法说明", async () => {
@@ -312,7 +305,6 @@ describe("stats page forms", () => {
       measure: "dice",
       min_freq: 2,
       top: 100,
-      exclude_punct: true,
     });
     const card = (await screen.findByText("方法说明", { selector: "button" }, { timeout: 15_000 })).closest(".card") as HTMLElement;
     expect(jobDone).toBe(true);

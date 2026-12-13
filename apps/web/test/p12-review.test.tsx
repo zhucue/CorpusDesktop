@@ -188,7 +188,7 @@ describe("stats link and landing (§7.2)", () => {
     const { container } = renderIt(statsPage, { path: "/p/p1/stats", seed: (c) => c.setQueryData(["me"], VISITOR) });
     expect((await screen.findAllByText("translate", undefined, WAIT)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: /频次/ }));
-    expect(await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("选择参数后点击计算", undefined, WAIT)).toBeTruthy();
     expect(container.querySelector(".panel-in .skel")).toBeNull();
   }, SLOW);
 });
@@ -198,7 +198,7 @@ describe("统计结果 drawer", () => {
     const saved = (id: string, method: string, params: Record<string, unknown>) => ({ ...stat(id, "x", "2026-12-01T00:00:00Z"), method, params }) as StatResult;
     const list = [
       saved("s1", "translations", { query: "翻译", unit: "word", measure: "dice" }),
-      saved("s2", "keywords", { measure: "log_ratio", unit: "lemma" }),
+      saved("s2", "keywords", { effect: "log_ratio", unit: "lemma" }),
       saved("s3", "frequency", { unit: "word", pos: "VERB" }),
       saved("s4", "distribution", { query: "翻译", field: "position" }),
       saved("s5", "breakdown", { query: "文化", by: "meta:year" }),
@@ -208,7 +208,7 @@ describe("统计结果 drawer", () => {
     mockFetch((c) => (c.path === "/api/projects/p1/stats" ? json({ items: list, total: list.length }) : statsDefaults(c)));
     renderIt(statsPage, { path: "/p/p1/stats", seed: (c) => c.setQueryData(["me"], MEMBER) });
     fireEvent.click(await screen.findByRole("button", { name: /统计结果/ }, WAIT));
-    for (const line of ["翻译 · 词形 · Dice", "Log Ratio · 词元", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份", "语言 · 名词 NOUN", "2-gram · 词元"])
+    for (const line of ["翻译 · 词形 · Dice", "词元 · Log Ratio", "词形 · 动词 VERB", "翻译 · 按文档位置", "文化 · 按 年份", "语言 · 名词 NOUN", "2-gram · 词元"])
       expect(await screen.findByText(line, undefined, WAIT)).toBeTruthy();
     const titles = Array.from(document.querySelectorAll(".li-title"), (e) => e.textContent ?? "").join(" | ");
     expect(titles).not.toMatch(/word|lemma|dice|log_ratio|position|meta:/);
@@ -217,7 +217,7 @@ describe("统计结果 drawer", () => {
 
 /* ---------- 检索历史按用户和项目保存 ---------- */
 
-const entry = (query: string): HistoryEntry => ({ query, scope: { corpus_id: "c1" }, scopeName: "UD 中文", hits: 3, at: "2026-12-05T00:00:00Z" });
+const entry = (query: string): HistoryEntry => ({ query, scope: { corpus_id: "c1" }, scopeName: "UD 中文", hits: 3, at: "2026-12-05T00:00:00Z", schema: 2 });
 
 describe("search history", () => {
   it("a member's first open takes over the old per-project entries; other accounts never see them", () => {

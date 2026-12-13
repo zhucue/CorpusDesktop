@@ -11,7 +11,7 @@ import { JobDownloadLink, useJobDownload } from "../../lib/download";
 import { queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { cpSlice } from "../annot/spans";
 import { reducedMotion } from "../../theme/motion";
-import { Tip } from "../common";
+import { OUTDATED_TEXT, Tip } from "../common";
 import { Icon } from "../Icon";
 import { evidenceIcon } from "../iconSets";
 import { railCount } from "./TaskTray";
@@ -172,11 +172,15 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
     mutationFn: (input: EvidenceInput) => api.post<Evidence & { existing?: boolean }>(`/projects/${projectId}/evidence`, input),
     onSuccess: (ev) => {
       // The api returns the existing item when this hit is already in the basket (e.g. added by the assistant,
-      // or on a page not loaded yet): it joins the loaded items, the project total stays.
-      if (ev.existing) message.info("已在证据篮中");
+      // or on a page not loaded yet): it joins the loaded items, the project total stays. An item from before words
+      // were counted this way comes back with the text, source and reference of this pin.
+      const was = items.find((x) => x.id === ev.id) ?? found.find((x) => x.id === ev.id);
+      if (ev.existing) message.info(was?.outdated ? "已更新证据篮中的这一条" : "已在证据篮中");
+      const put = (list: Evidence[]) => list.map((x) => (x.id === ev.id ? ev : x));
       qc.setQueryData<Page<Evidence>>(key, (old) =>
-        old && !old.items.some((x) => x.id === ev.id) ? { items: [...old.items, ev], total: old.total + (ev.existing ? 0 : 1) } : old,
+        old && !old.items.some((x) => x.id === ev.id) ? { items: [...old.items, ev], total: old.total + (ev.existing ? 0 : 1) } : old && { ...old, items: put(old.items) },
       );
+      qc.setQueriesData<Evidence[]>({ queryKey: [...key, "lookup"] }, (old) => old && put(old));
       setBump((n) => n + 1);
     },
     onError: (e) => message.error(errorText(e)),
@@ -196,7 +200,8 @@ export function EvidenceProvider({ projectId, children }: { projectId: string; c
   const toggle = useCallback(
     (input: EvidenceInput, from?: HTMLElement | null) => {
       const existing = find(input);
-      if (existing) {
+      // an outdated item is pinned again to bring it up to date
+      if (existing && !existing.outdated) {
         del.mutate(existing.id);
         message.info("已移出证据篮");
         return;
@@ -243,7 +248,8 @@ export function PinButton({
       </Tip>
     );
   }
-  const on = !!ev.find(input);
+  const item = ev.find(input);
+  const on = !!item && !item.outdated;
   return (
     <DemoGuard action="evidence">
       <button
@@ -440,6 +446,7 @@ export function EvidenceBasket({ projectId, open, onToggle, rail = false }: { pr
                   <Icon name={evidenceIcon[it.kind] ?? "quote"} />
                 </span>
                 <EvidenceBody it={it} />
+                {it.outdated && <span className="ev-s ev-old">{OUTDATED_TEXT}</span>}
                 <span style={{ gridColumn: 3, gridRow: 1 }}>
                   <DemoGuard action="evidence">
                     <Tip title="移出证据篮">

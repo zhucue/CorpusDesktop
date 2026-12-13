@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Modal } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, type KbDocument, type Page, type SavedQuery, type Scope, type Term } from "../../api";
+import { api, type KbDocument, type Page, type Scope, type SearchScope, type Term } from "../../api";
 import { useIsDemo } from "../../features/demo/demo";
 import { knowledgeHref } from "../../features/knowledge/data";
+import { savedQueryLink, searchLink, type SearchLink } from "../../features/search/links";
+import { corpusState } from "../../lib/corpusReady";
 import { listOf, useCorpora, useProjects, useSavedQueries, useSubcorpora } from "../../lib/data";
 import { useDebounced } from "../../lib/useDebounced";
-import { fmt } from "../../lib/format";
+import { fmtCount } from "../../lib/format";
 import { QueryChip } from "../common";
 import { Icon, type IconName } from "../Icon";
 import { kbDocIcon, kbIcon, pageIcon } from "../iconSets";
@@ -28,24 +30,9 @@ interface Item {
   run: () => void;
 }
 
-export function searchHref(
-  projectId: string,
-  query: string,
-  scope?: unknown,
-  saved?: Pick<SavedQuery, "profile" | "match" | "sort" | "sort_mode" | "seed" | "collocate">,
-): string {
-  const p = new URLSearchParams({ q: query });
-  if (scope) p.set("scope", JSON.stringify(scope));
-  if (saved) {
-    p.set("profile", saved.profile ?? "platform");
-    if (saved.match && saved.match !== "word") p.set("match", saved.match);
-    if (saved.sort) p.set("sort", saved.sort);
-    if (saved.sort_mode) p.set("sort_mode", saved.sort_mode);
-    if (saved.seed != null) p.set("seed", String(saved.seed));
-    if (saved.collocate?.word) p.set("collocate", JSON.stringify(saved.collocate));
-  }
-  return `/p/${projectId}/search?${p.toString()}`;
-}
+/** The search page with a query, its range and conditions. */
+export const searchHref = (projectId: string, query: string, scope?: SearchScope | null, conditions?: Omit<SearchLink, "query" | "scope">) =>
+  `/p/${projectId}/search?${searchLink({ query, scope, ...conditions }).toString()}`;
 
 export default function CommandPalette({
   open,
@@ -110,24 +97,24 @@ export default function CommandPalette({
     const corp: Item[] = (corpora.data?.items ?? []).map((c) => ({
       group: "语料库",
       label: c.name,
-      meta: current(c.status === "ready" ? `${fmt(c.stats.tokens)} 词` : c.status, !!scope && "corpus_id" in scope && scope.corpus_id === c.id),
+      meta: current(corpusState(c) ?? `${fmtCount(c.stats.tokens)} 词`, !!scope && "corpus_id" in scope && scope.corpus_id === c.id),
       icon: "library",
       run: () => setScope({ corpus_id: c.id }),
     }));
     const subs: Item[] = (subcorpora.data?.items ?? []).map((s) => ({
       group: "子库",
       label: s.name,
-      meta: current(`${fmt(s.stats.tokens)} 词`, !!scope && "subcorpus_id" in scope && scope.subcorpus_id === s.id),
+      meta: current(`${fmtCount(s.stats.tokens)} 词`, !!scope && "subcorpus_id" in scope && scope.subcorpus_id === s.id),
       icon: "filter",
       run: () => setScope({ subcorpus_id: s.id }),
     }));
     const saved: Item[] = (queries.data?.items ?? []).map((s) => ({
       group: "保存的查询",
       label: s.query,
-      meta: s.profile === "antconc" ? `${s.name} · AntConc 口径` : s.name,
+      meta: s.name,
       icon: "bookmark",
       query: true,
-      run: go(searchHref(projectId, s.query, s.scope, s)),
+      run: go(`${base}/search?${savedQueryLink(s).toString()}`),
     }));
     // Chinese names; the English tool id stays in meta so typing it still finds the tool.
     const tools: Item[] = AGENT_TOOLS.flatMap((g) =>

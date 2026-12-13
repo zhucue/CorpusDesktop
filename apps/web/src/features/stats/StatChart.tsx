@@ -5,14 +5,14 @@ import type { StatResult } from "../../api";
 import { baseOption, EChart, mixColor, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
 import { fmtValue } from "../../lib/format";
 import { posCat } from "../../lib/pos";
-import { effectLabel } from "./antconc";
-import { distColumns, distRows, fmtStat, measureKey, num, rowLabel, statProfile } from "./columns";
+import { distColumns, distRows, fmtStat, num, rowLabel } from "./columns";
+import { effectLabel, statEffect } from "./measures";
 
-// EChart registers bar / scatter / graph; the keyword scatter adds its legend and the dashed line at Log Ratio 0.
+// EChart registers bar / scatter / graph; the keyword scatter of chosen words adds its legend and the dashed line at 0.
 echarts.use([LegendComponent, MarkLineComponent]);
 
-/** Display names of collocation measures (engine.stats.MEASURE_LABELS). */
-export const MEASURE_LABELS: Record<string, string> = { logdice: "logDice", mi: "MI", t: "t 值", ll: "LL", mi3: "MI3", delta_p: "ΔP", z: "z 值", dice: "Dice" };
+/** Names of the measures of 译法. */
+export const MEASURE_LABELS: Record<string, string> = { ll: "LL", dice: "Dice" };
 
 /** Rough rendered width of a label: CJK characters are about one em, others about 0.6 em. */
 export function textWidth(s: string, fontSize: number): number {
@@ -95,115 +95,92 @@ export function vbarOption(t: ChartTokens, labels: string[], values: (number | n
   };
 }
 
-/** Keyword scatter: AntConc profile plots effect (Dice or Log Ratio) × LL; platform profile plots Log Ratio × LL
- *  with two colours ("目标多" / "参照多") and a dashed line at Log Ratio 0. */
-export function scatterOption(t: ChartTokens, stat: StatResult): EChartsOption {
-  const profile = statProfile(stat);
+/** Effect sizes with a point of no difference: the words more frequent in the reference lie left of 0. */
+const SIGNED_EFFECTS = new Set(["log_ratio", "pct_diff"]);
+
+const POINT_R = 4.5;
+const WORD_SIZE = 11;
+const WORDS_SHOWN = 12;
+type Spot = { dx: number; dy: number; align: "left" | "center" | "right"; verticalAlign: "top" | "middle" | "bottom" };
+/** Where a word can stand around its point, in the order tried; dx and dy lead from the centre of the point to the
+ * edge or corner of the word that faces it. */
+const SPOTS: Spot[] = [
+  { dx: 8, dy: 0, align: "left", verticalAlign: "middle" },
+  { dx: -8, dy: 0, align: "right", verticalAlign: "middle" },
+  { dx: 5, dy: -4, align: "left", verticalAlign: "bottom" },
+  { dx: 5, dy: 4, align: "left", verticalAlign: "top" },
+  { dx: -5, dy: -4, align: "right", verticalAlign: "bottom" },
+  { dx: -5, dy: 4, align: "right", verticalAlign: "top" },
+  { dx: 0, dy: -6, align: "center", verticalAlign: "bottom" },
+  { dx: 0, dy: 6, align: "center", verticalAlign: "top" },
+];
+
+/** The spot of each word, in the order given (the strongest first): the first one where it lies inside the plot and
+ * on no point and no other word. null: there is none, or enough words are shown; its point names it on hover. */
+export function placeWords(points: { x: number; y: number; w: number }[], inside: (x: number, y: number) => boolean): (Spot | null)[] {
+  const h = WORD_SIZE + 2;
+  const boxes: [number, number, number, number][] = [];
+  return points.map((p) => {
+    if (boxes.length >= WORDS_SHOWN) return null;
+    for (const s of SPOTS) {
+      const x0 = p.x + s.dx - (s.align === "left" ? 0 : s.align === "right" ? p.w : p.w / 2);
+      const y0 = p.y + s.dy - (s.verticalAlign === "top" ? 0 : s.verticalAlign === "bottom" ? h : h / 2);
+      const [x1, y1] = [x0 + p.w, y0 + h];
+      if (!inside(x0, y0) || !inside(x1, y1)) continue;
+      if (points.some((o) => Math.hypot(Math.max(x0 - o.x, 0, o.x - x1), Math.max(y0 - o.y, 0, o.y - y1)) < POINT_R + 1)) continue;
+      if (boxes.some(([a0, b0, a1, b1]) => x0 < a1 + 3 && a0 < x1 + 3 && y0 < b1 && b0 < y1)) continue;
+      boxes.push([x0, y0, x1, y1]);
+      return s;
+    }
+    return null;
+  });
+}
+
+/** Keyword scatter: the chosen effect size × LL. A keyword list holds one side only; chosen words (指定词) can lie on
+ *  both, in two colours. */
+export function scatterOption(t: ChartTokens, stat: StatResult, size: ChartSize = { width: 480, height: 320 }): EChartsOption {
   const minus = (v: number) => fmtValue(v, 6);
   type Datum = { value: [number, number]; name: string; rowKey: string; i: number };
-
-  if (profile === "antconc") {
-    const effectKind = stat.totals?.effect ?? (stat.params as { effect?: string })?.effect ?? "dice";
-    const xName = effectKind === "log_ratio" ? "Log Ratio" : "Dice";
-    const negative = !!(stat.totals?.negative || (stat.params as { show_negative?: boolean })?.show_negative);
-    const pts = stat.rows
-      .map((r) => ({ r, name: rowLabel(stat, r), eff: num(r.values.effect), ll: num(r.values.likelihood) }))
-      .filter((p) => p.eff != null && p.ll != null)
-      .map((p, i) => ({ ...p, i }));
-    const color = negative ? t.palette[3] : t.accent;
-    return {
-      ...baseOption(t),
-      grid: { left: 8, right: 16, top: 28, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "all" },
-      xAxis: {
-        type: "value",
-        name: xName,
-        nameLocation: "center",
-        nameGap: 24,
-        nameTextStyle: { color: t.text3, fontSize: 11 },
-        axisLine: { lineStyle: { color: t.line } },
-        splitLine: { lineStyle: { color: t.lineSoft } },
-        axisLabel: { color: t.text3, fontFamily: t.mono, fontSize: 10, formatter: minus },
-      },
-      yAxis: {
-        type: "log",
-        name: "LL",
-        nameLocation: "end",
-        nameGap: 10,
-        nameTextStyle: { color: t.text3, fontSize: 11, align: "left" },
-        axisLine: { show: false, onZero: false },
-        splitLine: { lineStyle: { color: t.lineSoft } },
-        axisLabel: { color: t.text3, fontFamily: t.mono, fontSize: 10 },
-      },
-      tooltip: {
-        ...(baseOption(t).tooltip as object),
-        trigger: "item",
-        formatter: (p: { data?: Datum }) => {
-          const d = p.data ? pts[p.data.i] : null;
-          return d ? `${d.name} · LL ${fmtStat("likelihood", d.ll, "antconc")} · ${xName} ${fmtStat("effect", d.eff, "antconc")}` : "";
-        },
-      },
-      series: [
-        {
-          type: "scatter" as const,
-          name: negative ? "负关键词" : "关键词",
-          data: pts.map((p): Datum => ({ value: [p.eff!, Math.max(p.ll!, 0.01)], name: p.name, rowKey: p.r.key, i: p.i })),
-          symbolSize: 9,
-          itemStyle: { color, opacity: 0.85 },
-          label: {
-            show: true,
-            position: "right" as const,
-            color: t.text2,
-            fontSize: 11,
-            textBorderColor: t.surface,
-            textBorderWidth: 3,
-            formatter: (p: { data: Datum }) => (p.data.i < 12 ? p.data.name : ""),
-          },
-          labelLayout: { moveOverlap: "shiftY" as const, hideOverlap: true },
-          animationDelay: (i: number) => 200 + i * 45,
-          animationEasing: "backOut" as const,
-        },
-      ],
-    };
-  }
-
+  const effect = statEffect(stat);
+  const xName = effectLabel(effect);
+  const p = stat.params as { show_negative?: boolean; items?: string[] | null } | null;
   const pts = stat.rows
-    .map((r) => ({ r, name: rowLabel(stat, r), lr: num(r.values.log_ratio), ll: num(r.values.ll) }))
-    .filter((p) => p.lr != null && p.ll != null)
-    .map((p, i) => ({ ...p, i }));
-  const more = pts.filter((p) => p.lr! >= 0);
-  const less = pts.filter((p) => p.lr! < 0);
+    .map((r) => ({ r, name: rowLabel(stat, r), eff: num(r.values.effect), ll: num(r.values.likelihood) }))
+    .filter((x) => x.eff != null && x.ll != null)
+    .map((x, i) => ({ ...x, i }));
+  const chosen = !!p?.items?.length;
+  const less = chosen ? pts.filter((x) => (num(x.r.values.target_pm) ?? 0) < (num(x.r.values.ref_pm) ?? 0)) : [];
+  const more = less.length ? pts.filter((x) => !less.includes(x)) : pts;
   const both = more.length > 0 && less.length > 0;
+  const negative = !!(stat.totals?.negative || p?.show_negative);
+  const at = (x: (typeof pts)[number]): [number, number] => [x.eff!, Math.max(x.ll!, 0.01)];
+  let spots: (Spot | null)[] = [];
+  const labelOf = (i: number) => {
+    const s = spots[i];
+    // the position is taken from the top left corner of the point's box
+    return s ? { label: { show: true, position: [POINT_R + s.dx, POINT_R + s.dy], align: s.align, verticalAlign: s.verticalAlign } } : {};
+  };
   const series = (list: typeof pts, name: string, color: string, divider: boolean) => ({
     type: "scatter" as const,
     name,
-    data: list.map((p): Datum => ({ value: [p.lr!, Math.max(p.ll!, 0.01)], name: p.name, rowKey: p.r.key, i: p.i })),
-    symbolSize: 9,
+    data: list.map((x): Datum => ({ value: at(x), name: x.name, rowKey: x.r.key, i: x.i, ...labelOf(x.i) })),
+    symbolSize: 2 * POINT_R,
     itemStyle: { color, opacity: 0.85 },
-    // A halo in the card colour keeps a word readable where it crosses a neighbouring point.
-    label: {
-      show: true,
-      position: "right" as const,
-      color: t.text2,
-      fontSize: 11,
-      textBorderColor: t.surface,
-      textBorderWidth: 3,
-      formatter: (p: { data: Datum }) => (p.data.i < 12 ? p.data.name : ""),
-    },
-    // Labels that collide move apart vertically first; those still overlapping hide. Rows come sorted by the
-    // measure: on a collision the earlier (stronger) word keeps its label.
-    labelLayout: { moveOverlap: "shiftY" as const, hideOverlap: true },
+    // A halo in the card colour keeps a word readable on a grid line.
+    label: { show: false, color: t.text2, fontSize: WORD_SIZE, textBorderColor: t.surface, textBorderWidth: 3, formatter: (d: { data: Datum }) => d.data.name },
     ...(divider ? { markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { type: "dashed" as const, color: t.text3, width: 1 }, data: [{ xAxis: 0 }] } } : {}),
     animationDelay: (i: number) => 200 + i * 45,
     animationEasing: "backOut" as const,
   });
-  return {
+  const divided = both && SIGNED_EFFECTS.has(effect);
+  const option = () => ({
     ...baseOption(t),
     legend: both ? { top: 0, right: 0, itemWidth: 10, itemHeight: 10, icon: "circle", textStyle: { color: t.text2, fontSize: 12 }, data: ["目标多", "参照多"] } : undefined,
     // outerBoundsContain "all": the grid also makes room for the axis names (containLabel leaves them out).
-    grid: { left: 8, right: 16, top: both ? 36 : 28, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "all" },
+    grid: { left: 8, right: 16, top: both ? 14 : 8, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: {
       type: "value",
-      name: "Log Ratio",
+      name: xName,
       nameLocation: "center",
       nameGap: 24,
       nameTextStyle: { color: t.text3, fontSize: 11 },
@@ -214,11 +191,13 @@ export function scatterOption(t: ChartTokens, stat: StatResult): EChartsOption {
     },
     yAxis: {
       type: "log",
+      // the top just above the strongest word: left alone, the axis runs to the next power of ten
+      max: (v: { max: number }) => [1, 2, 5, 10].map((k) => k * 10 ** Math.floor(Math.log10(v.max))).find((x) => x > v.max * 1.05) ?? null,
       name: "LL",
       nameLocation: "end",
       nameGap: 10,
       nameTextStyle: { color: t.text3, fontSize: 11, align: "left" },
-      // at the left edge, not on Log Ratio 0
+      // at the left edge, not on an effect of 0
       axisLine: { show: false, onZero: false },
       splitLine: { lineStyle: { color: t.lineSoft } },
       axisLabel: { color: t.text3, fontFamily: t.mono, fontSize: 10 },
@@ -226,13 +205,30 @@ export function scatterOption(t: ChartTokens, stat: StatResult): EChartsOption {
     tooltip: {
       ...(baseOption(t).tooltip as object),
       trigger: "item",
-      formatter: (p: { data?: Datum }) => {
-        const d = p.data ? pts[p.data.i] : null;
-        return d ? `${d.name} · LL ${fmtStat("ll", d.ll)} · LR ${fmtStat("log_ratio", d.lr)}` : "";
+      formatter: (d: { data?: Datum }) => {
+        const x = d.data ? pts[d.data.i] : null;
+        return x ? `${x.name} · LL ${fmtStat("likelihood", x.ll, stat)} · ${xName} ${fmtStat("effect", x.eff, stat)}` : "";
       },
     },
-    series: [series(more, "目标多", t.accent, both), ...(less.length ? [series(less, "参照多", t.palette[3], !more.length)] : [])],
-  };
+    series: chosen
+      ? [...(more.length ? [series(more, "目标多", t.accent, divided)] : []), ...(less.length ? [series(less, "参照多", t.palette[3], false)] : [])]
+      : [series(more, negative ? "负关键词" : "关键词", negative ? t.palette[3] : t.accent, false)],
+  });
+  // The words are placed on the pixels of the same chart laid out without them.
+  const layout = echarts.init(null, undefined, { renderer: "svg", ssr: true, ...size });
+  try {
+    layout.setOption({ ...option(), animation: false });
+    spots = placeWords(
+      pts.map((x) => {
+        const [px, py] = layout.convertToPixel({ gridIndex: 0 }, at(x));
+        return { x: px, y: py, w: echarts.format.getTextRect(x.name, `${WORD_SIZE}px ${t.font}`).width + 2 };
+      }),
+      (x, y) => layout.containPixel({ gridIndex: 0 }, [x, y]),
+    );
+  } finally {
+    layout.dispose();
+  }
+  return option();
 }
 
 /** Minimum separation vector to push box A away from box B when they overlap (including `pad`). */
@@ -244,11 +240,10 @@ function boxPush(ax: number, ay: number, ahw: number, ahh: number, bx: number, b
   return [0, ay >= by ? oy : -oy];
 }
 
-export function networkOption(t: ChartTokens, stat: StatResult, measure: string, size?: ChartSize): EChartsOption {
-  const profile = statProfile(stat);
-  const valKey = profile === "antconc" ? "effect" : measureKey(measure);
-  const baseRows = profile === "antconc" ? stat.rows.filter((r) => (num(r.values[valKey]) ?? 0) > 0) : stat.rows;
-  const rows = baseRows.slice(0, 12);
+/** Collocates around their node: those with a positive effect size, closer and larger the stronger. */
+export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize): EChartsOption {
+  const valKey = "effect";
+  const rows = stat.rows.filter((r) => (num(r.values[valKey]) ?? 0) > 0).slice(0, 12);
   const node = String((stat.params as { node?: string }).node ?? "节点");
   const vals = rows.map((r) => num(r.values[valKey]) ?? 0);
   const max = Math.max(...vals, 1);
@@ -422,16 +417,13 @@ export function networkOption(t: ChartTokens, stat: StatResult, measure: string,
     ...collocates,
     ...pads,
   ];
-  const mLabel =
-    profile === "antconc"
-      ? effectLabel(stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect ?? measure)
-      : (MEASURE_LABELS[measure] ?? measure);
+  const mLabel = effectLabel(statEffect(stat));
   return {
     ...baseOption(t),
     tooltip: {
       ...(baseOption(t).tooltip as object),
       formatter: (p: { dataType: string; name: string; value?: number }) =>
-        p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat(valKey, p.value, profile)}` : p.name,
+        p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat(valKey, p.value, stat)}` : p.name,
     },
     series: [
       {
@@ -456,7 +448,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, measure: string,
 
 /** Options of the chart beside the result table, per method; value labels read as the table's cells (fmtStat). */
 export function statChartOption(t: ChartTokens, stat: StatResult, measure?: string, view?: "network" | "bar", size?: ChartSize): EChartsOption {
-  if (stat.method === "keywords") return scatterOption(t, stat);
+  if (stat.method === "keywords") return scatterOption(t, stat, size);
   if (stat.method === "distribution") {
     const d = distRows(stat);
     const c = distColumns(stat);
@@ -465,26 +457,17 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     return vbarOption(t, d.map((r) => r.label), d.map((r) => (usePm ? r.perMillion : r.tokens)), usePm ? "每百万词" : "词", key);
   }
   if (stat.method === "collocations") {
-    const profile = statProfile(stat);
-    if (profile === "antconc") {
-      const eff = String(stat.totals?.effect ?? (stat.params as { effect?: string } | null)?.effect ?? measure ?? "mi");
-      if (view !== "bar") return networkOption(t, stat, eff, size);
-      const rows = stat.rows.slice(0, 10);
-      const vals = rows.map((r) => num(r.values.freq) ?? 0);
-      const effName = effectLabel(eff);
-      return hbarOption(
-        t,
-        rows.map((r) => rowLabel(stat, r)),
-        vals,
-        (i) => `${fmtStat("freq", vals[i], "antconc")} · ${effName} ${fmtStat("effect", rows[i].values.effect, "antconc")}`,
-        size,
-      );
-    }
-    const m = measure ?? "logdice";
-    if (view !== "bar") return networkOption(t, stat, m, size);
+    if (view !== "bar") return networkOption(t, stat, size);
     const rows = stat.rows.slice(0, 10);
-    const vals = rows.map((r) => num(r.values[measureKey(m)]) ?? 0);
-    return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat(measureKey(m), vals[i])} · ${fmtStat("freq", rows[i].values.freq)}`, size);
+    const vals = rows.map((r) => num(r.values.freq) ?? 0);
+    const effName = effectLabel(statEffect(stat));
+    return hbarOption(
+      t,
+      rows.map((r) => rowLabel(stat, r)),
+      vals,
+      (i) => `${fmtStat("freq", vals[i], stat)} · ${effName} ${fmtStat("effect", rows[i].values.effect, stat)}`,
+      size,
+    );
   }
   if (stat.method === "translations") {
     const m = measure ?? "dice";
@@ -493,24 +476,20 @@ export function statChartOption(t: ChartTokens, stat: StatResult, measure?: stri
     return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => `${fmtStat(m, vals[i])} · ${fmtStat("cooc", rows[i].values.cooc)}`, size);
   }
   if (stat.method === "breakdown") {
-    const profile = statProfile(stat);
     const rows = stat.rows.slice(0, 10);
-    const hitKey = stat.columns.some((c) => c.key === "hits") ? "hits" : "freq";
-    const vals = rows.map((r) => num(r.values[hitKey]) ?? 0);
+    const vals = rows.map((r) => num(r.values.freq) ?? 0);
     return hbarOption(
       t,
       rows.map((r) => rowLabel(stat, r)),
       vals,
-      (i) => `${fmtStat(hitKey, vals[i], profile)} · ${fmtStat("pct", rows[i].values.pct, profile)}%`,
+      (i) => `${fmtStat("freq", vals[i], stat)} · ${fmtStat("pct", rows[i].values.pct, stat)}%`,
       size,
     );
   }
-  const profile = statProfile(stat);
   const rows = stat.rows.slice(0, 10);
   const key = stat.columns.some((c) => c.key === "per_million") ? "per_million" : "freq";
   const vals = rows.map((r) => num(r.values[key]) ?? 0);
-  // the table's decimals: 4,719.97 in platform, 3 decimals in AntConc
-  return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => fmtStat(key, vals[i], profile), size);
+  return hbarOption(t, rows.map((r) => rowLabel(stat, r)), vals, (i) => fmtStat(key, vals[i], stat), size);
 }
 
 /** Chart beside the result table, per method. Solid series colours only. */

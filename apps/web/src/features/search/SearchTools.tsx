@@ -23,6 +23,7 @@ import { useQueueNotice } from "../../lib/jobWait";
 import { useDebounced } from "../../lib/useDebounced";
 import { useLabelSets } from "../annotate/data";
 import { fieldLabel } from "./fields";
+import { kindsRead } from "./links";
 
 /* ---------- 译文条件 (contracts/p8.md §四) ---------- */
 
@@ -37,7 +38,7 @@ export function parseAlignedParam(s: string | null): AlignedCondition | null {
   }
 }
 
-/** ?collocate=<JSON {word, window_left, window_right}> from AntConc collocation rows and saved queries. */
+/** ?collocate=<JSON {word, window_left, window_right, unit?, pos?}> from collocation rows and saved queries. */
 export function parseCollocateParam(s: string | null): CollocateCondition | null {
   if (!s) return null;
   try {
@@ -47,61 +48,72 @@ export function parseCollocateParam(s: string | null): CollocateCondition | null
     if (typeof v.word !== "string" || !v.word.trim() || wl < 0 || wl > 10 || wr < 0 || wr > 10 || (wl === 0 && wr === 0)) {
       return null;
     }
-    return { word: v.word.trim(), window_left: wl, window_right: wr };
+    return {
+      word: v.word.trim(),
+      window_left: wl,
+      window_right: wr,
+      ...(v.unit === "lemma" ? { unit: v.unit } : {}),
+      ...(typeof v.pos === "string" && v.pos ? { pos: v.pos } : {}),
+    };
   } catch {
     return null;
   }
 }
 
-/** Errors of /search that belong to the translation condition input (the API prefixes them with 译文条件). */
-export function isAlignedError(e: unknown): boolean {
-  return e instanceof Error && e.message.includes("译文条件");
+/** The rewritten query of an error (contracts/p15.md §5.3): one click searches it. */
+export function SuggestButton({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
+  return (
+    <button className="btn xs" type="button" onClick={() => onSearch(query)}>
+      检索「{query}」
+    </button>
+  );
 }
 
-/** 含 / 不含 + query: parsed as you type against the searched corpus; errors point at the character. */
+/** The translation condition parsed as its own query, so its errors show under its box. */
+export function useAlignedParse(query: string, scope: SearchScope | null) {
+  const q = useDebounced(query.trim(), 300);
+  const parse = useQuery({
+    queryKey: ["parse", "word", q, scope ? JSON.stringify(scope) : "", ""],
+    queryFn: () => api.post<ParseResult>("/search/parse", { query: q, match: "word", ...(scope ? { scope } : {}) }),
+    enabled: q.length > 0,
+    staleTime: Infinity,
+    meta: { background: true },
+  });
+  return q && q === query.trim() ? parse.data : undefined;
+}
+
+/** A syntax error names its place; a word that is none is quoted or marked already. */
+export const parseErrorText = (e: NonNullable<ParseResult["error"]>) => (e.code === "QUERY_NOT_WORD" ? e.message : `第 ${e.position + 1} 个字符：${e.message}`);
+
+/** 译文条件 of a parallel corpus: 含 / 不含 + query; empty = no condition. */
 export function AlignedInput({
   op,
   query,
   onOp,
   onQuery,
-  scope,
-  error,
+  parse,
+  refused,
   onSubmit,
-  onFold,
-  autoFocus,
+  onSuggest,
 }: {
   op: "+" | "-";
   query: string;
   onOp: (op: "+" | "-") => void;
   onQuery: (q: string) => void;
-  scope: SearchScope | null;
-  error: unknown;
+  /** useAlignedParse of the box */
+  parse: ParseResult | undefined;
+  /** refused together with the main query, by the parse or by the search */
+  refused: { message: string; suggestion?: string | null } | null;
   onSubmit: () => void;
-  /** folds the row back to its tag on the query card (only while it is empty) */
-  onFold?: () => void;
-  autoFocus?: boolean;
+  /** search with the rewritten condition */
+  onSuggest: (q: string) => void;
 }) {
-  const q = useDebounced(query.trim(), 300);
-  const parse = useQuery({
-    queryKey: ["parse", q, scope ? JSON.stringify(scope) : ""],
-    queryFn: () => api.post<ParseResult>("/search/parse", scope ? { query: q, scope } : { query: q }),
-    enabled: q.length > 0,
-    staleTime: Infinity,
-    meta: { background: true },
-  });
-  const shown = q && q === query.trim() ? parse.data : undefined;
-  const bad = shown && !shown.ok && shown.error ? shown.error : null;
+  const own = parse && !parse.ok ? parse.error : null;
+  const bad = own ? { message: parseErrorText(own), suggestion: own.suggestion } : refused;
   return (
     <div className="col gap-4">
       <div className="row" style={{ gap: 8 }}>
-        {onFold ? (
-          <button className="fold-head" type="button" aria-expanded onClick={onFold}>
-            译文条件
-            <Icon name="up" size={12} />
-          </button>
-        ) : (
-          <span className="small muted">译文条件</span>
-        )}
+        <span className="small muted">译文条件</span>
         <Select
           size="small"
           value={op}
@@ -119,22 +131,21 @@ export function AlignedInput({
           onChange={(e) => onQuery(e.target.value)}
           onPressEnter={onSubmit}
           placeholder="对齐句中的查询式，如 translate"
-          status={bad || error ? "error" : undefined}
+          status={bad ? "error" : undefined}
           aria-label="译文条件查询式"
-          autoFocus={autoFocus}
           allowClear
           style={{ maxWidth: 360 }}
         />
       </div>
-      {bad ? (
-        <span className="small bad" role="alert">
-          <Icon name="alert" size={14} />第 {bad.position + 1} 个字符：{bad.message}
-        </span>
-      ) : error ? (
-        <span className="small bad" role="alert">
-          {errorText(error)}
-        </span>
-      ) : null}
+      {bad && (
+        <div className="parse">
+          <span className="bad" role="alert">
+            <Icon name="alert" size={14} />
+            {bad.message}
+          </span>
+          {bad.suggestion && <SuggestButton query={bad.suggestion} onSearch={onSuggest} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -181,22 +192,39 @@ const BREAKDOWN: [BreakdownBy, string][] = [
   ["right1", "按右一词"],
 ];
 
-const ANTCONC_BREAKDOWN: [BreakdownBy, string][] = [
-  ["word", "按词形"],
-  ["left1", "按左一词"],
-  ["right1", "按右一词"],
-];
-
-/** Statistics from the result bar count the hits without a translation or collocate condition: disabled while one is set. */
+/** Why a tool that counts the default conditions cannot take the search on screen (contracts/p15.md §4.1). */
 const ALIGNED_OFF = "含译文条件时不可用";
+const LAYER_OFF = "用到标注层时不可用";
 export const COLLOCATE_OFF = "含搭配条件时不可用";
-export const PLATFORM_PROFILE_TIP = "按平台口径计算";
-/** The breakdown counts whole-word hits; a search matching characters inside words has other hits. */
-export const SUBSTRING_BREAKDOWN_OFF = "按字符匹配时不能分解：分解按整词计算";
 /** Tools that count other things than the hits of one document-position part refuse it (contracts/p2.md B06). */
 export const POSITION_OFF = "文档位置区间仅用于查看例句";
 /** The search runs on one document-position part (回到例句 of a 文档位置 distribution row). */
 export const hasPosition = (scope: SearchScope | null | undefined) => !!scope && "position" in scope && !!scope.position;
+
+/** The query reads an annotation layer: `[标签]` always, `{pos=}` / `{dep=}` with a layer chosen. */
+export function usesLayer(req: Pick<SearchRequest, "query" | "layers">): boolean {
+  return kindsRead(req.query).some((k) => k === "span" || !!req.layers?.[k]);
+}
+
+/**
+ * Why 抽样编码, 分布, 分解, 统计译法 and 整洁数据 are off for a search: they do not take these conditions yet, and
+ * counting without them would give other numbers. `crossDefault`: 不跨句、不跨标点 when left to the server.
+ */
+export function conditionOff(
+  req: SearchRequest | null | undefined,
+  crossDefault: boolean | null | undefined,
+  tool: "sample" | "distribution" | "breakdown" | "tidy",
+): string | null {
+  if (!req) return null;
+  if (hasPosition(req.scope)) return POSITION_OFF;
+  if (req.collocate) return COLLOCATE_OFF;
+  if (req.match === "substring") return "按字符匹配时不可用";
+  if (req.script_variants) return "打开简繁通查时不可用";
+  if (req.no_cross != null && crossDefault != null && req.no_cross !== crossDefault) return "改过“不跨句、不跨标点”时不可用";
+  if (req.aligned && (tool === "breakdown" || tool === "tidy")) return ALIGNED_OFF;
+  if (tool === "tidy" && usesLayer(req)) return LAYER_OFF;
+  return null;
+}
 
 /** A menu entry; `title` (why it is off, or short help) shows on hover. */
 const entry = (key: string, text: string, icon: IconName, disabled: boolean, title?: string, extra: Partial<MenuItem> = {}): MenuItem =>
@@ -208,6 +236,7 @@ const entry = (key: string, text: string, icon: IconName, disabled: boolean, tit
  */
 export function AnalyzeMenu({
   off,
+  statsOff,
   projectId,
   req,
   fields,
@@ -217,6 +246,8 @@ export function AnalyzeMenu({
 }: {
   /** the search on screen has expired */
   off?: boolean;
+  /** why 分解 and 统计译法 are off, else null */
+  statsOff: string | null;
   projectId: string;
   req: SearchRequest | null;
   fields: string[];
@@ -226,44 +257,24 @@ export function AnalyzeMenu({
   onSample: () => void;
 }) {
   const launch = useStatLaunch(projectId);
-  const isAntconc = req?.profile === "antconc";
-  const offTip = hasPosition(req?.scope) ? POSITION_OFF : req?.aligned ? ALIGNED_OFF : req?.collocate ? COLLOCATE_OFF : null;
-  const statOff = !req || launch.busy || !!offTip;
-  const breakdownTip = offTip ?? (isAntconc && req?.match === "substring" ? SUBSTRING_BREAKDOWN_OFF : null);
+  const blocked = !req || launch.busy || !!statsOff;
   const meta = fields.filter((f) => f !== "position");
-  const breakdownOpts = isAntconc ? ANTCONC_BREAKDOWN : BREAKDOWN;
   const items: MenuItem[] = [
-    entry("breakdown", "分解", "table", statOff || !!breakdownTip, breakdownTip ?? "命中频次分解，结果在统计页", {
+    entry("breakdown", "分解", "table", blocked, statsOff ?? "命中频次分解，结果在统计页", {
       children: [
-        ...breakdownOpts.map(([k, label]) => ({ key: `by:${k}`, label })),
+        ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
         ...(meta.length ? [{ type: "divider" as const }, ...meta.map((f) => ({ key: `by:meta:${f}`, label: `按${fieldLabel(f)}` }))] : []),
       ],
     }),
-    ...(translations
-      ? [entry("translations", "统计译法", "align", statOff, offTip ?? (isAntconc ? PLATFORM_PROFILE_TIP : "对齐句中的译文词，结果在统计页"))]
-      : []),
+    ...(translations ? [entry("translations", "统计译法", "align", blocked, statsOff ?? "对齐句中的译文词，结果在统计页")] : []),
     entry("sample", "抽样编码", "pen", sample.disabled, sample.title),
   ];
   const pick = (key: string) => {
     if (key === "sample") return onSample();
     if (!req) return;
     const base = { project_id: projectId, scope: req.scope, query: req.query, ...(req.layers ? { layers: req.layers } : {}) };
-    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2, exclude_punct: true });
-    else if (key.startsWith("by:")) {
-      if (isAntconc) {
-        launch.run("breakdown", {
-          profile: "antconc",
-          project_id: projectId,
-          scope: req.scope,
-          query: req.query,
-          by: key.slice(3),
-          min_freq: 1,
-          min_range: 1,
-        });
-      } else {
-        launch.run("breakdown", { profile: "platform", ...base, by: key.slice(3), top: 200, min_freq: 1 });
-      }
-    }
+    if (key === "translations") launch.run("translations", { ...base, unit: "word", measure: "dice", top: 100, min_freq: 2 });
+    else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 });
   };
   return (
     <Dropdown trigger={["click"]} placement="bottomRight" disabled={off} menu={{ items, onClick: ({ key }) => pick(key) }}>
@@ -283,7 +294,6 @@ export function ExportMenu({
   offTip,
   hitsOff,
   tidyOff,
-  tidyTip,
   onHits,
   onTidy,
 }: {
@@ -296,8 +306,6 @@ export function ExportMenu({
   hitsOff?: string | null;
   /** why the tidy export is off, else null */
   tidyOff: string | null;
-  /** hover hint when tidy export is enabled (e.g. "按平台口径计算" under AntConc profile) */
-  tidyTip?: string;
   onHits: (format: "csv" | "xlsx") => void;
   onTidy: (format: "csv" | "xlsx") => void;
 }) {
@@ -305,8 +313,8 @@ export function ExportMenu({
     entry("hits:csv", "命中 CSV", "download", !!hitsOff, hitsOff ?? exportTip("导出 CSV")),
     entry("hits:xlsx", "命中 XLSX", "download", !!hitsOff, hitsOff ?? exportTip("导出 XLSX")),
     { type: "divider" },
-    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? tidyTip),
-    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? tidyTip),
+    entry("tidy:csv", "整洁数据 CSV", "table", tidyOff != null, tidyOff ?? undefined),
+    entry("tidy:xlsx", "整洁数据 XLSX", "table", tidyOff != null, tidyOff ?? undefined),
   ];
   const disabled = off || busy || !!offTip;
   const menu = (
@@ -369,16 +377,12 @@ export function SampleDialog({
   onClose,
   projectId,
   req,
-  query,
   hits,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
-  /** the request the tools count (简繁通查: the query with its other spellings) */
   req: SearchRequest | null;
-  /** the query as the user wrote it, for the summary and the default layer name */
-  query?: string;
   hits: number | null;
 }) {
   const [form] = Form.useForm<SampleForm>();
@@ -409,12 +413,12 @@ export function SampleDialog({
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["layers", projectId] });
-      message.success(`已抽取 ${r.sampled} 条（共 ${r.total} 条命中，seed ${r.seed}）`);
+      message.success(`已抽取 ${r.sampled} 条（共 ${r.total} 条命中，随机种子 ${r.seed}）`);
       onClose();
       navigate(`/p/${projectId}/annotate?layer=${r.layer_id}`);
     },
   });
-  const shown = query || req?.query || "";
+  const shown = req?.query ?? "";
   return (
     <Modal
       title="抽样编码"

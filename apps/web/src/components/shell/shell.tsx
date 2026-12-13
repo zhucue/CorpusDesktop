@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Scope } from "../../api";
+import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
 import { useProjectScope } from "../../lib/scope";
 
@@ -90,13 +92,25 @@ export function ShellProvider({
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
 
-  // Default to the first ready corpus once the list arrives.
+  // Default to the first corpus that can be searched once the list arrives, else to one that soon can.
   const items = corpora.data?.items;
   useEffect(() => {
     if (scope || !items) return;
-    const first = items.find((c) => c.status === "ready" || c.status === "stale");
+    const first = items.find(corpusUsable) ?? items.find((c) => corpusBlock(c)?.kind === "wait");
     if (first) setScope({ corpus_id: first.id });
   }, [scope, items, setScope]);
+
+  // A finished index build counts the words of documents and subcorpora again.
+  const qc = useQueryClient();
+  const versions = items?.map((c) => `${c.id}:${c.index_version ?? ""}`).join();
+  const seen = useRef(versions);
+  useEffect(() => {
+    if (seen.current && versions && seen.current !== versions) {
+      void qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
+      void qc.invalidateQueries({ queryKey: ["documents"] });
+    }
+    seen.current = versions;
+  }, [versions, projectId, qc]);
 
   const scopeInfo = useMemo(
     () => describeScope(scope, corpora.data?.items ?? [], subcorpora.data?.items ?? []),

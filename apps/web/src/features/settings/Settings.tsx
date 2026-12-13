@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, Modal, Popconfirm, Segmented, Select, Spin, Table } from "antd";
+import { App, Form, Input, Modal, Popconfirm, Select, Spin, Table } from "antd";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { MAX_PAGE_SIZE, api, errorText, roleLabels, type AuditEntry, type DeletedProject, type Member, type Page, type Project, type Role, type StatProfile, type User } from "../../api";
+import { MAX_PAGE_SIZE, api, errorText, roleLabels, type AuditEntry, type DeletedProject, type Member, type Page, type Project, type Role, type User } from "../../api";
 import { Avatar, Empty, ErrorAlert, RelTime, Skeleton } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
@@ -174,66 +174,6 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
           <ErrorAlert error={usage.error ?? remove.error} />
         </div>
       </Modal>
-    </section>
-  );
-}
-
-const PROFILE_OPTIONS: { value: StatProfile; label: string }[] = [
-  { value: "antconc", label: "AntConc 口径" },
-  { value: "platform", label: "平台口径" },
-];
-
-const PROFILE_DESCRIPTIONS: Record<StatProfile, string> = {
-  antconc: "只计字母组成的词（含汉字），数字与标点不计入总词数；撇号与连字符处断开；不区分大小写；n-gram 与搭配在文档内跨句计算。",
-  platform: "按平台分词结果计数，含数字与符号的词照常计入；n-gram 与搭配限定在句内。",
-};
-
-/** 设置 › 项目：默认统计口径卡（frontend-design.md 4.16.1）。负责人可切换即保存，其他成员只看当前值与说明。 */
-function StatProfileCard({ project, isOwner }: { project: Project; isOwner: boolean }) {
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const isDemo = useIsDemo();
-  const profile: StatProfile = project.stat_profile ?? "antconc";
-  const canChange = isOwner && !isDemo;
-
-  const save = useMutation({
-    mutationFn: (next: StatProfile) => api.patch<Project>(`/projects/${project.id}`, { stat_profile: next }),
-    onSuccess: (updated) => {
-      qc.setQueryData(["project", project.id], updated);
-      void qc.invalidateQueries({ queryKey: ["projects"] });
-      void qc.invalidateQueries({ queryKey: ["project-audit", project.id] });
-      message.success(`默认统计口径已改为${updated.stat_profile === "platform" ? "平台口径" : " AntConc 口径"}`);
-    },
-  });
-
-  return (
-    <section className="card" aria-label="默认统计口径">
-      <div className="card-head">
-        <h2 className="grow">默认统计口径</h2>
-      </div>
-      <div className="set-body col gap-12">
-        {canChange ? (
-          <div>
-            <Segmented
-              value={save.isPending && save.variables ? save.variables : profile}
-              disabled={save.isPending}
-              options={PROFILE_OPTIONS}
-              onChange={(v) => {
-                const next = v as StatProfile;
-                if (next !== profile) save.mutate(next);
-              }}
-            />
-          </div>
-        ) : (
-          <div>
-            <span className={`tag ${profile === "antconc" ? "t-info" : "t-gray"}`}>
-              {profile === "antconc" ? "AntConc 口径" : "平台口径"}
-            </span>
-          </div>
-        )}
-        <p className="sm sub">{PROFILE_DESCRIPTIONS[profile]}</p>
-        <ErrorAlert error={save.error} />
-      </div>
     </section>
   );
 }
@@ -423,7 +363,6 @@ function ProjectSettings() {
     <div className="settings-grid">
       <div className="settings-col">
       {project.data && <ProjectCard key={project.data.id} project={project.data} isOwner={isOwner} />}
-      {project.data && <StatProfileCard project={project.data} isOwner={isOwner} />}
       <section className="card">
         <div className="card-head">
           <h2>成员</h2>

@@ -74,7 +74,7 @@ describe("semantic index panel", () => {
     const calls = mockApi(INDEX);
     wrap(<SemanticIndexPanel corpusId="c1" projectId="p1" />);
     expect(await screen.findByText("未建")).toBeTruthy();
-    expect(screen.getByText(/12,000 句 · 预计 约 2 分钟/)).toBeTruthy();
+    expect(screen.getByText(/12,000 句 · 约 2 分钟/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /建语义索引/ }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/corpora/c1/semantic-index")).toBe(true));
   });
@@ -99,7 +99,7 @@ describe("semantic index panel", () => {
     expect(await screen.findByText("未建")).toBeTruthy();
     fireEvent.mouseDown(document.querySelector(".ant-select-selector")!);
     fireEvent.click(await screen.findByText("中文 · 45,703 句", { selector: ".ant-select-item-option-content" }));
-    expect(screen.getByText(/预计 约 3 分钟/)).toBeTruthy();
+    expect(screen.getByText(/约 3 分钟/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /建语义索引/ }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ language: "zh" }));
   });

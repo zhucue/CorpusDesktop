@@ -6,7 +6,7 @@ import { Empty, ErrorAlert, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { useShell } from "../../components/shell/shell";
 import { useProjectId, useSubcorpora } from "../../lib/data";
-import { fmt } from "../../lib/format";
+import { fmt, fmtCount } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { rowIndexField } from "../search/fields";
 
@@ -100,7 +100,7 @@ export default function Subcorpora({
                 )}
               </div>
               <span className="small muted tnum">
-                {names.get(s.corpus_id) ?? s.corpus_id} · {fmt(s.stats.documents)} 篇 · {fmt(s.stats.sentences)} 句 · {fmt(s.stats.tokens)} 词
+                {names.get(s.corpus_id) ?? s.corpus_id} · {fmt(s.stats.documents)} 篇 · {fmt(s.stats.sentences)} 句 · {fmtCount(s.stats.tokens)} 词
               </span>
               <code className="q">{Object.keys(s.filter).length ? filterText(s.filter) : "全部文档"}</code>
             </div>

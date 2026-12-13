@@ -8,7 +8,7 @@ import { BrandMark } from "../../components/common/BrandMark";
 import { Icon, type IconName } from "../../components/Icon";
 import { KwicTable } from "../../components/results/Kwic";
 import { isActiveJob, useCorpora, useCorpus, useJob, useProjectJobs, useProjects } from "../../lib/data";
-import { fmt, fmtRelative } from "../../lib/format";
+import { fmt, fmtCount, fmtRelative } from "../../lib/format";
 import { queueLabel } from "../../lib/jobWait";
 import AssistantPanel from "../assistant/AssistantPanel";
 import { useAgentHealth } from "../assistant/useAgentChat";
@@ -330,7 +330,7 @@ export default function Onboarding() {
                     </>
                   ) : (
                     <div className="small muted tnum">
-                      {fmt(corpus.data.stats.documents)} 篇 · {fmt(corpus.data.stats.sentences)} 句 · {fmt(corpus.data.stats.tokens)} 词{indexedText(corpus.data)}
+                      {fmt(corpus.data.stats.documents)} 篇 · {fmt(corpus.data.stats.sentences)} 句 · {fmtCount(corpus.data.stats.tokens)} 词{indexedText(corpus.data)}
                     </div>
                   )}
                   {corpus.data.status === "failed" && corpus.data.error && <div className="alert err">{corpus.data.error}</div>}
@@ -389,7 +389,7 @@ export default function Onboarding() {
                   </div>
                   {search.data.items.length ? (
                     <div className="card" style={{ overflow: "hidden" }}>
-                      <KwicTable compact rows={search.data.items.map((h) => ({ id: h.hit_id, left: h.left, match: h.match, right: h.right, source: h.document_title }))} />
+                      <KwicTable compact rows={search.data.items.map((h) => ({ id: h.hit_id, left: h.left, match: h.match, right: h.right, span: [h.start_cp, h.end_cp], textMap: h.text_map, source: h.document_title }))} />
                     </div>
                   ) : (
                     <Empty icon="searchx" text="没有命中" />

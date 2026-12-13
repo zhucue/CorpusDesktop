@@ -17,6 +17,10 @@ import { KbCitationCard, TermCardView } from "../components/results/kbCards";
 import { CompareChartCard, SketchDiffCard, WordSketchCard } from "./sketchCards";
 import { BreakdownTableCard, TranslationTableCard } from "./statCards";
 
+/** The search of a statistics row, copied as the row has it; null: no search lists the same hits. */
+const searchQuery = z.string().nullable().optional();
+const searchScope = z.record(z.string(), z.unknown()).optional();
+
 // Names, prop order and schemas mirror services/agent/src/components.ts (positional OpenUI Lang args).
 export const KwicTable = defineComponent({
   name: "KwicTable",
@@ -39,6 +43,9 @@ export const KwicTable = defineComponent({
     ),
     total: z.number(),
     mode: z.enum(["query", "semantic"]).optional(),
+    match: z.enum(["word", "substring"]).optional(),
+    no_cross: z.boolean().optional(),
+    script_variants: z.boolean().optional(),
   }),
   component: ({ props }) => <KwicTableCard {...props} />,
 });
@@ -50,7 +57,9 @@ export const FreqChart = defineComponent({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
-    rows: z.array(z.object({ label: z.string(), value: z.number(), per_million: z.number().optional() })),
+    rows: z.array(
+      z.object({ label: z.string(), value: z.number(), per_million: z.number().optional(), search_query: searchQuery, search_scope: searchScope }),
+    ),
     top: z.number(),
   }),
   component: ({ props }) => <FreqChartCard {...props} />,
@@ -62,9 +71,19 @@ export const CollocationTable = defineComponent({
   props: z.object({
     stat_id: z.string(),
     node: z.string(),
-    window: z.number(),
+    window_left: z.number(),
+    window_right: z.number(),
     measure: z.string(),
-    rows: z.array(z.object({ collocate: z.string(), freq: z.number(), score: z.number() })),
+    rows: z.array(
+      z.object({
+        collocate: z.string(),
+        freq: z.number(),
+        score: z.number(),
+        search_query: searchQuery,
+        search_collocate: z.record(z.string(), z.unknown()).optional(),
+        search_scope: searchScope,
+      }),
+    ),
   }),
   component: ({ props }) => <CollocationTableCard {...props} />,
 });
@@ -77,7 +96,16 @@ export const KeywordTable = defineComponent({
     target: z.string(),
     reference: z.string(),
     measure: z.string(),
-    rows: z.array(z.object({ word: z.string(), target_freq: z.number(), reference_freq: z.number(), score: z.number() })),
+    rows: z.array(
+      z.object({
+        word: z.string(),
+        target_freq: z.number(),
+        reference_freq: z.number(),
+        score: z.number(),
+        search_query: searchQuery,
+        search_scope: searchScope,
+      }),
+    ),
   }),
   component: ({ props }) => <KeywordTableCard {...props} />,
 });
@@ -247,7 +275,7 @@ const sketchLink = { collocate: z.string(), search_query: z.string().nullable().
 
 export const WordSketch = defineComponent({
   name: "WordSketch",
-  description: "Word Sketch 分栏卡：每个依存关系一栏，搭配词、频次、logDice；行打开例句。",
+  description: "词汇画像分栏卡：每个依存关系一栏，搭配词、频次、logDice；行打开例句。",
   props: z.object({
     stat_id: z.string(),
     lemma: z.string(),

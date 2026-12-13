@@ -9,7 +9,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
-import { fmt } from "../../lib/format";
+import { fmt, fmtCount } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./corpora.css";
 import CorpusDrawer from "./CorpusDrawer";
@@ -175,7 +175,7 @@ export default function Corpora() {
                       <span className="tag t-gray">内置</span>
                     </span>
                     <span className="small muted tnum">
-                      {fmt(c.stats.sentences)} 句 · {fmt(c.stats.tokens)} 词 · {corpusLanguages(c)}
+                      {fmt(c.stats.sentences)} 句 · {fmtCount(c.stats.tokens)} 词 · {corpusLanguages(c)}
                     </span>
                   </button>
                 ))}
@@ -258,7 +258,7 @@ export default function Corpora() {
                   ),
               },
               { title: "句", width: 84, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.sentences) },
-              { title: "词", width: 92, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.tokens) },
+              { title: "词", width: 92, align: "right", className: "num-col", render: (_, c) => fmtCount(c.stats.tokens) },
               { title: "状态", width: 112, render: (_, c) => <StatusCell c={c} /> },
               {
                 title: "索引更新",

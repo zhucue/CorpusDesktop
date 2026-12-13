@@ -28,17 +28,17 @@ export interface QueryRow {
 }
 
 export const QUERY_ROWS: QueryRow[] = [
-  { examples: ["语言", "language"], meaning: "字串。中文、日文按字符匹配，可跨分词边界；其他语言按整词，不区分大小写" },
+  { examples: ["语言", "language"], meaning: "词。默认按完整的词匹配，不区分大小写；中文选“按字符匹配”可跨词，不越过标点" },
   { examples: ["语言/n", "/v"], meaning: "词 + 词性。UPOS 或 jieba 短标签，按语料的词性体系解析；/v 为任意动词" },
   { examples: ["语言 研究"], meaning: "相邻" },
-  { examples: ["研究 $3 方法", "研究 $2-5 方法"], meaning: "词距：中间最多 3 个词；$2-5 为 2 到 5 个" },
+  { examples: ["研究 $3 方法", "研究 $2-5 方法"], meaning: "词距：间隔 0 至 3 个词；$2-5 为 2 至 5 个。标点和数字不占位" },
   { examples: ["语言|语法"], meaning: "或（同一个词位）" },
   { examples: ["研究 +语言", "研究 -语言"], meaning: "同句含 / 不含。以主查询为锚计数" },
-  { examples: ['"The"'], meaning: "精确词形，区分大小写" },
+  { examples: ['"the"'], meaning: "与 the 相同，不区分大小写；打开简繁通查时，引号内的词不转换" },
   { examples: ["the *", "语?"], meaning: "* 任意词；? 任意一个字符" },
   {
     examples: ["{dep=nsubj}", "学生{dep=nsubj}", "{pos=VERB,dep=root}", "{lemma=go}"],
-    meaning: "依存、词性、词元属性。可单独作一个词位，或接在词后",
+    meaning: "依存、词性、词元属性。可单独作一个词位，或接在词后。cannot、gonna、wanna 各算一个词，{lemma=not} 查不到 cannot，一起查写 not|cannot|t/PART",
     needs: "需要依存或词元：CoNLL-U、Stanza 导入的语料，或标注层",
   },
   { examples: ["[偏误:时态]", "go[时态]"], meaning: "片段标签", needs: "需要片段标注层" },
@@ -46,6 +46,7 @@ export const QUERY_ROWS: QueryRow[] = [
 
 export const QUERY_NOTES = [
   "布尔只支持“主查询 + 同句条件”，不支持括号嵌套",
+  "用了词性、属性、同句或译文条件时，默认不跨句、不跨标点，可取消勾选",
   "三项计数（命中 / 句 / 文档）分开返回；总数未算完时显示“计算中”",
   "平行语料可加译文条件：只看对齐句含或不含某个查询的命中",
 ];
@@ -91,10 +92,11 @@ export interface MetricGroup {
 
 /** Metric keys of GET /help/metrics (engine/methods.py METRICS), grouped by statistics method. */
 export const METRIC_GROUPS: MetricGroup[] = [
-  { title: "频次与离散度", keys: ["per_million", "range", "dp", "dp_norm", "juilland_d"] },
-  { title: "搭配", keys: ["mi", "mi3", "t", "z", "logdice", "delta_p", "ll"] },
-  { title: "关键词", keys: ["ll", "log_ratio", "log_ratio_ci", "pct_diff", "odds_ratio", "significance", "bonferroni"] },
-  { title: "译法（平行语料）", keys: ["dice", "ll"] },
+  { title: "频次与离散度", keys: ["per_million", "norm_range", "part_range", "dp", "dp_norm", "juilland_d"] },
+  { title: "n-gram 与命中分解", keys: ["ngram_per_million", "pct"] },
+  { title: "搭配", keys: ["ll4", "ll2", "bonferroni", "chisq", "mi", "mi3", "t", "z", "logdice", "dice", "delta_p_coll", "delta_p_node"] },
+  { title: "关键词", keys: ["ll4", "ll2", "bonferroni", "chisq", "dice", "log_ratio", "log_ratio_ci", "pct_diff", "odds_ratio"] },
+  { title: "译法（平行语料）", keys: ["translation_dice", "translation_ll"] },
   {
     title: "文本指标",
     keys: ["ttr", "sttr", "mtld", "lexical_density", "mean_sentence_length", "mean_dependency_distance", "flesch_reading_ease", "flesch_kincaid_grade"],
@@ -104,8 +106,11 @@ export const METRIC_GROUPS: MetricGroup[] = [
   { title: "词汇画像与近义词对比", keys: ["word_sketch", "logdice", "logdice_diff"] },
 ];
 
+/** Names the pages use, where the API gives another. */
+export const METRIC_NAMES: Record<string, string> = { word_sketch: "词汇画像" };
+
 export const METRIC_NOTES = [
-  "N 为范围词数，含标点；“排除标点和数字”只影响列出的项，不改 N",
+  "N 为范围内的总词数，不含标点和数字",
   "每个结果保存参数与索引版本；点数字回到对应检索",
 ];
 
@@ -131,6 +136,7 @@ export interface ErrorRow {
 
 export const ERROR_ROWS: ErrorRow[] = [
   { code: "QUERY_INVALID", meaning: "查询式无法解析", fix: "按解析行提示的位置修改" },
+  { code: "QUERY_NOT_WORD", meaning: "查询式里有标点、数字或符号，不计为词", fix: "用提示中改写好的查询式，或分开写" },
   { code: "INVALID_LAYER", meaning: "查询要用的标注层不存在（{dep=}、{lemma=}、[标签]）", fix: "先在标注页建对应的层，或换语料" },
   { code: "CORPUS_NOT_READY", meaning: "语料库还在导入或建索引", fix: "等任务完成后再检索" },
   { code: "SEARCH_EXPIRED", meaning: "结果集已过期", fix: "重新检索" },

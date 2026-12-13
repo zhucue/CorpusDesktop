@@ -8,7 +8,8 @@ import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { useEvidence } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
-import { useJob, useJobCreated } from "../../lib/data";
+import { scopeBlock } from "../../lib/corpusReady";
+import { useCorpora, useJob, useJobCreated, useSubcorpora } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
 import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
@@ -350,10 +351,13 @@ function ExtractDialog({
       onClose();
     },
   });
-  const ok = source === "corpus" ? !!scope : docIds.length > 0;
+  const corpora = useCorpora(projectId);
+  const subcorpora = useSubcorpora(projectId);
+  const block = source === "corpus" ? scopeBlock(scope, corpora.data?.items ?? [], subcorpora.data?.items ?? []) : null;
+  const ok = source === "corpus" ? !!scope && !block : docIds.length > 0;
   const modelHost = useModelHost(open);
   return (
-    <Modal title="抽取术语" open={open} onCancel={onClose} okText="开始抽取" cancelText="取消" onOk={() => start.mutate()} okButtonProps={{ disabled: !ok, loading: start.isPending }} destroyOnHidden>
+    <Modal title="抽取术语" open={open} onCancel={onClose} okText="开始抽取" cancelText="取消" onOk={() => start.mutate()} okButtonProps={{ disabled: !ok, loading: start.isPending, title: block?.text }} destroyOnHidden>
       <div className="col" style={{ gap: 14 }}>
         <div className="field">
           <span className="label">来源</span>

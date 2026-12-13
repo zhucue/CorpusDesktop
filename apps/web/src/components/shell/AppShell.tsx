@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "../../api";
 import { DemoGuard, GetAccountDialog, useEndDemo, useIsDemo } from "../../features/demo/demo";
+import { corpusState } from "../../lib/corpusReady";
 import { useCorpora, useMe, useProject, useProjectId, useProjects, useSubcorpora } from "../../lib/data";
 import { readJson, writeJson } from "../../lib/storage";
 import { useTheme } from "../../theme/theme";
@@ -307,7 +308,7 @@ function useCrumbMenu(group: CrumbGroup): { items: MenuProps["items"]; selected:
         key: c.id,
         label: c.project_id === null ? `${c.name}（内置）` : c.name,
         icon: <Icon name="library" size={14} />,
-        disabled: c.status !== "ready" && c.status !== "stale",
+        extra: corpusState(c),
       })),
       selected: scopeInfo.corpus ? [scopeInfo.corpus.id] : [],
       pick: (key) => setScope({ corpus_id: key }),

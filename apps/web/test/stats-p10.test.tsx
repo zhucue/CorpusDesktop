@@ -199,7 +199,7 @@ describe("文本指标", () => {
     expect(await screen.findByText("Doc 1", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("1 篇词数 < 100，STTR、MTLD 为空")).toBeTruthy();
     const summary = screen.getByRole("table", { name: "分组汇总" });
-    expect(within(summary).getByText("0.50 ± 0.05")).toBeTruthy();
+    expect(within(summary).getByText("0.5000 ± 0.0500")).toBeTruthy();
     expect(within(summary).getByText("70.00 ± 4.20")).toBeTruthy();
     expect(screen.getByText(/STTR 窗口 1,000 词/)).toBeTruthy();
     const tips = Array.from(container.querySelectorAll("th .col-tip")).map((x) => x.textContent);

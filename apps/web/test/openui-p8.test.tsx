@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -10,13 +11,18 @@ function Where() {
 }
 
 function wrap(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  // the cards ask the result why a row has no examples
+  client.setQueryData(["stat", "s1"], { id: "s1", params: {} });
   return render(
-    <MemoryRouter initialEntries={["/p/p1/assistant"]}>
-      <ResultContext.Provider value={{ projectId: "p1", scope: { corpus_id: "c1" } }}>
-        {node}
-        <Where />
-      </ResultContext.Provider>
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/p/p1/assistant"]}>
+        <ResultContext.Provider value={{ projectId: "p1", scope: { corpus_id: "c1" } }}>
+          {node}
+          <Where />
+        </ResultContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 

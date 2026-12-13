@@ -241,7 +241,7 @@ export default function Annotate() {
     onError: (e) => message.error(errorText(e)),
   });
 
-  const usableCorpora = (corpora.data?.items ?? []).filter((c) => c.status === "ready" || c.status === "stale");
+  const hasCorpora = (corpora.data?.items ?? []).some((c) => c.status !== "empty");
   const currentCorpus = shell.scopeInfo.corpus?.id;
 
   // Collapsed, the list shows only the current layer; expanded it scrolls on its own (many layers never push the editor away).
@@ -400,7 +400,7 @@ export default function Annotate() {
             </span>
             <h3>还没有标注层</h3>
             <div className="row">
-              {usableCorpora.length > 0 ? (
+              {hasCorpora ? (
                 showNew && (
                   <DemoGuard action="annotate">
                     <button className="btn p" type="button" onClick={() => setCreating(true)}>

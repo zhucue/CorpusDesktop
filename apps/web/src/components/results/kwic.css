@@ -36,14 +36,14 @@
 .kwic .act-l { font-size: 12px; line-height: 1; }
 .kwic:not(.compact) .act-term .pin-btn::after { content: "术语"; font-size: 12px; line-height: 1; }
 
-/* 40 字, space-separated text: whole words only (QA Q75). Left: see LeftWords in Kwic.tsx; right: one clamped line */
-.kwic .lww { direction: rtl; text-align: right; white-space: normal; height: 1.6em; overflow: hidden; }
-.kwic .lww .w { display: inline-block; direction: ltr; unicode-bidi: isolate; white-space: nowrap; margin-left: .3em; }
-.kwic:not(.wrap) .rc .rt { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.kwic.raw-ctx .lcw > span { unicode-bidi: isolate; }
-.kwic.raw-ctx:not(.wrap) :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre; }
-.kwic.raw-ctx:not(.wrap) .rc .rt { display: block; -webkit-line-clamp: none; overflow: hidden; text-overflow: ellipsis; }
-.kwic.raw-ctx.wrap :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre-wrap; }
+/* left / hit / right with their spaces; one clipped line unless whole sentences show. A word is a box of its own, so
+   the ellipsis at the edge of a column takes the place of the whole word */
+.kwic .w { display: inline-block; }
+/* a tab of the text is as wide as a space */
+.kwic { tab-size: 1; }
+.kwic:not(.wrap) :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre; }
+.kwic:not(.wrap) .rc .rt { overflow: hidden; text-overflow: ellipsis; }
+.kwic.wrap :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre-wrap; }
 
 /* Assistant drawer (contracts/p12.md §3.4): left context one clipped line, hit column fixed, right context and
    translation wrap; the card scrolls sideways under its fixed head and foot. */

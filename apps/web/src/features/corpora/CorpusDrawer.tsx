@@ -8,7 +8,7 @@ import { Icon } from "../../components/Icon";
 import { canEdit, useCorpus, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { rowIndexField } from "../search/fields";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
-import { fmt, fmtRelative, fmtTime, fmtVersion, metadataText } from "../../lib/format";
+import { fmt, fmtCount, fmtRelative, fmtTime, fmtVersion, metadataText } from "../../lib/format";
 import { CorpusMetaList, corpusProfile } from "./CorpusMeta";
 import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
 import { draftFrom, emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
@@ -76,7 +76,7 @@ export default function CorpusDrawer({ corpusId, onClose }: { corpusId: string |
             <div>
               <div className="stat-label">词</div>
               <div className="count">
-                {fmt(c.stats.tokens)}
+                {fmtCount(c.stats.tokens)}
                 <span className="unit">词</span>
               </div>
             </div>
@@ -194,7 +194,7 @@ function Documents({ corpusId, editable }: { corpusId: string; editable: boolean
         columns={[
           { title: "标题", dataIndex: "title", ellipsis: true },
           { title: "句", width: 80, align: "right", className: "num-col", render: (_, d) => fmt(d.sentences) },
-          { title: "词", width: 90, align: "right", className: "num-col", render: (_, d) => fmt(d.tokens) },
+          { title: "词", width: 90, align: "right", className: "num-col", render: (_, d) => fmtCount(d.tokens) },
           { title: "元数据", ellipsis: true, render: (_, d) => <span className="small muted">{metadataText(researchFields(d.metadata, true)) || "—"}</span> },
           {
             title: "",
@@ -253,7 +253,7 @@ function DocumentView({ doc }: { doc: Doc }) {
         <dd className="mono">{doc.language || "—"}</dd>
         <dt>规模</dt>
         <dd className="num">
-          {fmt(doc.sentences)} 句 · {fmt(doc.tokens)} 词
+          {fmt(doc.sentences)} 句 · {fmtCount(doc.tokens)} 词
         </dd>
         {meta.map(([k, v]) => (
           <div key={k} style={{ display: "contents" }}>

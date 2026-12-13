@@ -12,6 +12,9 @@ export const fmt = (n: number | null | undefined, digits = 0) =>
     ? ""
     : signed(Number(n), Math.abs(Number(n)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 
+/** A count that may not be there yet: "—" while the words are not counted. */
+export const fmtCount = (n: number | null | undefined) => (n == null ? "—" : fmt(n));
+
 /** Exactly `digits` decimals with separators, so a column lines up; true minus, never −0. */
 export function fmtFixed(n: number | null | undefined, digits: number): string {
   return fmt(n, digits);

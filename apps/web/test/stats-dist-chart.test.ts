@@ -69,7 +69,7 @@ describe("chart and table show the same value", () => {
     expect(o.tooltip.formatter({ dataIndex: 0 })).toBe(`0–10% · ${cell} 每百万词`);
   });
 
-  it("frequency: the bar reads as the 每百万词 cell", () => {
+  it("frequency: the bar reads as the 每百万词 cell, with its three decimals", () => {
     const s = stat(
       "frequency",
       [
@@ -80,6 +80,7 @@ describe("chart and table show the same value", () => {
       [{ item: "的", freq: 26909, per_million: 4719.97 }],
     );
     const o = statChartOption(t, s) as unknown as Opt;
-    expect(o.series[0].label.formatter({ dataIndex: 0 })).toBe(fmtStat("per_million", 4719.97));
+    expect(o.series[0].label.formatter({ dataIndex: 0 })).toBe("4,719.970");
+    expect(fmtStat("per_million", 4719.97, s)).toBe("4,719.970");
   });
 });

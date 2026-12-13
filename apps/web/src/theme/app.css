@@ -307,7 +307,7 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .kwic td.lc:first-child { padding-left: 16px; }
 /* Clip inside the cell so the left padding stays clear of overflowing context. */
 .kwic .lcw { white-space: nowrap; overflow: hidden; direction: rtl; }
-.kwic .lcw > span { direction: ltr; unicode-bidi: embed; }
+.kwic .lcw > span { direction: ltr; unicode-bidi: isolate; }
 .kwic .kw { white-space: nowrap; text-align: center; overflow: hidden; text-overflow: ellipsis; }
 .kwic .rc { color: var(--text-2); }
 .kwic .rc .rt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -558,6 +558,7 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .pin-btn.on svg path { fill: currentColor; }
 .pin-btn.on .ic { animation: pop 300ms var(--ease-spring); }
 .pin-btn .ic { width: 14px; height: 14px; }
+.pin-btn[disabled] { background: none; color: var(--text-3); opacity: .5; cursor: not-allowed; }
 .fly { position: fixed; z-index: 400; max-width: 180px; padding: 4px 10px; border-radius: 999px; background: var(--accent-solid); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: var(--shadow-pop); left: 0; top: 0; }
 
 /* 任务 and 证据篮 at the foot of the sidebar, above 设置: nav-style rows with a count badge (the tray shows a progress
@@ -598,6 +599,7 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .ev-k .ic { width: 12px; height: 12px; }
 .ev-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-s { grid-column: 2; font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-old { font-family: inherit; font-size: 12px; color: var(--warning); white-space: normal; }
 .job-mini { padding: 9px 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .job-mini + .job-mini { border-top: 1px solid var(--line-soft); }
 
@@ -719,6 +721,7 @@ time { white-space: nowrap; }
 .seg-mini button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 300ms var(--ease-out), color var(--t-fast), box-shadow 300ms var(--ease-out); }
 .seg-mini button:has(> .ic) { display: inline-flex; align-items: center; gap: 5px; }
 .seg-mini button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); }
+.seg-mini button:disabled { color: var(--text-4); cursor: not-allowed; }
 
 /* ---------- Markdown (notes, guidelines, summaries) ---------- */
 .md { font-size: 13.5px; line-height: 1.8; color: var(--text-2); overflow-wrap: anywhere; }

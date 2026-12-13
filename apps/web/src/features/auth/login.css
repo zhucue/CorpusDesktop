@@ -97,7 +97,9 @@
 .ss-tools > .small { margin-right: 2px; }
 .ss-tools .chip { padding: 0 8px; }
 .ss-tools .chip .ic { width: 12px; height: 12px; margin-right: -2px; color: var(--text-3); }
-.ss-parse { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--text-2); }
+.ss-check { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; color: var(--text-2); }
+.ss-check i { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: #fff; }
+.ss-parse { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 .ss-parse b { font-weight: 600; }
 .ss-parse .ok { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--success); }
 .ss-results { grid-column: 1; overflow: hidden; container: ssres / inline-size; }
@@ -129,11 +131,12 @@
 .ss-kwic td.l { padding-left: 16px; }
 .ss-kwic .s, .ss-kwic .a { display: none; }
 .ss-kwic tbody tr { animation: rise 450ms var(--ease-out) both; animation-delay: calc(260ms + var(--i) * 40ms); }
-/* left context: whole words, the nearest at the hit; right context: one clamped line */
-.ss-lww { direction: rtl; text-align: right; height: 1.6em; overflow: hidden; }
-.ss-lww > span { display: inline-block; direction: ltr; unicode-bidi: isolate; white-space: nowrap; margin-left: .3em; }
+/* contexts as on the search page: one line, cut between words (kwic.css) */
+.ss-lt, .ss-rt { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ss-lt { direction: rtl; text-align: right; }
+.ss-lt > span { direction: ltr; unicode-bidi: isolate; }
+.ss-kwic b { display: inline-block; font-weight: inherit; }
 .ss-kwic td.n { text-align: center; white-space: nowrap; }
-.ss-rt { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .ss-src { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .ss-src .n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss-src .loc { flex-shrink: 0; font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; }
@@ -150,10 +153,12 @@
 @keyframes ss-grow { from { transform: scaleX(0); } }
 .ss-bar .c { text-align: right; font-family: var(--mono); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
-@container sswin (max-width: 799px) { .ss-more { display: none; } }
-@container sswin (max-width: 639px) { .ss-save { display: none; } }
-@container ssres (max-width: 559px) { .ss-menus { display: none; } }
-@container ssres (max-width: 779px) { .ss-within { display: none; } }
+@container sswin (max-width: 1099px) { .ss-most { display: none; } }
+@container sswin (max-width: 979px) { .ss-more { display: none; } }
+@container sswin (max-width: 639px) { .ss-save, .ss-check { display: none; } }
+@container ssres (max-width: 509px) { .ss-tbar .pos-toggle { display: none; } }
+@container ssres (max-width: 699px) { .ss-menus { display: none; } }
+@container ssres (max-width: 909px) { .ss-within { display: none; } }
 /* 出处 (one line) once the card has room for it, the row buttons on wide screens */
 @container ssres (min-width: 560px) {
   .ss-kwic col.c-s { width: 150px; }

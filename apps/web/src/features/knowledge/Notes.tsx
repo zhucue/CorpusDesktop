@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Popconfirm } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, errorCode, errorText, type Evidence, type Job, type KbDocument, type KbLocator, type NoteRef } from "../../api";
+import { api, errorCode, errorText, type Evidence, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, QueryChip, Skeleton } from "../../components/common";
 import { Markdown } from "../../components/common/Markdown";
 import { searchHref } from "../../components/global/CommandPalette";
@@ -29,12 +29,12 @@ export function refHref(projectId: string, r: NoteRef): string | null {
   const q = str(x.search_query ?? x.query);
   switch (r.kind) {
     case "search":
-      return q ? searchHref(projectId, q, x.scope) : null;
+      return q ? searchHref(projectId, q, x.scope as SearchScope | undefined) : null;
     case "stat":
       return x.stat_id ? `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}` : null;
     case "evidence":
       if (x.stat_id) return `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}`;
-      return q ? searchHref(projectId, q, x.scope) : null;
+      return q ? searchHref(projectId, q, x.scope as SearchScope | undefined) : null;
     case "chunk":
       return x.document_id ? knowledgeHref(projectId, { doc: str(x.document_id), chunk: str(x.chunk_id) }) : null;
     case "term":

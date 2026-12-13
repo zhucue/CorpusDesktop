@@ -178,7 +178,7 @@ const COMPONENT_TITLES: Record<string, string> = {
   AlignmentGraph: "对齐图",
   BreakdownTable: "命中分解表",
   TranslationTable: "译法表",
-  WordSketch: "词汇素描",
+  WordSketch: "词汇画像",
   SketchDiff: "近义词对比",
   CompareChart: "对比图",
   "keyword-analysis": "关键词分析",

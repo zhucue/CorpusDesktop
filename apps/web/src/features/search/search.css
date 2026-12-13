@@ -69,6 +69,7 @@
 .layer-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
 .attr-tag b { font-weight: 600; }
 .kwic .row-acts { white-space: nowrap; }
+.kwic .row-acts .tip-host { vertical-align: middle; }
 .kwic .exp-btn.exp-on { color: var(--accent-text); background: var(--accent-tint); }
 .kwic tr.kwic-exp td { background: var(--surface-2); --scroll-bg: var(--surface-2); padding: 12px 16px; }
 .kwic-tree { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 100%; }
@@ -96,9 +97,14 @@
 /* parse line: the query chips keep an edge on the dark surface */
 :root[data-theme="dark"] .parse .q { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
-/* P13 AntConc profile controls & sort menu on Search */
-.q-profile-tools { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.q-tools .profile-bar { display: inline-flex; align-items: center; gap: 6px; }
+/* 匹配方式 and 不跨句、不跨标点 at the right of the chip row */
+.q-match { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.q-match .ant-checkbox-wrapper { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+/* the results are not those of the card any more (expired, or the range or query was changed); the notice stays plain */
+.res-off > .inspector, .res-off > .card > :not(.alert) { opacity: .45 !important; }
+/* 「為」另有 35 条 [打开简繁通查] under the counts */
+.sum-hint { display: flex; align-items: center; gap: 10px; padding: 6px 18px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--text-2); }
+.sum-hint .grow { flex: none; }
 .sort-pop { display: flex; flex-direction: column; gap: 2px; min-width: 196px; }
 .sort-pop-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .sort-pop-item:hover, .sort-pop-item:focus-visible { background: var(--fill-hover); color: var(--text); }

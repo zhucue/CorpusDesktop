@@ -5,19 +5,20 @@ import type { CompareTestResult, StatColumn, StatResult, StatRow, TextMetricGrou
 import { Empty, Tip } from "../../components/common";
 import { EChart, type ChartTokens, type EChartHandle } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
-import { COLUMN_TIPS, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
+import { countedLayers } from "../search/links";
+import { COLUMN_TIPS, columnDigits, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "./columns";
 import { fieldLabel } from "./formParts";
 import { boxplotOption, multiOption, stackedOption, type Series } from "./p10Charts";
-import { rowSearchHref, statLayers } from "./StatTable";
+import { rowLayers, rowSearchHref } from "./StatTable";
 
 type Ref = React.Ref<EChartHandle>;
 
 /** A column's page text (fixed decimals, true minus), "—" when empty. */
 const colText = (key: string, v: unknown) => (num(v) == null ? "—" : fmtStat(key, v));
-/** A statistic outside the columns (test values, group mean and SD): two decimals. */
-const measure = (v: unknown) => {
+/** A statistic outside the columns (test values, group mean and SD): two decimals, or more when its column has more. */
+const measure = (v: unknown, key?: string) => {
   const n = num(v);
-  return n == null ? "—" : fmtFixed(n, 2);
+  return n == null ? "—" : fmtFixed(n, key ? Math.max(2, columnDigits(key)) : 2);
 };
 
 /** p values: three decimals, small ones in scientific notation. */
@@ -148,7 +149,7 @@ function TextMetricsView({ stat, table, chartRef }: { stat: StatResult; table: R
                       <td className="r num">{colText("documents", g.documents)}</td>
                       {metricsInGroups.map((c) => (
                         <td key={c.key} className="r num">
-                          {g.mean?.[c.key] == null ? "—" : `${measure(g.mean[c.key])} ± ${measure(g.sd?.[c.key])}`}
+                          {g.mean?.[c.key] == null ? "—" : `${measure(g.mean[c.key], c.key)} ± ${measure(g.sd?.[c.key], c.key)}`}
                         </td>
                       ))}
                     </tr>
@@ -212,7 +213,7 @@ function OffListCard({ stat, projectId }: { stat: StatResult; projectId: string 
               {w.item}
             </span>
             {w.search_query ? (
-              <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope))}>
+              <button className="numlink" type="button" onClick={() => navigate(rowSearchHref(projectId, w.search_query!, scope, countedLayers(w.search_query!)))}>
                 {colText("freq", w.freq)}
               </button>
             ) : (
@@ -385,7 +386,7 @@ function collocateOf(stat: StatResult, r: StatRow): string {
 
 function useGo(stat: StatResult, projectId: string) {
   const navigate = useNavigate();
-  return (r: StatRow, q: string | null | undefined = r.search_query) => q && navigate(rowSearchHref(projectId, q, r.search_scope, r.search_layers ?? statLayers(stat)));
+  return (r: StatRow, q: string | null | undefined = r.search_query) => q && navigate(rowSearchHref(projectId, q, r.search_scope, rowLayers(stat, q, r.search_layers)));
 }
 
 /** The collocate, a link to its examples when the relation has an equivalent query (sketch diff B: search_query_b). */

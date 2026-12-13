@@ -5,7 +5,7 @@ import * as echarts from "echarts/core";
 import { useSyncExternalStore } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Corpus, Project, ReferenceWordlist, Role, Scope, StatResult, StoplistSummary, User } from "../src/api";
+import type { Corpus, ReferenceWordlist, Role, Scope, StatResult, StoplistSummary, User } from "../src/api";
 
 const shellListeners = new Set<() => void>();
 const notifyShell = () => shellListeners.forEach((l) => l());
@@ -69,7 +69,6 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
 
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { TaskTray } from "../src/components/global/TaskTray";
-import Settings from "../src/features/settings/Settings";
 import Stats from "../src/features/stats/Stats";
 import { parseStoplistWords } from "../src/features/stats/stoplists";
 import { notifiedJobs, quietJobs, submittedJobs } from "../src/lib/data";
@@ -98,7 +97,6 @@ const baseCorpora: Corpus[] = [
     stats: { tokens: 40000, sentences: 1500, documents: 50 },
     meta: { indexed_at: "2026-12-07T00:00:00Z" },
     index_version: "v1",
-    antconc_index: { state: "ready", version: "ac1", tokens: 35401, documents: 50, built_at: "2026-12-07T00:00:00Z", updating: false, progress: null, error: null },
     created_at: "2026-12-01T00:00:00Z",
   },
   {
@@ -112,7 +110,6 @@ const baseCorpora: Corpus[] = [
     error: null,
     stats: { tokens: 500000, sentences: 20000, documents: 1000 },
     index_version: "v1",
-    antconc_index: { state: "ready", version: "ac2", tokens: 440000, documents: 1000, built_at: "2026-12-07T00:00:00Z", updating: false, progress: null, error: null },
     created_at: "2026-12-01T00:00:00Z",
   },
   {
@@ -126,7 +123,6 @@ const baseCorpora: Corpus[] = [
     error: null,
     stats: { tokens: 30000, sentences: 1200, documents: 20 },
     index_version: "v1",
-    antconc_index: { state: "ready", version: "ac3", tokens: 25000, documents: 20, built_at: "2026-12-07T00:00:00Z", updating: false, progress: null, error: null },
     created_at: "2026-12-01T00:00:00Z",
   },
 ];
@@ -152,7 +148,7 @@ function commonGet(
   const role = opts?.role ?? "owner";
   const user = role === "owner" ? OWNER : role === "editor" ? EDITOR : role === "annotator" ? ANNOTATOR : VIEWER;
   if (pathname === "/api/me" || pathname === "/api/auth/me") return json(user);
-  if (pathname === "/api/projects/p1") return json({ id: "p1", name: "测试", role, stat_profile: "antconc" });
+  if (pathname === "/api/projects/p1") return json({ id: "p1", name: "测试", role });
   if (pathname === "/api/corpora") {
     const list = opts?.corpora ?? baseCorpora;
     return json({ items: list, total: list.length });
@@ -217,106 +213,150 @@ afterEach(() => {
   shellStore.scopePicks = 0;
 });
 
-describe("P13 slice 1 — profile switch & project default", () => {
-  it("project owner switches default stat_profile in Settings; viewer sees read-only profile", async () => {
-    let proj: Project = { id: "p1", name: "测试项目", role: "owner", stat_profile: "antconc", created_at: "2026-12-01T00:00:00Z" };
-    const patches: Record<string, unknown>[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(String(input), "http://x");
-      const method = init?.method ?? "GET";
-      if (url.pathname === "/api/me") return json(proj.role === "owner" ? OWNER : VIEWER);
-      if (url.pathname === "/api/projects/p1" && method === "GET") return json(proj);
-      if (url.pathname === "/api/projects/p1" && method === "PATCH") {
-        const b = JSON.parse(String(init?.body));
-        patches.push(b);
-        proj = { ...proj, ...b };
-        return json(proj);
-      }
-      if (url.pathname === "/api/projects/p1/members") return json({ items: [], total: 0 });
-      if (url.pathname === "/api/projects/p1/stoplists") return json({ items: [] });
-      if (url.pathname === "/api/projects/p1/audit") return json({ items: [], total: 0 });
-      if (url.pathname === "/api/me/deleted-projects") return json({ items: [], total: 0 });
-      return json({});
-    });
+/** An index of EEB 英文 that is not there yet, or whose build failed. */
+const indexing = (done: number): Partial<Corpus> => ({ status: "indexing", index_version: null, index_progress: { state: "running", done, total: 50, unit: "篇" } });
+const indexFailed = (error: string): Partial<Corpus> => ({ status: "failed", index_version: null, index_progress: null, error });
+const withEnglish = (change: Partial<Corpus>): Corpus[] => baseCorpora.map((c) => (c.id === "c-en" ? { ...c, ...change } : c));
+const formItem = (label: string) => screen.getByText(label, { selector: "label" }).closest<HTMLElement>(".ant-form-item")!;
 
-    const first = renderPage("/p/p1/settings", <Settings />, "/p/:projectId/settings");
-    const card = await screen.findByLabelText("默认统计口径", {}, WAIT);
-    expect(within(card).getByText(/只计字母组成的词/)).toBeTruthy();
-    fireEvent.click(within(card).getByText("平台口径"));
-    await waitFor(() => expect(patches).toEqual([{ stat_profile: "platform" }]), WAIT);
-    expect(await within(card).findByText(/按平台分词结果计数/, {}, WAIT)).toBeTruthy();
-    first.unmount();
-
-    proj = { id: "p1", name: "测试项目", role: "viewer", stat_profile: "antconc", created_at: "2026-12-01T00:00:00Z" };
-    renderPage("/p/p1/settings", <Settings />, "/p/:projectId/settings");
-    const roCard = await screen.findByLabelText("默认统计口径", {}, WAIT);
-    expect(roCard.querySelector(".ant-segmented")).toBeNull();
-    expect(within(roCard).getByText("AntConc 口径")).toBeTruthy();
-  }, SLOW);
-
-  it("shows profile switch only on 频次 and 关键词, preserves touched shared params, and resets untouched defaults", async () => {
+describe("P15 — one form per method", () => {
+  /** Every POST recorded; the jobs stay queued. */
+  function recordPosts() {
     const posts: { path: string; body: Record<string, unknown> }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://x");
       if ((init?.method ?? "GET") === "POST") {
         posts.push({ path: url.pathname, body: JSON.parse(String(init?.body)) });
-        return json({ id: "j1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null });
+        return json({ id: `j-${posts.length}`, kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null });
       }
       return commonGet(url.pathname);
     });
+    return posts;
+  }
 
+  it("computes frequency with AntConc's defaults; the added options keep to what the server takes", async () => {
+    const posts = recordPosts();
     renderPage("/p/p1/stats", <Stats />);
-    expect(await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT)).toBeTruthy();
-    expect(screen.queryByText("单位", { selector: "label" })).toBeNull();
-    expect(screen.queryByText("显示", { selector: "label" })).toBeNull();
-    expect(screen.queryByText("排除标点和数字")).toBeNull();
-
-    // n-gram, 搭配, 命中分解 now show the profile switch too; 分布 remains platform-only
-    for (const tabName of ["n-gram", "搭配", "命中分解"]) {
-      clickTab(tabName);
-      await waitFor(() => expect(document.querySelector(".profile-bar")).not.toBeNull(), WAIT);
-    }
-    clickTab("分布");
-    await waitFor(() => expect(document.querySelector(".profile-bar")).toBeNull(), WAIT);
-
-    // Switch to 关键词: default AntConc has min_freq=1; pick BE06, then switch to 平台口径 -> BE06 clears, min_freq becomes 3
-    clickTab("关键词");
-    await waitFor(() => expect(document.querySelector(".profile-bar")).not.toBeNull(), WAIT);
-    const dd = await openSelect("参照");
-    fireEvent.click(await within(dd).findByText(/BE06 英国英语 · 500 篇 · 1,181,501 词/, {}, WAIT));
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
-    const minFreqInput = () =>
-      screen.getByText("最低频次", { selector: "label" }).closest(".ant-form-item")!.querySelector<HTMLInputElement>("input")!;
-    await waitFor(() => expect(minFreqInput().value).toBe("3"), WAIT);
-    expect(submitBtn().disabled).toBe(true);
-
-    // Touch min_freq to 5, switch back to AntConc 口径 -> touched min_freq=5 stays, untouched likelihood resets to ll4
-    fireEvent.change(minFreqInput(), { target: { value: "5" } });
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("AntConc 口径"));
-    await waitFor(() => expect(minFreqInput().value).toBe("5"), WAIT);
-    const dd2 = await openSelect("参照");
-    fireEvent.click(await within(dd2).findByText(/BE06 英国英语/, {}, WAIT));
+    expect(await screen.findByText("选择参数后点击计算", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByText("部分", { selector: "label" })).toBeNull();
     fireEvent.click(submitBtn());
-    await waitFor(() => expect(posts.some((p) => p.path === "/api/stats/keywords")).toBe(true), WAIT);
-    expect(posts.find((p) => p.path === "/api/stats/keywords")!.body).toMatchObject({
-      profile: "antconc",
-      target: { corpus_id: "c-en" },
-      reference: { wordlist: "be06" },
+    await waitFor(() => expect(posts).toHaveLength(1), WAIT);
+    expect(posts[0]).toEqual({
+      path: "/api/stats/frequency",
+      body: { project_id: "p1", scope: { corpus_id: "c-en" }, unit: "word", min_freq: 1, min_range: 1, case_sensitive: false, dispersion: false },
+    });
+
+    // 离散度 brings 部分; a unit that is not a word takes neither 区分大小写 nor a stoplist
+    fireEvent.click(screen.getByRole("checkbox", { name: "离散度" }));
+    expect(await screen.findByText("部分", { selector: "label" }, WAIT)).toBeTruthy();
+    fireEvent.click(await within(await openSelect("单位")).findByTitle("词性", {}, WAIT));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "区分大小写" })).toBeNull(), WAIT);
+    expect(screen.queryByText("停用词表", { selector: "label" })).toBeNull();
+    await waitFor(() => expect(submitBtn().disabled).toBe(false), WAIT);
+    fireEvent.click(submitBtn());
+    await waitFor(() => expect(posts).toHaveLength(2), WAIT);
+    expect(posts[1].body).toEqual({ project_id: "p1", scope: { corpus_id: "c-en" }, unit: "pos", min_freq: 1, min_range: 1, dispersion: true, parts: "document" });
+  }, SLOW);
+
+  it("compares with BE06 by word form only, and turns the thresholds off for 指定词", async () => {
+    const posts = recordPosts();
+    renderPage("/p/p1/stats", <Stats />);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
+    clickTab("关键词");
+    await screen.findByRole("textbox", { name: "目标" }, WAIT);
+    expect(submitBtn().disabled).toBe(true);
+    const unit = () => formItem("单位").querySelector(".ant-select")!;
+    const caseBox = () => screen.getByRole("checkbox", { name: "区分大小写" }) as HTMLInputElement;
+    fireEvent.click(await within(await openSelect("单位")).findByTitle("词元", {}, WAIT));
+    fireEvent.click(caseBox());
+    fireEvent.click(await within(await openSelect("参照")).findByText(/BE06 英国英语 · 500 篇 · 1,181,501 词/, {}, WAIT));
+    await waitFor(() => expect(unit().textContent).toContain("词形"), WAIT);
+    expect(unit().classList.contains("ant-select-disabled")).toBe(true);
+    expect([caseBox().disabled, caseBox().checked]).toEqual([true, false]);
+    fireEvent.mouseEnter(caseBox().closest(".tip-host")!);
+    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("BE06 只有词形");
+    fireEvent.click(submitBtn());
+    await waitFor(() => expect(posts).toHaveLength(1), WAIT);
+    expect(posts[0]).toEqual({
+      path: "/api/stats/keywords",
+      body: {
+        project_id: "p1",
+        target: { corpus_id: "c-en" },
+        reference: { wordlist: "be06" },
+        unit: "word",
+        likelihood: "ll4",
+        threshold: "p05_bonf",
+        effect: "dice",
+        show_negative: false,
+        min_freq: 1,
+        min_range: 1,
+        case_sensitive: false,
+      },
+    });
+  }, SLOW);
+
+  it("填入参数 on a result of an earlier version fills the card with what still exists and leaves 计算 to the user", async () => {
+    const old: StatResult = {
+      id: "old-coll",
+      project_id: "p1",
+      method: "collocations",
+      params: { scope: { corpus_id: "c-en" }, node: "waste", window: 4, unit: "lemma", min_freq: 3, measures: ["logdice", "ll"], exclude_punct: true, top: 200 },
+      scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
+      index_version: "v0",
+      outdated: true,
+      totals: {},
+      columns: [],
+      rows: [],
+      row_count: 0,
+      created_at: "2026-11-01T10:00:00Z",
+    };
+    const posts: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://x");
+      if ((init?.method ?? "GET") === "POST") {
+        posts.push(JSON.parse(String(init?.body)));
+        return json({ id: "j-1", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null });
+      }
+      if (url.pathname === "/api/stats/old-coll") return json(old);
+      return commonGet(url.pathname);
+    });
+    const { container } = renderPage("/p/p1/stats?stat=old-coll", <Stats />);
+    expect(await screen.findByText("旧版本结果，请重新检索或重算", {}, WAIT)).toBeTruthy();
+    expect(container.querySelector(".stat-tbl")).toBeNull();
+    expect(screen.queryByText("方法说明")).toBeNull();
+    expect(within(container.querySelector("header")!).getByText("导出图表").closest("button")!.disabled).toBe(true);
+    const node = () => formItem("节点").querySelector("input")!;
+    expect(node().value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "填入参数" }));
+    await waitFor(() => expect(node().value).toBe("waste"), WAIT);
+    expect(posts).toHaveLength(0);
+    await waitFor(() => expect(document.activeElement).toBe(submitBtn()));
+    fireEvent.click(submitBtn());
+    await waitFor(() => expect(posts).toHaveLength(1), WAIT);
+    expect(posts[0]).toEqual({
+      project_id: "p1",
+      scope: { corpus_id: "c-en" },
+      node: "waste",
+      window_left: 4,
+      window_right: 4,
+      unit: "lemma",
       likelihood: "ll4",
       threshold: "p05_bonf",
-      effect: "dice",
-      min_freq: 5,
+      effect: "logdice",
+      min_freq: 3,
       min_range: 1,
+      case_sensitive: false,
     });
   }, SLOW);
 });
 
-describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index states", () => {
+describe("P13 slice 1 — frequency, pagination, empty scope & index states", () => {
   const makeFreq = (page: number): StatResult => ({
     id: "af1",
     project_id: "p1",
     method: "frequency",
-    params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
+    params: { scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
     scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
     index_version: "v1",
     totals: {
@@ -346,7 +386,7 @@ describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index sta
     created_at: "2026-12-08T10:00:00Z",
   });
 
-  it("renders AntConc frequency columns, 3-decimal values, TTR %, truncation note, and server pagination", async () => {
+  it("renders frequency columns, 3-decimal values, TTR %, truncation note, and server pagination", async () => {
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = new URL(String(input), "http://x");
@@ -375,7 +415,7 @@ describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index sta
     expect(requestedUrls.some((u) => u.includes("/api/stats/af1?") && u.includes("page=2") && u.includes("page_size=100"))).toBe(true);
   }, SLOW);
 
-  it("shows empty-words message and TTR — when scope has 0 AntConc words", async () => {
+  it("shows empty-words message and TTR — when the scope has 0 words", async () => {
     const emptyFreq: StatResult = {
       ...makeFreq(1),
       id: "af-empty",
@@ -391,39 +431,26 @@ describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index sta
     });
 
     renderPage("/p/p1/stats?stat=af-empty", <Stats />);
-    expect(await screen.findByText("范围内没有可计数的词（AntConc 口径只计字母组成的词）", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("范围内没有可计数的词", {}, WAIT)).toBeTruthy();
     expect(document.querySelector(".res-meta")?.textContent).toContain("TTR —");
   }, SLOW);
 
-  it("blocks AntConc 计算 while antconc_index is building, and shows role-aware rebuild action when failed", async () => {
+  it("blocks 计算 while the index is being built, and shows a role-aware rebuild action when it failed", async () => {
     let indexState: "building" | "failed" = "building";
     let role: "owner" | "viewer" = "viewer";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = new URL(String(input), "http://x");
-      const list = baseCorpora.map((c) =>
-        c.id === "c-en"
-          ? {
-              ...c,
-              antconc_index:
-                indexState === "building"
-                  ? { state: "building" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: { done: 12, total: 50, unit: "篇" }, error: null }
-                  : { state: "failed" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: null, error: "磁盘空间不足" },
-            }
-          : c,
-      );
-      return commonGet(url.pathname, { role, corpora: list });
+      return commonGet(url.pathname, { role, corpora: withEnglish(indexState === "building" ? indexing(12) : indexFailed("磁盘空间不足")) });
     });
 
     const first = renderPage("/p/p1/stats", <Stats />);
-    expect(await screen.findByText(/「EEB 英文」正在生成 AntConc 口径索引（12 \/ 50 篇），完成后可计算/, {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("「EEB 英文」正在建索引（12 / 50 篇），完成后可检索和计算", {}, WAIT)).toBeTruthy();
     expect(submitBtn().disabled).toBe(true);
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
-    await waitFor(() => expect(submitBtn().disabled).toBe(false), WAIT);
     first.unmount();
 
     indexState = "failed";
     const second = renderPage("/p/p1/stats", <Stats />);
-    expect(await screen.findByText(/「EEB 英文」的 AntConc 口径索引生成失败：磁盘空间不足/, {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("「EEB 英文」建索引失败：磁盘空间不足", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("请联系项目编辑者重建索引")).toBeTruthy();
     second.unmount();
 
@@ -432,64 +459,48 @@ describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index sta
     expect(await screen.findByText("重建索引", { selector: "button" }, WAIT)).toBeTruthy();
   }, SLOW);
 
-  it("refreshes corpus view on 409 ANTCONC_INDEX_PENDING/FAILED and clears old error across building → ready, scope switch, or profile switch", async () => {
+  it("refreshes the corpus view on 409 CORPUS_NOT_READY and clears the old error across building → ready or a scope switch", async () => {
     let indexState: "missing" | "building" | "ready" | "failed" = "missing";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://x");
       if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/frequency") {
         if (indexState === "missing") {
           indexState = "building";
-          return apiErr(409, "ANTCONC_INDEX_PENDING", "正在为该语料生成 AntConc 词序列，请稍候。");
+          return apiErr(409, "CORPUS_NOT_READY", "「EEB 英文」等待建索引，完成后可检索和计算");
         }
         if (indexState === "failed") {
-          return apiErr(409, "ANTCONC_INDEX_FAILED", "该语料的 AntConc 词序列生成失败");
+          return apiErr(409, "CORPUS_NOT_READY", "「EEB 英文」建索引失败：写入失败");
         }
         return json({ id: "j-ok", kind: "stats", state: "queued", progress: { done: 0, total: 0 }, result: null });
       }
-      const list = baseCorpora.map((c) =>
-        c.id === "c-en"
-          ? {
-              ...c,
-              antconc_index:
-                indexState === "missing"
-                  ? undefined
-                  : indexState === "building"
-                    ? { state: "building" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: { done: 20, total: 50, unit: "篇" }, error: null }
-                    : indexState === "failed"
-                      ? { state: "failed" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: null, error: "词序列写入失败" }
-                      : { state: "ready" as const, version: "ac1", tokens: 35401, documents: 50, built_at: "2026-12-08T00:00:00Z", updating: false, progress: null, error: null },
-            }
-          : c,
-      );
-      return commonGet(url.pathname, { corpora: list });
+      const change = indexState === "building" ? indexing(20) : indexState === "failed" ? indexFailed("写入失败") : {};
+      return commonGet(url.pathname, { corpora: withEnglish(change) });
     });
 
     const { client } = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     expect(submitBtn().disabled).toBe(false);
 
     // 1) First POST hits missing index -> 409 triggers corpora refetch -> building progress banner appears & button disables
     fireEvent.click(submitBtn());
-    expect(await screen.findByText(/「EEB 英文」正在生成 AntConc 口径索引（20 \/ 50 篇），完成后可计算/, {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("「EEB 英文」正在建索引（20 / 50 篇），完成后可检索和计算", {}, WAIT)).toBeTruthy();
     expect(submitBtn().disabled).toBe(true);
-    expect(screen.queryByText("正在为该语料生成 AntConc 词序列，请稍候。")).toBeNull();
+    expect(screen.queryByText(/等待建索引/)).toBeNull();
 
     // 2) Next poll transitions building -> ready: progress disappears, old 409 does NOT reappear, 计算 is enabled
     indexState = "ready";
     await client.invalidateQueries({ queryKey: ["corpora", "p1"] });
     await waitFor(() => expect(submitBtn().disabled).toBe(false), WAIT);
-    expect(screen.queryByText(/正在生成 AntConc 口径索引/)).toBeNull();
-    expect(screen.queryByText("正在为该语料生成 AntConc 词序列，请稍候。")).toBeNull();
+    expect(screen.queryByText(/建索引/)).toBeNull();
 
-    // 3) Simulate 409 ANTCONC_INDEX_FAILED -> corpora refreshes to failed -> switching corpus or profile clears notice/error
+    // 3) The build failed: corpora refreshes to failed -> switching corpus clears the notice
     indexState = "failed";
     fireEvent.click(submitBtn());
-    expect(await screen.findByText(/「EEB 英文」的 AntConc 口径索引生成失败：词序列写入失败/, {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("「EEB 英文」建索引失败：写入失败", {}, WAIT)).toBeTruthy();
 
     const scopeDd = await openSelect("范围");
     fireEvent.click(await within(scopeDd).findByText(/鲁迅原作/, {}, WAIT));
-    await waitFor(() => expect(screen.queryByText(/词序列写入失败/)).toBeNull(), WAIT);
-    expect(screen.queryByText("该语料的 AntConc 词序列生成失败")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/写入失败/)).toBeNull(), WAIT);
   }, SLOW);
 
   it("shows error and 重试 when page 2 or show_hidden request fails, without silently falling back to page 1", async () => {
@@ -523,8 +534,8 @@ describe("P13 slice 1 — AntConc frequency, pagination, empty scope & index sta
   }, SLOW);
 });
 
-describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & threshold relax", () => {
-  it("disables unimported BE06 in AntConc profile and greys ready BE06 in platform profile", async () => {
+describe("P13 slice 1 — keywords, BE06 unready, negative tag & threshold relax", () => {
+  it("disables BE06 until it is imported", async () => {
     let be06 = unreadyBe06;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = new URL(String(input), "http://x");
@@ -532,7 +543,7 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
     });
 
     const first = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     clickTab("关键词");
     const dd1 = await openSelect("参照");
     const opt1 = (await within(dd1).findByText("BE06（尚未导入）", {}, WAIT)).closest(".ant-select-item-option")!;
@@ -541,12 +552,48 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
 
     be06 = readyBe06;
     renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     clickTab("关键词");
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
     const dd2 = await openSelect("参照");
     const opt2 = (await within(dd2).findByText(/BE06 英国英语/, {}, WAIT)).closest(".ant-select-item-option")!;
-    expect(opt2.classList.contains("ant-select-item-option-disabled")).toBe(true);
+    expect(opt2.classList.contains("ant-select-item-option-disabled")).toBe(false);
+  }, SLOW);
+
+  it("judges the languages of a result by its own two sides, those of the open card by the range on top (B49)", async () => {
+    const of = (id: string, reference: unknown): StatResult => ({
+      id,
+      project_id: "p1",
+      method: "keywords",
+      params: { target: { corpus_id: "c-en" }, reference, likelihood: "ll4", threshold: "p05", effect: "dice", min_freq: 1, min_range: 1 },
+      scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
+      index_version: "v1",
+      totals: { target_tokens: 40000, ref_tokens: 500000, threshold: "p05", rows_total: 0, hidden: 0, rows_visible: 0 },
+      columns: [{ key: "word", label: "词", type: "string" }],
+      rows: [],
+      row_count: 0,
+      created_at: "2026-12-08T10:00:00Z",
+    });
+    const results = [of("kw-en", { corpus_id: "c-ref" }), of("kw-zh", { corpus_id: "c-zh" })];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL(String(input), "http://x").pathname;
+      const hit = results.find((s) => path === `/api/stats/${s.id}`);
+      return hit ? json(hit) : commonGet(path);
+    });
+    const warning = () => screen.queryByText(/语言不同，关键词结果可能无效/)?.textContent ?? null;
+    // both sides of the result are English, the range on top is Chinese
+    shell.scope = { corpus_id: "c-zh" };
+    const first = renderPage("/p/p1/stats?stat=kw-en", <Stats />);
+    expect(await screen.findByText("调整参数", { selector: "button" }, WAIT)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("切换到此范围")).toBeTruthy(), WAIT);
+    expect(warning()).toBeNull();
+    // the card computes on the range on top
+    fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
+    await waitFor(() => expect(warning()).toContain("目标语料（中文）与参照库（维基百科英文 英语）"), WAIT);
+    first.unmount();
+
+    shell.scope = { corpus_id: "c-zh" };
+    renderPage("/p/p1/stats?stat=kw-zh", <Stats />);
+    await waitFor(() => expect(warning()).toContain("目标语料（英语）与参照库（鲁迅原作 中文）"), WAIT);
   }, SLOW);
 
   it("warns on cross-language comparison, shows 负关键词 tag, and relaxes strict empty threshold to p05", async () => {
@@ -556,7 +603,7 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
       id: "kw-empty",
       project_id: "p1",
       method: "keywords",
-      params: { profile: "antconc", target: { corpus_id: "c-zh" }, reference: { wordlist: "be06", name: "BE06" }, likelihood: "ll4", threshold: "p05_bonf", effect: "log_ratio", show_negative: true, min_freq: 1, min_range: 1 },
+      params: { target: { corpus_id: "c-zh" }, reference: { wordlist: "be06", name: "BE06" }, likelihood: "ll4", threshold: "p05_bonf", effect: "log_ratio", show_negative: true, min_freq: 1, min_range: 1 },
       scope: { corpus_id: "c-zh", subcorpus_id: null, name: "鲁迅原作" },
       index_version: "v1",
       totals: {
@@ -639,23 +686,22 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
 
     fireEvent.click(screen.getByText("改为 p < 0.05（不校正）", { selector: "button" }));
     await waitFor(() => expect(posts.length).toBe(1), WAIT);
-    expect(posts[0]).toMatchObject({ profile: "antconc", threshold: "p05", show_negative: true, reference: { wordlist: "be06" } });
+    expect(posts[0]).toMatchObject({ threshold: "p05", show_negative: true, reference: { wordlist: "be06" } });
 
     // Once the relaxed result arrives, 调整参数 → 计算 must reuse the relaxed threshold ("p05")
     await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("people"), WAIT);
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
     fireEvent.click(submitBtn());
     await waitFor(() => expect(posts.length).toBe(2), WAIT);
-    expect(posts[1]).toMatchObject({ profile: "antconc", threshold: "p05", show_negative: true, reference: { wordlist: "be06" } });
+    expect(posts[1]).toMatchObject({ threshold: "p05", show_negative: true, reference: { wordlist: "be06" } });
   }, SLOW);
 
-  it("renders 目标 read-only on 关键词 on the project range (an opened result's filter stays off the card), and submits threshold all for platform items", async () => {
+  it("renders 目标 read-only on 关键词 on the project range (an opened result's filter stays off the card), and submits threshold all for 指定词", async () => {
     const subKw: StatResult = {
       id: "kw-sub",
       project_id: "p1",
       method: "keywords",
       params: {
-        profile: "antconc",
         target: { corpus_id: "c-en", filter: { year: [2020] } },
         reference: { corpus_id: "c-ref", name: "维基百科英文" },
         likelihood: "ll4",
@@ -693,24 +739,24 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
       project_id: "p1",
       method: "keywords",
       params: {
-        profile: "platform",
         target: { corpus_id: "c-en" },
         reference: { corpus_id: "c-ref", name: "维基百科英文" },
         unit: "word",
-        likelihood: "ll2",
-        threshold: "p05",
-        measure: "ll",
+        likelihood: "ll4",
+        threshold: "all",
+        effect: "dice",
         items: ["waste", "water"],
       },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
-      totals: { tokens: 40000, reference: { tokens: 500000, sentences: 20000, documents: 1000 }, critical: 3.84 },
+      totals: { target_tokens: 35401, target_docs: 50, ref_tokens: 440000, ref_docs: 1000, critical: null, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [
-        { key: "item", label: "词", type: "string" },
-        { key: "ll", label: "LL", type: "number" },
+        { key: "word", label: "词", type: "string" },
+        { key: "likelihood", label: "LL", type: "number" },
       ],
-      rows: [{ key: "waste", values: { item: "waste", ll: 1.2 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { word: "waste", likelihood: 1.2 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
       row_count: 1,
+      paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-08T10:00:00Z",
     };
 
@@ -744,16 +790,21 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
     await within(dd).findByText(/维基百科英文/, {}, WAIT);
     expect(within(dd).queryByText(/^EEB 英文/)).toBeNull();
 
-    // Switch to platform profile, pick threshold p < 0.05, then fill 指定词对比 -> submits threshold: "all" and subtitle omits threshold
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
+    // Pick threshold p < 0.05, then fill 指定词 -> submits threshold: "all" and subtitle omits threshold
     const thDd = await openSelect("显著性");
     fireEvent.click(await within(thDd).findByText("p < 0.05（LL ≥ 3.84）", {}, WAIT));
-    const itemsField = screen.getByText("指定词对比", { selector: "label" }).closest(".ant-form-item")!;
+    const itemsField = screen.getByText("指定词", { selector: "label" }).closest(".ant-form-item")!;
     fireEvent.mouseDown(itemsField.querySelector(".ant-select-selector")!);
     fireEvent.change(itemsField.querySelector("input")!, { target: { value: "waste water " } });
+    // what does not apply to chosen words is off and says so
+    for (const label of ["显著性", "最低频次", "最低文档数"])
+      await waitFor(() => expect(formItem(label).querySelector("input")!.disabled).toBe(true), WAIT);
+    expect((screen.getByRole("checkbox", { name: "显示负关键词" }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.mouseEnter(formItem("显著性").querySelector(".tip-host")!);
+    expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("指定词时不适用");
     fireEvent.click(submitBtn());
     await waitFor(() => expect(posts.length).toBe(1), WAIT);
-    expect(posts[0]).toMatchObject({ profile: "platform", threshold: "all", items: ["waste", "water"] });
+    expect(posts[0]).toMatchObject({ threshold: "all", items: ["waste", "water"], min_freq: 1, min_range: 1, show_negative: false });
 
     // Result subtitle for items mode omits threshold even if stored params had threshold: "p05"
     await waitFor(() => expect(document.querySelector(".stat-tbl")?.textContent).toContain("waste"), WAIT);
@@ -763,7 +814,7 @@ describe("P13 slice 1 — AntConc keywords, BE06 unready/greyed, negative tag & 
   }, SLOW);
 });
 
-describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
+describe("P13 slice 1 — stoplists & hidden rows", () => {
   it("parses stoplist words case-insensitively and toggles hidden rows with preserved ranks and （已删除） label", async () => {
     expect(parseStoplistWords("The, of，AND\nthe  ")).toEqual(["the", "of", "and"]);
 
@@ -772,7 +823,6 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
       project_id: "p1",
       method: "frequency",
       params: {
-        profile: "antconc",
         scope: { corpus_id: "c-en" },
         min_freq: 1,
         min_range: 1,
@@ -838,41 +888,42 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     expect(hiddenRows[0].textContent).toContain("the");
   }, SLOW);
 
-  it("filters platform hidden stopword rows client-side with preserved ranks, selects the right row on scatter click, and plots current page keywords", async () => {
-    const platKw: StatResult = {
+  it("shows the visible rows with their ranks, selects the right row on scatter click, and plots current page keywords", async () => {
+    const stopKw = (showHidden: boolean): StatResult => ({
       id: "pk-stop",
       project_id: "p1",
       method: "keywords",
       params: {
-        profile: "platform",
         target: { corpus_id: "c-en" },
         reference: { corpus_id: "c-ref", name: "维基百科英文" },
         unit: "word",
-        measure: "ll",
+        effect: "log_ratio",
         stoplist: { id: "sl-1", name: "常用词", count: 1, updated_at: "2026-12-08T00:00:00Z" },
       },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
-      totals: { tokens: 40000, reference: { tokens: 500000, sentences: 20000, documents: 1000 }, hidden: 1, rows_total: 3, rows_visible: 2 },
+      totals: { target_tokens: 35401, target_docs: 50, ref_tokens: 440000, ref_docs: 1000, effect: "log_ratio", hidden: 1, rows_total: 3, rows_visible: 2 },
       columns: [
-        { key: "item", label: "词", type: "string" },
-        { key: "ll", label: "LL", type: "number" },
-        { key: "log_ratio", label: "Log Ratio", type: "number" },
+        { key: "rank", label: "名次", type: "number" },
+        { key: "word", label: "词", type: "string" },
+        { key: "likelihood", label: "LL", type: "number" },
+        { key: "effect", label: "Log Ratio", type: "number" },
       ],
       rows: [
-        { key: "the", hidden: true, values: { item: "the", ll: 180, log_ratio: 1.5 }, search_query: '"the"', search_scope: { corpus_id: "c-en" } },
-        { key: "waste", hidden: false, values: { item: "waste", ll: 95, log_ratio: 2.4 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } },
-        { key: "water", hidden: false, values: { item: "water", ll: 48, log_ratio: 1.1 }, search_query: '"water"', search_scope: { corpus_id: "c-en" } },
-      ],
+        { key: "the", hidden: true, values: { rank: 1, word: "the", likelihood: 180, effect: 1.5 }, search_query: "the", search_scope: { corpus_id: "c-en" } },
+        { key: "waste", hidden: false, values: { rank: 2, word: "waste", likelihood: 95, effect: 2.4 }, search_query: "waste", search_scope: { corpus_id: "c-en" } },
+        { key: "water", hidden: false, values: { rank: 3, word: "water", likelihood: 48, effect: 1.1 }, search_query: "water", search_scope: { corpus_id: "c-en" } },
+      ].filter((r) => showHidden || !r.hidden),
       row_count: 3,
+      paging: { page: 1, page_size: 100, total: showHidden ? 3 : 2, show_hidden: showHidden },
       created_at: "2026-12-08T10:00:00Z",
-    };
+    });
 
-    const makeAntconcKw = (page: number): StatResult => ({
+    const makePagedKw = (page: number): StatResult => ({
       id: "ak-paged",
       project_id: "p1",
       method: "keywords",
-      params: { profile: "antconc", target: { corpus_id: "c-en" }, reference: { wordlist: "be06", name: "BE06" }, likelihood: "ll4", threshold: "p05_bonf", effect: "dice" },
+      params: { target: { corpus_id: "c-en" }, reference: { wordlist: "be06", name: "BE06" }, likelihood: "ll4", threshold: "p05_bonf", effect: "dice" },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { target_tokens: 35401, target_docs: 50, ref_tokens: 1181501, ref_docs: 500, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 500, critical: 17.9, rows_total: 120, hidden: 0, rows_visible: 120 },
@@ -893,8 +944,8 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = new URL(String(input), "http://x");
-      if (url.pathname === "/api/stats/pk-stop") return json(platKw);
-      if (url.pathname === "/api/stats/ak-paged") return json(makeAntconcKw(Number(url.searchParams.get("page") ?? "1")));
+      if (url.pathname === "/api/stats/pk-stop") return json(stopKw(url.searchParams.get("show_hidden") === "true"));
+      if (url.pathname === "/api/stats/ak-paged") return json(makePagedKw(Number(url.searchParams.get("page") ?? "1")));
       return commonGet(url.pathname, {
         stoplists: [{ id: "sl-1", project_id: "p1", name: "常用词", count: 1, updated_by: { id: OWNER.id, display_name: OWNER.display_name }, updated_at: "2026-12-08T00:00:00Z" }],
       });
@@ -924,9 +975,10 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     // Turn ON 显示已隐藏项 -> hidden stopword "the" appears in BOTH table and scatter chart, and clicking it selects "the"
     fireEvent.click(first.container.querySelector<HTMLElement>('.switch[aria-label="显示已隐藏项"]')!);
     await waitFor(() => expect(first.container.querySelectorAll(".stat-tbl tbody tr")).toHaveLength(3), WAIT);
-    const optShown = inst.getOption() as { series: { data: { rowKey: string; name: string }[] }[] };
+    const instShown = echarts.getInstanceByDom(first.container.querySelector<HTMLElement>('[aria-label="keywords 图表"]')!)!;
+    const optShown = instShown.getOption() as { series: { data: { rowKey: string; name: string }[] }[] };
     expect(optShown.series[0].data.map((d) => d.rowKey)).toEqual(["the", "waste", "water"]);
-    (inst as unknown as { trigger: (ev: string, p: unknown) => void }).trigger("click", {
+    (instShown as unknown as { trigger: (ev: string, p: unknown) => void }).trigger("click", {
       dataIndex: 0,
       seriesType: "scatter",
       data: optShown.series[0].data[0],
@@ -934,7 +986,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     await waitFor(() => expect(first.container.querySelector("tr.sel")?.textContent).toContain("the"), WAIT);
     first.unmount();
 
-    // AntConc paginated keywords: page 2 scatter uses page 2's rows ("omega")
+    // paginated keywords: page 2 scatter uses page 2's rows ("omega")
     const second = renderPage("/p/p1/stats?stat=ak-paged", <Stats />);
     await waitFor(() => expect(second.container.querySelector(".stat-tbl")?.textContent).toContain("alpha"), WAIT);
     fireEvent.click(screen.getByTitle("2"));
@@ -963,7 +1015,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
       id: "sf-with",
       project_id: "p1",
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 2, min_range: 1, stoplist: stopSummary },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 2, min_range: 1, stoplist: stopSummary },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 10, hidden: 3, rows_visible: 7 },
@@ -976,7 +1028,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     const savedNoStop: StatResult = {
       ...savedWithStop,
       id: "sf-without",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 7, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 7, min_range: 1 },
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 10, hidden: 0, rows_visible: 10 },
       row_count: 10,
       paging: { page: 1, page_size: 100, total: 10, show_hidden: false },
@@ -1013,7 +1065,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     fireEvent.click(await screen.findByText("调整参数", { selector: "button" }, WAIT));
     fireEvent.click(submitBtn());
     await waitFor(() => expect(freqPosts.length).toBe(1), WAIT);
-    expect(freqPosts[0]).toMatchObject({ profile: "antconc", min_freq: 7 });
+    expect(freqPosts[0]).toMatchObject({ min_freq: 7 });
     expect("stoplist_id" in freqPosts[0]).toBe(false);
 
     // Switch to 关键词 tab and switch back to 频次 tab -> form restores min_freq=7 from current result
@@ -1031,124 +1083,34 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     expect(minFreqInput().value).toBe("9");
   }, SLOW);
 
-  it("disables 按 AntConc 口径重算 on non-convertible platform results and enables recompute with version note on convertible ones", async () => {
-    const platWord: StatResult = {
-      id: "pf-word",
-      project_id: "p1",
-      method: "frequency",
-      params: { scope: { corpus_id: "c-en" }, unit: "word", exclude_punct: true, case_sensitive: false, min_freq: 1, top: 200 },
-      scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
-      totals: { tokens: 35401 },
-      columns: [
-        { key: "item", label: "词", type: "string" },
-        { key: "freq", label: "频次", type: "number" },
-      ],
-      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } }],
-      row_count: 1,
-      created_at: "2026-12-01T10:00:00Z",
-    };
-    const platLemma: StatResult = { ...platWord, id: "pf-lemma", params: { ...platWord.params, unit: "lemma" } };
-    const recomputed: StatResult = {
-      ...platWord,
-      id: "af-new",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1, recomputed_from: "pf-word" },
-      totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1, notes: ["语料已更新，按当前版本重算"] },
-      columns: [
-        { key: "rank", label: "名次", type: "number" },
-        { key: "item", label: "词", type: "string" },
-        { key: "freq", label: "频次", type: "number" },
-      ],
-      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
-      paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
-    };
-
-    const recomputeCalls: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(String(input), "http://x");
-      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/pf-word/recompute") {
-        recomputeCalls.push(url.pathname);
-        return json({ id: "j-rec", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "af-new" } });
-      }
-      if (url.pathname === "/api/jobs/j-rec") return json({ id: "j-rec", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "af-new" } });
-      if (url.pathname === "/api/stats/pf-word") return json(platWord);
-      if (url.pathname === "/api/stats/pf-lemma") return json(platLemma);
-      if (url.pathname === "/api/stats/af-new") return json(recomputed);
-      return commonGet(url.pathname);
-    });
-
-    const first = renderPage("/p/p1/stats?stat=pf-lemma", <Stats />);
-    const offBtn = await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT);
-    expect(offBtn.hasAttribute("disabled")).toBe(true);
-    first.unmount();
-
-    renderPage("/p/p1/stats?stat=pf-word", <Stats />);
-    const onBtn = await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT);
-    expect(onBtn.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(onBtn);
-    expect(await screen.findByText("语料已更新，按当前版本重算", {}, WAIT)).toBeTruthy();
-    expect(recomputeCalls).toEqual(["/api/stats/pf-word/recompute"]);
-  }, SLOW);
-
-  it("displays server error message when recompute returns 422 RECOMPUTE_UNSUPPORTED", async () => {
-    const platWord: StatResult = {
-      id: "pf-gone",
-      project_id: "p1",
-      method: "frequency",
-      params: { scope: { corpus_id: "c-en" }, unit: "word" },
-      scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
-      totals: { tokens: 35401 },
-      columns: [
-        { key: "item", label: "词", type: "string" },
-        { key: "freq", label: "频次", type: "number" },
-      ],
-      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } }],
-      row_count: 1,
-      created_at: "2026-12-01T10:00:00Z",
-    };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(String(input), "http://x");
-      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/pf-gone/recompute") {
-        return apiErr(422, "RECOMPUTE_UNSUPPORTED", "目标语料已删除");
-      }
-      if (url.pathname === "/api/stats/pf-gone") return json(platWord);
-      return commonGet(url.pathname);
-    });
-
-    renderPage("/p/p1/stats?stat=pf-gone", <Stats />);
-    fireEvent.click(await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT));
-    expect(await screen.findByText("目标语料已删除", {}, WAIT)).toBeTruthy();
-  }, SLOW);
-
-  it("issues a fresh POST every time recompute is clicked across leaving and re-entering the stats page", async () => {
-    const platWord: StatResult = {
+  it("issues a fresh POST every time 重算 is clicked across leaving and re-entering the stats page", async () => {
+    const oldIndex: StatResult = {
       id: "pf-repeat",
       project_id: "p1",
       method: "frequency",
-      params: { scope: { corpus_id: "c-en" }, unit: "word", exclude_punct: true, case_sensitive: false, min_freq: 1, top: 200 },
+      params: { scope: { corpus_id: "c-en" }, unit: "word", case_sensitive: false, min_freq: 1, min_range: 1, schema: 2, snapshot: {} },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
-      totals: { tokens: 35401 },
-      columns: [{ key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } }],
+      index_version: "v0",
+      totals: { tokens: 35401, rows_total: 1, hidden: 0, rows_visible: 1 },
+      columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
+      rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
       row_count: 1,
+      paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
       created_at: "2026-12-01T10:00:00Z",
     };
     const makeRecomputed = (n: number): StatResult => ({
-      ...platWord,
+      ...oldIndex,
       id: `af-rec-${n}`,
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1, recomputed_from: "pf-repeat" },
+      index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1, notes: [`第 ${n} 次重算结果`] },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
       rows: [{ key: "waste", values: { rank: 1, item: "waste", freq: 300 + n }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
-      paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
     });
 
     let postCount = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://x");
-      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/pf-repeat/recompute") {
+      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/frequency") {
         postCount += 1;
         return json({ id: `j-rep-${postCount}`, kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: `af-rec-${postCount}` } });
       }
@@ -1156,7 +1118,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
         const n = Number(url.pathname.split("-").pop());
         return json({ id: `j-rep-${n}`, kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: `af-rec-${n}` } });
       }
-      if (url.pathname === "/api/stats/pf-repeat") return json(platWord);
+      if (url.pathname === "/api/stats/pf-repeat") return json(oldIndex);
       if (url.pathname.startsWith("/api/stats/af-rec-")) return json(makeRecomputed(Number(url.pathname.split("-").pop())));
       return commonGet(url.pathname);
     });
@@ -1164,13 +1126,13 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     // Share one QueryClient across unmount (leaving stats page) and remount (returning to stats page)
     const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const firstVisit = renderPage("/p/p1/stats?stat=pf-repeat", <Stats />, "/p/:projectId/stats", sharedClient);
-    fireEvent.click(await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT));
+    fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
     expect(await screen.findByText("第 1 次重算结果", {}, WAIT)).toBeTruthy();
     expect(postCount).toBe(1);
     firstVisit.unmount();
 
     const secondVisit = renderPage("/p/p1/stats?stat=pf-repeat", <Stats />, "/p/:projectId/stats", sharedClient);
-    fireEvent.click(await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT));
+    fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
     expect(await screen.findByText("第 2 次重算结果", {}, WAIT)).toBeTruthy();
     expect(postCount).toBe(2);
     secondVisit.unmount();
@@ -1182,12 +1144,12 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
       project_id: "p1",
       created_by: OWNER.id,
       method: "frequency",
-      params: { profile: "platform", scope: { corpus_id: "c-en" }, unit: "word", exclude_punct: true, case_sensitive: false, min_freq: 1, top: 200 },
+      params: { scope: { corpus_id: "c-en" }, unit: "word", case_sensitive: false, min_freq: 1, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
+      index_version: "v0",
       totals: { tokens: 35401 },
       columns: [{ key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: '"waste"', search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "waste", values: { item: "waste", freq: 300 }, search_query: "waste", search_scope: { corpus_id: "c-en" } }],
       row_count: 5,
       created_at: "2026-12-08T10:00:00Z",
     };
@@ -1224,7 +1186,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
 
     // Owner computes s-owner in this same JS session, then logs out (unmount + new QueryClient) and logs in as viewer
     const oView = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     fireEvent.click(submitBtn());
     await waitFor(() => expect(oView.container.querySelector(".stat-tbl")?.textContent).toContain("waste"), WAIT);
     oView.unmount();
@@ -1232,7 +1194,7 @@ describe("P13 slice 1 — stoplists, hidden rows & recompute button", () => {
     // Viewer: no PinButton, can still recompute, NEVER sees delete on owner's result, STILL sees delete on own historical result
     role = "viewer";
     const vView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
-    const recomputeBtn = await screen.findByText("按 AntConc 口径重算", { selector: "button" }, WAIT);
+    const recomputeBtn = await screen.findByText("重算", { selector: "button" }, WAIT);
     expect(recomputeBtn.hasAttribute("disabled")).toBe(false);
     expect(screen.queryByLabelText("钉住到证据篮")).toBeNull();
 
@@ -1275,7 +1237,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       project_id: "p1",
       created_by: OWNER.id,
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
@@ -1303,7 +1265,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
     });
 
     const view = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     // 1) Submit on 频次, immediately switch to 关键词 BEFORE POST responds, then resolve POST
     fireEvent.click(submitBtn());
@@ -1313,7 +1275,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
 
     await new Promise((r) => setTimeout(r, 80));
     expect(screen.queryByText("freq_unique_word")).toBeNull();
-    expect(screen.getByText("选择参数后点击计算（当前为 AntConc 口径）")).toBeTruthy();
+    expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
 
     // Switch back to 频次 -> result is rendered and 计算 is NOT stuck in 提交中
     clickTab("频次");
@@ -1336,7 +1298,6 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       created_by: OWNER.id,
       method: "keywords",
       params: {
-        profile: "antconc",
         target: { corpus_id: "c-en", filter: { year: [2020] } },
         reference: { wordlist: "be06", name: "BE06" },
         likelihood: "ll4",
@@ -1405,7 +1366,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
       project_id: "p1",
       created_by: OWNER.id,
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
@@ -1438,7 +1399,7 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
     });
 
     const { container, client } = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     const minFreqInput = () =>
       screen.getByText("最低频次", { selector: "label" }).closest(".ant-form-item")!.querySelector<HTMLInputElement>("input")!;
 
@@ -1461,198 +1422,99 @@ describe("P13 round-2 review regressions — submission ownership, form edits, s
     expect(posts[1].min_freq).toBe(9);
   }, SLOW);
 
-  it("preserves original platform result on recompute 409 ANTCONC_INDEX_PENDING/FAILED, shows progress or rebuild action, and recomputes once ready", async () => {
-    const platWord: StatResult = {
+  it("keeps the shown result when 重算 meets 409 CORPUS_NOT_READY, shows progress or a rebuild action, and recomputes once ready", async () => {
+    const oldIndex: StatResult = {
       id: "pf-idx",
       project_id: "p1",
       created_by: OWNER.id,
       method: "frequency",
-      params: { profile: "platform", scope: { corpus_id: "c-en" }, unit: "word", exclude_punct: true, case_sensitive: false, min_freq: 1, top: 200 },
+      params: { scope: { corpus_id: "c-en" }, unit: "word", case_sensitive: false, min_freq: 1, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
-      totals: { tokens: 35401 },
-      columns: [{ key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "orig_plat_word", values: { item: "orig_plat_word", freq: 300 }, search_query: '"orig_plat_word"', search_scope: { corpus_id: "c-en" } }],
-      row_count: 1,
-      created_at: "2026-12-01T10:00:00Z",
-    };
-    const acDone: StatResult = {
-      ...platWord,
-      id: "af-idx-done",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 1, min_range: 1, recomputed_from: "pf-idx" },
+      index_version: "v0",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
       columns: [{ key: "rank", label: "名次", type: "number" }, { key: "item", label: "词", type: "string" }, { key: "freq", label: "频次", type: "number" }],
-      rows: [{ key: "new_antconc_word", values: { rank: 1, item: "new_antconc_word", freq: 300 }, search_query: "new_antconc_word", search_scope: { corpus_id: "c-en" } }],
+      rows: [{ key: "first", values: { rank: 1, item: "first", freq: 300 }, search_query: "first", search_scope: { corpus_id: "c-en" } }],
+      row_count: 1,
       paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
+      created_at: "2026-12-01T10:00:00Z",
+    };
+    const rerunDone: StatResult = {
+      ...oldIndex,
+      id: "af-idx-done",
+      index_version: "v1",
+      rows: [{ key: "second", values: { rank: 1, item: "second", freq: 301 }, search_query: "second", search_scope: { corpus_id: "c-en" } }],
     };
 
     let indexState: "missing" | "building" | "ready" | "failed" = "missing";
     let role: Role = "owner";
-    let recomputePosts = 0;
+    let posts = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://x");
-      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/pf-idx/recompute") {
-        recomputePosts += 1;
+      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/frequency") {
+        posts += 1;
         if (indexState === "missing") {
           indexState = "building";
-          return apiErr(409, "ANTCONC_INDEX_PENDING", "正在为该语料生成 AntConc 词序列，请稍候。");
+          return apiErr(409, "CORPUS_NOT_READY", "「EEB 英文」等待建索引，完成后可检索和计算");
         }
         if (indexState === "failed") {
-          return apiErr(409, "ANTCONC_INDEX_FAILED", "该语料的 AntConc 词序列生成失败");
+          return apiErr(409, "CORPUS_NOT_READY", "「EEB 英文」建索引失败：磁盘空间不足");
         }
         return json({ id: "j-rec-ok", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "af-idx-done" } });
       }
       if (url.pathname === "/api/jobs/j-rec-ok") {
         return json({ id: "j-rec-ok", kind: "stats", state: "succeeded", progress: { done: 1, total: 1 }, result: { stat_id: "af-idx-done" } });
       }
-      if (url.pathname === "/api/stats/pf-idx") return json(platWord);
-      if (url.pathname === "/api/stats/af-idx-done") return json(acDone);
-      const list = baseCorpora.map((c) =>
-        c.id === "c-en"
-          ? {
-              ...c,
-              antconc_index:
-                indexState === "missing"
-                  ? undefined
-                  : indexState === "building"
-                    ? { state: "building" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: { done: 12, total: 50, unit: "篇" }, error: null }
-                    : indexState === "failed"
-                      ? { state: "failed" as const, version: null, tokens: null, documents: null, built_at: null, updating: false, progress: null, error: "磁盘空间不足" }
-                      : { state: "ready" as const, version: "ac1", tokens: 35401, documents: 50, built_at: "2026-12-08T00:00:00Z", updating: false, progress: null, error: null },
-            }
-          : c,
-      );
-      return commonGet(url.pathname, { role, corpora: list });
+      if (url.pathname === "/api/stats/pf-idx") return json(oldIndex);
+      if (url.pathname === "/api/stats/af-idx-done") return json(rerunDone);
+      // the corpora list still shows the index of before until the refused 重算 asks for it again
+      const change = posts === 0 ? {} : indexState === "building" ? indexing(12) : indexState === "failed" ? indexFailed("磁盘空间不足") : {};
+      return commonGet(url.pathname, { role, corpora: withEnglish(change) });
     });
 
     const { container, client, unmount } = renderPage("/p/p1/stats?stat=pf-idx", <Stats />);
-    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("orig_plat_word"), WAIT);
+    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("first"), WAIT);
 
-    // 1) Click recompute -> 409 triggers corpora refresh -> building banner shows AND original platform result stays on screen
-    fireEvent.click(screen.getByText("按 AntConc 口径重算", { selector: "button" }));
-    expect(await screen.findByText(/「EEB 英文」正在生成 AntConc 口径索引（12 \/ 50 篇），完成后可计算/, {}, WAIT)).toBeTruthy();
-    expect(container.querySelector(".stat-tbl")?.textContent).toContain("orig_plat_word");
-    expect(screen.getByText("按 AntConc 口径重算", { selector: "button" }).hasAttribute("disabled")).toBe(true);
+    // 1) 重算 -> 409 triggers corpora refresh -> the progress line shows AND the result stays on screen
+    fireEvent.click(screen.getByText("重算", { selector: "button" }));
+    expect(await screen.findByText("「EEB 英文」正在建索引（12 / 50 篇），完成后可检索和计算", {}, WAIT)).toBeTruthy();
+    expect(container.querySelector(".stat-tbl")?.textContent).toContain("first");
+    // nothing to recompute on until the index is there
+    expect(screen.queryByText("重算", { selector: "button" })).toBeNull();
 
-    // 2) Poll reaches ready -> banner clears, recompute button re-enables, clicking it produces the new AntConc result
+    // 2) Poll reaches ready -> the line clears, 重算 is back, clicking it produces the new result
     indexState = "ready";
     await client.invalidateQueries({ queryKey: ["corpora", "p1"] });
-    await waitFor(() => expect(screen.getByText("按 AntConc 口径重算", { selector: "button" }).hasAttribute("disabled")).toBe(false), WAIT);
-    expect(screen.queryByText(/正在生成 AntConc 口径索引/)).toBeNull();
-    fireEvent.click(screen.getByText("按 AntConc 口径重算", { selector: "button" }));
-    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("new_antconc_word"), WAIT);
-    expect(recomputePosts).toBe(2);
+    await screen.findByText("重算", { selector: "button" }, WAIT);
+    expect(screen.queryByText(/正在建索引/)).toBeNull();
+    fireEvent.click(screen.getByText("重算", { selector: "button" }));
+    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("second"), WAIT);
+    expect(posts).toBe(2);
     unmount();
 
-    // 3) Recompute hitting ANTCONC_INDEX_FAILED keeps original result and shows role-aware 重建索引 action
+    // 3) 重算 on a corpus whose build failed keeps the result and shows the role-aware 重建索引 action
     indexState = "failed";
+    posts = 0;
     role = "owner";
     const failOwner = renderPage("/p/p1/stats?stat=pf-idx", <Stats />);
-    await waitFor(() => expect(failOwner.container.querySelector(".stat-tbl")?.textContent).toContain("orig_plat_word"), WAIT);
-    fireEvent.click(screen.getByText("按 AntConc 口径重算", { selector: "button" }));
-    expect(await screen.findByText(/「EEB 英文」的 AntConc 口径索引生成失败：磁盘空间不足/, {}, WAIT)).toBeTruthy();
-    expect(failOwner.container.querySelector(".stat-tbl")?.textContent).toContain("orig_plat_word");
-    expect(screen.getByText("重建索引", { selector: "button" })).toBeTruthy();
+    await waitFor(() => expect(failOwner.container.querySelector(".stat-tbl")?.textContent).toContain("first"), WAIT);
+    fireEvent.click(screen.getByText("重算", { selector: "button" }));
+    expect(await screen.findByText("「EEB 英文」建索引失败：磁盘空间不足", {}, WAIT)).toBeTruthy();
+    expect(failOwner.container.querySelector(".stat-tbl")?.textContent).toContain("first");
+    expect(await screen.findByText("重建索引", { selector: "button" }, WAIT)).toBeTruthy();
     failOwner.unmount();
 
     role = "viewer";
+    posts = 0;
     const failViewer = renderPage("/p/p1/stats?stat=pf-idx", <Stats />);
-    await waitFor(() => expect(failViewer.container.querySelector(".stat-tbl")?.textContent).toContain("orig_plat_word"), WAIT);
-    fireEvent.click(screen.getByText("按 AntConc 口径重算", { selector: "button" }));
-    expect(await screen.findByText(/「EEB 英文」的 AntConc 口径索引生成失败：磁盘空间不足/, {}, WAIT)).toBeTruthy();
-    expect(screen.getByText("请联系项目编辑者重建索引")).toBeTruthy();
+    await waitFor(() => expect(failViewer.container.querySelector(".stat-tbl")?.textContent).toContain("first"), WAIT);
+    fireEvent.click(screen.getByText("重算", { selector: "button" }));
+    expect(await screen.findByText("「EEB 英文」建索引失败：磁盘空间不足", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("请联系项目编辑者重建索引", {}, WAIT)).toBeTruthy();
     failViewer.unmount();
   }, SLOW);
 });
 
 describe("P13 round-3 review regressions — simplified snapshot rule, fast off-page notifications & B37", () => {
-  it("keeps new platform defaults when switching profile while an AntConc keyword job is running", async () => {
-    let jobDone = false;
-    const acKwDone: StatResult = {
-      id: "kw-ac-done",
-      project_id: "p1",
-      created_by: OWNER.id,
-      method: "keywords",
-      params: {
-        profile: "antconc",
-        target: { corpus_id: "c-en" },
-        reference: { corpus_id: "c-zh", name: "鲁迅原作" },
-        likelihood: "ll4",
-        threshold: "p05_bonf",
-        effect: "dice",
-        min_freq: 1,
-        min_range: 1,
-      },
-      scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
-      index_version: "v1",
-      totals: { target_tokens: 35401, target_types: 2877, target_docs: 50, ref_tokens: 25000, ref_types: 3000, ref_docs: 20, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 2877, critical: 19.654, rows_total: 1, hidden: 0, rows_visible: 1 },
-      columns: [{ key: "rank", label: "名次", type: "number" }, { key: "word", label: "词", type: "string" }, { key: "likelihood", label: "LL", type: "number" }, { key: "effect", label: "Dice", type: "number" }],
-      rows: [{ key: "policy", values: { rank: 1, word: "policy", likelihood: 22.4, effect: 0.012 }, search_query: "policy", search_scope: { corpus_id: "c-en" } }],
-      row_count: 1,
-      paging: { page: 1, page_size: 100, total: 1, show_hidden: false },
-      created_at: "2026-12-09T06:00:00Z",
-    };
-
-    const posts: Record<string, unknown>[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(String(input), "http://x");
-      if ((init?.method ?? "GET") === "POST" && url.pathname === "/api/stats/keywords") {
-        posts.push(JSON.parse(String(init?.body)));
-        return json({ id: `j-prof-${posts.length}`, kind: "stats", state: "running", progress: { done: 0, total: 10 }, result: null });
-      }
-      if (url.pathname === "/api/jobs/j-prof-1") {
-        return json(
-          jobDone
-            ? { id: "j-prof-1", kind: "stats", state: "succeeded", progress: { done: 10, total: 10 }, result: { stat_id: "kw-ac-done" } }
-            : { id: "j-prof-1", kind: "stats", state: "running", progress: { done: 4, total: 10 }, result: null },
-        );
-      }
-      if (url.pathname === "/api/jobs/j-prof-2") {
-        return json({ id: "j-prof-2", kind: "stats", state: "running", progress: { done: 1, total: 10 }, result: null });
-      }
-      if (url.pathname === "/api/stats/kw-ac-done") return json(acKwDone);
-      return commonGet(url.pathname);
-    });
-
-    const { container, client } = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
-    clickTab("关键词");
-    const refDd = await openSelect("参照");
-    fireEvent.click(await within(refDd).findByText(/鲁迅原作/, {}, WAIT));
-
-    // Submit AntConc keywords (min_freq=1, likelihood=ll4, threshold=p05_bonf)
-    fireEvent.click(submitBtn());
-    await waitFor(() => expect(posts.length).toBe(1), WAIT);
-    expect(posts[0]).toMatchObject({ profile: "antconc", min_freq: 1, likelihood: "ll4", threshold: "p05_bonf" });
-
-    // While j-prof-1 is still running, switch to 平台口径 -> UI switches untouched defaults to 3 / 二项式 LL / 全部显示
-    fireEvent.click(within(document.querySelector<HTMLElement>(".profile-bar")!).getByText("平台口径"));
-    const minFreqInput = () =>
-      screen.getByText("最低频次", { selector: "label" }).closest(".ant-form-item")!.querySelector<HTMLInputElement>("input")!;
-    await waitFor(() => expect(minFreqInput().value).toBe("3"), WAIT);
-    expect(screen.getByText("似然公式", { selector: "label" }).closest(".ant-form-item")?.textContent).toContain("二项式 LL");
-    expect(screen.getByText("显著性", { selector: "label" }).closest(".ant-form-item")?.textContent).toContain("全部显示");
-
-    // Let j-prof-1 finish -> result renders in ResultView, form is NOT overwritten by the finished AntConc result
-    jobDone = true;
-    await client.invalidateQueries({ queryKey: ["job", "j-prof-1"] });
-    await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("policy"), WAIT);
-
-    fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
-    expect(minFreqInput().value).toBe("3");
-    expect(screen.getByText("似然公式", { selector: "label" }).closest(".ant-form-item")?.textContent).toContain("二项式 LL");
-    expect(screen.getByText("显著性", { selector: "label" }).closest(".ant-form-item")?.textContent).toContain("全部显示");
-
-    fireEvent.click(submitBtn());
-    await waitFor(() => expect(posts.length).toBe(2), WAIT);
-    expect(posts[1]).toMatchObject({
-      profile: "platform",
-      min_freq: 3,
-      likelihood: "ll2",
-      threshold: "all",
-    });
-  }, SLOW);
-
   it("preserves all labels and queries of 对比 items across method tab switches", async () => {
     const comparePosts: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1665,7 +1527,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     });
 
     renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     const openCompare = async () => {
       fireEvent.click(screen.getByText("更多方法", { selector: "button" }));
@@ -1714,7 +1576,6 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       created_by: OWNER.id,
       method: "keywords",
       params: {
-        profile: "antconc",
         target: { corpus_id: "c-en" },
         reference: { wordlist: "be06", name: "BE06" },
         likelihood: "ll4",
@@ -1779,7 +1640,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       project_id: "p1",
       created_by: OWNER.id,
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 7, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 7, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
@@ -1823,7 +1684,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       </QueryClientProvider>,
     );
 
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     // Let initial empty jobs query settle so TaskTray has prev.current = empty Map
     await waitFor(() => expect(client.getQueryState(["jobs", "p1", "tray"])?.status).toBe("success"), WAIT);
 
@@ -1892,7 +1753,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
       project_id: "p1",
       created_by: VIEWER.id,
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: 23, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: 23, min_range: 1 },
       scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
       index_version: "v1",
       totals: { tokens: 35401, types: 2877, ttr: 0.0813, docs: 50, rows_total: 997, hidden: 0, rows_visible: 997 },
@@ -1933,7 +1794,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
 
     // 1) Cross-tab delete: open Stats as viewer, switch to 关键词, open drawer, delete s-b37-1 (frequency)
     const { container } = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     clickTab("关键词");
     await screen.findByRole("textbox", { name: "目标" }, WAIT);
 
@@ -1981,7 +1842,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
     expect(document.querySelector(".ant-drawer-open")).not.toBeNull();
     // Displayed result area behind the drawer has returned to empty state!
     expect(container.querySelector(".stat-tbl")).toBeNull();
-    expect(screen.getByText("选择参数后点击计算（当前为 AntConc 口径）")).toBeTruthy();
+    expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
   }, SLOW);
 });
 
@@ -1992,7 +1853,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       project_id: "p1",
       created_by: VIEWER.id,
       method: "frequency",
-      params: { profile: "antconc", scope: { corpus_id: "c-en" }, min_freq: minimum, min_range: 1 },
+      params: { scope: { corpus_id: "c-en" }, min_freq: minimum, min_range: 1 },
       scope: { corpus_id: "c-en", name: "EEB 英文", subcorpus_id: null },
       index_version: "v1",
       totals: { tokens: 100, types: 2, docs: 5, rows_total: 1, rows_visible: 1, hidden: 0 },
@@ -2099,7 +1960,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   it("restores parameters when clicking the exact same result link twice from TaskTray", async () => {
     const api = reviewApi();
     reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     const link = await screen.findByRole("link", { name: "历史频次任务" }, WAIT);
     fireEvent.click(link);
@@ -2124,7 +1985,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   it("keeps showing the last opened drawer result (and its snapshot) after leaving and returning to Stats", async () => {
     reviewApi();
     reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
     fireEvent.click(submitBtn());
@@ -2145,7 +2006,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   it("updates only the result area without touching the form snapshot when an own job finishes after re-entry", async () => {
     const api = reviewApi(false);
     const { client } = reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
     fireEvent.click(submitBtn());
@@ -2172,7 +2033,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   it("returns to empty state (without exposing an earlier completed job) when deleting the currently displayed drawer result", async () => {
     reviewApi();
     reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
     fireEvent.click(submitBtn());
@@ -2189,7 +2050,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
 
     await waitFor(() => expect(drawer.querySelectorAll(".list-item")).toHaveLength(1), WAIT);
     await waitFor(() => expect(reviewTable()).toBeUndefined(), WAIT);
-    expect(screen.getByText("选择参数后点击计算（当前为 AntConc 口径）")).toBeTruthy();
+    expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
   }, SLOW);
 
   it("B38: creating and auto-selecting a new stoplist in 关键词 dropdown never shows 该停用词表已删除", async () => {
@@ -2202,7 +2063,6 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       created_by: OWNER.id,
       method: "keywords",
       params: {
-        profile: "antconc",
         target: { corpus_id: "c-en" },
         reference: { wordlist: "be06", name: "BE06" },
         likelihood: "ll4",
@@ -2266,7 +2126,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     });
 
     renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     clickTab("关键词");
     const refDd = await openSelect("参照");
     fireEvent.click(await within(refDd).findByText(/BE06 英国英语/, {}, WAIT));
@@ -2302,12 +2162,12 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const path = new URL(String(input), "http://x").pathname;
       if (path === "/api/stats/earlier-word") return json(earlier);
-      if (path === "/api/projects/p2") return json({ id: "p2", name: "乙项目", role: "owner", stat_profile: "antconc" });
+      if (path === "/api/projects/p2") return json({ id: "p2", name: "乙项目", role: "owner" });
       return commonGet(path.replace("/projects/p2/", "/projects/p1/"), { stats: [earlier, later] });
     });
 
     const first = renderPage("/p/p1/stats", <Stats />);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     await reviewOpenEarlier();
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
     fireEvent.change(reviewMin(), { target: { value: "19" } });
@@ -2315,7 +2175,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
 
     // Project B has its own independent empty state
     const second = renderPage("/p/p2/stats", <Stats />, undefined, first.client);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     expect(reviewTable()).toBeUndefined();
     expect(reviewMin().value).toBe("1");
     second.unmount();
@@ -2331,7 +2191,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     first.client.clear();
     first.client.setQueryData(["me"], OWNER);
     const relogged = renderPage("/p/p1/stats", <Stats />, undefined, first.client);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     expect(reviewTable()).toBeUndefined();
     expect(reviewMin().value).toBe("1");
 
@@ -2340,7 +2200,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     relogged.unmount();
     first.client.setQueryData(["me"], VIEWER);
     renderPage("/p/p1/stats", <Stats />, undefined, first.client);
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     expect(reviewTable()).toBeUndefined();
     expect(reviewMin().value).toBe("1");
   }, SLOW);
@@ -2360,7 +2220,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     });
 
     reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
     await reviewOpenEarlier();
     fireEvent.click(screen.getByText("调整参数", { selector: "button" }));
     fireEvent.click(submitBtn());
@@ -2410,7 +2270,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       });
 
       const { client } = reviewRoute();
-      await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+      await screen.findByText("选择参数后点击计算", {}, WAIT);
       fireEvent.change(reviewMin(), { target: { value: "23" } });
       fireEvent.click(submitBtn());
       await waitFor(() => expect(client.getQueryData(["job", "review-job"])).toMatchObject({ state: "running" }), WAIT);
@@ -2449,7 +2309,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
       } else {
         expect(reads).not.toContain("/api/stats/later-word");
         expect(screen.queryByText(/统计结果不存在/)).toBeNull();
-        expect(screen.getByText("选择参数后点击计算（当前为 AntConc 口径）")).toBeTruthy();
+        expect(screen.getByText("选择参数后点击计算")).toBeTruthy();
       }
     },
     SLOW,
@@ -2459,7 +2319,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
     const api = reviewApi(false);
     const { client } = reviewRoute();
     client.setQueryDefaults(["job"], { gcTime: 500 });
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
     fireEvent.click(submitBtn());
@@ -2481,7 +2341,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
   it("preserves unchanged non-default snapshot (23) across leaving, returning while running, and subsequent job completion", async () => {
     const api = reviewApi(false);
     const { client } = reviewRoute();
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     fireEvent.change(reviewMin(), { target: { value: "23" } });
     fireEvent.click(submitBtn());
@@ -2543,7 +2403,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
 
     const { client } = reviewRoute();
     client.setQueryDefaults(["job"], { retry: 1, retryDelay: 200 });
-    await screen.findByText("选择参数后点击计算（当前为 AntConc 口径）", {}, WAIT);
+    await screen.findByText("选择参数后点击计算", {}, WAIT);
 
     // 1) In-place polling recovery: two consecutive 503s show 服务暂时不可用, then normal polling recovers and shows result
     fireEvent.click(submitBtn());

@@ -6,7 +6,7 @@ import type { LabelDef, Layer, Relation, SentenceSpans, Span } from "../../api";
 import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
 import { SpanText, type FlowPiece } from "../../components/annot/SpanText";
 import { cpLength, cpSlice } from "../../components/annot/spans";
-import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
+import { Empty, ErrorAlert, OutdatedNote, Skeleton, Tip } from "../../components/common";
 import { PinButton } from "../../components/global/evidence";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtFixed } from "../../lib/format";
@@ -1110,6 +1110,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
               <span className="mono small muted">
                 第 {cur.n} 条 · {cur.document_title}
                 {cur.span.sentence_index != null ? ` · 句 ${cur.span.sentence_index + 1}` : ""}
+                {cur.sentence_end_index != null && cur.sentence_end_index !== cur.span.sentence_index ? `–${cur.sentence_end_index + 1}` : ""}
               </span>
               {view && <span className={`tag ${view.cls}`}>{view.text}</span>}
             </div>
@@ -1187,13 +1188,14 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
   );
 }
 
-/** The hit in its sentence for the hit list: left context cut to a few characters so the hit stays on the first line. */
+/** The hit in its sentence for the hit list: left context cut to a few characters so the hit stays on the first line.
+ * A word the cut goes through is left out whole. */
 function HitSnippet({ item }: { item: SampleItem }) {
   const sent = item.sentence;
   if (!sent) return <b className="hit">{item.span.text}</b>;
   const a = item.span.start_cp - sent.start_cp;
   const b = item.span.end_cp - sent.start_cp;
-  const left = a > 14 ? `…${cpSlice(sent.text, a - 10, a)}` : cpSlice(sent.text, 0, a);
+  const left = a > 14 ? `…${cpSlice(sent.text, a - 11, a).replace(/^(\p{Script=Latin}+|.)/su, "")}` : cpSlice(sent.text, 0, a);
   return (
     <>
       {left}
@@ -1211,7 +1213,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
         {data && (
           <span className="small muted">
             总命中 <b className="num">{fmt(data.total_hits)}</b> · 已编码 <b className="num">{fmt(data.coded)}</b> · 拒绝 <b className="num">{fmt(data.rejected)}</b>
-            {data.seed != null ? ` · seed ${data.seed}` : ""}
+            {data.seed != null ? ` · 随机种子 ${data.seed}` : ""}
           </span>
         )}
         <div className="grow" />
@@ -1223,6 +1225,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
         </DemoGuard>
       </div>
       <ErrorAlert error={error} style={{ margin: 16 }} />
+      {data?.outdated && <OutdatedNote style={{ margin: 16 }} />}
       {pending ? (
         <Skeleton rows={3} />
       ) : data ? (
@@ -1233,7 +1236,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
               <th className="r">条数</th>
               <th className="r">比例</th>
               <th className="r">95% 区间（Wilson）</th>
-              <th className="r">估计命中数</th>
+              {!data.outdated && <th className="r">估计命中数</th>}
             </tr>
           </thead>
           <tbody>
@@ -1243,7 +1246,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
                 <td className="r num">{fmt(r.count)}</td>
                 <td className="r num">{pctText(r.pct)}</td>
                 <td className="r num">{r.ci_low == null ? "—" : `${pctText(r.ci_low)}–${pctText(r.ci_high)}`}</td>
-                <td className="r num">{r.estimate == null ? "—" : `≈ ${fmt(r.estimate)}`}</td>
+                {!data.outdated && <td className="r num">{r.estimate == null ? "—" : `≈ ${fmt(r.estimate)}`}</td>}
               </tr>
             ))}
           </tbody>

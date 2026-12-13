@@ -30,13 +30,10 @@ export interface SystemInfo {
   embed: { mode: "local" | "remote"; host: string | null; model: string | null; ready: boolean };
 }
 
-export type StatProfile = "antconc" | "platform";
-
 export interface Project {
   id: string;
   name: string;
   role: Role;
-  stat_profile?: StatProfile;
   created_at: string;
 }
 
@@ -51,7 +48,8 @@ export type CorpusStatus = "empty" | "importing" | "indexing" | "ready" | "stale
 export interface Stats {
   documents: number;
   sentences: number;
-  tokens: number;
+  /** Words (punctuation and digits are not words); null until the corpus is counted. */
+  tokens: number | null;
   /** Parallel corpora: aligned sentence pairs. */
   pairs?: number;
 }
@@ -65,16 +63,12 @@ export interface CorpusSegmentationSummary {
   whitespace: number;
 }
 
-export interface AntconcIndexState {
-  state: "ready" | "building" | "failed" | "missing";
-  version?: string | null;
-  tokens?: number | null;
-  documents?: number | null;
-  built_at?: string | null;
-  updating?: boolean;
-  last_error?: string | null;
-  progress?: { done: number; total: number | null; message?: string; unit?: string } | null;
-  error?: string | null;
+/** The queued or running index build of a corpus, whoever started it. */
+export interface IndexProgress {
+  state: "queued" | "running";
+  done: number | null;
+  total: number | null;
+  unit: string | null;
 }
 
 export interface Corpus {
@@ -96,8 +90,7 @@ export interface Corpus {
   updating?: boolean;
   /** An index job is queued or running: results may still include deleted or edited documents (contracts/p9.md §八). */
   index_pending?: boolean;
-  /** AntConc word sequence index state (contracts/p13.md §2.3). */
-  antconc_index?: AntconcIndexState;
+  index_progress?: IndexProgress | null;
   created_at: string;
 }
 
@@ -132,7 +125,8 @@ export interface Doc {
   language: string;
   metadata: Metadata;
   sentences: number;
-  tokens: number;
+  /** Words; null until the document is counted. */
+  tokens: number | null;
   created_at: string;
 }
 
@@ -160,31 +154,38 @@ export type Scope = { corpus_id: string } | { subcorpus_id: string };
 export type ScopePosition = { bin: number; bins: number };
 export type SearchScope = Scope | { corpus_id: string; filter: Filter; position?: ScopePosition };
 
+/** Hits with a collocate in the window (collocation rows). `unit` and `pos`: how the row counted the collocate. */
 export interface CollocateCondition {
   word: string;
   window_left: number;
   window_right: number;
+  unit?: "word" | "lemma";
+  pos?: string | null;
 }
 
+export type SearchSort = "right3" | "left3" | "position" | "random";
+
 export interface SearchRequest {
-  profile?: StatProfile;
   match?: "word" | "substring";
+  /** 不跨句、不跨标点; left out = the server's default for the query. */
+  no_cross?: boolean | null;
+  /** 简繁通查. */
+  script_variants?: boolean;
   scope: SearchScope;
   query: string;
   context: { unit: "word" | "char" | "sentence" | "paragraph"; size?: number };
-  sort: "position" | "left" | "right" | "right3" | "left3" | "random";
+  sort: SearchSort;
   sort_mode?: "freq" | "alpha";
   seed?: number;
   page: number;
   page_size: number;
   search_id?: string;
-  /** Adds Hit.tokens (part, form, pos) for POS colouring. */
+  /** Adds Hit.tokens for POS colouring. */
   include_tokens?: boolean;
   /** P3: resolve {pos=} / {dep=} against these annotation layers' effective values. */
   layers?: { pos?: string; dep?: string; span?: string };
   /** P8: keep only hits whose aligned sentence contains (+) / lacks (-) a match of `query` (parallel corpora). */
   aligned?: AlignedCondition;
-  /** P13: AntConc collocate drill-down window condition (contracts/p13.md §4.5, §4.7). */
   collocate?: CollocateCondition;
 }
 
@@ -199,7 +200,11 @@ export interface ParseResult {
   anchor: string;
   conditions: { op: "+" | "-"; text: string }[];
   tokens: { kind: string; text: string }[];
-  error: { position: number; message: string; code?: string } | null;
+  /** `field`: the part of the request refused (the main query when left out); `suggestion`: it rewritten so it can be
+   * searched. */
+  error: { position: number; message: string; code?: string; field?: "query" | "aligned.query"; suggestion?: string | null } | null;
+  /** 不跨句、不跨标点 when the request leaves it out; null when the query does not parse. */
+  no_cross_default?: boolean | null;
   /** Present when parsed with a scope: what the searched corpus offers. */
   corpus?: ParseCorpus;
 }
@@ -215,9 +220,10 @@ export interface ParseCorpus {
   layers: { dep: boolean; span: boolean };
 }
 
-/** Token layer returned when SearchRequest.include_tokens is true (contracts/p2.md §十一). */
+/** A token of the shown context (SearchRequest.include_tokens), punctuation and digits included; code points of the document. */
 export interface HitToken {
-  part: "left" | "match" | "right";
+  start_cp: number;
+  end_cp: number;
   form: string;
   pos: string | null;
 }
@@ -235,6 +241,8 @@ export interface Hit {
   metadata: Metadata;
   aligned: { language: string; text: string }[];
   tokens?: HitToken[];
+  /** left + match + right against the document: [position shown, code point], one pair per piece (line breaks are folded). */
+  text_map?: [number, number][];
   kpf?: number | null;
   word_index?: number;
   /** The hit runs past its sentence (judged by the server against the sentence spans); 术语 and 钉住 keep one sentence. */
@@ -246,17 +254,27 @@ export interface Counts {
   sentences: number;
   documents: number;
   complete: boolean;
-  substring_hits?: number;
+  /** Without hits: how many matching by character has. */
+  substring_hits?: number | null;
 }
 
 export interface SearchResult {
   search_id: string;
   parse: ParseResult;
+  /** The query as searched: with 简繁通查, each Han word in both spellings. */
+  searched_query?: string;
+  script_variants?: boolean;
+  /** 不跨句、不跨标点 as applied. */
+  no_cross?: boolean;
   counts: Counts;
+  /** The other Chinese spelling and how many more hits 简繁通查 finds; null when there are none. */
+  other_script?: { query: string; hits: number } | null;
+  /** False until the count is done: the order asked for applies to all hits. */
+  sort_applied?: boolean;
   items: Hit[];
   page: number;
   page_size: number;
-  seed?: number;
+  seed?: number | null;
 }
 
 export interface ContextResult {
@@ -270,12 +288,15 @@ export interface SavedQuery {
   name: string;
   query: string;
   scope: Scope;
-  profile?: StatProfile;
   match?: "word" | "substring";
-  sort?: SearchRequest["sort"];
+  no_cross?: boolean | null;
+  script_variants?: boolean;
+  sort?: SearchSort;
   sort_mode?: "freq" | "alpha" | null;
   seed?: number | null;
   collocate?: CollocateCondition | null;
+  /** Saved before words were counted this way: only its query and range are kept. */
+  outdated?: boolean;
   created_at: string;
 }
 
@@ -289,8 +310,7 @@ export type JobKind =
   | "kb_import"
   | "kb_summarize"
   | "kb_extract"
-  | "embed_corpus"
-  | "antconc_index";
+  | "embed_corpus";
 
 export interface Job {
   id: string;
@@ -485,12 +505,10 @@ export interface TidyExportRequest {
 export type BreakdownBy = "word" | "lemma" | "pos" | "left1" | "right1" | `meta:${string}`;
 /** POST /stats/frequency `parts` for dispersion: per document, 10 equal segments, or per metadata field value. */
 export type FrequencyParts = "document" | "segments" | `field:${string}`;
-/** POST /stats/keywords `direction`: positive = more in target (default), negative = more in reference. */
-export type KeywordDirection = "positive" | "negative" | "both";
-export type KeywordMeasure = "ll" | "log_ratio" | "pct_diff" | "odds_ratio";
-export type KeywordLikelihood = "ll4" | "ll2";
-export type KeywordEffect = "dice" | "log_ratio";
-export type CollocationEffect = "mi" | "t" | "dice" | "logdice";
+export type StatLikelihood = "ll4" | "ll2";
+export type KeywordEffect = "dice" | "log_ratio" | "pct_diff" | "odds_ratio";
+/** delta_p_node: 搭配词→节点; delta_p_coll: 节点→搭配词. */
+export type CollocationEffect = "mi" | "mi3" | "t" | "z" | "dice" | "logdice" | "delta_p_node" | "delta_p_coll";
 export type StatThreshold =
   | "all"
   | "p05"
@@ -542,16 +560,15 @@ export interface StoplistSnapshot {
   words?: string[];
   count: number;
 }
-/** POST /stats/collocations `measures`; delta_p yields two columns, delta_p_node and delta_p_coll. */
-export type CollocationMeasure = "logdice" | "mi" | "t" | "ll" | "mi3" | "delta_p" | "z";
 
 export interface BreakdownRequest {
   project_id: string;
   scope: SearchScope;
   query: string;
   by: BreakdownBy;
-  top?: number;
   min_freq?: number;
+  min_range?: number;
+  case_sensitive?: boolean;
   layers?: SearchRequest["layers"];
 }
 
@@ -564,7 +581,8 @@ export interface TranslationsRequest {
   measure: "dice" | "ll";
   top?: number;
   min_freq?: number;
-  exclude_punct?: boolean;
+  case_sensitive?: boolean;
+  layers?: SearchRequest["layers"];
 }
 
 export interface StatColumn {
@@ -577,20 +595,19 @@ export interface StatColumn {
 export interface StatRow {
   key: string;
   values: Record<string, string | number | boolean | null>;
+  /** The search that lists exactly the hits counted in the row; null when no query does. */
   search_query: string | null;
-  /** collocations: collocate on the left of the node */
-  search_query_reverse?: string | null;
   search_scope: SearchScope;
-  /** P13: profile of the search link, collocate window condition, and stoplist hiding state. */
-  search_profile?: StatProfile;
+  /** Collocation rows: the window condition of the search. */
   search_collocate?: CollocateCondition | null;
+  /** Hidden by the stoplist. */
   hidden?: boolean;
   order?: number;
   /** P8 translations rows: the translation condition to open the search with. */
   search_aligned?: AlignedCondition | null;
   /** P10 compare rows with by: one search per item (its query, the item's corpus narrowed to the row's value). */
-  searches?: { label: string; search_query: string | null; search_scope: SearchScope }[];
-  /** P10 word_sketch / sketch_diff: the dependency layer the search must use. */
+  searches?: { label: string; search_query: string | null; search_scope: SearchScope; search_layers?: SearchRequest["layers"] }[];
+  /** The annotation layers the row was counted on; a kind left out was counted on the index. */
   search_layers?: SearchRequest["layers"];
   /** P10 sketch_diff: the search for lemma B (search_query is A's, or B's when only B has it). */
   search_query_b?: string | null;
@@ -610,8 +627,8 @@ export interface StatResult {
   params: Record<string, unknown>;
   scope: { corpus_id: string; subcorpus_id: string | null; name: string };
   index_version: number | string | null;
-  /** tokens count every token, punctuation included; excluded_tokens = punctuation / digits left out (frequency). */
-  totals: Partial<Stats> & {
+  /** tokens: the words of the range, without punctuation and digits. */
+  totals: Omit<Partial<Stats>, "tokens"> & {
     tokens?: number;
     sentences?: number;
     documents?: number;
@@ -619,7 +636,6 @@ export interface StatResult {
     window_tokens?: number;
     hits?: number | null;
     reference?: Stats;
-    excluded_tokens?: number;
     /** P8 frequency with dispersion: number of parts. */
     parts?: number;
     /** P8 translations: hit sentences, those with / without an aligned sentence; the target side. */
@@ -634,7 +650,7 @@ export interface StatResult {
     groups?: TextMetricGroups;
     group_by?: string;
     notes?: string[];
-    /** P10 text_metrics / vocab_profile: words without punctuation. */
+    /** P10 text_metrics / vocab_profile. */
     words?: number;
     /** P10 vocab_profile: level names in order, 表外 last; by=corpus: the most frequent off-list words. */
     levels?: string[];
@@ -651,7 +667,7 @@ export interface StatResult {
     node_freq?: number;
     node_freq_a?: number;
     node_freq_b?: number;
-    /** P13 AntConc & stoplist totals (contracts/p13.md §4.1–§4.6). */
+    /** The five paged methods (contracts/p13.md §4.1–§4.6). */
     types?: number;
     ngram_tokens?: number;
     window_left?: number;
@@ -671,7 +687,7 @@ export interface StatResult {
     ref_tokens?: number;
     ref_types?: number;
     ref_docs?: number;
-    likelihood?: KeywordLikelihood;
+    likelihood?: StatLikelihood;
     threshold?: StatThreshold;
     effect?: KeywordEffect | CollocationEffect;
     m?: number;
@@ -684,6 +700,8 @@ export interface StatResult {
   rows: StatRow[];
   row_count: number;
   paging?: StatPaging;
+  /** Computed before words were counted this way: no rows. */
+  outdated?: boolean;
 }
 
 // ---------- P2: evidence ----------
@@ -715,6 +733,8 @@ export interface Evidence {
   text: string;
   source: string;
   note: string | null;
+  /** Pinned before words were counted this way. */
+  outdated?: boolean;
   created_by: string;
   created_at: string;
 }
@@ -834,6 +854,8 @@ export interface Layer {
   tgt_corpus_id?: string | null;
   level?: "sentence" | "word" | null;
   guideline_document_id?: string | null;
+  /** sample: made by 抽样编码, the hits drawn and what they were drawn from. */
+  meta?: { sample?: object | null };
 }
 
 export interface LayerDocument {

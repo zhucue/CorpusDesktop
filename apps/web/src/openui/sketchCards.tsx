@@ -1,30 +1,19 @@
-import { useCallback, useContext } from "react";
-import { useNavigate } from "react-router";
-import type { SearchScope, StatResult, StatRow } from "../api";
+import { useCallback } from "react";
+import type { StatResult, StatRow } from "../api";
 import { Empty } from "../components/common";
-import { Card, ResultContext } from "../components/results/cards";
+import { Card, type RowSearch, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
 import { num } from "../features/stats/columns";
 import { sideOf } from "../features/stats/P10Results";
 import { statLayers } from "../features/stats/StatTable";
 import { useStatResult } from "../features/stats/useStatJob";
 import { fmt, fmtFixed } from "../lib/format";
-import { rowSearchUrl, StatFoot } from "./statCards";
+import { StatFoot } from "./statCards";
 import "./sketch.css";
 
 type Layers = { dep?: string };
-type Link = { search_query?: string | null; search_scope?: Record<string, unknown> };
 
-/** Opens a row's example sentences (its search_query, in its search_scope or the session scope); rows without a query do nothing. */
-function useOpenRow(layers?: Layers) {
-  const { projectId, scope } = useContext(ResultContext);
-  const navigate = useNavigate();
-  return (r: Link) => {
-    if (r.search_query) navigate(rowSearchUrl(projectId, r.search_query, (r.search_scope as SearchScope | undefined) ?? scope, undefined, layers));
-  };
-}
-
-function rowProps(r: Link, open: (r: Link) => void) {
+function rowProps(r: RowSearch, open: (r: RowSearch) => void) {
   if (!r.search_query) return {};
   return {
     className: "go",
@@ -45,20 +34,21 @@ function rowProps(r: Link, open: (r: Link) => void) {
 export interface WordSketchProps {
   stat_id: string;
   lemma: string;
-  relations: { relation: string; rows: ({ collocate: string; freq: number; logdice: number } & Link)[] }[];
+  relations: { relation: string; rows: ({ collocate: string; freq: number; logdice: number } & RowSearch)[] }[];
   pos?: string;
   layers?: Layers;
 }
 
 /** One column per dependency relation: collocate, co-occurrence count, logDice; a row opens its examples. */
 export function WordSketchCard(p: WordSketchProps) {
-  const open = useOpenRow(p.layers);
+  const openRow = useOpenRow();
+  const open = (r: RowSearch) => openRow(r, { layers: p.layers });
   const relations = (p.relations ?? []).filter((r) => r.rows?.length);
   return (
     <Card
       component="WordSketch"
       icon="columns"
-      title="Word Sketch"
+      title="词汇画像"
       meta={p.pos ? `${p.lemma} · ${p.pos}` : p.lemma}
       right={`${fmt(relations.length)} 栏`}
       foot={<StatFoot statId={p.stat_id} />}
@@ -95,7 +85,7 @@ export function WordSketchCard(p: WordSketchProps) {
 }
 
 /* ---------- SketchDiff ---------- */
-type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & Link;
+type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & RowSearch;
 export interface SketchDiffProps {
   stat_id: string;
   lemma_a: string;
@@ -141,7 +131,8 @@ export function SketchDiffCard(p: SketchDiffProps) {
   const stored = stat.data?.method === "sketch_diff" ? stat.data : null;
   const sides: Sides = stored ? diffSides(stored) : { a: p.a ?? [], common: p.common ?? [], b: p.b ?? [] };
   const layers = stored ? ((stored.rows.find((r) => r.search_layers)?.search_layers ?? statLayers(stored)) as Layers | undefined) : p.layers;
-  const open = useOpenRow(layers);
+  const openRow = useOpenRow();
+  const open = (r: RowSearch) => openRow(r, { layers });
   const columns: [string, DiffRow[]][] = [
     [`偏 ${p.lemma_a}`, sides.a],
     ["共同", sides.common],

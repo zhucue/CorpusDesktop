@@ -1,11 +1,12 @@
+import { Fragment } from "react";
 import { Icon } from "../../components/Icon";
 
 /**
  * Login page, left side: a still of the search page (no API calls), drawn with the app's own classes so it follows
  * the real page. The rows are real sentences of UD English EWT 2.18 train + dev, i.e. the built-in corpus
  * "UD 英文 EWT"; the counts are those of `{lemma=make}` on it (451 / 439 / 226, as measured in
- * doc/browser-test-plan.md S-10), sorted by right context. The breakdown is the first word right of each hit,
- * lower-cased, over all 451 hits. The picture is inert: nothing in it can be focused or clicked.
+ * doc/browser-test-plan.md S-10), the words right of the hit by frequency. The breakdown is the first word right of
+ * each hit, lower-cased, over all 451 hits. The picture is inert: nothing in it can be focused or clicked.
  */
 
 interface Row {
@@ -17,24 +18,24 @@ interface Row {
 }
 
 const ROWS: Row[] = [
+  { left: "You are correct, I will", hit: "make", right: "the appropriate changes and give you another review before sending execution papers.", doc: "email-enronsent29_01", sent: 60 },
+  { left: "I'll", hit: "make", right: "the change.", doc: "email-enronsent05_02", sent: 66 },
+  { left: 'Jump Diffusion Model and have followed your paper "', hit: "Making", right: 'the most of mean reversion" to estimate the mean reversion speed.', doc: "email-enronsent19_02", sent: 8 },
+  { left: "Mike Day, our outside counsel, will", hit: "make", right: "the presentation on our behalf.", doc: "email-enronsent05_02", sent: 43 },
   { left: "I've never felt the need to write a review or", hit: "make", right: "a complaint before, but after the way I was spoken to", doc: "reviews-374604", sent: 1 },
   { left: "Can't you", hit: "make", right: "a decent cup of coffee?", doc: "reviews-187875", sent: 2 },
   { left: "to access CDEC's online profile in order for us to", hit: "make", right: "a decision to avoid running the compressor during CDEC's peak load periods.", doc: "email-enronsent10_01", sent: 15 },
   { left: "It", hit: "makes", right: "a huge difference.", doc: "answers-20111108104228AA6z9uZ_ans", sent: 4 },
   { left: "at its marked price even after admitting they had", hit: "made", right: "a mistake.", doc: "reviews-077298", sent: 2 },
-  { left: "I decided it was time to grow up and", hit: "made", right: "an appointment.", doc: "reviews-156953", sent: 4 },
-  { left: "The affordable rent", hit: "makes", right: "it possible for an inspired chef to serve his high quality fare", doc: "reviews-187266", sent: 10 },
-  { left: "I have been interrupted 20 times while responding, so I hope that it", hit: "makes", right: "sense.", doc: "email-enronsent01_02", sent: 41 },
   { left: "Everyone was so friendly and really went out of their way to", hit: "make", right: "sure everything went well.", doc: "reviews-042416", sent: 6 },
   { left: "extremely thorough and cross checks her work to", hit: "make", right: "sure my hair is perfect.", doc: "reviews-030811", sent: 2 },
-  { left: "You are correct, I will", hit: "make", right: "the appropriate changes and give you another review before sending execution papers.", doc: "email-enronsent29_01", sent: 60 },
-  { left: "I'll", hit: "make", right: "the change.", doc: "email-enronsent05_02", sent: 66 },
-  { left: 'Jump Diffusion Model and have followed your paper "', hit: "Making", right: 'the most of mean reversion" to estimate the mean reversion speed.', doc: "email-enronsent19_02", sent: 8 },
-  { left: "Mike Day, our outside counsel, will", hit: "make", right: "the presentation on our behalf.", doc: "email-enronsent05_02", sent: 43 },
-  { left: "I have attempted to revise them to", hit: "make", right: "them clearer.", doc: "email-enronsent13_01", sent: 67 },
-  { left: "Well, I'll try to", hit: "make", right: "this short.", doc: "answers-20111108091921AAaLK4e_ans", sent: 5 },
+  { left: "The affordable rent", hit: "makes", right: "it possible for an inspired chef to serve his high quality fare", doc: "reviews-187266", sent: 10 },
   { left: "Holly - the owner, knows exactly how to", hit: "make", right: "you feel beautiful in clothes.", doc: "reviews-120992", sent: 1 },
   { left: "And, having only two days", hit: "makes", right: "you realize what you have with your family.", doc: "answers-20111107193044AAvUYBv_ans", sent: 19 },
+  { left: "I decided it was time to grow up and", hit: "made", right: "an appointment.", doc: "reviews-156953", sent: 4 },
+  { left: "I have attempted to revise them to", hit: "make", right: "them clearer.", doc: "email-enronsent13_01", sent: 67 },
+  { left: "I have been interrupted 20 times while responding, so I hope that it", hit: "makes", right: "sense.", doc: "email-enronsent01_02", sent: 41 },
+  { left: "Well, I'll try to", hit: "make", right: "this short.", doc: "answers-20111108091921AAaLK4e_ans", sent: 5 },
 ];
 
 const RIGHT_ONE: [string, number][] = [
@@ -59,6 +60,9 @@ function Sel({ children, width }: { children: React.ReactNode; width: number }) 
     </span>
   );
 }
+
+/** Each word is a box of its own: the edge of a column hides it whole. */
+const Words = ({ text }: { text: string }) => text.split(" ").map((w, i) => <Fragment key={i}>{i > 0 && " "}<b>{w}</b></Fragment>);
 
 export function LoginShowcase() {
   const top = RIGHT_ONE[0][1];
@@ -109,11 +113,11 @@ export function LoginShowcase() {
                 <Icon name="down" size={12} />
               </span>
               <span className="chip">词/n</span>
-              <span className="chip">$3</span>
-              <span className="chip">+条件</span>
-              <span className="chip">-排除</span>
-              <span className="chip ss-more">"精确"</span>
-              <span className="chip ui ss-more">
+              <span className="chip ss-more">$3</span>
+              <span className="chip ss-more">+条件</span>
+              <span className="chip ss-more">-排除</span>
+              <span className="chip ss-most">"精确"</span>
+              <span className="chip ui">
                 更多语法
                 <Icon name="down" size={12} />
               </span>
@@ -126,6 +130,12 @@ export function LoginShowcase() {
                   <Icon name="check" size={14} />
                   可检索
                 </span>
+              </span>
+              <span className="ss-check">
+                <i>
+                  <Icon name="check" size={12} />
+                </i>
+                不跨句、不跨标点
               </span>
             </div>
           </div>
@@ -151,12 +161,16 @@ export function LoginShowcase() {
             <div className="ss-tbar">
               <span className="seg-mini">
                 <button type="button" aria-selected="true">
-                  40 字
+                  10 词
                 </button>
+                <button type="button">40 字</button>
                 <button type="button">整句</button>
                 <button type="button">整段</button>
               </span>
-              <Sel width={116}>按右语境</Sel>
+              <span className="btn s">
+                排序：右 1 › 右 2 › 右 3
+                <Icon name="down" size={12} />
+              </span>
               <span className="ss-within">
                 <Sel width={72}>含</Sel>
                 <span className="ss-filter">结果内筛选</span>
@@ -199,20 +213,19 @@ export function LoginShowcase() {
                 {ROWS.map((r, i) => (
                   <tr key={i} style={{ ["--i" as string]: i }}>
                     <td className="l">
-                      <div className="ss-lww">
-                        {r.left
-                          .split(/\s+/)
-                          .reverse()
-                          .map((w, k) => (
-                            <span key={k}>{w}</span>
-                          ))}
+                      <div className="ss-lt">
+                        <span>
+                          <Words text={r.left} />
+                        </span>
                       </div>
                     </td>
                     <td className="n">
                       <span className="hit">{r.hit}</span>
                     </td>
                     <td className="r">
-                      <div className="ss-rt">{r.right}</div>
+                      <div className="ss-rt">
+                        <Words text={r.right} />
+                      </div>
                     </td>
                     <td className="s">
                       <span className="ss-src">

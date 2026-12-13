@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Pagination, Popconfirm, Segmented, Select, Tabs } from "antd";
+import { Alert, App, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Pagination, Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import {
@@ -10,18 +10,19 @@ import {
   errorText,
   type Corpus,
   type KeywordReference,
+  type Layer,
   type MetadataField,
   type Page,
   type Scope,
   type SearchScope,
   type StatMethod,
-  type StatProfile,
   type StatResult,
   type StoplistSnapshot,
   type StoplistSummary,
   type Subcorpus,
 } from "../../api";
-import { Empty, ErrorAlert, exportTip, IndexPendingNote, Skeleton, Tip } from "../../components/common";
+import { Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton } from "../../components/common";
+import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
@@ -30,35 +31,32 @@ import { download, downloadText, type EChartHandle } from "../../components/resu
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { useShell } from "../../components/shell/shell";
+import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, sameNormalizedScope, useCorpora, useMe, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
+import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
+import { COLLOCATION_EFFECT_OPTIONS, EFFECT_OPTIONS, effectLabel, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
+import { num, PAGED_METHODS } from "./columns";
+import { alignedText, type ConditionTag, conditionTags, type CountConditions, LAYERED_METHODS, statConditions } from "./conditions";
 import {
-  AntconcIndexNotice,
-  antconcIndexBlockReason,
-  checkAntconcQuery,
-  COLLOCATION_EFFECT_OPTIONS,
-  EFFECT_OPTIONS,
-  effectLabel,
-  isWordlistRef,
-  KeywordLanguageWarning,
-  KeywordRefSelect,
-  LIKELIHOOD_OPTIONS,
-  likelihoodLabel,
-  PROFILE_COMPARE_TIP,
-  PROFILE_METHODS,
-  PROFILE_OPTIONS,
-  PROFILE_TAG_METHODS,
-  recomputeOffReason,
-  THRESHOLD_OPTIONS,
-  thresholdShortLabel,
-  toKeywordRef,
-  useReferenceWordlists,
-} from "./antconc";
-import { measureKey, num, statProfile } from "./columns";
-import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, scopeRule, toScope } from "./formParts";
-import { queryExample } from "../search/examples";
+  type Body,
+  cloneFormValues,
+  fieldLabel,
+  type MethodDraft,
+  OffTip,
+  ParamsCard,
+  type ParamsFold,
+  POS_OPTIONS,
+  queryErrorOf,
+  queryHelp,
+  scopeRule,
+  toScope,
+  useNotReady,
+} from "./formParts";
+import { queryExample, wordExample } from "../search/examples";
+import { kindsRead } from "../search/links";
 import { filterText, rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { notesOf, P10Result } from "./P10Results";
@@ -69,14 +67,13 @@ import { methodLabels } from "./methodLabels";
 import { StatTable } from "./StatTable";
 import "./stats.css";
 import {
-  ANTCONC_PAGE_SIZE,
   clearDeletedMethodViews,
+  clearRangeErrors,
   ensureMethodView,
   hasAnyShownMethodView,
   refreshProjectWatchedJobs,
+  STAT_PAGE_SIZE,
   StatsPageJobWatchers,
-  type StatSubmitContext,
-  type StatSubmitKind,
   updateMethodView,
   useMethodView,
   useProjectStatsState,
@@ -85,7 +82,7 @@ import {
   useStatsPageQuiet,
   useStatSubmit,
 } from "./useStatJob";
-import { useLayers } from "../annotate/data";
+import { defaultLayer, useLayers } from "../annotate/data";
 import { AlignmentStatsCard } from "../annotate/AlignStats";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { plainQuery } from "../search/script";
@@ -107,18 +104,16 @@ const METHODS: StatMethod[] = [
 /** The method tabs: these six always, 译法 too on a parallel range; the rest sit under 更多方法 ▾, and the one picked
  *  there shows at the end of the row while it is open. */
 const COMMON_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "distribution", "breakdown"];
-/** Methods with the 排除标点和数字 option (word / lemma units, platform profile). */
-const PUNCT_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "translations"];
 /** Methods with the 区分大小写 option (word / lemma values; merged case variants by default, contracts/p11.md §一). */
-const CASE_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations"];
+const CASE_METHODS: StatMethod[] = [...PAGED_METHODS, "translations"];
 /** Methods whose tables are wide: chart above the full-width table on a narrower page, else table and chart side by
  *  side with the chart staying in view (stats.css). 译法 has seven columns: side by side at 1280 its row buttons were cut. */
 const WIDE_METHODS: StatMethod[] = ["frequency", "collocations", "keywords", "text_metrics", "translations"];
-/** Methods whose form has 最低频次 and 显示. */
-const CUTOFF_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords", "breakdown", "translations", "word_sketch", "sketch_diff"];
+/** Methods whose form has 最低频次. */
+const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, "translations", "word_sketch", "sketch_diff"];
 /** Methods whose form offers the corpus's metadata fields. */
 const FIELD_METHODS: StatMethod[] = ["frequency", "distribution", "breakdown", "translations"];
-/** Methods whose parameter card offers a stoplist (both profiles, frontend-design.md 4.16.4). */
+/** Methods whose parameter card offers a stoplist (frontend-design.md 4.16.4). */
 const STOPLIST_METHODS: StatMethod[] = ["frequency", "ngrams", "collocations", "keywords"];
 
 const methodIcon = (m: StatMethod): IconName => statIcon[m] ?? "barchart";
@@ -127,32 +122,31 @@ const UNIT_OPTIONS = [
   { value: "word", label: "词形" },
   { value: "lemma", label: "词元" },
 ];
-const FREQ_UNIT_OPTIONS = [...UNIT_OPTIONS, { value: "pos", label: "词性" }, { value: "span_label", label: "片段标签" }, { value: "relation_label", label: "关系标签" }];
+const FREQ_UNIT_OPTIONS = [
+  ...UNIT_OPTIONS,
+  { value: "pos", label: "词性" },
+  { value: "deprel", label: "依存关系" },
+  { value: "span_label", label: "片段标签" },
+  { value: "relation_label", label: "关系标签" },
+];
+/** Frequency units read from an annotation layer that can be chosen, and the kind of the layer. */
+const UNIT_LAYER: Record<string, { kind: "dep" | "span" | "relation"; label: string; placeholder: string }> = {
+  deprel: { kind: "dep", label: "依存层", placeholder: "语料自带标注" },
+  span_label: { kind: "span", label: "片段层", placeholder: "最近更新的层" },
+  relation_label: { kind: "relation", label: "关系层", placeholder: "最近更新的层" },
+};
+const isWordUnit = (unit: unknown) => unit === undefined || unit === "word" || unit === "lemma";
 const TRANSLATION_MEASURES = [
   { value: "dice", label: "Dice" },
   { value: "ll", label: "LL" },
 ];
 const TOP_OPTIONS = [50, 100, 200].map((n) => ({ value: n, label: `前 ${n}` }));
-const MEASURES = ["logdice", "mi", "t", "ll", "mi3", "delta_p", "z"].map((m) => ({ value: m, label: MEASURE_LABELS[m] }));
-const DEFAULT_MEASURES = ["logdice", "mi", "t", "ll"];
-const KEYWORD_MEASURES = [
-  { value: "ll", label: "LL" },
-  { value: "log_ratio", label: "Log Ratio" },
-  { value: "pct_diff", label: "%DIFF" },
-  { value: "odds_ratio", label: "Odds Ratio" },
-];
-const DIRECTIONS = [
-  { value: "positive", label: "正（目标多）" },
-  { value: "negative", label: "负（参照多）" },
-  { value: "both", label: "双向" },
-];
 const BREAKDOWN_BY = [
-  { value: "word", label: "词形" },
-  { value: "lemma", label: "词元" },
-  { value: "pos", label: "词性" },
+  { value: "word", label: "按词形" },
+  { value: "lemma", label: "按词元" },
+  { value: "pos", label: "按词性" },
   { value: "left1", label: "左一词" },
   { value: "right1", label: "右一词" },
-  { value: "meta", label: "元数据字段" },
 ];
 
 /** Simplified / traditional script of a corpus (`meta.script`), as 简体 / 繁体; null when unknown. */
@@ -194,90 +188,100 @@ function sameBaseScope(a: SearchScope | null | undefined, b: SearchScope | null 
   return JSON.stringify(ba) === JSON.stringify(bb);
 }
 
-/** What a stored result's params hold besides its request: the job's records (input snapshots, the stop list read,
- * the word list and item names, the result it was recomputed from) and the method. */
-const STORED_ONLY = new Set(["method", "snapshot", "stoplist", "recompute", "recomputed_from", "vocab_list", "item_scopes", "query_layers"]);
+/** The request fields of each method: a stored result's params hold more than its request (the method, snapshots, names). */
+const REQUEST_FIELDS: Record<StatMethod, string[]> = {
+  frequency: ["scope", "unit", "pos", "layers", "dispersion", "parts", "min_freq", "min_range", "case_sensitive"],
+  ngrams: ["scope", "n", "unit", "pos_pattern", "contains", "min_freq", "min_range", "case_sensitive"],
+  collocations: ["scope", "node", "window_left", "window_right", "unit", "pos", "likelihood", "threshold", "effect", "min_freq", "min_range", "case_sensitive"],
+  keywords: ["target", "unit", "likelihood", "threshold", "effect", "show_negative", "items", "min_freq", "min_range", "case_sensitive"],
+  breakdown: ["scope", "query", "by", "layers", "min_freq", "min_range", "case_sensitive"],
+  distribution: ["scope", "query", "field", "bins", "layers", "aligned", "top"],
+  translations: ["scope", "query", "unit", "target_language", "measure", "min_freq", "case_sensitive", "layers", "top"],
+  text_metrics: ["scope", "metrics", "group_by", "sttr_window", "top"],
+  vocab_profile: ["scope", "list_id", "by", "top"],
+  compare: ["items", "by", "test", "top"],
+  word_sketch: ["scope", "lemma", "pos", "layers", "min_freq", "top"],
+  sketch_diff: ["scope", "lemma_a", "lemma_b", "pos", "layers", "min_freq", "top"],
+};
 
 /** 重算 of a result on an older index: its request exactly as stored (parameters, annotation layers and other fields
  * the card does not show, range with its filter, reference), not the parameter card. */
 function storedRequest(stat: StatResult, projectId: string): Body {
   const p = stat.params as Body;
-  const body: Body = Object.fromEntries(Object.entries(p).filter(([k]) => !STORED_ONLY.has(k)));
+  const body: Body = { project_id: projectId };
+  for (const k of REQUEST_FIELDS[stat.method]) if (p[k] != null) body[k] = p[k];
   const stoplist = (p.stoplist as StoplistSnapshot | null | undefined)?.id;
   if (stoplist) body.stoplist_id = stoplist;
   // a stored reference carries its name (and both ids for a subcorpus)
   if (p.reference) body.reference = toKeywordRef(p.reference);
-  return { ...body, project_id: projectId };
+  return body;
 }
 
-/** Form values that reproduce a stored result's request (its method tab is chosen by the caller). */
+/** The effect size a result of an older version ranked by, under its present name. */
+const effectOf = (options: readonly { value: string }[], measure: unknown): string | undefined => {
+  const name = measure === "delta_p" ? "delta_p_coll" : measure;
+  return options.find((o) => o.value === name)?.value;
+};
+
+/** Form values that reproduce a stored result's request (its method tab is chosen by the caller). A result of an older
+ * version gives those of its parameters that still exist. */
 function formValues(stat: StatResult): Body {
   const p = stat.params as Body;
-  const profile = statProfile(stat);
   const stoplist = p.stoplist as StoplistSnapshot | null | undefined;
   const v: Body = {
-    unit: p.unit ?? "word",
-    pos: p.pos ?? undefined,
+    unit: p.unit,
+    pos: p.pos,
     min_freq: p.min_freq,
-    min_range: typeof p.min_range === "number" ? p.min_range : undefined,
-    top: p.top,
-    exclude_punct: p.exclude_punct ?? true,
+    min_range: p.min_range,
+    top: PAGED_METHODS.includes(stat.method) ? undefined : p.top,
     case_sensitive: p.case_sensitive === true,
     stoplist_id: stoplist?.id,
   };
-  const lay = p.layers as { span?: string; relation?: string } | undefined;
-  if (lay?.span || lay?.relation) v.layer_id = lay.span ?? lay.relation;
   if (stat.method === "keywords") {
+    const items = Array.isArray(p.items) && p.items.length ? p.items : undefined;
     Object.assign(v, {
       target: toScope(p.target) ?? toScope(stat.scope),
       reference: toKeywordRef(p.reference),
-      measure: p.measure ?? "ll",
-      direction: p.direction ?? "positive",
-      items: Array.isArray(p.items) && p.items.length ? p.items : undefined,
-      likelihood: p.likelihood ?? (profile === "antconc" ? "ll4" : "ll2"),
-      threshold: p.threshold ?? (profile === "antconc" ? "p05_bonf" : "all"),
-      effect: p.effect ?? "dice",
-      show_negative: p.show_negative === true,
+      items,
+      likelihood: p.likelihood,
+      // the threshold was not applied to chosen words
+      threshold: items ? undefined : p.threshold,
+      effect: p.effect ?? effectOf(EFFECT_OPTIONS, p.measure),
+      show_negative: p.show_negative === true || p.direction === "negative",
     });
   } else {
     v.scope = toScope(p.scope) ?? toScope(stat.scope);
   }
-  if (stat.method === "ngrams") Object.assign(v, { n: p.n, pos_pattern: Array.isArray(p.pos_pattern) ? p.pos_pattern.join(" ") : undefined, contains: p.contains ?? undefined });
-  if (stat.method === "collocations") {
-    if (profile === "antconc") {
-      Object.assign(v, {
-        node: p.node,
-        window_left: p.window_left ?? 5,
-        window_right: p.window_right ?? 5,
-        likelihood: p.likelihood ?? "ll4",
-        threshold: p.threshold ?? "p05_bonf",
-        effect: p.effect ?? "mi",
-      });
-    } else {
-      Object.assign(v, {
-        node: p.node,
-        window: p.window,
-        measure: Array.isArray(p.measures) ? p.measures[0] : undefined,
-        measures: Array.isArray(p.measures) ? p.measures : undefined,
-      });
-    }
+  if (stat.method === "frequency") {
+    const kind = UNIT_LAYER[String(p.unit)]?.kind;
+    const layers = p.layers as Record<string, string | null> | null | undefined;
+    Object.assign(v, { dispersion: p.dispersion === true, parts: p.parts, layer_id: kind && layers?.[kind] });
   }
-  if (stat.method === "distribution") Object.assign(v, { query: p.query ?? undefined, field: p.field, bins: p.bins });
-  if (stat.method === "frequency" && typeof p.parts === "string") v.parts = p.parts;
-  if (stat.method === "breakdown") {
-    const by = String(p.by ?? "word");
-    if (profile === "antconc") {
-      Object.assign(v, { query: p.query ?? undefined, by });
-    } else {
-      Object.assign(v, { query: p.query ?? undefined, by: by.startsWith("meta:") ? "meta" : by, by_field: by.startsWith("meta:") ? by.slice(5) : undefined });
-    }
-  }
-  if (stat.method === "translations") Object.assign(v, { query: p.query ?? undefined, measure: p.measure, target_language: p.target_language ?? undefined });
+  if (stat.method === "ngrams") Object.assign(v, { n: p.n, pos_pattern: Array.isArray(p.pos_pattern) ? p.pos_pattern.map((x) => x ?? "*").join(" ") : undefined, contains: p.contains });
+  if (stat.method === "collocations")
+    Object.assign(v, {
+      node: p.node,
+      window_left: p.window_left ?? p.window,
+      window_right: p.window_right ?? p.window,
+      likelihood: p.likelihood,
+      threshold: p.threshold,
+      effect: p.effect ?? effectOf(COLLOCATION_EFFECT_OPTIONS, Array.isArray(p.measures) ? p.measures[0] : undefined),
+    });
+  if (LAYERED_METHODS.includes(stat.method)) Object.assign(v, statConditions(stat));
+  if (stat.method === "distribution") Object.assign(v, { query: p.query, field: p.field, bins: p.bins });
+  if (stat.method === "breakdown") Object.assign(v, { query: p.query, by: p.by });
+  if (stat.method === "translations") Object.assign(v, { query: p.query, measure: p.measure, target_language: p.target_language });
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null));
 }
 
+/** What a keyword comparison compares. */
+interface KeywordSides {
+  target?: SearchScope | null;
+  reference?: KeywordReference | null;
+}
+
 /** Warn when a keyword comparison mixes simplified and traditional corpora (meta.script). */
-function ScriptWarning({ projectId, target, reference }: { projectId: string; target?: SearchScope | null; reference?: KeywordReference | null }) {
+function ScriptWarning({ projectId, target, reference }: { projectId: string } & KeywordSides) {
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
   if (!target || !reference || isWordlistRef(reference)) return null;
@@ -315,40 +319,26 @@ function ReadonlyScopeField({
   );
 }
 
-/** Default parameter values of a method for a profile (including undefined resets for optional fields). */
-function profileDefaults(method: StatMethod, profile: StatProfile) {
-  const minFreq =
-    method === "frequency" || method === "breakdown"
-      ? 1
-      : method === "ngrams"
-        ? profile === "antconc"
-          ? 1
-          : 2
-        : method === "translations"
-          ? 2
-          : (method === "keywords" || method === "collocations") && profile === "antconc"
-            ? 1
-            : 3;
+/** Default parameter values of a method (contracts/p15.md §6.2), with undefined for the fields that start empty. */
+function methodDefaults(method: StatMethod): Body {
   return {
     scope: undefined,
     target: undefined,
     reference: undefined,
-    min_freq: minFreq,
+    min_freq: method === "translations" ? 2 : 1,
     min_range: 1,
-    likelihood: profile === "antconc" ? "ll4" : "ll2",
-    threshold: profile === "antconc" ? "p05_bonf" : "all",
+    likelihood: "ll4",
+    threshold: "p05_bonf",
     effect: method === "collocations" ? "mi" : "dice",
     show_negative: false,
     unit: "word",
     pos: undefined,
     layer_id: undefined,
+    dispersion: false,
     parts: "document",
-    top: method === "translations" ? 100 : 200,
-    exclude_punct: true,
+    top: 100,
     case_sensitive: false,
-    measure: method === "collocations" ? "logdice" : method === "translations" ? "dice" : "ll",
-    measures: DEFAULT_MEASURES,
-    window: 5,
+    measure: "dice",
     window_left: 5,
     window_right: 5,
     node: undefined,
@@ -356,41 +346,27 @@ function profileDefaults(method: StatMethod, profile: StatProfile) {
     contains: undefined,
     pos_pattern: undefined,
     query: undefined,
+    aligned: undefined,
+    layers: undefined,
     field: "position",
     bins: 10,
     by: "word",
-    by_field: undefined,
     target_language: undefined,
-    direction: "positive",
     items: undefined,
     stoplist_id: undefined,
   };
 }
 
-const SINGLE_PROFILE_FIELDS = [
-  "unit",
-  "pos",
-  "pos_pattern",
-  "layer_id",
-  "parts",
-  "top",
-  "exclude_punct",
-  "case_sensitive",
-  "measure",
-  "measures",
-  "direction",
-  "items",
-  "effect",
-  "show_negative",
-] as const;
+/** One word of letters or Chinese characters: what 包含词 and 指定词 take. */
+const isOneWord = (x: string) => /^\p{L}+$/u.test(x.trim());
+const BE06_TIP = "BE06 只有词形";
+const ITEMS_TIP = "指定词时不适用";
 
-/** Parameter form per method; builds the POST /stats/{method} body from contracts/p2.md §三 & contracts/p13.md. */
+/** Parameter form per method; builds the POST /stats/{method} body from contracts/p15.md §6.2. */
 function MethodForm({
   method,
   projectId,
   draft,
-  defaultProfile,
-  onProfileChange,
   scope,
   onScope,
   reference,
@@ -398,13 +374,14 @@ function MethodForm({
   referenceNote,
   running,
   onRun,
+  error,
+  onErrorSeen,
   fold,
+  shownSides,
 }: {
   method: StatMethod;
   projectId: string;
   draft: MethodDraft;
-  defaultProfile: StatProfile;
-  onProfileChange?: (p: StatProfile) => void;
   /** The project range: the card always computes on it. */
   scope: SearchScope | null;
   onScope: (s: Scope) => void;
@@ -413,18 +390,18 @@ function MethodForm({
   referenceNote?: string;
   running: boolean;
   onRun: (body: Body) => void;
+  /** Why the last 计算 was refused: one about the query shows under it. */
+  error: unknown;
+  onErrorSeen: () => void;
   fold?: ParamsFold;
+  /** Target and reference of the keyword result on screen: while the card is folded the notes are about it. */
+  shownSides?: KeywordSides;
 }) {
   const [form] = Form.useForm();
   const qc = useQueryClient();
   const project = useProject();
-  const me = useMe();
   const isDemo = useIsDemo();
   const editable = canEdit(project.data) && !isDemo;
-  const hasProfile = PROFILE_METHODS.includes(method);
-  const [profile, setProfile] = useState<StatProfile>(() => (hasProfile ? draft.profile : "platform"));
-  const effectiveProfile: StatProfile = hasProfile ? profile : "platform";
-  const isAntconc = effectiveProfile === "antconc";
 
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
@@ -445,122 +422,40 @@ function MethodForm({
   const fields = useQuery({
     queryKey: ["metadata-fields", corpusId],
     queryFn: () => api.get<MetadataField[]>(`/corpora/${corpusId}/metadata-fields`),
-    enabled: FIELD_METHODS.includes(method) && (!isAntconc || method === "breakdown") && !!corpusId,
+    enabled: FIELD_METHODS.includes(method) && !!corpusId,
   });
   const fieldOptions = (fields.data ?? []).filter((f) => !rowIndexField(f.field)).map((f) => ({ value: f.field, label: fieldLabel(f.field) }));
   const languages = (fields.data ?? []).find((f) => f.field === "language")?.values ?? [];
   const field = Form.useWatch("field", form);
   const unit = Form.useWatch("unit", form) as string | undefined;
   const by = Form.useWatch("by", form) as string | undefined;
-  const watchedNode = Form.useWatch("node", form) as string | undefined;
-  const watchedQuery = Form.useWatch("query", form) as string | undefined;
+  const dispersion = Form.useWatch("dispersion", form) as boolean | undefined;
   const watchedWinL = Form.useWatch("window_left", form) as number | undefined;
   const watchedWinR = Form.useWatch("window_right", form) as number | undefined;
   const kwItems = Form.useWatch("items", form) as string[] | undefined;
-  const chosenMeasures = (Form.useWatch("measures", form) as string[] | undefined) ?? DEFAULT_MEASURES;
-  const itemsMode = !isAntconc && method === "keywords" && !!kwItems?.length;
-  const dispersion = !isAntconc && method === "frequency" && (unit === undefined || unit === "word" || unit === "lemma" || unit === "pos");
+  // chosen words are listed whatever the threshold, the minimums and the sign
+  const itemsTip = method === "keywords" && !!kwItems?.length && ITEMS_TIP;
+  const be06Tip = method === "keywords" && isWordlistRef(ref) && BE06_TIP;
   const layers = useLayers(projectId);
-  const labelUnit = !isAntconc && method === "frequency" && (unit === "span_label" || unit === "relation_label");
-  const unitLayers = (layers.data ?? []).filter((l) => l.kind === (unit === "relation_label" ? "relation" : "span") && l.status === "ready" && (!corpusId || l.corpus_id === corpusId));
-  const punctOption = !isAntconc && PUNCT_METHODS.includes(method) && (unit === undefined || unit === "word" || unit === "lemma");
+  const unitLayer = method === "frequency" && unit ? UNIT_LAYER[unit] : undefined;
+  const layerOptions = unitLayer ? (layers.data ?? []).filter((l) => l.kind === unitLayer.kind && l.status === "ready" && (!corpusId || l.corpus_id === corpusId)) : [];
+  const labelUnit = unit === "span_label" || unit === "relation_label";
   const caseOption =
-    !isAntconc &&
-    CASE_METHODS.includes(method) &&
-    (method === "breakdown" ? by === undefined || ["word", "lemma", "left1", "right1"].includes(by) : unit === undefined || unit === "word" || unit === "lemma");
+    CASE_METHODS.includes(method) && (method === "breakdown" ? by === undefined || ["word", "lemma", "left1", "right1"].includes(by) : isWordUnit(unit));
+  const stoplistOption = STOPLIST_METHODS.includes(method) && isWordUnit(unit);
 
   const syncFromForm = () => {
     draft.values = cloneFormValues(form.getFieldsValue(true) as Body);
   };
-
-  const applyProfileSwitch = (next: StatProfile, userInitiated = true) => {
-    if (!hasProfile) return;
-    if (userInitiated) {
-      draft.profileFixed = true;
-      draft.editedOnVisit = true;
-    }
-    draft.profile = next;
-    setProfile(next);
-    onProfileChange?.(next);
-    const defs = profileDefaults(method, next);
-    const touched = draft.touched;
-    const patch: Body = {};
-    // Single-profile fields reset to the new profile's defaults (frontend-design.md 4.16.1).
-    for (const k of SINGLE_PROFILE_FIELDS) {
-      patch[k] = defs[k];
-      touched.delete(k);
-    }
-    // Untouched shared parameters switch to the new profile's defaults; touched ones stay.
-    if (!touched.has("min_freq")) patch.min_freq = defs.min_freq;
-    if (!touched.has("min_range")) patch.min_range = defs.min_range;
-    if (method === "keywords") {
-      if (!touched.has("likelihood")) patch.likelihood = defs.likelihood;
-      if (!touched.has("threshold")) patch.threshold = defs.threshold;
-      const curRef = form.getFieldValue("reference") as KeywordReference | undefined;
-      if (next === "platform" && isWordlistRef(curRef)) {
-        patch.reference = undefined;
-        touched.delete("reference");
-        onReference(null);
-      }
-    }
-    if (method === "collocations") {
-      patch.likelihood = defs.likelihood;
-      patch.threshold = defs.threshold;
-      touched.delete("likelihood");
-      touched.delete("threshold");
-      if (next === "antconc") {
-        if (touched.has("window") && !touched.has("window_left") && !touched.has("window_right")) {
-          const w = Number(form.getFieldValue("window") ?? 5);
-          if (Number.isFinite(w) && w >= 0 && w <= 10) {
-            patch.window_left = w;
-            patch.window_right = w;
-            touched.add("window_left");
-            touched.add("window_right");
-          }
-        } else {
-          if (!touched.has("window_left")) patch.window_left = defs.window_left;
-          if (!touched.has("window_right")) patch.window_right = defs.window_right;
-        }
-      } else {
-        const wl = Number(form.getFieldValue("window_left") ?? 5);
-        const wr = Number(form.getFieldValue("window_right") ?? 5);
-        if ((touched.has("window_left") || touched.has("window_right")) && wl === wr && wl >= 1 && wl <= 10) {
-          patch.window = wl;
-          touched.add("window");
-        } else if (!touched.has("window")) {
-          patch.window = defs.window;
-        }
-      }
-    }
-    if (method === "breakdown") {
-      const curBy = String(form.getFieldValue("by") ?? "word");
-      const curField = form.getFieldValue("by_field") as string | undefined;
-      if (next === "antconc") {
-        if (curBy === "meta" && curField) {
-          patch.by = `meta:${curField}`;
-          patch.by_field = undefined;
-        } else if (curBy === "lemma" || curBy === "pos" || curBy === "meta") {
-          patch.by = "word";
-          patch.by_field = undefined;
-          touched.delete("by");
-          touched.delete("by_field");
-        }
-      } else if (curBy.startsWith("meta:")) {
-        patch.by = "meta";
-        patch.by_field = curBy.slice(5);
-      }
-    }
-    form.setFieldsValue(patch);
-    const clearNames = ["node", "query", "window_left", "window_right"].map((name) => ({ name, errors: [] as string[] }));
-    form.setFields(clearNames);
+  /** A value set by the page, as the user's own edit. */
+  const fill = (name: string, value: unknown) => {
+    form.setFieldValue(name, value);
+    draft.editedOnVisit = true;
     syncFromForm();
   };
 
   useLayoutEffect(() => {
-    const nextProf: StatProfile = hasProfile ? draft.profile : "platform";
-    setProfile(nextProf);
-    onProfileChange?.(nextProf);
-    const vals: Body = { ...profileDefaults(method, nextProf), ...draft.values };
+    const vals: Body = { ...methodDefaults(method), ...draft.values };
     // no project range: the card has none either (no fallback to the range of an opened result); 范围 is required
     vals[scopeKey] = scope ?? undefined;
     draft.values = cloneFormValues(vals);
@@ -568,16 +463,6 @@ function MethodForm({
     const fields = Object.keys(vals).map((name) => ({ name, value: vals[name], errors: [] as string[] }));
     if (fields.length) form.setFields(fields);
   }, [form, draft, draft.rev]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    onProfileChange?.(effectiveProfile);
-  }, [effectiveProfile]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Follow the project's default profile once it loads, unless the user already edited or opened a result.
-  useEffect(() => {
-    if (!hasProfile || draft.profileFixed || draft.touched.size > 0 || draft.editedOnVisit) return;
-    if (defaultProfile !== profile) applyProfileSwitch(defaultProfile, false);
-  }, [defaultProfile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The project range drives scope / target.
   useEffect(() => {
@@ -587,12 +472,10 @@ function MethodForm({
 
   useEffect(() => {
     if (method === "keywords" && reference && !form.getFieldValue("reference") && !draft.editedOnVisit) {
-      if (!(effectiveProfile === "platform" && isWordlistRef(reference))) {
-        form.setFieldValue("reference", reference);
-        syncFromForm();
-      }
+      form.setFieldValue("reference", reference);
+      syncFromForm();
     }
-  }, [method, reference, effectiveProfile, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [method, reference, form, draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reference may not equal the normalized target scope: picking the exact same scope as target clears it.
   useEffect(() => {
@@ -603,14 +486,12 @@ function MethodForm({
     }
   }, [method, effectiveRange, ref]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The sort measure is one of the chosen measures.
-  const sortMeasure = Form.useWatch("measure", form) as string | undefined;
+  // BE06 holds word forms only
   useEffect(() => {
-    if (method === "collocations" && sortMeasure && chosenMeasures.length && !chosenMeasures.includes(sortMeasure)) {
-      form.setFieldValue("measure", chosenMeasures[0]);
-      syncFromForm();
-    }
-  }, [method, sortMeasure, chosenMeasures.join(" ")]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!be06Tip) return;
+    form.setFieldsValue({ unit: "word", case_sensitive: false });
+    syncFromForm();
+  }, [be06Tip]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const savedStoplist = draft.savedStoplist ?? null;
   useEffect(() => {
@@ -634,263 +515,128 @@ function MethodForm({
     },
   };
 
+  // What an opened result was counted with besides the fields: kept for the range it fits, listed at the bottom of the
+  // card and dropped there. Layers belong to one corpus, a translation condition to parallel ones.
+  const heldAligned = Form.useWatch("aligned", { form, preserve: true }) as CountConditions["aligned"];
+  const heldLayers = Form.useWatch("layers", { form, preserve: true }) as CountConditions["layers"];
+  const keptLayers = LAYERED_METHODS.includes(method)
+    ? Object.entries(heldLayers ?? {}).filter(([, id]) => {
+        const l = layers.data?.find((x) => x.id === id);
+        return !!id && !(l && corpusId && l.corpus_id !== corpusId);
+      })
+    : [];
+  const conditions: CountConditions = {
+    aligned: method === "distribution" && (!scopeCorpus || scopeCorpus.parallel) ? heldAligned : undefined,
+    layers: keptLayers.length ? Object.fromEntries(keptLayers) : undefined,
+  };
+  const conditionList = conditionTags(conditions, layers.data);
+  const dropCondition = (key: ConditionTag["key"]) => {
+    if (key === "aligned") return fill("aligned", undefined);
+    const rest = Object.fromEntries(keptLayers.filter(([k]) => k !== key));
+    fill("layers", Object.keys(rest).length ? rest : undefined);
+  };
+
+  /** The span layer of a count that names none: said in the request, as the search page does. */
+  const spanLayer = defaultLayer(layers.data ?? [], corpusId, "span");
+
   const submit = () => {
     const v = form.getFieldsValue(true) as Body;
-    const submitScope = scope ?? v.scope;
-    const submitTarget = scope ?? v.target;
-    const body: Body = { project_id: projectId };
+    const text = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+    const body: Body = { project_id: projectId, min_freq: v.min_freq ?? methodDefaults(method).min_freq };
+    if (PAGED_METHODS.includes(method)) body.min_range = v.min_range ?? 1;
+    if (caseOption) body.case_sensitive = !!v.case_sensitive;
+    if (stoplistOption && v.stoplist_id) body.stoplist_id = v.stoplist_id;
+    const measures = { likelihood: v.likelihood ?? "ll4", threshold: v.threshold ?? "p05_bonf", effect: v.effect };
 
-    if (method === "frequency" && isAntconc) {
-      Object.assign(body, {
-        profile: "antconc",
-        scope: submitScope,
-        min_freq: v.min_freq ?? 1,
-        min_range: v.min_range ?? 1,
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      onRun(body);
-      return;
+    if (method === "keywords") Object.assign(body, { target: scope ?? v.target, reference: v.reference, unit: v.unit ?? "word", ...measures, show_negative: !!v.show_negative });
+    else body.scope = scope ?? v.scope;
+
+    if (method === "frequency") {
+      Object.assign(body, { unit: v.unit ?? "word", pos: labelUnit ? undefined : v.pos || undefined, dispersion: !!v.dispersion });
+      if (v.dispersion) body.parts = v.parts ?? "document";
+      if (unitLayer && v.layer_id) body.layers = { [unitLayer.kind]: v.layer_id };
+      else if (unit === "span_label") body.layers = spanLayer ? { span: spanLayer.id } : undefined;
     }
-
-    if (method === "keywords" && isAntconc) {
+    if (method === "ngrams")
       Object.assign(body, {
-        profile: "antconc",
-        target: submitTarget,
-        reference: v.reference,
-        likelihood: v.likelihood ?? "ll4",
-        threshold: v.threshold ?? "p05_bonf",
-        effect: v.effect ?? "dice",
-        show_negative: !!v.show_negative,
-        min_freq: v.min_freq ?? 1,
-        min_range: v.min_range ?? 1,
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      onRun(body);
-      return;
-    }
-
-    if (method === "ngrams" && isAntconc) {
-      Object.assign(body, {
-        profile: "antconc",
-        scope: submitScope,
         n: v.n ?? 2,
-        contains: typeof v.contains === "string" && v.contains.trim() ? v.contains.trim() : undefined,
-        min_freq: v.min_freq ?? 1,
-        min_range: v.min_range ?? 1,
+        unit: v.unit ?? "word",
+        pos_pattern: text(v.pos_pattern)
+          ?.split(/\s+/)
+          .map((x) => (x === "*" ? null : x)),
+        contains: text(v.contains),
       });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      onRun(body);
-      return;
-    }
-
-    if (method === "collocations" && isAntconc) {
+    if (method === "collocations")
       Object.assign(body, {
-        profile: "antconc",
-        scope: submitScope,
-        node: String(v.node ?? "").trim(),
+        node: text(v.node),
         window_left: v.window_left ?? 5,
         window_right: v.window_right ?? 5,
-        min_freq: v.min_freq ?? 1,
-        min_range: v.min_range ?? 1,
-        likelihood: v.likelihood ?? "ll4",
-        threshold: v.threshold ?? "p05_bonf",
-        effect: v.effect ?? "mi",
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      onRun(body);
-      return;
-    }
-
-    if (method === "breakdown" && isAntconc) {
-      const rawBy = String(v.by ?? "word");
-      const finalBy = rawBy === "meta" && v.by_field ? `meta:${v.by_field}` : rawBy;
-      Object.assign(body, {
-        profile: "antconc",
-        scope: submitScope,
-        query: String(v.query ?? "").trim(),
-        by: finalBy,
-        min_freq: v.min_freq ?? 1,
-        min_range: v.min_range ?? 1,
-      });
-      onRun(body);
-      return;
-    }
-
-    const punct = punctOption ? !!v.exclude_punct : undefined;
-    if (caseOption) body.case_sensitive = !!v.case_sensitive;
-    if (method === "frequency") {
-      const spanUnit = v.unit === "span_label" || v.unit === "relation_label";
-      Object.assign(body, {
-        profile: "platform",
-        scope: submitScope,
         unit: v.unit ?? "word",
-        pos: spanUnit ? undefined : v.pos || undefined,
-        top: v.top ?? 200,
-        min_freq: v.min_freq ?? 1,
-        exclude_punct: punct,
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      if (spanUnit && v.layer_id) body.layers = { [v.unit === "span_label" ? "span" : "relation"]: v.layer_id };
-      if (dispersion) Object.assign(body, { parts: v.parts ?? "document", dispersion: true });
-    }
-    if (method === "ngrams") {
-      Object.assign(body, {
-        profile: "platform",
-        scope: submitScope,
-        n: v.n,
-        unit: v.unit,
-        pos_pattern: typeof v.pos_pattern === "string" && v.pos_pattern.trim() ? v.pos_pattern.trim().split(/\s+/) : undefined,
-        contains: typeof v.contains === "string" && v.contains.trim() ? v.contains.trim() : undefined,
-        top: v.top,
-        min_freq: v.min_freq,
-        exclude_punct: punct,
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-    }
-    if (method === "collocations") {
-      const chosen = (v.measures as string[] | undefined)?.length ? (v.measures as string[]) : DEFAULT_MEASURES;
-      const sortBy = chosen.includes(v.measure as string) ? (v.measure as string) : chosen[0];
-      // The first measure orders the rows (contracts/p2.md §三).
-      const order = [sortBy, ...chosen.filter((m) => m !== sortBy)];
-      Object.assign(body, {
-        profile: "platform",
-        scope: submitScope,
-        node: String(v.node).trim(),
-        window: v.window,
-        unit: v.unit,
         pos: v.pos || undefined,
-        measures: order,
-        min_freq: v.min_freq,
-        top: v.top,
-        exclude_punct: punct,
+        ...measures,
       });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
+    const items = (v.items as string[] | undefined)?.map((x) => x.trim()).filter(Boolean) ?? [];
+    if (method === "keywords" && items.length) Object.assign(body, { items, threshold: "all", min_freq: 1, min_range: 1, show_negative: false });
+    if (method === "distribution") {
+      delete body.min_freq;
+      Object.assign(body, { query: text(v.query), field: v.field, bins: v.field === "position" ? v.bins : undefined });
     }
-    if (method === "keywords") {
-      const items = (v.items as string[] | undefined)?.map((x) => x.trim()).filter(Boolean) ?? [];
-      Object.assign(body, {
-        profile: "platform",
-        target: submitTarget,
-        reference: v.reference,
-        unit: v.unit ?? "word",
-        likelihood: v.likelihood ?? "ll2",
-        threshold: items.length ? "all" : (v.threshold ?? "all"),
-        measure: v.measure ?? "ll",
-        min_freq: v.min_freq ?? 3,
-        top: v.top ?? 200,
-        exclude_punct: punct,
-        direction: v.direction ?? "positive",
-      });
-      if (v.stoplist_id) body.stoplist_id = v.stoplist_id;
-      if (items.length) body.items = items;
-    }
-    if (method === "distribution") Object.assign(body, { scope: submitScope, query: String(v.query).trim(), field: v.field, bins: v.field === "position" ? v.bins : undefined });
-    if (method === "breakdown")
-      Object.assign(body, { profile: "platform", scope: submitScope, query: String(v.query).trim(), by: v.by === "meta" ? `meta:${v.by_field}` : v.by, top: v.top, min_freq: v.min_freq });
+    if (conditions.aligned) body.aligned = conditions.aligned;
+    if (conditions.layers) body.layers = conditions.layers;
+    if (spanLayer && LAYERED_METHODS.includes(method) && kindsRead(text(v.query) ?? "").includes("span") && !conditions.layers?.span)
+      body.layers = { ...conditions.layers, span: spanLayer.id };
+    if (method === "breakdown") Object.assign(body, { query: text(v.query), by: v.by ?? "word" });
     if (method === "translations")
-      Object.assign(body, {
-        scope: submitScope,
-        query: String(v.query).trim(),
-        unit: v.unit,
-        measure: v.measure,
-        target_language: v.target_language || undefined,
-        top: v.top,
-        min_freq: v.min_freq,
-        exclude_punct: punct,
-      });
+      Object.assign(body, { query: text(v.query), unit: v.unit ?? "word", measure: v.measure, target_language: v.target_language || undefined, top: v.top });
     onRun(body);
   };
 
-  const minFreq = (n: number) => (
-    <Form.Item name="min_freq" label="最低频次" initialValue={n}>
-      <InputNumber min={1} className="mono" style={{ width: 96 }} disabled={itemsMode} />
-    </Form.Item>
-  );
-  const minRange = (
-    <Form.Item name="min_range" label="最低文档数" initialValue={1}>
-      <InputNumber min={1} className="mono" style={{ width: 96 }} />
-    </Form.Item>
-  );
-  const stoplistField = (
-    <Form.Item name="stoplist_id" label="停用词表" className="wide" rules={[stoplistExists]}>
-      <StoplistSelect projectId={projectId} editable={editable} saved={savedStoplist} />
-    </Form.Item>
-  );
-  const top = (n: number) => (
-    <Form.Item name="top" label="显示" initialValue={n}>
-      <Select options={TOP_OPTIONS} style={{ width: 96 }} />
-    </Form.Item>
-  );
-  const antconcQueryRule = {
-    validator: (_: unknown, val?: string) => {
-      if (!isAntconc || !val || !val.trim()) return Promise.resolve();
-      const res = checkAntconcQuery(val);
-      return res.ok ? Promise.resolve() : Promise.reject(new Error(res.message));
-    },
-  };
-  const unsupportedHelp = (
-    <span>
-      AntConc 口径不支持词性等条件{" "}
-      <button type="button" className="wordlink" onClick={() => applyProfileSwitch("platform", true)}>
-        切换到平台口径
-      </button>
-    </span>
-  );
-  const isUnsupportedQuery = (val?: string) => {
-    if (!isAntconc || !val?.trim()) return false;
-    const res = checkAntconcQuery(val);
-    return !res.ok && res.code === "ANTCONC_QUERY_UNSUPPORTED";
-  };
-  const nodeUnsupported = method === "collocations" && isUnsupportedQuery(watchedNode);
-  const queryUnsupported = method === "breakdown" && isUnsupportedQuery(watchedQuery);
-  const zeroWindow = isAntconc && method === "collocations" && (watchedWinL ?? 5) === 0 && (watchedWinR ?? 5) === 0;
+  const queryError = queryErrorOf(error);
+  const helpOf = (name: string) =>
+    queryHelp(queryError?.field === name ? queryError : null, (q) => {
+      fill(name, q);
+      onErrorSeen();
+    });
+  const zeroWindow = method === "collocations" && (watchedWinL ?? 5) === 0 && (watchedWinR ?? 5) === 0;
   const zeroWindowRule = {
-    validator: () => {
-      if (!isAntconc || method !== "collocations") return Promise.resolve();
-      const wl = Number(form.getFieldValue("window_left") ?? 5);
-      const wr = Number(form.getFieldValue("window_right") ?? 5);
-      return wl === 0 && wr === 0 ? Promise.reject(new Error("左右窗口不能都为 0")) : Promise.resolve();
-    },
+    validator: () =>
+      Number(form.getFieldValue("window_left") ?? 5) === 0 && Number(form.getFieldValue("window_right") ?? 5) === 0
+        ? Promise.reject(new Error("左右窗口不能都为 0"))
+        : Promise.resolve(),
   };
 
   // 译法 queries are one word or two: one column, so its six fields fit one row
-  const queryField = (placeholder: string, wideCls?: string) => (
-    <Form.Item
-      name="query"
-      label="查询式"
-      className={wideCls ?? (method === "translations" ? undefined : "wide")}
-      rules={[{ required: true, whitespace: true, message: "请输入查询式" }, ...(isAntconc && method === "breakdown" ? [antconcQueryRule] : [])]}
-      validateStatus={queryUnsupported ? "error" : undefined}
-      help={queryUnsupported ? unsupportedHelp : undefined}
-    >
-      <Input className="mono" style={{ width: 200 }} placeholder={placeholder} />
+  const queryField = (placeholder: string, className?: string, title?: string) => (
+    <Form.Item name="query" label="查询式" className={className} rules={[{ required: true, whitespace: true, message: "请输入查询式" }]} {...helpOf("query")}>
+      <Input className="mono" style={{ width: 200 }} placeholder={placeholder} title={title} />
     </Form.Item>
   );
-  const defaultMinFreq =
-    method === "frequency" || method === "breakdown"
-      ? 1
-      : method === "ngrams"
-        ? isAntconc
-          ? 1
-          : 2
-        : method === "translations"
-          ? 2
-          : (method === "keywords" || method === "collocations") && isAntconc
-            ? 1
-            : 3;
+  const byField = by?.startsWith("meta:") ? by : null;
+  const metaOptions = fieldOptions.map((o) => ({ value: `meta:${o.value}`, label: o.label }));
+  // the field of an opened result, while the fields load or when the corpus no longer has it
+  if (byField && !metaOptions.some((o) => o.value === byField)) metaOptions.unshift({ value: byField, label: fieldLabel(byField.slice(5)) });
+  const likelihoodFields = (effects: readonly { value: string; label: string }[]) => (
+    <>
+      <Form.Item name="likelihood" label="似然公式">
+        <Select options={LIKELIHOOD_OPTIONS} style={{ width: 124 }} />
+      </Form.Item>
+      <Form.Item name="threshold" label="显著性" className="wide">
+        <OffTip tip={itemsTip}>
+          <Select options={THRESHOLD_OPTIONS} style={{ width: 196 }} />
+        </OffTip>
+      </Form.Item>
+      <Form.Item name="effect" label="效应量" className={method === "collocations" ? "eff" : undefined}>
+        <Select options={[...effects]} style={{ width: 120 }} popupMatchSelectWidth={false} />
+      </Form.Item>
+    </>
+  );
 
-  const antconcMetaOptions = (() => {
-    const opts = fieldOptions.map((o) => ({ value: `meta:${o.value}`, label: o.label }));
-    if (isAntconc && method === "breakdown" && typeof by === "string" && by.startsWith("meta:") && !opts.some((o) => o.value === by)) {
-      opts.unshift({ value: by, label: fieldLabel(by.slice(5)) });
-    }
-    return opts;
-  })();
-
+  const sides: KeywordSides = fold?.collapsed && shownSides ? shownSides : { target: effectiveRange, reference: ref };
   const missingTarget = method === "keywords" && !effectiveRange;
   const missingRef = method === "keywords" && !ref;
   const sameRef = method === "keywords" && !!effectiveRange && !!ref && !isWordlistRef(ref) && sameNormalizedScope(effectiveRange, ref);
-  const indexBlock = antconcIndexBlockReason(effectiveProfile, method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]);
+  const ranges = method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus];
+  const notReady = useNotReady(ranges, error, onErrorSeen);
   const blockedReason = notParallel
     ? "仅平行语料"
     : missingTarget
@@ -899,9 +645,7 @@ function MethodForm({
         ? "先选择参照"
         : sameRef
           ? "参照与目标相同"
-          : indexBlock;
-
-  const showFoot = hasProfile || punctOption || caseOption;
+          : notReady;
 
   return (
     <>
@@ -913,46 +657,40 @@ function MethodForm({
         blockedReason={blockedReason}
         fold={fold}
         onValuesChange={(changed) => {
-          for (const k of Object.keys(changed)) {
-            if (k === "scope" || k === "target") continue;
-            draft.touched.add(k);
-            draft.editedOnVisit = true;
-          }
+          if (Object.keys(changed).some((k) => k !== "scope" && k !== "target")) draft.editedOnVisit = true;
+          if (queryError && queryError.field in changed) onErrorSeen();
           syncFromForm();
         }}
         checks={
-          showFoot ? (
+          CASE_METHODS.includes(method) || conditionList.length > 0 ? (
             <>
-              {hasProfile && (
-                <span className="profile-bar">
-                  <Segmented
-                    size="small"
-                    value={effectiveProfile}
-                    options={PROFILE_OPTIONS}
-                    onChange={(v) => applyProfileSwitch(v as StatProfile, true)}
-                  />
-                  <Tip title={PROFILE_COMPARE_TIP}>
-                    <button type="button" className="profile-help" aria-label="口径对照">
-                      ?
-                    </button>
-                  </Tip>
-                </span>
-              )}
-              {isAntconc && method === "keywords" && (
-                <Form.Item name="show_negative" valuePropName="checked" initialValue={false} className="chk">
-                  <Checkbox>显示负关键词</Checkbox>
+              {method === "frequency" && (
+                <Form.Item name="dispersion" valuePropName="checked" className="chk">
+                  <Checkbox>离散度</Checkbox>
                 </Form.Item>
               )}
-              {punctOption && (
-                <Form.Item name="exclude_punct" valuePropName="checked" initialValue={true} className="chk">
-                  <Checkbox>排除标点和数字</Checkbox>
+              {method === "keywords" && (
+                <Form.Item name="show_negative" valuePropName="checked" className="chk">
+                  <OffTip tip={itemsTip}>
+                    <Checkbox>显示负关键词</Checkbox>
+                  </OffTip>
                 </Form.Item>
               )}
               {caseOption && (
-                <Form.Item name="case_sensitive" valuePropName="checked" initialValue={false} className="chk">
-                  <Checkbox>区分大小写</Checkbox>
+                <Form.Item name="case_sensitive" valuePropName="checked" className="chk">
+                  <OffTip tip={be06Tip}>
+                    <Checkbox>区分大小写</Checkbox>
+                  </OffTip>
                 </Form.Item>
               )}
+              {conditionList.map((c) => (
+                <span key={c.key} className="tag t-info cond-tag">
+                  {c.text}
+                  <button type="button" aria-label={`去掉 ${c.text}`} onClick={() => dropCondition(c.key)}>
+                    <Icon name="x" size={12} />
+                  </button>
+                </span>
+              ))}
             </>
           ) : undefined
         }
@@ -978,13 +716,9 @@ function MethodForm({
             >
               <KeywordRefSelect
                 projectId={projectId}
-                profile={effectiveProfile}
                 value={ref}
                 onChange={(next) => {
-                  form.setFieldValue("reference", next);
-                  draft.touched.add("reference");
-                  draft.editedOnVisit = true;
-                  syncFromForm();
+                  fill("reference", next);
                   onReference(next);
                 }}
                 exclude={effectiveRange}
@@ -998,75 +732,62 @@ function MethodForm({
           </Form.Item>
         )}
         {method === "collocations" && (
-          <Form.Item
-            name="node"
-            label={isAntconc ? "节点" : "节点词"}
-            className="wide"
-            rules={[{ required: true, whitespace: true, message: "请输入查询式" }, ...(isAntconc ? [antconcQueryRule] : [])]}
-            validateStatus={nodeUnsupported ? "error" : undefined}
-            help={nodeUnsupported ? unsupportedHelp : undefined}
-          >
-            <Input className="mono" style={{ width: 150 }} placeholder={isAntconc ? "waste / st*e" : "翻译/v"} />
+          <Form.Item name="node" label="节点" className="wide" rules={[{ required: true, whitespace: true, message: "请输入查询式" }]} {...helpOf("node")}>
+            <Input className="mono" style={{ width: 150 }} placeholder={queryExample(scopeCorpus)} />
           </Form.Item>
         )}
-        {method === "distribution" && queryField(queryExample(scopeCorpus, effectiveProfile))}
-        {method === "breakdown" &&
-          queryField(
-            isAntconc ? "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram，如 st*e、* * * waste" : "翻译/v",
-            isAntconc ? "span3" : "wide",
-          )}
+        {method === "distribution" && queryField(queryExample(scopeCorpus), "wide")}
+        {method === "breakdown" && queryField("st*e、* * * waste", "span3", "对应 AntConc 的 Cluster 及带检索词的 Word / N-Gram")}
         {method === "translations" && queryField("翻译")}
-        {method === "breakdown" &&
-          (isAntconc ? (
-            <Form.Item name="by" label="分解方式" initialValue="word">
-              <Select
-                style={{ width: 140 }}
-                loading={fields.isFetching}
-                options={[
-                  { value: "word", label: "按词形" },
-                  { value: "left1", label: "左一词" },
-                  { value: "right1", label: "右一词" },
-                  ...(antconcMetaOptions.length ? [{ label: "元数据字段", options: antconcMetaOptions }] : []),
-                ]}
-              />
-            </Form.Item>
-          ) : (
-            <>
-              <Form.Item name="by" label="按" initialValue="word">
-                <Select options={BREAKDOWN_BY} style={{ width: 120 }} />
-              </Form.Item>
-              {by === "meta" && (
-                <Form.Item name="by_field" label="字段" rules={[{ required: true, message: "请选择字段" }]}>
-                  <Select style={{ width: 140 }} loading={fields.isFetching} options={fieldOptions} />
-                </Form.Item>
-              )}
-            </>
-          ))}
-        {method === "ngrams" && (
-          <Form.Item name="n" label="n" initialValue={2}>
-            <Select options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} style={{ width: 72 }} />
-          </Form.Item>
-        )}
-        {!isAntconc && method !== "distribution" && method !== "breakdown" && (
-          <Form.Item name="unit" label="单位" initialValue="word">
+        {method === "breakdown" && (
+          <Form.Item name="by" label="分解方式">
             <Select
-              options={method === "frequency" ? FREQ_UNIT_OPTIONS : UNIT_OPTIONS}
-              style={{ width: method === "frequency" ? 112 : 96 }}
+              style={{ width: 140 }}
+              loading={fields.isFetching}
+              options={[...BREAKDOWN_BY, ...(metaOptions.length ? [{ label: "元数据字段", options: metaOptions }] : [])]}
             />
           </Form.Item>
         )}
-        {labelUnit && (
-          <Form.Item name="layer_id" label={unit === "relation_label" ? "关系层" : "片段层"} className="wide">
-            <Select allowClear style={{ width: 180 }} placeholder="最近更新的层" options={unitLayers.map((l) => ({ value: l.id, label: l.name }))} />
+        {method === "collocations" && (
+          // 窗口“左 [5] — 右 [5]” (frontend-design.md 4.16.6): one field, both inputs red when both are 0
+          <Form.Item label="窗口" className="wide win-pair" validateStatus={zeroWindow ? "error" : undefined} help={zeroWindow ? "左右窗口不能都为 0" : undefined}>
+            <span className="win-pair-row">
+              <span>左</span>
+              <Form.Item name="window_left" noStyle rules={[zeroWindowRule]} dependencies={["window_right"]}>
+                <InputNumber min={0} max={10} precision={0} className="mono" aria-label="左窗口" status={zeroWindow ? "error" : undefined} />
+              </Form.Item>
+              <span>—</span>
+              <span>右</span>
+              <Form.Item name="window_right" noStyle>
+                <InputNumber min={0} max={10} precision={0} className="mono" aria-label="右窗口" status={zeroWindow ? "error" : undefined} />
+              </Form.Item>
+            </span>
           </Form.Item>
         )}
-        {!isAntconc && (method === "collocations" || (method === "frequency" && !labelUnit)) && (
+        {method === "ngrams" && (
+          <Form.Item name="n" label="n">
+            <Select options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} style={{ width: 72 }} />
+          </Form.Item>
+        )}
+        {method !== "distribution" && method !== "breakdown" && (
+          <Form.Item name="unit" label="单位">
+            <OffTip tip={be06Tip}>
+              <Select options={method === "frequency" ? FREQ_UNIT_OPTIONS : UNIT_OPTIONS} style={{ width: method === "frequency" ? 112 : 96 }} />
+            </OffTip>
+          </Form.Item>
+        )}
+        {unitLayer && (
+          <Form.Item name="layer_id" label={unitLayer.label} className="wide">
+            <Select allowClear style={{ width: 180 }} placeholder={(unit === "span_label" && spanLayer?.name) || unitLayer.placeholder} options={layerOptions.map((l) => ({ value: l.id, label: l.name }))} />
+          </Form.Item>
+        )}
+        {(method === "collocations" || (method === "frequency" && !labelUnit)) && (
           <Form.Item name="pos" label={method === "collocations" ? "搭配词词性" : "词性"}>
             <Select allowClear placeholder="全部" options={POS_OPTIONS} style={{ width: 136 }} />
           </Form.Item>
         )}
-        {dispersion && (
-          <Form.Item name="parts" label="部分" initialValue="document">
+        {method === "frequency" && dispersion && (
+          <Form.Item name="parts" label="部分">
             <Select
               style={{ width: 140 }}
               loading={fields.isFetching}
@@ -1080,100 +801,33 @@ function MethodForm({
         )}
         {method === "ngrams" && (
           <>
-            <Form.Item name="contains" label="包含词">
-              <Input className="mono" placeholder={isAntconc ? "waste" : "文化"} style={{ width: 120 }} allowClear />
+            <Form.Item
+              name="pos_pattern"
+              label="词性模式"
+              className="wide"
+              dependencies={["n"]}
+              rules={[
+                {
+                  validator: (_, v?: string) => {
+                    const slots = (v ?? "").trim().split(/\s+/).filter(Boolean).length;
+                    const n = Number(form.getFieldValue("n") ?? 2);
+                    return slots && slots !== n ? Promise.reject(new Error(`请填 ${n} 个词性，不限的位置写 *`)) : Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
             </Form.Item>
-            {!isAntconc && (
-              <Form.Item name="pos_pattern" label="词性模式" className="wide">
-                <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
-              </Form.Item>
-            )}
+            <Form.Item name="contains" label="包含词" rules={[{ validator: (_, v?: string) => (v?.trim() && !isOneWord(v) ? Promise.reject(new Error("只能填一个词")) : Promise.resolve()) }]}>
+              <Input className="mono" placeholder={wordExample(scopeCorpus)} style={{ width: 120 }} allowClear />
+            </Form.Item>
           </>
         )}
-        {method === "collocations" &&
-          (isAntconc ? (
-            <>
-              {/* 窗口“左 [5] — 右 [5]” (frontend-design.md 4.16.6): one field, both inputs red when both are 0 */}
-              <Form.Item label="窗口" className="wide win-pair" validateStatus={zeroWindow ? "error" : undefined} help={zeroWindow ? "左右窗口不能都为 0" : undefined}>
-                <span className="win-pair-row">
-                  <span>左</span>
-                  <Form.Item name="window_left" noStyle initialValue={5} rules={[zeroWindowRule]} dependencies={["window_right"]}>
-                    <InputNumber min={0} max={10} precision={0} className="mono" aria-label="左窗口" status={zeroWindow ? "error" : undefined} />
-                  </Form.Item>
-                  <span>—</span>
-                  <span>右</span>
-                  <Form.Item name="window_right" noStyle initialValue={5}>
-                    <InputNumber min={0} max={10} precision={0} className="mono" aria-label="右窗口" status={zeroWindow ? "error" : undefined} />
-                  </Form.Item>
-                </span>
-              </Form.Item>
-              <Form.Item name="likelihood" label="似然公式" initialValue="ll4">
-                <Select options={LIKELIHOOD_OPTIONS} style={{ width: 124 }} />
-              </Form.Item>
-              <Form.Item name="threshold" label="显著性" className="wide" initialValue="p05_bonf">
-                <Select options={THRESHOLD_OPTIONS} style={{ width: 196 }} />
-              </Form.Item>
-              <Form.Item name="effect" label="效应量" initialValue="mi">
-                <Select options={COLLOCATION_EFFECT_OPTIONS} style={{ width: 120 }} />
-              </Form.Item>
-            </>
-          ) : (
-            <>
-              <Form.Item name="window" label="窗口 ±" initialValue={5}>
-                <InputNumber min={1} max={10} className="mono" style={{ width: 80 }} />
-              </Form.Item>
-              <Form.Item name="measures" label="指标" className="span3" initialValue={DEFAULT_MEASURES} rules={[{ required: true, message: "至少选一个指标" }]}>
-                <Select mode="multiple" options={MEASURES} style={{ minWidth: 200, maxWidth: 360 }} maxTagCount="responsive" />
-              </Form.Item>
-              <Form.Item name="measure" label="排序指标" initialValue="logdice">
-                <Select options={MEASURES.filter((m) => chosenMeasures.includes(m.value))} style={{ width: 104 }} />
-              </Form.Item>
-            </>
-          ))}
-        {method === "keywords" && (
-          <>
-            <Form.Item name="likelihood" label="似然公式" initialValue={isAntconc ? "ll4" : "ll2"}>
-              <Select options={LIKELIHOOD_OPTIONS} style={{ width: 124 }} />
-            </Form.Item>
-            <Form.Item name="threshold" label="显著性" className="wide" initialValue={isAntconc ? "p05_bonf" : "all"}>
-              <Select options={THRESHOLD_OPTIONS} style={{ width: 196 }} disabled={itemsMode} />
-            </Form.Item>
-            {isAntconc ? (
-              <Form.Item name="effect" label="效应量" initialValue="dice">
-                <Select options={EFFECT_OPTIONS} style={{ width: 120 }} />
-              </Form.Item>
-            ) : (
-              <>
-                <Form.Item name="measure" label="排序指标" initialValue="ll">
-                  <Select options={KEYWORD_MEASURES} style={{ width: 120 }} />
-                </Form.Item>
-                <Form.Item name="direction" label="方向" initialValue="positive">
-                  <Select options={DIRECTIONS} style={{ width: 128 }} disabled={itemsMode} />
-                </Form.Item>
-                <Form.Item
-                  name="items"
-                  label="指定词对比"
-                  className="wide"
-                  rules={[{ validator: (_, v?: string[]) => ((v?.length ?? 0) > 50 ? Promise.reject(new Error("最多 50 个词")) : Promise.resolve()) }]}
-                >
-                  <Select
-                    mode="tags"
-                    open={false}
-                    suffixIcon={null}
-                    tokenSeparators={[" ", ",", "，", "、"]}
-                    placeholder="输入词后回车"
-                    style={{ minWidth: 180, maxWidth: 320 }}
-                    maxTagCount="responsive"
-                    aria-label="指定词对比"
-                  />
-                </Form.Item>
-              </>
-            )}
-          </>
-        )}
+        {method === "collocations" && likelihoodFields(COLLOCATION_EFFECT_OPTIONS)}
+        {method === "keywords" && likelihoodFields(EFFECT_OPTIONS)}
         {method === "translations" && (
           <>
-            <Form.Item name="measure" label="指标" initialValue="dice">
+            <Form.Item name="measure" label="指标">
               <Select options={TRANSLATION_MEASURES} style={{ width: 96 }} />
             </Form.Item>
             {languages.length > 0 && (
@@ -1185,44 +839,76 @@ function MethodForm({
         )}
         {method === "distribution" && (
           <>
-            <Form.Item name="field" label="按" initialValue="position" rules={[{ required: true }]}>
+            <Form.Item name="field" label="按" rules={[{ required: true }]}>
               <Select style={{ width: 150 }} loading={fields.isFetching} options={[DIST_POSITION, ...fieldOptions]} />
             </Form.Item>
             {field === "position" && (
-              <Form.Item name="bins" label="区间" initialValue={10}>
+              <Form.Item name="bins" label="区间">
                 <InputNumber min={2} max={50} className="mono" style={{ width: 80 }} />
               </Form.Item>
             )}
           </>
         )}
-        {method !== "distribution" && minFreq(defaultMinFreq)}
-        {isAntconc && PROFILE_METHODS.includes(method) && minRange}
-        {!isAntconc && method !== "distribution" && top(method === "translations" ? 100 : 200)}
-        {STOPLIST_METHODS.includes(method) && stoplistField}
+        {method !== "distribution" && (
+          <Form.Item name="min_freq" label="最低频次">
+            <OffTip tip={itemsTip}>
+              <InputNumber min={1} className="mono" style={{ width: 96 }} />
+            </OffTip>
+          </Form.Item>
+        )}
+        {PAGED_METHODS.includes(method) && (
+          <Form.Item name="min_range" label="最低文档数">
+            <OffTip tip={itemsTip}>
+              <InputNumber min={1} className="mono" style={{ width: 96 }} />
+            </OffTip>
+          </Form.Item>
+        )}
+        {method === "translations" && (
+          <Form.Item name="top" label="显示">
+            <Select options={TOP_OPTIONS} style={{ width: 96 }} />
+          </Form.Item>
+        )}
+        {stoplistOption && (
+          <Form.Item name="stoplist_id" label="停用词表" className="wide" rules={[stoplistExists]}>
+            <StoplistSelect projectId={projectId} editable={editable} saved={savedStoplist} />
+          </Form.Item>
+        )}
+        {method === "keywords" && (
+          <Form.Item
+            name="items"
+            label="指定词"
+            className="wide"
+            rules={[
+              {
+                validator: (_, v?: string[]) => {
+                  if ((v?.length ?? 0) > 50) return Promise.reject(new Error("最多 50 个词"));
+                  const bad = v?.find((x) => !isOneWord(x));
+                  return bad ? Promise.reject(new Error(`「${bad}」不是一个词`)) : Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Select
+              mode="tags"
+              open={false}
+              suffixIcon={null}
+              tokenSeparators={[" ", ",", "，", "、"]}
+              placeholder="输入词后回车"
+              style={{ minWidth: 180, maxWidth: 320 }}
+              maxTagCount="responsive"
+              aria-label="指定词"
+            />
+          </Form.Item>
+        )}
       </ParamsCard>
-      {hasProfile && (
-        <AntconcIndexNotice
-          profile={effectiveProfile}
-          corpora={method === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]}
-          projectId={projectId}
-          project={project.data}
-          me={me.data}
-          isDemo={isDemo}
-        />
-      )}
+      <IndexNotice corpora={ranges} projectId={projectId} project={project.data} />
       {method === "keywords" && (
         <>
-          <KeywordLanguageWarning
-            target={effectiveRange}
-            reference={ref}
-            corpora={allCorpora}
-            subcorpora={allSubs}
-            wordlists={wordlists.data ?? []}
-          />
-          <ScriptWarning projectId={projectId} target={effectiveRange} reference={ref} />
+          <KeywordLanguageWarning {...sides} corpora={allCorpora} subcorpora={allSubs} wordlists={wordlists.data ?? []} />
+          <ScriptWarning projectId={projectId} {...sides} />
         </>
       )}
-      <IndexPendingNote corpus={scopeCorpus?.index_pending ? scopeCorpus : method === "keywords" ? refCorpus : null} />
+      <IndexPendingNote corpus={ranges.find((c) => c?.index_pending && corpusUsable(c))} />
     </>
   );
 }
@@ -1238,24 +924,48 @@ function shortAge(s: string, clock = false): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
+/** A result saved before counting was unified: its method, range and time. Its numbers are not shown; 填入参数 puts
+ * the parameters that still exist into the card. */
+function OutdatedResult({ stat, onRefill }: { stat: StatResult; onRefill: () => void }) {
+  return (
+    <div className="card">
+      <div className="card-head res-head">
+        <h2>{methodLabels[stat.method]}</h2>
+      </div>
+      <div className="res-meta-row">
+        <div className="res-meta">
+          {resultScopeName(stat)} · <span title={`计算于 ${fmtTime(stat.created_at)}`}>{fmtShortTime(stat.created_at)}</span>
+        </div>
+      </div>
+      <div className="card-pad">
+        <OutdatedNote>
+          <DemoGuard action="statsCompute">
+            <button className="btn xs" type="button" onClick={onRefill}>
+              填入参数
+            </button>
+          </DemoGuard>
+        </OutdatedNote>
+      </div>
+    </div>
+  );
+}
+
+const UNIT_NAMES: Record<string, string> = { lemma: "词元", pos: "词性", deprel: "依存关系", span_label: "片段标签", relation_label: "关系标签" };
+
 function ResultView({
   stat,
   projectId,
   chartRef,
-  recomputeBlockedReason,
   onChartStateChange,
   onRerun,
-  onRecompute,
   onRelaxThreshold,
   otherRange,
 }: {
   stat: StatResult;
   projectId: string;
   chartRef: React.Ref<EChartHandle>;
-  recomputeBlockedReason?: string | null;
   onChartStateChange?: (offReason: string | null) => void;
   onRerun?: () => void;
-  onRecompute?: (s: StatResult) => void;
   onRelaxThreshold?: (s: StatResult) => void;
   /** The result's range is not the project's current range (null name: none chosen); 切换到此范围 switches to it. */
   otherRange?: { current: string | null; onSwitch: () => void } | null;
@@ -1267,129 +977,115 @@ function ResultView({
   const [showHidden, setShowHidden] = useState(false);
   const exporter = useExportJob(projectId);
   const corpora = useCorpora(projectId);
-  const profile = statProfile(stat);
-  const isAntconc = profile === "antconc";
-  const hasProfileTag = PROFILE_TAG_METHODS.includes(stat.method);
+  const allLayers = useLayers(projectId);
+  const inPages = PAGED_METHODS.includes(stat.method);
   const p = stat.params as Body;
   const stoplist = p.stoplist as StoplistSnapshot | null | undefined;
   const stoplists = useStoplists(projectId, !!stoplist);
   const stoplistDeleted = !!stoplist && !!stoplists.data && !stoplists.data.some((s) => s.id === stoplist.id);
 
-  const isDefaultSlice = page === 1 && !showHidden;
-  const paged = useStatPage(stat.id, page, showHidden, isAntconc);
-  const sliceLoading = isAntconc && !isDefaultSlice && paged.isPending;
-  const sliceError = isAntconc && !isDefaultSlice ? paged.error : null;
-  const pageStat = isAntconc ? (isDefaultSlice ? stat : (paged.data ?? stat)) : stat;
-  const paging = isAntconc ? (isDefaultSlice ? stat.paging : paged.data?.paging) : stat.paging;
-
-  // Platform results return all stored rows (up to top) with `hidden: boolean`; filter client-side while preserving rank.
-  let tableStat = pageStat;
-  let tableRanks: number[] | undefined;
-  if (!isAntconc && !showHidden && stat.rows.some((r) => r.hidden)) {
-    const kept = stat.rows.map((row, idx) => ({ row, rank: idx + 1 })).filter((e) => !e.row.hidden);
-    tableStat = { ...stat, rows: kept.map((e) => e.row) };
-    tableRanks = kept.map((e) => e.rank);
-  }
+  const isDefaultSlice = !inPages || (page === 1 && !showHidden);
+  const paged = useStatPage(stat.id, page, showHidden, inPages);
+  const sliceLoading = !isDefaultSlice && paged.isPending;
+  const sliceError = !isDefaultSlice ? paged.error : null;
+  // a query without hits has no parts to list
+  const noHits = (stat.method === "breakdown" || stat.method === "distribution") && stat.totals?.hits === 0;
+  const tableStat = noHits ? { ...stat, rows: [], row_count: 0 } : isDefaultSlice ? stat : (paged.data ?? stat);
+  const paging = isDefaultSlice ? stat.paging : paged.data?.paging;
 
   const corpus = corpora.data?.items.find((c) => c.id === stat.scope.corpus_id);
-  const measure =
-    stat.method === "collocations"
-      ? String(((p as { measures?: string[] }).measures ?? ["logdice"])[0])
-      : stat.method === "translations"
-        ? String(p.measure ?? "dice")
-        : undefined;
+  const measure = stat.method === "translations" ? String(p.measure ?? "dice") : undefined;
   const runExport = (format: "csv" | "xlsx") => exporter.start({ url: `/stats/${stat.id}/export`, body: { format }, label: format.toUpperCase() });
 
   const t = stat.totals;
   const n = (v: number) => <span className="num">{fmt(v)}</span>;
-  const snapTarget = ((p.snapshot as { target?: { antconc_version?: string } } | undefined)?.target) ?? undefined;
-  const oldIndex = isAntconc
-    ? !!corpus?.antconc_index?.version && !!snapTarget?.antconc_version && corpus.antconc_index.version !== snapTarget.antconc_version
-    : !!corpus && corpus.index_version != null && stat.index_version != null && String(corpus.index_version) !== String(stat.index_version);
+  /** The total of a range, as every number per million words is based on it. */
+  const words = (v: number | null | undefined) => <>{n(v ?? 0)} 词（不含标点和数字）</>;
+  const oldIndex = !!corpus && corpus.index_version != null && stat.index_version != null && String(corpus.index_version) !== String(stat.index_version);
+  const hasItems = stat.method === "keywords" && Array.isArray(p.items) && p.items.length > 0;
+  const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
 
   const parts: React.ReactNode[] = [];
-  if (isAntconc && stat.method === "frequency") {
-    parts.push(resultScopeName(stat));
-    parts.push(<>{n(t.tokens ?? 0)} 词次</>);
-    parts.push(<>{n(t.types ?? 0)} 词种</>);
-    parts.push(
-      <>
-        TTR <span className="num">{fmtPct(t.ttr)}</span>
-      </>,
-    );
-    if (t.docs != null) parts.push(<>{n(t.docs)} 篇</>);
-    parts.push("不区分大小写");
+  const pushIndexAge = () => {
     if (!oldIndex && corpus?.meta?.indexed_at) {
       parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引更新 {shortAge(corpus.meta.indexed_at)}</span>);
     }
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  } else if (isAntconc && stat.method === "keywords") {
-    const refInfo = (p.reference as { name?: string; wordlist?: string } | undefined) ?? {};
-    const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
-    parts.push(
-      <>
-        目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {n(t.target_tokens ?? 0)} 词次
-      </>,
-    );
-    parts.push(
-      <>
-        参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {n(t.ref_tokens ?? 0)} 词次
-        {refInfo.wordlist ? "（沿用 AntConc 计数，含标点）" : ""}
-      </>,
-    );
+  };
+  /** Likelihood, the threshold with its candidates and critical value, and the effect size. */
+  const pushMeasures = (candidate: string) => {
     parts.push(likelihoodLabel(t.likelihood ?? p.likelihood));
-    if (th === "all") {
-      parts.push(<>全部显示（{n(t.m ?? 0)} 个候选）</>);
-    } else if (th.endsWith("_bonf")) {
+    const critical = t.critical != null && (
+      <>
+        LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>
+      </>
+    );
+    const found = (
+      <>
+        {n(t.m ?? 0)} 个{candidate}
+      </>
+    );
+    if (hasItems) parts.push(<>指定 {n((p.items as unknown[]).length)} 词</>);
+    else if (th === "all") parts.push(<>全部显示（{found}）</>);
+    else if (th.endsWith("_bonf"))
       parts.push(
         <>
-          {thresholdShortLabel(th)}（{n(t.m ?? 0)} 个候选
-          {t.critical != null ? (
-            <>
-              ，LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>
-            </>
-          ) : null}
-          ）
+          {thresholdShortLabel(th)}（{found}
+          {critical && <>，{critical}</>}）
         </>,
       );
-    } else {
+    else
       parts.push(
         <>
           {thresholdShortLabel(th)}
-          {t.critical != null ? (
-            <>
-              （LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>）
-            </>
-          ) : null}
+          {critical && <>（{critical}）</>}
         </>,
       );
-    }
-    parts.push(effectLabel(t.effect ?? p.effect));
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  } else if (isAntconc && stat.method === "ngrams") {
-    if ((t.tokens ?? 0) === 0) {
-      parts.push(resultScopeName(stat));
-      parts.push(<>0 词次</>);
-      parts.push(<>0 词种</>);
-      parts.push(<>TTR —</>);
-    } else {
-      const ng = Number(p.n ?? 2);
-      parts.push(resultScopeName(stat));
+    parts.push(effectLabel(statEffect(stat)));
+  };
+  if (stat.method === "keywords") {
+    const refInfo = (p.reference as { name?: string; wordlist?: string } | undefined) ?? {};
+    parts.push(
+      <>
+        目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {words(t.target_tokens)}
+      </>,
+    );
+    parts.push(
+      <>
+        参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {refInfo.wordlist ? <>{n(t.ref_tokens ?? 0)} 词（沿用 AntConc 计数，含标点）</> : words(t.ref_tokens)}
+      </>,
+    );
+    pushMeasures("候选");
+  } else {
+    parts.push(resultScopeName(stat));
+    if (t.tokens != null) parts.push(words(t.tokens));
+  }
+  if (stat.method === "frequency") {
+    const name = UNIT_NAMES[String(p.unit)];
+    parts.push(
+      <>
+        {n(t.types ?? 0)} {name ? `种${name}` : "词种"}
+      </>,
+    );
+    if (!name)
       parts.push(
         <>
-          <span className="num">{ng}</span>-gram {n(t.ngram_tokens ?? 0)} 个
+          TTR <span className="num">{fmtPct(t.ttr)}</span>
         </>,
       );
-      parts.push(<>种数 {n(t.types ?? 0)}</>);
-      parts.push("文档内跨句、跨标点");
-      parts.push("不区分大小写");
-    }
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  } else if (isAntconc && stat.method === "collocations") {
-    const wl = Number(t.window_left ?? p.window_left ?? 5);
-    const wr = Number(t.window_right ?? p.window_right ?? 5);
-    const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
-    parts.push(resultScopeName(stat));
+    if (t.docs != null) parts.push(<>{n(t.docs)} 篇</>);
+    if (t.parts != null) parts.push(<>{n(t.parts)} 部分（{partsLabel(String(p.parts ?? "document"))}）</>);
+    pushIndexAge();
+  } else if (stat.method === "ngrams") {
+    parts.push(
+      <>
+        <span className="num">{Number(p.n ?? 2)}</span>-gram {n(t.ngram_tokens ?? 0)} 个
+      </>,
+    );
+    parts.push(<>种数 {n(t.types ?? 0)}</>);
+    const plain = (p.unit ?? "word") === "word" && !(Array.isArray(p.pos_pattern) && p.pos_pattern.length);
+    parts.push(plain ? "文档内跨句、跨标点" : "不跨句、不跨标点");
+    if (typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
+  } else if (stat.method === "collocations") {
     parts.push(
       <>
         节点「{String(p.node ?? "")}」{n(t.node_hits ?? 0)} 次
@@ -1397,114 +1093,52 @@ function ResultView({
     );
     parts.push(
       <>
-        窗口 左 {n(wl)} — 右 {n(wr)}
+        窗口 左 {n(Number(t.window_left ?? p.window_left ?? 5))} — 右 {n(Number(t.window_right ?? p.window_right ?? 5))}
       </>,
     );
     parts.push("文档内跨句");
-    parts.push(likelihoodLabel(t.likelihood ?? p.likelihood));
-    if (th === "all") {
-      parts.push(<>全部显示（{n(t.m ?? 0)} 个搭配词）</>);
-    } else if (th.endsWith("_bonf")) {
-      parts.push(
-        <>
-          {thresholdShortLabel(th)}（{n(t.m ?? 0)} 个搭配词
-          {t.critical != null ? (
-            <>
-              ，LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>
-            </>
-          ) : null}
-          ）
-        </>,
-      );
-    } else {
-      parts.push(
-        <>
-          {thresholdShortLabel(th)}
-          {t.critical != null ? (
-            <>
-              （LL ≥ <span className="num">{fmtFixed(t.critical, 3)}</span>）
-            </>
-          ) : null}
-        </>,
-      );
-    }
-    parts.push(effectLabel(t.effect ?? p.effect ?? "mi"));
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  } else if (isAntconc && stat.method === "breakdown") {
-    const byVal = String(p.by ?? "word");
-    const byDesc =
-      byVal === "word"
-        ? "按词形"
-        : byVal === "left1"
-          ? "左一词"
-          : byVal === "right1"
-            ? "右一词"
-            : byVal.startsWith("meta:")
-              ? `按 ${fieldText(byVal.slice(5))}`
-              : byVal;
-    parts.push(resultScopeName(stat));
+    pushMeasures("搭配词");
+  } else if (stat.method === "breakdown") {
     parts.push(
       <>
-        「{String(p.query ?? "")}」{byDesc}
+        「{String(p.query ?? "")}」{breakdownByText(String(p.by ?? "word"))}
       </>,
     );
     parts.push(<>命中 {n(t.hits ?? 0)} 次</>);
+    const side = NEIGHBOUR[String(p.by)];
     parts.push(
       <>
-        计入 {n(t.counted ?? t.hits ?? 0)} 次{byVal === "left1" || byVal === "right1" ? "（文档首尾无邻词的不计）" : ""}
+        计入 {n(t.counted ?? t.hits ?? 0)} 次{side ? `（没有${side}的不计）` : ""}
       </>,
     );
     parts.push(<>{n(t.rows_total ?? stat.row_count)} 种</>);
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
-  } else {
-    parts.push(resultScopeName(stat));
-    if (t.tokens != null)
-      parts.push(
-        <span title={`${fmt(t.tokens)} 词（含标点）`}>
-          {n(t.tokens)} 词{p.exclude_punct === true ? "" : "（含标点）"}
-          {stat.method === "keywords" && t.reference && <> 对 {n(t.reference.tokens)} 词</>}
-        </span>,
-      );
+  } else if (!inPages) {
     // Parallel corpora: sentence pairs, not documents (a parallel corpus has one document per language side)
     const parallel = !!corpus?.parallel;
     if (parallel && !stat.scope.subcorpus_id && corpus?.stats.pairs != null) parts.push(<>{n(corpus.stats.pairs)} 句对</>);
     parts.push(...p10Meta(stat, parallel));
-    if (stat.method === "collocations" && t.node_hits != null) parts.push(<>节点 {n(t.node_hits)} 次</>);
-    if ((stat.method === "distribution" || stat.method === "breakdown") && t.hits != null) parts.push(<>{n(t.hits)} 命中</>);
-    if (stat.method === "breakdown" && typeof p.by === "string") parts.push(`按${breakdownByLabel(p.by)}`);
-    if (stat.method === "frequency" && t.parts != null) parts.push(<>{n(t.parts)} 部分（{partsLabel(String(p.parts ?? "document"))}）</>);
-    if (stat.method === "keywords") {
-      const hasItems = Array.isArray(p.items) && p.items.length > 0;
-      if (hasItems) parts.push(`指定 ${(p.items as unknown[]).length} 词`);
-      else if (p.direction && p.direction !== "positive") parts.push(DIRECTIONS.find((d) => d.value === p.direction)?.label ?? String(p.direction));
-      if (p.likelihood === "ll4") parts.push("四项式 LL");
-      if (!hasItems && typeof p.threshold === "string" && p.threshold !== "all") {
-        parts.push(
-          <>
-            {thresholdShortLabel(p.threshold)}
-            {t.critical != null ? (
-              <>
-                （LL ≥ <span className="num">{fmtFixed(t.critical, 2)}</span>）
-              </>
-            ) : null}
-          </>,
-        );
-      }
-    }
+    if (stat.method === "distribution" && t.hits != null) parts.push(<>{n(t.hits)} 命中</>);
     if (stat.method === "translations") {
       if (t.target_language) parts.push(`译文 ${t.target_language}`);
       if (t.hit_sentences != null) parts.push(<>命中句 {n(t.hit_sentences)}</>);
       if (t.aligned_sentences != null) parts.push(<>有对齐 {n(t.aligned_sentences)}</>);
       if (t.unaligned) parts.push(<>无对齐 {n(t.unaligned)}</>);
     }
-    if (stat.method === "ngrams" && typeof p.contains === "string" && p.contains) parts.push(`含“${p.contains}”`);
-    if (p.case_sensitive === true) parts.push("区分大小写");
-    if (p.exclude_punct === true) parts.push(<>已排除标点和数字{t.excluded_tokens != null && <> {n(t.excluded_tokens)} 词</>}</>);
-    if (!oldIndex && corpus?.meta?.indexed_at) parts.push(<span title={`索引更新于 ${fmtTime(corpus.meta.indexed_at)}`}>索引 {shortAge(corpus.meta.indexed_at)}</span>);
-    parts.push(<span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>);
+    pushIndexAge();
   }
+  const dependencies = p.dependencies as { source?: string; name?: string } | undefined;
+  // a result that says where its dependencies come from names the layer there
+  parts.push(...conditionTags(statConditions(stat), allLayers.data).filter((c) => c.key !== "dep" || !dependencies).map((c) => c.text));
+  if (dependencies) parts.push(`依存来源 ${dependencies.source === "layer" ? `标注层「${dependencies.name ?? ""}」` : "语料自带标注"}`);
+  if (p.case_sensitive === true) parts.push("区分大小写");
+  // the time goes with the fact before it, so it is never alone on a line
+  parts.push(
+    <>
+      {parts.pop()} · <span title={`计算于 ${fmtTime(stat.created_at)}`}>{shortAge(stat.created_at, true)}</span>
+    </>,
+  );
 
-  // Stoplist hidden summary & switch (both profiles, frontend-design.md 4.16.4)
+  // Stoplist hidden summary & switch (frontend-design.md 4.16.4)
   if (stoplist) {
     const hiddenCount = t.hidden ?? 0;
     parts.push(
@@ -1541,27 +1175,6 @@ function ResultView({
     for (const note of t.notes) parts.push(note);
   }
 
-  if (!isAntconc && hasProfileTag && onRecompute) {
-    const offReason = recomputeOffReason(stat) ?? recomputeBlockedReason ?? null;
-    parts.push(
-      offReason ? (
-        <Tip title={offReason}>
-          <span className="tip-host">
-            <button className="btn xs" type="button" disabled>
-              按 AntConc 口径重算
-            </button>
-          </span>
-        </Tip>
-      ) : (
-        <DemoGuard action="statsCompute">
-          <button className="btn xs" type="button" onClick={() => onRecompute(stat)}>
-            按 AntConc 口径重算
-          </button>
-        </DemoGuard>
-      ),
-    );
-  }
-
   const meta = (
     <div className="res-meta-row">
       <div className="meta-clip">
@@ -1578,39 +1191,27 @@ function ResultView({
   );
   const notes = stat.method === "text_metrics" ? notesOf(stat) : [];
 
-  const expectedSliceTotal =
-    paging?.total ??
-    (showHidden
-      ? t.truncated
-        ? Math.min(200_000, t.rows_total ?? stat.row_count)
-        : (t.rows_total ?? stat.row_count)
-      : (stat.paging?.total ?? t.rows_visible ?? stat.row_count));
-  const slicePageSize = paging?.page_size ?? stat.paging?.page_size ?? ANTCONC_PAGE_SIZE;
-  const antconcShownTotal = showHidden
-    ? (paging?.total ?? (t.truncated ? Math.min(200_000, t.rows_total ?? stat.row_count) : (t.rows_total ?? stat.row_count)))
-    : (t.rows_visible ?? stat.row_count);
-  const isNegativeKw = isAntconc && stat.method === "keywords" && !!(t.negative || p.show_negative === true);
+  const keptRows = t.truncated ? Math.min(200_000, t.rows_total ?? stat.row_count) : (t.rows_total ?? stat.row_count);
+  const expectedSliceTotal = paging?.total ?? (showHidden ? keptRows : (stat.paging?.total ?? t.rows_visible ?? stat.row_count));
+  const slicePageSize = paging?.page_size ?? stat.paging?.page_size ?? STAT_PAGE_SIZE;
+  const shownTotal = showHidden ? (paging?.total ?? keptRows) : (t.rows_visible ?? stat.row_count);
+  const isNegativeKw = stat.method === "keywords" && !!(t.negative || p.show_negative === true);
 
-  // head: one row (method, profile tag, rows count, 方法说明, 导出 ▾), then the meta line and, for a result of
-  // another range, its own line with 切换到此范围
+  // head: one row (method, rows count, 方法说明, 导出 ▾), then the meta line and, for a result of another range, its
+  // own line with 切换到此范围
   const head = (
     <>
       <div className="card-head res-head">
         <h2>{stat.method === "ngrams" ? `${(p as { n?: number }).n ?? ""}-gram` : methodLabels[stat.method]}</h2>
-        {hasProfileTag && (
-          <span className={`tag ${isAntconc ? "t-info" : "t-gray"}`}>
-            {isAntconc ? "AntConc 口径" : "平台口径"}
-          </span>
-        )}
         {isNegativeKw && <span className="tag t-line">负关键词</span>}
         <span className="res-count">
           <span className="num">
-            {isAntconc ? (
-              fmt(antconcShownTotal)
+            {inPages ? (
+              fmt(shownTotal)
             ) : (
               <>
                 {fmt(tableStat.rows.length)}
-                {stat.row_count > tableStat.rows.length ? ` / ${fmt(stat.row_count)}` : ""}
+                {tableStat.row_count > tableStat.rows.length ? ` / ${fmt(tableStat.row_count)}` : ""}
               </>
             )}
           </span>{" "}
@@ -1675,21 +1276,9 @@ function ResultView({
   );
 
   // Empty table state (stoplist hid all rows, empty words in scope, strict threshold, or general empty)
-  const threshold = String(t.threshold ?? p.threshold ?? "");
+  const rowsTotal = t.rows_total ?? stat.row_count;
   const allHiddenByStop = !!stoplist && (t.rows_total ?? 0) > 0 && (t.rows_visible ?? 0) === 0 && !showHidden;
-  const emptyWordsScope = isAntconc && (stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0;
-  const thresholdEmpty = stat.method === "keywords" && (t.rows_total ?? stat.row_count) === 0 && !!threshold && threshold !== "all";
-  const collNoNodeHits = isAntconc && stat.method === "collocations" && (t.node_hits ?? 0) === 0;
-  const breakdownNoHits = isAntconc && stat.method === "breakdown" && (t.hits ?? 0) === 0;
-  const breakdownEdgeOnly =
-    isAntconc &&
-    stat.method === "breakdown" &&
-    (t.hits ?? 0) > 0 &&
-    (t.rows_total ?? stat.row_count) === 0 &&
-    (p.by === "left1" || p.by === "right1") &&
-    // the engine applies the thresholds before counting, so only thresholds of 1 leave the document edges as the reason
-    Number(p.min_freq ?? 1) <= 1 &&
-    Number(p.min_range ?? 1) <= 1;
+  const neighbour = stat.method === "breakdown" ? NEIGHBOUR[String(p.by)] : undefined;
 
   let emptyNode: React.ReactNode = null;
   if (tableStat.rows.length === 0) {
@@ -1708,25 +1297,24 @@ function ResultView({
           </button>
         </Empty>
       );
-    } else if (emptyWordsScope) {
-      emptyNode = <Empty icon="barchart" text="范围内没有可计数的词（AntConc 口径只计字母组成的词）" />;
-    } else if (collNoNodeHits) {
+    } else if ((stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0) {
+      emptyNode = <Empty icon="barchart" text="范围内没有可计数的词" />;
+    } else if (stat.method === "collocations" && (t.node_hits ?? 0) === 0) {
       emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.node ?? "")}」`} />;
-    } else if (isAntconc && stat.method === "collocations") {
-      const wl = Number(t.window_left ?? p.window_left ?? 5);
-      const wr = Number(t.window_right ?? p.window_right ?? 5);
-      emptyNode = <Empty icon="barchart" text={`在当前门槛与窗口（左 ${wl} — 右 ${wr}）下没有搭配词`} />;
-    } else if (breakdownNoHits) {
+    } else if (stat.method === "collocations") {
+      emptyNode = <Empty icon="barchart" text={`在当前门槛与窗口（左 ${t.window_left ?? p.window_left ?? 5} — 右 ${t.window_right ?? p.window_right ?? 5}）下没有搭配词`} />;
+    } else if (noHits) {
       emptyNode = <Empty icon="barchart" text={`范围内没有「${String(p.query ?? "")}」`} />;
-    } else if (breakdownEdgeOnly) {
-      emptyNode = <Empty icon="barchart" text={`${fmt(t.hits!)} 次命中都在文档首尾，没有${p.by === "left1" ? "左一词" : "右一词"}`} />;
-    } else if (isAntconc && stat.method === "breakdown") {
+    } else if (neighbour && rowsTotal === 0 && Number(p.min_freq ?? 1) <= 1 && Number(p.min_range ?? 1) <= 1) {
+      // the engine applies the thresholds before counting: only those of 1 leave the missing neighbour as the reason
+      emptyNode = <Empty icon="barchart" text={`${fmt(t.hits!)} 次命中都没有${neighbour}`} />;
+    } else if (stat.method === "breakdown") {
       emptyNode = <Empty icon="barchart" text="当前门槛下没有结果" />;
-    } else if (thresholdEmpty) {
-      const critText = t.critical != null ? `（LL ≥ ${fmtFixed(t.critical, isAntconc ? 3 : 2)}）` : "";
+    } else if (stat.method === "keywords" && rowsTotal === 0 && th !== "all") {
+      const critText = t.critical != null ? `（LL ≥ ${fmtFixed(t.critical, 3)}）` : "";
       emptyNode = (
-        <Empty icon="barchart" text={`在 ${thresholdShortLabel(threshold)}${critText}下没有关键词`}>
-          {threshold !== "p05" && onRelaxThreshold && (
+        <Empty icon="barchart" text={`在 ${thresholdShortLabel(th)}${critText}下没有关键词`}>
+          {th !== "p05" && onRelaxThreshold && (
             <DemoGuard action="statsCompute">
               <button className="btn s" type="button" onClick={() => onRelaxThreshold(stat)}>
                 改为 p &lt; 0.05（不校正）
@@ -1735,20 +1323,17 @@ function ResultView({
           )}
         </Empty>
       );
-    } else if (isAntconc) {
-      emptyNode = <Empty icon="barchart" text={`当前条件下无结果（AntConc 口径 · 共 ${fmt(t.tokens ?? t.target_tokens ?? 0)} 词次）`} />;
+    } else if (inPages) {
+      emptyNode = <Empty icon="barchart" text={`当前条件下无结果（共 ${fmt(t.tokens ?? t.target_tokens ?? 0)} 词）`} />;
     } else {
       emptyNode = <Empty icon="barchart" text={`当前参数下无结果${(p as { min_freq?: number }).min_freq ? `（最低频次 ${(p as { min_freq?: number }).min_freq}）` : ""}`} />;
     }
   }
 
-  const highlightCol =
-    isAntconc && (stat.method === "keywords" || stat.method === "collocations")
-      ? "likelihood"
-      : measure && measureKey(measure);
+  const highlightCol = stat.method === "keywords" || stat.method === "collocations" ? "likelihood" : measure;
 
   const pagerNode =
-    isAntconc && expectedSliceTotal > slicePageSize ? (
+    inPages && expectedSliceTotal > slicePageSize ? (
       <div className="res-pager">
         <Pagination
           size="small"
@@ -1794,7 +1379,6 @@ function ResultView({
               highlight={highlightCol}
               selectedKey={pickedKey}
               cellBar={stat.method === "ngrams" ? "freq" : undefined}
-              ranks={tableRanks}
             />
           </div>
           {pagerNode}
@@ -1802,15 +1386,11 @@ function ResultView({
       )}
     </div>
   );
-  // keywords and AntConc collocations chart the table page on screen; the 前 10 charts stay on the first page
-  const pageChart = stat.method === "keywords" || (isAntconc && stat.method === "collocations");
-  const chartStat = pageChart ? tableStat : isAntconc && page > 1 ? stat : tableStat;
+  // keywords and collocations chart the table page on screen; the 前 10 charts stay on the first page
+  const pageChart = stat.method === "keywords" || stat.method === "collocations";
+  const chartStat = pageChart || page === 1 ? tableStat : stat;
   const noPositiveNetwork =
-    isAntconc &&
-    stat.method === "collocations" &&
-    view === "network" &&
-    chartStat.rows.length > 0 &&
-    !chartStat.rows.some((r) => (num(r.values.effect) ?? 0) > 0);
+    stat.method === "collocations" && view === "network" && chartStat.rows.length > 0 && !chartStat.rows.some((r) => (num(r.values.effect) ?? 0) > 0);
   const hideChartCard =
     stat.method === "ngrams"
       ? "n-gram 结果没有图表"
@@ -1837,29 +1417,26 @@ function ResultView({
   if (isP10(stat.method)) return <P10Result stat={stat} projectId={projectId} head={head} table={table} chartRef={chartRef} />;
   if (hideChartCard) return table;
 
-  const antconcEffectTitle = effectLabel(t.effect ?? p.effect ?? (stat.method === "collocations" ? "mi" : "dice"));
-  const collChartMeasureLabel = isAntconc ? antconcEffectTitle : (MEASURE_LABELS[measure ?? "logdice"] ?? measure);
+  const effectTitle = effectLabel(statEffect(stat));
   const chartTitle =
     stat.method === "frequency"
       ? `前 10 · ${stat.columns.some((c) => c.key === "per_million") ? "每百万词" : "频次"}`
       : stat.method === "collocations"
-        ? `搭配强度 · ${collChartMeasureLabel}${view === "bar" ? " · 共现" : ""}`
+        ? `搭配强度 · ${effectTitle}${view === "bar" ? " · 共现" : ""}`
         : stat.method === "keywords"
-          ? isAntconc
-            ? `${antconcEffectTitle} × LL`
-            : "Log Ratio × LL"
+          ? `${effectTitle} × LL`
           : stat.method === "breakdown"
             ? "前 10 · 命中数 · 占比"
             : stat.method === "translations"
               ? `前 10 · ${MEASURE_LABELS[measure ?? "dice"] ?? measure} · 共现句数`
               : distTitle(stat);
   const chart = (
-    <div className="card card-pad col gap-16 chart-card" key="chart">
+    <div className={`card card-pad col gap-16 chart-card ${stat.method === "keywords" ? "chart-xy" : ""}`} key="chart">
       <div className="row between" style={{ gap: 12 }}>
         <div className="row" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
           <h2>{chartTitle}</h2>
-          {stat.method === "collocations" && view === "network" && !noPositiveNetwork && collChartMeasureLabel && (
-            <span className="small muted">距离 · 线宽 · 圆点大小 = {collChartMeasureLabel}</span>
+          {stat.method === "collocations" && view === "network" && !noPositiveNetwork && (
+            <span className="small muted">距离 · 线宽 · 圆点大小 = {effectTitle}</span>
           )}
         </div>
         {stat.method === "collocations" && (
@@ -1876,7 +1453,7 @@ function ResultView({
       {noPositiveNetwork ? (
         <Empty icon={methodIcon("collocations")} text="没有正关联的搭配词" />
       ) : (
-        <StatChart ref={chartRef} stat={chartStat} measure={isAntconc && stat.method === "collocations" ? String(t.effect ?? p.effect ?? "mi") : measure} view={view} onPick={setPickedKey} />
+        <StatChart ref={chartRef} stat={chartStat} measure={measure} view={view} onPick={setPickedKey} />
       )}
     </div>
   );
@@ -1918,9 +1495,13 @@ const posText = (v: unknown) => optText(POS_OPTIONS, v);
 const fieldText = (v: unknown) => fieldLabel(String(v ?? ""));
 const distByText = (field: unknown) => (field === DIST_POSITION.value ? DIST_POSITION.label : ` ${fieldText(field)}`);
 
-function breakdownByLabel(by: string): string {
-  if (by.startsWith("meta:")) return ` ${fieldText(by.slice(5))}`;
-  return BREAKDOWN_BY.find((b) => b.value === by)?.label ?? by;
+/** 分解 by a neighbour of the hit: hits without one do not count. */
+const NEIGHBOUR: Record<string, string> = { left1: "左一词", right1: "右一词" };
+
+/** 按词形, 按 年份, 左一词. */
+function breakdownByText(by: string): string {
+  if (by.startsWith("meta:")) return `按 ${fieldText(by.slice(5))}`;
+  return optText(BREAKDOWN_BY, by);
 }
 
 function partsLabel(parts: string): string {
@@ -2003,7 +1584,7 @@ function SavedResults({
               <span className="li-title ellipsis">{summary(s) || paramLine(s)}</span>
               <span className="saved-meta small muted tnum">
                 <span className="ellipsis">
-                  {s.scope.name} · {statProfile(s) === "antconc" ? "AntConc 口径 · " : ""}{fmt(s.row_count)} 项
+                  {s.scope.name} · {s.outdated ? OUTDATED_TEXT : `${fmt(s.row_count)} 项`}
                 </span>
                 <span className="saved-time">{fmtShortTime(s.created_at)}</span>
               </span>
@@ -2049,67 +1630,31 @@ export function joinParts(...parts: (string | false | null | undefined)[]): stri
 /** One line of a saved result's parameters (统计结果 drawer), in the form's own names; queries as the user wrote them. */
 function summary(s: StatResult): string {
   const p = s.params as Record<string, unknown>;
-  const isAntconc = statProfile(s) === "antconc";
   const stoplistName = (p.stoplist as StoplistSnapshot | null | undefined)?.name;
-  if (isAntconc) {
-    if (s.method === "keywords") {
-      return joinParts(
-        p.likelihood != null && likelihoodLabel(p.likelihood),
-        p.threshold != null && thresholdShortLabel(p.threshold),
-        p.effect != null && effectLabel(p.effect),
-        p.show_negative === true && "负关键词",
-        stoplistName && `停用词表「${stoplistName}」`,
-      );
-    }
-    if (s.method === "ngrams") {
-      return joinParts(
-        p.n != null && p.n !== "" && `${p.n}-gram`,
-        Boolean(p.contains) && `含 ${p.contains}`,
-        stoplistName && `停用词表「${stoplistName}」`,
-      );
-    }
-    if (s.method === "collocations") {
-      return joinParts(
-        String(p.node ?? ""),
-        `左 ${p.window_left ?? 5} — 右 ${p.window_right ?? 5}`,
-        p.likelihood != null && likelihoodLabel(p.likelihood),
-        p.threshold != null && thresholdShortLabel(p.threshold),
-        p.effect != null && effectLabel(p.effect),
-        stoplistName && `停用词表「${stoplistName}」`,
-      );
-    }
-    if (s.method === "breakdown") {
-      const byVal = String(p.by ?? "word");
-      const byText =
-        byVal === "word"
-          ? "按词形"
-          : byVal === "left1"
-            ? "左一词"
-            : byVal === "right1"
-              ? "右一词"
-              : `按${breakdownByLabel(byVal)}`;
-      return joinParts(String(p.query ?? ""), Boolean(p.by) && byText);
-    }
-    return joinParts(stoplistName && `停用词表「${stoplistName}」`);
-  }
+  const stop = stoplistName && `停用词表「${stoplistName}」`;
   const q = (v: unknown) => plainQuery(String(v ?? ""));
   const unit = optText(FREQ_UNIT_OPTIONS, p.unit);
   const pos = p.pos ? posText(p.pos) : "";
-  if (s.method === "collocations") return joinParts(q(p.node), p.window != null && p.window !== "" && `±${p.window}`, stoplistName && `停用词表「${stoplistName}」`);
-  if (s.method === "distribution") return joinParts(p.query ? q(p.query) : "全部", p.field != null && p.field !== "" && `按${distByText(p.field)}`);
-  if (s.method === "ngrams") return joinParts(p.n != null && p.n !== "" && `${p.n}-gram`, unit, Boolean(p.contains) && `含 ${p.contains}`, stoplistName && `停用词表「${stoplistName}」`);
-  if (s.method === "keywords") {
-    const hasItems = Array.isArray(p.items) && p.items.length > 0;
+  const hasItems = Array.isArray(p.items) && p.items.length > 0;
+  const measures = [
+    p.likelihood != null && likelihoodLabel(p.likelihood),
+    hasItems ? `指定 ${(p.items as unknown[]).length} 词` : p.threshold != null && thresholdShortLabel(p.threshold),
+    p.effect != null && effectLabel(p.effect),
+  ];
+  if (s.method === "keywords") return joinParts(unit, ...measures, p.show_negative === true && "负关键词", stop);
+  if (s.method === "ngrams")
     return joinParts(
-      optText(KEYWORD_MEASURES, p.measure),
+      p.n != null && p.n !== "" && `${p.n}-gram`,
       unit,
-      p.likelihood === "ll4" && "四项式 LL",
-      !hasItems && typeof p.threshold === "string" && p.threshold !== "all" && thresholdShortLabel(p.threshold),
-      hasItems && `指定 ${(p.items as unknown[]).length} 词`,
-      stoplistName && `停用词表「${stoplistName}」`,
+      Array.isArray(p.pos_pattern) && p.pos_pattern.map((x) => x ?? "*").join(" "),
+      Boolean(p.contains) && `含 ${p.contains}`,
+      stop,
     );
-  }
-  if (s.method === "breakdown") return joinParts(q(p.query), Boolean(p.by) && `按${breakdownByLabel(String(p.by))}`);
+  if (s.method === "collocations")
+    return joinParts(q(p.node), `左 ${p.window_left ?? p.window ?? 5} — 右 ${p.window_right ?? p.window ?? 5}`, unit, pos, ...measures, stop);
+  if (s.method === "breakdown") return joinParts(q(p.query), Boolean(p.by) && breakdownByText(String(p.by)));
+  if (s.method === "distribution")
+    return joinParts(p.query ? q(p.query) : "全部", statConditions(s).aligned && alignedText(statConditions(s).aligned!), p.field != null && p.field !== "" && `按${distByText(p.field)}`);
   if (s.method === "translations") return joinParts(q(p.query), unit, optText(TRANSLATION_MEASURES, p.measure));
   if (s.method === "text_metrics") return p.group_by ? `按 ${fieldText(p.group_by)}` : p.sttr_window != null && p.sttr_window !== "" ? `STTR 窗口 ${p.sttr_window} 词` : "";
   if (s.method === "vocab_profile") return p.by ? `按${VOCAB_BY[String(p.by)] ?? ` ${fieldText(p.by)}`}` : "";
@@ -2117,161 +1662,70 @@ function summary(s: StatResult): string {
     return joinParts(Array.isArray(p.items) ? (p.items as Body[]).map((i) => String(i.label ?? "").trim()).filter(Boolean).join(" / ") : "", Boolean(p.by) && `按 ${fieldText(p.by)}`);
   if (s.method === "word_sketch") return joinParts(String(p.lemma ?? ""), pos);
   if (s.method === "sketch_diff") return joinParts(p.lemma_a || p.lemma_b ? `${p.lemma_a ?? ""} 对 ${p.lemma_b ?? ""}` : "", pos);
-  return joinParts(unit, pos, stoplistName && `停用词表「${stoplistName}」`);
+  return joinParts(unit, pos, stop);
 }
 
-/** The folded parameter card's line: range, the method's own parameters, cut-offs and options. */
-export function paramLine(s: StatResult): string {
+/** The folded parameter card's line: range, the method's own parameters, annotation layers, cut-offs and options. */
+export function paramLine(s: StatResult, layers?: Layer[]): string {
   const p = s.params as Body;
-  const isAntconc = statProfile(s) === "antconc";
   const refName = s.method === "keywords" ? (p.reference as { name?: string } | undefined)?.name : undefined;
+  const hasItems = Array.isArray(p.items) && s.method === "keywords" && p.items.length > 0;
   return joinParts(
     refName ? `${s.scope.name} 对 ${refName}` : s.scope.name,
     summary(s),
-    !isAntconc && s.method === "frequency" && typeof p.parts === "string" && p.parts && `部分 ${partsLabel(p.parts)}`,
+    ...conditionTags({ layers: statConditions(s).layers }, layers).map((c) => c.text),
+    s.method === "frequency" && p.dispersion === true && `离散度 · 部分 ${partsLabel(String(p.parts ?? "document"))}`,
     // only the cut-offs the method's form offers (the server stores defaults for the others)
-    CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
-    isAntconc && typeof p.min_range === "number" && `最低文档数 ${p.min_range}`,
-    !isAntconc && CUTOFF_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "word_sketch" || s.method === "sketch_diff" ? `每栏 ${p.top}` : `显示前 ${p.top}`),
-    !isAntconc && p.exclude_punct === true && "排除标点和数字",
-    !isAntconc && p.case_sensitive === true && "区分大小写",
+    !hasItems && CUTOFF_METHODS.includes(s.method) && typeof p.min_freq === "number" && `最低频次 ${p.min_freq}`,
+    !hasItems && PAGED_METHODS.includes(s.method) && typeof p.min_range === "number" && `最低文档数 ${p.min_range}`,
+    CUTOFF_METHODS.includes(s.method) && !PAGED_METHODS.includes(s.method) && typeof p.top === "number" && (s.method === "translations" ? `显示前 ${p.top}` : `每栏 ${p.top}`),
+    p.case_sensitive === true && "区分大小写",
   );
 }
 
 /** Why the chart export buttons are off; null when a chart is shown. */
 function chartOffReason(stat: StatResult | undefined): string | null {
   if (!stat) return "先计算出结果";
+  if (stat.outdated) return OUTDATED_TEXT;
   if (stat.method === "ngrams") return "n-gram 结果没有图表";
   if (stat.method === "word_sketch" || stat.method === "sketch_diff") return "按栏显示，没有图表";
   if (!stat.rows.some((r) => !r.hidden) && (stat.totals?.rows_visible ?? 0) === 0) return "没有结果，无图表";
   return null;
 }
 
-/** Build a relaxed-threshold keyword request (`threshold: "p05"`) from a stored keyword result. */
-function relaxThresholdBody(stat: StatResult, projectId: string, existingStoplistIds?: Set<string>): Body {
-  const p = stat.params as Body;
-  const profile = statProfile(stat);
-  const stopId = (p.stoplist as StoplistSnapshot | null | undefined)?.id;
-  const keepStop = stopId && (!existingStoplistIds || existingStoplistIds.has(stopId)) ? { stoplist_id: stopId } : {};
-  const target = toScope(p.target) ?? toScope(stat.scope);
-  const reference = toKeywordRef(p.reference);
-  if (profile === "antconc") {
-    return {
-      project_id: projectId,
-      profile: "antconc",
-      target,
-      reference,
-      likelihood: p.likelihood ?? "ll4",
-      threshold: "p05",
-      effect: p.effect ?? "dice",
-      show_negative: !!p.show_negative,
-      min_freq: p.min_freq ?? 1,
-      min_range: p.min_range ?? 1,
-      ...keepStop,
-    };
-  }
-  return {
-    project_id: projectId,
-    profile: "platform",
-    target,
-    reference,
-    unit: p.unit ?? "word",
-    likelihood: p.likelihood ?? "ll2",
-    threshold: "p05",
-    measure: p.measure ?? "ll",
-    direction: p.direction ?? "positive",
-    min_freq: p.min_freq ?? 3,
-    top: p.top ?? 200,
-    exclude_punct: p.exclude_punct ?? true,
-    case_sensitive: p.case_sensitive === true,
-    ...keepStop,
-  };
-}
-
 export default function Stats() {
   const projectId = useProjectId();
   const qc = useQueryClient();
   useStatsPageQuiet(projectId);
-  const project = useProject();
-  const me = useMe();
   const shell = useShell();
   const { message } = App.useApp();
   const allLayers = useLayers(projectId);
   const alignLayers = (allLayers.data ?? []).filter((l) => l.kind === "alignment" && l.status === "ready");
   const stoplists = useStoplists(projectId);
-  const defaultProfile: StatProfile = project.data?.stat_profile ?? "antconc";
   const [pageState, setPageState] = useProjectStatsState(projectId);
   const tab = pageState.tab;
   const setTab = (m: StatMethod) => setPageState((p) => (p.tab === m ? p : { ...p, tab: m }));
 
-  const createDraft = (m: StatMethod): MethodDraft => {
-    const initProf: StatProfile = PROFILE_METHODS.includes(m) ? defaultProfile : "platform";
-    return {
-      profile: initProf,
-      profileFixed: false,
-      values: cloneFormValues(isP10(m) ? p10Defaults(m) : profileDefaults(m, initProf)),
-      touched: new Set<string>(),
-      editedOnVisit: false,
-      savedStoplist: null,
-      savedVocabList: null,
-      rev: 0,
-    };
-  };
+  const createDraft = (m: StatMethod): MethodDraft => ({
+    values: cloneFormValues(isP10(m) ? p10Defaults(m) : methodDefaults(m)),
+    editedOnVisit: false,
+    savedStoplist: null,
+    savedVocabList: null,
+    rev: 0,
+  });
 
   const writeResultIntoDraft = (d: MethodDraft, s: StatResult, nextScope: SearchScope | null | undefined, overrides?: Body) => {
-    if (isP10(s.method)) {
-      const full: Body = { ...p10Defaults(s.method), ...p10Values(s), ...overrides };
-      if (s.method !== "compare" && nextScope) full.scope = nextScope;
-      d.profile = "platform";
-      d.profileFixed = true;
-      d.values = cloneFormValues(full);
-      d.touched.clear();
-      d.savedVocabList = (s.params as { vocab_list?: MethodDraft["savedVocabList"] } | undefined)?.vocab_list ?? null;
-      d.savedStoplist = null;
-      d.editedOnVisit = true;
-      d.rev += 1;
-      return;
-    }
-    const hasProf = PROFILE_METHODS.includes(s.method);
-    const prof: StatProfile = hasProf ? statProfile(s) : "platform";
-    const defs = profileDefaults(s.method, prof);
-    const vals = formValues(s);
-    const full: Body = { ...defs, ...vals, ...overrides };
-    const sk = s.method === "keywords" ? "target" : "scope";
-    if (nextScope) full[sk] = nextScope;
-    d.profile = prof;
-    d.profileFixed = true;
+    const params = s.params as { vocab_list?: MethodDraft["savedVocabList"]; stoplist?: StoplistSnapshot } | undefined;
+    const full: Body = isP10(s.method) ? { ...p10Defaults(s.method), ...p10Values(s), ...overrides } : { ...methodDefaults(s.method), ...formValues(s), ...overrides };
+    if (nextScope && s.method !== "compare") full[s.method === "keywords" ? "target" : "scope"] = nextScope;
     d.values = cloneFormValues(full);
-    d.touched.clear();
-    const sharedKeys = [
-      "min_freq",
-      "min_range",
-      "stoplist_id",
-      "reference",
-      "n",
-      "contains",
-      "node",
-      "window",
-      "window_left",
-      "window_right",
-      "query",
-      "by",
-      "by_field",
-      ...(s.method === "keywords" ? (["likelihood", "threshold"] as const) : []),
-    ] as const;
-    for (const k of sharedKeys) {
-      if (full[k] !== undefined && full[k] !== (defs as Body)[k]) d.touched.add(k);
-    }
-    d.savedStoplist = ((s.params as { stoplist?: StoplistSnapshot } | undefined)?.stoplist) ?? null;
-    d.savedVocabList = null;
+    d.savedStoplist = params?.stoplist ?? null;
+    d.savedVocabList = params?.vocab_list ?? null;
     d.editedOnVisit = true;
     d.rev += 1;
   };
 
   const view = useMethodView(projectId, tab, createDraft);
-  const [activeProfile, setActiveProfile] = useState<StatProfile>(() =>
-    PROFILE_METHODS.includes(tab) ? view.draft.profile : defaultProfile,
-  );
 
   // The parameter card computes on the project range; an opened result's own range (and filter) is only shown.
   const projectScope: SearchScope | null = shell.scope;
@@ -2294,6 +1748,7 @@ export default function Stats() {
   const [savedOpen, setSavedOpen] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [viewChartOff, setViewChartOff] = useState<string | null>(null);
+  const [chartMenu, setChartMenu] = useState(false);
   const chartRef = useRef<EChartHandle>(null);
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -2310,19 +1765,17 @@ export default function Stats() {
       return { ...prev };
     });
     if (s.method === "keywords") setReference((next.draft.values.reference as KeywordReference | undefined) ?? null);
-    if (s.method === tab) setActiveProfile(next.draft.profile);
   };
 
   /** Rule 3 — Explicit open (drawer, link, or demo first-visit landing): sets `shownStatId`, overwrites snapshot, and clears `pending`.
    * Opening only shows the result: the project range stays and the card stays on it; a result of another range says
-   * so and offers 切换到此范围 (switchToResultScope). */
+   * so and offers 切换到此范围 (switchToResultScope). A result of an older version leaves the card as it is. */
   const openResult = (s: StatResult, handledToken?: string | null) => {
     const nextView = updateMethodView(qc, projectId, s.method, createDraft, (prev) => {
-      writeResultIntoDraft(prev.draft, s, shell.scope);
+      if (!s.outdated) writeResultIntoDraft(prev.draft, s, shell.scope);
       return { shownStatId: s.id, unfolded: false, draft: prev.draft, pending: null };
     });
     if (s.method === "keywords") setReference((nextView.draft.values.reference as KeywordReference | undefined) ?? null);
-    setActiveProfile(nextView.draft.profile);
     setRefNoteFor(null);
     if (handledToken ?? linkToken) setDismissedLinkToken((handledToken ?? linkToken)!);
     setTab(s.method);
@@ -2345,6 +1798,21 @@ export default function Stats() {
     });
     setReference(ref);
     setRefNoteFor(ref === stored ? null : base);
+  };
+  /** 填入参数 on a result of an older version: its range and the parameters that still exist go into the card; 计算 is
+   * the user's. */
+  const refillFrom = (s: StatResult) => {
+    applyResultToDraft(s, projectScope);
+    const base = baseScope(resultSearchScope(s));
+    if (s.method !== "compare" && base && !sameBaseScope(base, projectScope) && describeScope(base, allCorpora, allSubs).corpus) switchToResultScope(s);
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(".params-run");
+      if (!el) return;
+      // after a click of the mouse the browser draws no ring on an element the page focuses
+      el.dataset.next = "";
+      el.addEventListener("blur", () => delete el.dataset.next, { once: true });
+      el.focus();
+    });
   };
   useEffect(() => {
     if (linkPending && linked.data && linked.data.id === linkPending) {
@@ -2373,130 +1841,40 @@ export default function Stats() {
   const running = !linkPending && live.running;
   const stat = !linkPending && !running ? shown.data : undefined;
   // a result computed on another range than the project's current one (compare sets its own ranges)
-  const statBase = stat && stat.method !== "compare" ? baseScope(resultSearchScope(stat)) : undefined;
+  const statBase = stat && !stat.outdated && stat.method !== "compare" ? baseScope(resultSearchScope(stat)) : undefined;
   const otherRange = !!statBase && !sameBaseScope(statBase, shell.scope);
   const currentRangeName = describeScope(shell.scope, allCorpora, allSubs).name;
   const landingError = landing ? demoList.error : null;
   const rawError = linkPending ? linked.error : (live.error ?? shown.error ?? landingError);
 
-  const refCorpus =
-    tab === "keywords" && reference && !isWordlistRef(reference)
-      ? describeScope(reference, allCorpora, allSubs).corpus
-      : null;
-  const activeCorpora = (tab === "keywords" ? [scopeCorpus, refCorpus] : [scopeCorpus]).filter((c): c is Corpus => !!c);
-
-  // Active failed/pending AntConc recompute on the preserved platform result currently displayed
-  const recomputeCtx =
-    !linkPending &&
-    !running &&
-    live.kind === "recompute" &&
-    !!live.error &&
-    !!live.sourceStatId &&
-    stat?.id === live.sourceStatId
-      ? (live.context ?? null)
-      : null;
-  const recomputeCorpora: Corpus[] = recomputeCtx
-    ? [
-        describeScope(recomputeCtx.scope, allCorpora, allSubs).corpus,
-        recomputeCtx.reference && !isWordlistRef(recomputeCtx.reference)
-          ? describeScope(recomputeCtx.reference, allCorpora, allSubs).corpus
-          : null,
-      ].filter((c): c is Corpus => !!c)
-    : [];
-  const formShownCorpusIds =
-    PROFILE_METHODS.includes(tab) && activeProfile === "antconc"
-      ? new Set(activeCorpora.map((c) => c.id))
-      : new Set<string>();
-  const recomputeNoticeCorpora = recomputeCorpora.filter((c) => !formShownCorpusIds.has(c.id));
-  const recomputeBlockedReason = recomputeCtx ? antconcIndexBlockReason("antconc", recomputeCorpora) : null;
-
-  const rawCode = errorCode(rawError);
-  const isIndexErr = rawCode === "ANTCONC_INDEX_PENDING" || rawCode === "ANTCONC_INDEX_FAILED";
-  const suppressIndexError = (() => {
-    if (!isIndexErr) return false;
-    if (live.kind === "recompute" && recomputeCtx) {
-      if (recomputeCorpora.some((c) => c.antconc_index?.state === "building" || c.antconc_index?.state === "failed")) return true;
-      if (
-        recomputeCorpora.length > 0 &&
-        recomputeCorpora.every((c) => c.antconc_index?.state === "ready") &&
-        (rawCode === "ANTCONC_INDEX_PENDING" || corpora.dataUpdatedAt >= (live.errorAt ?? 0))
-      ) {
-        return true;
-      }
-      return false;
-    }
-    if (!PROFILE_METHODS.includes(tab) || activeProfile !== "antconc") return true;
-    if (live.context) {
-      const prevTargetCorpus = describeScope(live.context.scope, allCorpora, allSubs).corpus?.id ?? null;
-      const prevRefCorpus =
-        live.context.reference && !isWordlistRef(live.context.reference)
-          ? (describeScope(live.context.reference, allCorpora, allSubs).corpus?.id ?? null)
-          : null;
-      const sameCorpora =
-        prevTargetCorpus === (scopeCorpus?.id ?? null) && (tab !== "keywords" || prevRefCorpus === (refCorpus?.id ?? null));
-      if (!sameCorpora) return true;
-    }
-    if (activeCorpora.some((c) => c.antconc_index?.state === "building" || c.antconc_index?.state === "failed")) return true;
-    if (
-      activeCorpora.length > 0 &&
-      activeCorpora.every((c) => c.antconc_index?.state === "ready") &&
-      (rawCode === "ANTCONC_INDEX_PENDING" || corpora.dataUpdatedAt >= (live.errorAt ?? 0))
-    ) {
-      return true;
-    }
-    return false;
-  })();
-  const error = suppressIndexError ? null : rawError;
+  const queryError = !linkPending ? queryErrorOf(live.error) : null;
+  // a refused query shows its reason under the input, on the card
+  const error = queryError ? null : rawError;
   const loading = linkPending ? linked.isPending : (!!view.shownStatId && shown.isPending) || landing;
   const linkGone = !!linkPending && linked.error instanceof ApiError && linked.error.status === 404;
 
-  const buildContext = (targetMethod: StatMethod, body: Body, sourceStat?: StatResult): StatSubmitContext => {
-    const src = sourceStat ? (sourceStat.params as Body) : body;
-    const prof: StatProfile =
-      body.profile === "antconc" || body.profile === "platform"
-        ? (body.profile as StatProfile)
-        : PROFILE_METHODS.includes(targetMethod)
-          ? activeProfile
-          : "platform";
-    const sc =
-      (toScope(targetMethod === "keywords" ? src.target : src.scope) as SearchScope | undefined) ??
-      (sourceStat ? (toScope(sourceStat.scope) as SearchScope | undefined) : undefined) ??
-      projectScope;
-    const ref = targetMethod === "keywords" ? (toKeywordRef(src.reference) ?? reference) : null;
-    return { profile: prof, scope: sc, reference: ref };
-  };
+  const rangeKey = JSON.stringify(projectScope);
+  useEffect(() => {
+    if (pageState.range === rangeKey) return;
+    if (pageState.range !== undefined) clearRangeErrors(qc, projectId);
+    setPageState((p) => ({ ...p, range: rangeKey }));
+  }, [rangeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = (
-    body: Body,
-    opts: { url?: string; method?: StatMethod; kind?: StatSubmitKind; sourceStat?: StatResult; sourceStatId?: string | null } = {},
-  ) => {
-    const targetMethod = opts.method ?? tab;
-    const ctx = buildContext(targetMethod, body, opts.sourceStat);
+  const run = (body: Body, method: StatMethod = tab) => {
     if (linkToken) setDismissedLinkToken(linkToken);
-    live.submit(body, {
-      url: opts.url,
-      method: targetMethod,
-      kind: opts.kind ?? "compute",
-      sourceStatId: opts.sourceStatId ?? null,
-      context: ctx,
-    });
-  };
-
-  const handleRecompute = (s: StatResult) => {
-    run(
-      { profile: "antconc" },
-      { url: `/stats/${s.id}/recompute`, method: s.method, kind: "recompute", sourceStat: s, sourceStatId: s.id },
-    );
+    live.submit(body, { method });
   };
 
   const handleRelaxThreshold = (s: StatResult) => {
     const existingIds = stoplists.data ? new Set(stoplists.data.map((x) => x.id)) : undefined;
-    const body = relaxThresholdBody(s, projectId, existingIds);
-    const stopId = ((s.params as Body).stoplist as StoplistSnapshot | null | undefined)?.id;
+    const body: Body = { ...storedRequest(s, projectId), threshold: "p05" };
     const overrides: Body = { threshold: "p05" };
-    if (stopId && existingIds && !existingIds.has(stopId)) overrides.stoplist_id = undefined;
+    if (body.stoplist_id && existingIds && !existingIds.has(String(body.stoplist_id))) {
+      delete body.stoplist_id;
+      overrides.stoplist_id = undefined;
+    }
     applyResultToDraft(s, projectScope, overrides);
-    run(body, { method: s.method, kind: "relax", sourceStat: s });
+    run(body, s.method);
   };
 
   /** Rule 3 — Deleting the currently displayed result clears `shownStatId` and `pending` (empty state, never falling back). */
@@ -2516,10 +1894,10 @@ export default function Stats() {
   };
 
   const fold =
-    stat && !running
+    stat && !stat.outdated && !running
       ? {
           collapsed: !view.unfolded,
-          summary: paramLine(stat),
+          summary: paramLine(stat, allLayers.data),
           onExpand: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: true })),
           onCollapse: () => updateMethodView(qc, projectId, tab, createDraft, (prev) => ({ ...prev, unfolded: false })),
         }
@@ -2563,6 +1941,8 @@ export default function Stats() {
       <Dropdown
         trigger={["click"]}
         disabled={!!off}
+        open={chartMenu}
+        onOpenChange={setChartMenu}
         menu={{
           items: [
             { key: "svg", label: "SVG" },
@@ -2571,7 +1951,7 @@ export default function Stats() {
           onClick: ({ key }) => void exportChart(key as "svg" | "png"),
         }}
       >
-        <BarLabel label="导出图表" tip={off ?? "导出图表（浅色、白底）"}>
+        <BarLabel label="导出图表" tip={off ?? (chartMenu ? "" : "导出图表（浅色、白底）")}>
           <button className="btn s" type="button" disabled={!!off} aria-haspopup="menu">
             <Icon name="download" size={14} />
             <span className="lbl">导出图表</span>
@@ -2605,9 +1985,17 @@ export default function Stats() {
     </Dropdown>
   );
 
-  const emptyPrompt = PROFILE_METHODS.includes(tab)
-    ? `选择参数后点击计算（当前为${activeProfile === "antconc" ? " AntConc 口径" : "平台口径"}）`
-    : "设置参数后点“计算”";
+  const rangeBlock = corpusBlock(scopeCorpus)?.text;
+  const tidyExport = (
+    <DemoGuard action="export">
+      <BarLabel label="导出整洁数据" tip={rangeBlock}>
+        <button className="btn s" type="button" disabled={!!rangeBlock} onClick={() => setTidyOpen(true)}>
+          <Icon name="filespreadsheet" size={14} />
+          <span className="lbl">导出整洁数据</span>
+        </button>
+      </BarLabel>
+    </DemoGuard>
+  );
 
   return (
     <>
@@ -2630,14 +2018,7 @@ export default function Stats() {
                 <span className="lbl">统计结果</span>
               </button>
             </BarLabel>
-            <DemoGuard action="export">
-              <BarLabel label="导出整洁数据">
-                <button className="btn s" type="button" onClick={() => setTidyOpen(true)}>
-                  <Icon name="filespreadsheet" size={14} />
-                  <span className="lbl">导出整洁数据</span>
-                </button>
-              </BarLabel>
-            </DemoGuard>
+            {tidyExport}
             {chartExport}
           </>
         }
@@ -2665,6 +2046,8 @@ export default function Stats() {
               onScope={shell.setScope}
               running={running}
               onRun={(b) => run(b)}
+              error={live.error}
+              onErrorSeen={live.clearError}
               fold={fold}
             />
           ) : (
@@ -2672,8 +2055,6 @@ export default function Stats() {
               method={tab}
               projectId={projectId}
               draft={view.draft}
-              defaultProfile={defaultProfile}
-              onProfileChange={setActiveProfile}
               scope={projectScope}
               onScope={shell.setScope}
               reference={reference}
@@ -2685,17 +2066,10 @@ export default function Stats() {
               }
               running={running}
               onRun={(b) => run(b)}
+              error={live.error}
+              onErrorSeen={live.clearError}
               fold={fold}
-            />
-          )}
-          {recomputeCtx && recomputeNoticeCorpora.length > 0 && (
-            <AntconcIndexNotice
-              profile="antconc"
-              corpora={recomputeNoticeCorpora}
-              projectId={projectId}
-              project={project.data}
-              me={me.data}
-              isDemo={isDemo}
+              shownSides={stat?.method === "keywords" ? { target: resultSearchScope(stat), reference: toKeywordRef((stat.params as Body).reference) } : undefined}
             />
           )}
           {linkGone ? (
@@ -2740,21 +2114,20 @@ export default function Stats() {
               <Skeleton rows={6} />
             </div>
           )}
-          {!running && stat && (
+          {!running && stat?.outdated && <OutdatedResult stat={stat} onRefill={() => refillFrom(stat)} />}
+          {!running && stat && !stat.outdated && (
             <ResultView
               key={stat.id}
               stat={stat}
               projectId={projectId}
               chartRef={chartRef}
-              recomputeBlockedReason={recomputeBlockedReason}
               onChartStateChange={setViewChartOff}
-              onRerun={() => run(storedRequest(stat, projectId), { method: stat.method, sourceStat: stat })}
-              onRecompute={handleRecompute}
+              onRerun={() => run(storedRequest(stat, projectId), stat.method)}
               onRelaxThreshold={handleRelaxThreshold}
               otherRange={otherRange ? { current: shell.scope ? currentRangeName : null, onSwitch: () => switchToResultScope(stat) } : null}
             />
           )}
-          {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text={emptyPrompt} />)}
+          {!running && !stat && !error && (loading ? <Skeleton rows={6} /> : <Empty icon="sigma" text="选择参数后点击计算" />)}
           {tab === "frequency" && alignLayers.length > 0 && <AlignmentStatsCard projectId={projectId} layers={alignLayers} />}
         </div>
       </div>

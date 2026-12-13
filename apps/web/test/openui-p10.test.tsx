@@ -39,7 +39,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
       'relations = [{relation: "宾语", rows: [{collocate: "decision", freq: 40, logdice: 11.2, search_query: "{lemma=make} []{0,3} {lemma=decision}"}, {collocate: "mistake", freq: 12, logdice: 9.5, search_query: null}]}, {relation: "主语", rows: [{collocate: "we", freq: 9, logdice: 8.2}]}]',
     ].join("\n");
     wrap(<UiBlock lang={lang} />);
-    expect(await screen.findByText("Word Sketch")).toBeTruthy();
+    expect(await screen.findByText("词汇画像")).toBeTruthy();
     expect(screen.getByText("make · VERB")).toBeTruthy();
     expect(screen.getByText("2 栏")).toBeTruthy();
     expect(screen.getByText("宾语")).toBeTruthy();
@@ -163,5 +163,63 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(screen.getByText("3 命中")).toBeTruthy();
     expect(screen.queryByText(/相似度/)).toBeNull();
     expect(screen.getByRole("link", { name: /打开完整结果/ })).toBeTruthy();
+  });
+
+  it("a card counted on the index says so in its links: the search page would put in the corpus's own layer", async () => {
+    const full = () => new URL(screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!, "http://x").searchParams;
+    const kwic = (query: string) =>
+      `root = KwicTable("s1", "${query}", "UD 中文", {hits: 6, sentences: 6, documents: 1}, [{hit_id: "d1:3-5", left: "", match: "他", right: "来了。", source: "文档 1"}], 6)`;
+    const { unmount } = wrap(<UiBlock lang={kwic("{dep=nsubj}")} />);
+    expect(await screen.findByText("KWIC")).toBeTruthy();
+    expect(JSON.parse(full().get("layers")!)).toEqual({ dep: null });
+    unmount();
+    const lang = [
+      'root = FreqChart("stat-dep", "依存关系", "频次", rows, 10)',
+      'rows = [{label: "nsubj", value: 6, search_query: "{dep=nsubj}", search_scope: {corpus_id: "c1"}}]',
+    ].join("\n");
+    const chart = wrap(<UiBlock lang={lang} />);
+    fireEvent.click((await screen.findByText("nsubj")).closest('[role="button"]')!);
+    expect(where().searchParams.get("q")).toBe("{dep=nsubj}");
+    expect(JSON.parse(where().searchParams.get("layers")!)).toEqual({ dep: null });
+    chart.unmount();
+    // a plain word reads no annotation
+    wrap(<UiBlock lang={kwic("翻译")} />);
+    expect(await screen.findByText("KWIC")).toBeTruthy();
+    expect(full().get("layers")).toBeNull();
+  });
+
+  it("CollocationTable: node, window and measure in the head; a row opens the node with its window condition", async () => {
+    const lang = [
+      'root = CollocationTable("stat-co", "waste", 5, 5, "mi", rows)',
+      'rows = [{collocate: "reduce", freq: 12, score: 6.4321, search_query: "waste", search_scope: {corpus_id: "c9"}, search_collocate: {word: "reduce", window_left: 5, window_right: 5}}]',
+    ].join("\n");
+    wrap(<UiBlock lang={lang} />);
+    expect(await screen.findByText("waste · 左 5 — 右 5 · MI")).toBeTruthy();
+    expect(screen.getByText("6.432")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /例句/ }));
+    const url = where();
+    expect(url.searchParams.get("q")).toBe("waste");
+    expect(JSON.parse(url.searchParams.get("scope")!)).toEqual({ corpus_id: "c9" });
+    expect(JSON.parse(url.searchParams.get("collocate")!)).toEqual({ word: "reduce", window_left: 5, window_right: 5 });
+  });
+
+  it("KeywordTable: target and reference in the head; ranked by the chosen effect size", async () => {
+    const lang = [
+      'root = KeywordTable("stat-kw", "EEB 英文", "BE06", "dice", rows)',
+      'rows = [{word: "waste", target_freq: 300, reference_freq: 2, score: 0.0167, search_query: "waste"}]',
+    ].join("\n");
+    wrap(<UiBlock lang={lang} />);
+    expect(await screen.findByText("EEB 英文 对 BE06")).toBeTruthy();
+    const row = screen.getByText("waste").closest("tr")!;
+    expect(within(row).getByText("0.017")).toBeTruthy();
+    fireEvent.click(row);
+    expect(where().searchParams.get("q")).toBe("waste");
+  });
+
+  it("a CollocationTable of an earlier conversation, with one window, leaves the rest of the answer readable", async () => {
+    wrap(<UiBlock lang={'root = CollocationTable("stat-old", "waste", 5, "logdice", [{collocate: "reduce", freq: 12, score: 9.1}])'} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId("where")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 });

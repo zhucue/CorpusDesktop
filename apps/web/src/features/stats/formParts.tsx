@@ -1,20 +1,17 @@
 import { Form } from "antd";
-import type { Scope, StatProfile, StoplistSnapshot } from "../../api";
+import { cloneElement, useEffect } from "react";
+import { ApiError, errorCode, type Corpus, type Scope, type StoplistSnapshot } from "../../api";
 import { Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
+import { corpusBlocks } from "../../lib/corpusReady";
 import { DemoGuard } from "../demo/demo";
 import { fieldLabel as metaFieldLabel } from "../search/fields";
 
 export type Body = Record<string, unknown>;
 
 export interface MethodDraft {
-  profile: StatProfile;
-  /** True once the user toggled profile or an explicit result was loaded into this method. */
-  profileFixed: boolean;
   /** Complete snapshot of this method's form values (all fields, nested arrays/objects cloned). */
   values: Body;
-  /** Shared fields modified by the user (or non-default on an opened result), for profile-switch retention (4.16.1). */
-  touched: Set<string>;
   /** True once the user edited this method's form or explicitly opened a result on this page visit. */
   editedOnVisit: boolean;
   /** Saved list metadata from an explicitly opened result, so deleted lists still display their saved names. */
@@ -61,6 +58,59 @@ export function toScope(v: unknown): Scope | undefined {
   return undefined;
 }
 
+/** A query the server refused: the request field it came from (node, query, items.0.query), why, and the query it
+ * suggests instead. */
+export interface QueryError {
+  field: string;
+  message: string;
+  suggestion?: string | null;
+}
+
+export function queryErrorOf(err: unknown): QueryError | null {
+  if (!(err instanceof ApiError) || !err.details?.field) return null;
+  return { field: err.details.field, message: err.message, suggestion: err.details.suggestion };
+}
+
+/** Form.Item props of a query field: the server's message under it, with 改为「…」, which only fills the field. */
+export function queryHelp(error: QueryError | null | undefined, onFill: (query: string) => void) {
+  if (!error) return {};
+  const { message, suggestion } = error;
+  return {
+    validateStatus: "error" as const,
+    help: (
+      <span>
+        {message}
+        {suggestion && (
+          <button type="button" className="wordlink help-fill" onClick={() => onFill(suggestion)}>
+            改为「{suggestion}」
+          </button>
+        )}
+      </span>
+    ),
+  };
+}
+
+/** The corpora of the form that cannot be counted on yet. Once the page says so, the server's refusal that led to it
+ * (409 CORPUS_NOT_READY) is done with. */
+export function useNotReady(corpora: (Corpus | null | undefined)[], error: unknown, onErrorSeen: () => void): string | null {
+  const blocks = corpusBlocks(corpora);
+  const stale = blocks.length > 0 && errorCode(error) === "CORPUS_NOT_READY";
+  useEffect(() => {
+    if (stale) onErrorSeen();
+  }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
+  return blocks.length ? blocks.map((b) => b.text).join("；") : null;
+}
+
+/** A form control that is off with the reason on hover. Form.Item hands value and onChange to this one's child. */
+export function OffTip({ tip, children, ...field }: { tip?: string | false | null; children: React.ReactElement }) {
+  if (!tip) return cloneElement(children, field);
+  return (
+    <Tip title={tip}>
+      <span className="tip-host off-tip">{cloneElement(children as React.ReactElement<{ disabled?: boolean }>, { ...field, disabled: true })}</span>
+    </Tip>
+  );
+}
+
 /**
  * After a result the card folds to one line: the parameters of the result and 调整参数. The form stays mounted, so
  * its values stay as they are.
@@ -75,8 +125,8 @@ export interface ParamsFold {
 
 /**
  * Parameter card: the fields in a grid (a range, query or multi-select field takes two columns, `.wide` marks other
- * long ones). With check options (排除标点和数字, 区分大小写 …) a bottom row holds them and 计算; without, 计算 ends
- * the last row of fields.
+ * long ones). With check options (区分大小写, 离散度 …) a bottom row holds them and 计算; without, 计算 ends the last
+ * row of fields.
  */
 export function ParamsCard({
   children,
@@ -90,11 +140,11 @@ export function ParamsCard({
   onValuesChange,
 }: {
   children: React.ReactNode;
-  /** bottom bar controls (profile switch, checkbox options); leave out when the method has none */
+  /** bottom bar controls (checkbox options); leave out when the method has none */
   checks?: React.ReactNode;
   onSubmit: () => void;
   running: boolean;
-  /** The range or parameters block calculation (译法 on a non-parallel corpus, missing reference, AntConc index building). */
+  /** The range or parameters block calculation (译法 on a non-parallel corpus, missing reference, index not ready). */
   blocked?: boolean;
   blockedReason?: string | null;
   form: ReturnType<typeof Form.useForm>[0];

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Layer } from "../src/api";
 import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
 import { sampleKeyCommand, sampleState } from "../src/features/annotate/spanModel";
-import { isAlignedError, labelsFromText, parseAlignedParam } from "../src/features/search/SearchTools";
+import { labelsFromText, parseAlignedParam } from "../src/features/search/SearchTools";
 
 vi.mock("../src/components/global/MethodAppendix", () => ({
   MethodAppendix: (p: { layerIds?: string[] }) => <div data-testid="appendix">{p.layerIds?.join(",")}</div>,
@@ -21,8 +21,6 @@ describe("translation condition helpers", () => {
     expect(parseAlignedParam("{bad")).toBeNull();
     expect(parseAlignedParam(JSON.stringify({ op: "?", query: "x" }))).toBeNull();
     expect(parseAlignedParam(JSON.stringify({ op: "+", query: " " }))).toBeNull();
-    expect(isAlignedError(new Error("查询式无效：译文条件第 1 个字符：引号未闭合"))).toBe(true);
-    expect(isAlignedError(new Error("查询式无效：第 1 个字符"))).toBe(false);
   });
 
   it("makes label ids from names", () => {

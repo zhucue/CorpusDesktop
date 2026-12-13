@@ -23,7 +23,6 @@ export const jobKindLabels: Record<string, string> = {
   kb_summarize: "文献摘要",
   kb_extract: "术语抽取",
   embed_corpus: "语义索引",
-  antconc_index: "AntConc 口径索引",
 };
 
 /** Jobs with a file to download (exports; knowledge-base exports may use their own kind). */
@@ -32,8 +31,8 @@ export const hasDownload = (j: Job) => j.state === "succeeded" && (j.kind === "e
 /** What the job works on: "频次 · 语料名" for statistics, "导入 · 语料：文件" etc.; the step when there is no summary. */
 export function jobTitle(j: Job): string {
   const label = jobKindLabels[j.kind] ?? j.kind;
-  // stats summaries name their method; an AntConc index summary already starts with its label
-  if (j.summary && j.summary !== j.kind) return j.kind === "stats" || j.summary.startsWith(label) ? j.summary : `${label} · ${j.summary}`;
+  // stats summaries name their method
+  if (j.summary && j.summary !== j.kind) return j.kind === "stats" ? j.summary : `${label} · ${j.summary}`;
   return `${label}${j.progress.message ? ` · ${j.progress.message}` : ""}`;
 }
 

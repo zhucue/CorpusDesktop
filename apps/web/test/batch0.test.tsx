@@ -84,13 +84,12 @@ const corpus = (id: string, name: string, language: string): Corpus => ({
   stats: { tokens: 40000, sentences: 1500, documents: 50 },
   meta: { languages: [language], indexed_at: "2026-12-07T00:00:00Z" },
   index_version: "v1",
-  antconc_index: { state: "ready", version: "ac1", tokens: 35401, documents: 50, built_at: "2026-12-07T00:00:00Z" },
   created_at: "2026-12-01T00:00:00Z",
 });
 const CORPORA = [corpus("c-en", "EEB 英文", "en"), corpus("c-zh", "环保中文", "zh")];
 
 function commonGet(path: string) {
-  const project: Project = { id: "p1", name: "测试项目", role: "owner", stat_profile: "antconc", created_at: "2026-12-01T00:00:00Z" };
+  const project: Project = { id: "p1", name: "测试项目", role: "owner", created_at: "2026-12-01T00:00:00Z" };
   if (path === "/api/auth/me") return json(OWNER);
   if (path === "/api/projects/p1") return json(project);
   if (path === "/api/projects") return json({ items: [project], total: 1 });
@@ -251,7 +250,7 @@ describe("sample coding of a parallel corpus", () => {
 
 /* ------------------------------------------------------- 4 back to 检索 restores */
 
-const EN_URL = "/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D&profile=antconc";
+const EN_URL = "/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-en%22%7D";
 
 /** POST /search and /search/parse of a test search (two hits a page, 75 in all); else undefined */
 function searchReply(path: string, init: RequestInit | undefined, bodies: Record<string, unknown>[]): Response | undefined {
@@ -265,7 +264,7 @@ function searchReply(path: string, init: RequestInit | undefined, bodies: Record
   const page = Number(b.page ?? 1);
   return json({
     search_id: "sid-1",
-    profile: b.profile ?? "platform",
+    no_cross: b.no_cross ?? false,
     parse: { ok: true, error: null, anchor: b.query, conditions: [], tokens: [] },
     counts: { hits: 75, documents: 12, complete: true },
     sort_applied: true,
@@ -318,8 +317,7 @@ describe("back to 检索", () => {
     expect(document.querySelector('button[aria-current="page"]')?.textContent).toBe("2");
     // the address is the search's own link again, and nothing was sent
     await waitFor(() => {
-      const p = new URLSearchParams(currentSearch);
-      expect([p.get("q"), p.get("profile")]).toEqual(["waste", "antconc"]);
+      expect(new URLSearchParams(currentSearch).get("q")).toBe("waste");
     }, WAIT);
     await new Promise((r) => setTimeout(r, 300));
     expect(bodies).toHaveLength(sent);
@@ -344,15 +342,13 @@ describe("back to 检索", () => {
 /* ---------------------------------------------------------------- 8 examples */
 
 describe("query examples", () => {
-  it("follow the corpus language and the profile", () => {
-    expect(queryExample(CORPORA[1], "platform")).toBe("需要/v +工作");
-    expect(queryExample(CORPORA[1], "antconc")).toBe("能源 | 环保");
-    expect(queryExample(CORPORA[0], "platform")).toBe("take/v +place");
-    expect(queryExample(CORPORA[0], "antconc")).toBe("waste | st*e");
-    expect(queryExample({ language: "zh-en", meta: { languages: ["zh", "en"] } }, "platform")).toBe("需要/v +工作");
-    expect(queryExample({ language: "fr" }, "antconc")).toBe("langue | culture");
-    expect(queryExample({ language: "auto", meta: { languages: ["de"] } }, "platform")).toBe("Sprache/n");
-    expect(queryExample(null, "platform")).toBe("需要/v +工作");
+  it("follow the corpus language", () => {
+    expect(queryExample(CORPORA[1])).toBe("需要/v +工作");
+    expect(queryExample(CORPORA[0])).toBe("take/v +place");
+    expect(queryExample({ language: "zh-en", meta: { languages: ["zh", "en"] } })).toBe("需要/v +工作");
+    expect(queryExample({ language: "fr" })).toBe("langue/n");
+    expect(queryExample({ language: "auto", meta: { languages: ["de"] } })).toBe("Sprache/n");
+    expect(queryExample(null)).toBe("需要/v +工作");
   });
 
   it("the query box shows the example of the corpus searched", async () => {
@@ -360,7 +356,7 @@ describe("query examples", () => {
     mockSearch([]);
     renderWorkspace("/p/p1/search");
     const input = await screen.findByLabelText("查询式", {}, WAIT);
-    await waitFor(() => expect(input.getAttribute("placeholder")).toBe("waste | st*e"), WAIT);
+    await waitFor(() => expect(input.getAttribute("placeholder")).toBe("take/v +place"), WAIT);
   }, SLOW);
 });
 
@@ -370,7 +366,7 @@ const NGRAM: StatResult = {
   id: "ang-1",
   project_id: "p1",
   method: "ngrams",
-  params: { profile: "antconc", scope: { corpus_id: "c-en" }, n: 3, contains: "waste", min_freq: 1, min_range: 1 },
+  params: { scope: { corpus_id: "c-en" }, n: 3, contains: "waste", min_freq: 1, min_range: 1 },
   scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文" },
   index_version: "v1",
   totals: { tokens: 35401, ngram_tokens: 35301, types: 29100, docs: 50, rows_total: 1, hidden: 0, rows_visible: 1 },
@@ -528,10 +524,12 @@ describe("guideline save conflict", () => {
 
 describe("stats results and the project range", () => {
   const FILTERED = { corpus_id: "c-en", filter: { genre: ["news"] } };
-  const OLD = { snapshot: { target: { antconc_version: "old" } }, stoplist: null };
+  // computed on an older index than the corpus's
+  const OLD = { index_version: "v0" };
   const OLD_FILTERED_NGRAM = {
     ...NGRAM,
-    params: { ...NGRAM.params, scope: FILTERED, ...OLD },
+    ...OLD,
+    params: { ...NGRAM.params, scope: FILTERED, schema: 2, snapshot: {}, stoplist: null },
     scope: { ...NGRAM.scope, filter: FILTERED.filter },
   } as StatResult;
   const COMPARE = {
@@ -544,21 +542,19 @@ describe("stats results and the project range", () => {
     rows: [],
     row_count: 0,
   } as unknown as StatResult;
-  // platform hit breakdown of a span-layer query, on an older platform index (the corpus is at v1)
+  // hit breakdown of a span-layer query
   const OLD_SPAN_BREAKDOWN = {
     ...NGRAM,
     id: "bd-1",
     method: "breakdown",
     params: {
-      profile: "platform",
       scope: { corpus_id: "c-en", subcorpus_id: null, filter: null, position: null },
       query: "language[用词]",
       by: "word",
-      top: 200,
       min_freq: 1,
       layers: { pos: null, dep: null, span: "layer-reviewed-1", relation: null },
     },
-    index_version: "v0",
+    ...OLD,
     totals: { hits: 1, tokens: 40000 },
     columns: [
       { key: "item", label: "项", type: "string" },
@@ -566,13 +562,13 @@ describe("stats results and the project range", () => {
     ],
     rows: [{ key: "language", hidden: false, values: { item: "language", hits: 1 }, search_query: "language", search_scope: { corpus_id: "c-en" } }],
   } as unknown as StatResult;
-  // AntConc keywords of a filtered target against 环保中文, on an older word sequence
+  // keywords of a filtered target against 环保中文
   const OLD_KEYWORDS = {
     ...NGRAM,
     id: "kw-1",
     method: "keywords",
+    ...OLD,
     params: {
-      profile: "antconc",
       target: { corpus_id: "c-en", subcorpus_id: null, filter: FILTERED.filter, position: null },
       reference: { corpus_id: "c-zh", subcorpus_id: null, name: "环保中文" },
       likelihood: "ll4",
@@ -581,7 +577,7 @@ describe("stats results and the project range", () => {
       show_negative: false,
       min_freq: 1,
       min_range: 1,
-      ...OLD,
+      snapshot: {},
     },
     scope: { corpus_id: "c-en", subcorpus_id: null, name: "EEB 英文", filter: FILTERED.filter },
     totals: { target_docs: 7, target_tokens: 1000, ref_docs: 50, ref_tokens: 40000, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 10, critical: 18.8, rows_total: 0, hidden: 0, rows_visible: 0 },
@@ -638,7 +634,7 @@ describe("stats results and the project range", () => {
     expect(screen.getAllByText("EEB 英文（体裁 = news）").length).toBeGreaterThan(0);
     const first = await rerun(posts);
     expect(first.path).toBe("/api/stats/ngrams");
-    expect(first).toEqual({ profile: "antconc", scope: FILTERED, n: 3, contains: "waste", min_freq: 1, min_range: 1, project_id: "p1" });
+    expect(first).toEqual({ scope: FILTERED, n: 3, contains: "waste", min_freq: 1, min_range: 1, project_id: "p1" });
     expect(shellStore.scope).toEqual({ corpus_id: "c-zh" });
     // 切换到此范围 takes the corpus only; 重算 still runs on the result's own range
     fireEvent.click(screen.getByRole("button", { name: "切换到此范围" }));
@@ -672,7 +668,7 @@ describe("stats results and the project range", () => {
     renderWorkspace("/p/p1/stats?stat=bd-1");
     const sent = await rerun(posts);
     expect(sent.path).toBe("/api/stats/breakdown");
-    expect(sent).toMatchObject({ profile: "platform", query: "language[用词]", by: "word", scope: { corpus_id: "c-en" } });
+    expect(sent).toMatchObject({ query: "language[用词]", by: "word", scope: { corpus_id: "c-en" } });
     expect((sent.layers as Record<string, unknown>).span).toBe("layer-reviewed-1");
   }, SLOW);
 
@@ -685,7 +681,7 @@ describe("stats results and the project range", () => {
     expect(await screen.findByText(/目标 EEB 英文（体裁 = news）/, {}, WAIT)).toBeTruthy();
     const sent = await rerun(posts);
     expect(sent.path).toBe("/api/stats/keywords");
-    expect(sent).toMatchObject({ profile: "antconc", likelihood: "ll4", threshold: "p05_bonf", effect: "dice" });
+    expect(sent).toMatchObject({ likelihood: "ll4", threshold: "p05_bonf", effect: "dice" });
     expect(sent.target).toMatchObject(FILTERED);
     expect(sent.reference).toEqual({ corpus_id: "c-zh" });
   }, SLOW);
@@ -713,7 +709,7 @@ describe("stats results and the project range", () => {
     shell.pickScope({ corpus_id: "c-en" });
     expect(await compute(posts)).toEqual({ corpus_id: "c-en" });
     // a search link on another range, then back
-    navigateTo("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-zh%22%7D&profile=antconc");
+    navigateTo("/p/p1/search?q=waste&scope=%7B%22corpus_id%22%3A%22c-zh%22%7D");
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-zh" }), WAIT);
     navigateTo("/p/p1/stats");
     expect(await compute(posts)).toEqual({ corpus_id: "c-zh" });
@@ -726,7 +722,7 @@ describe("stats results and the project range", () => {
     const keywords = {
       ...NGRAM,
       method: "keywords",
-      params: { profile: "antconc", target: { corpus_id: "c-en" }, reference: { corpus_id: "c-zh", name: "环保中文" }, min_freq: 1, min_range: 1, threshold: "p05", likelihood: "ll4", effect: "dice" },
+      params: { target: { corpus_id: "c-en" }, reference: { corpus_id: "c-zh", name: "环保中文" }, min_freq: 1, min_range: 1, threshold: "p05", likelihood: "ll4", effect: "dice" },
     } as unknown as StatResult;
     mockStats([keywords], []);
     renderWorkspace("/p/p1/stats?stat=ang-1");
@@ -744,7 +740,8 @@ describe("stats results and the project range", () => {
         ...NGRAM,
         id,
         method: "keywords",
-        params: { profile: "antconc", target, reference, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", show_negative: false, min_freq: 1, min_range: 1, ...OLD },
+        ...OLD,
+        params: { target, reference, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", show_negative: false, min_freq: 1, min_range: 1 },
         totals: { target_docs: 7, target_tokens: 1000, ref_docs: 50, ref_tokens: 40000, likelihood: "ll4", threshold: "p05_bonf", effect: "dice", m: 10, critical: 18.8, rows_total: 0, hidden: 0, rows_visible: 0 },
         columns: [],
         rows: [],
@@ -846,7 +843,7 @@ describe("search state kept for a return", () => {
     fireEvent.click(button("重新检索")!);
     await waitFor(() => expect(calls).toHaveLength(n + 1), WAIT);
     expect(calls[n].search_id).toBeUndefined();
-    expect(calls[n]).toMatchObject({ profile: "antconc", query: "waste", page: 1 });
+    expect(calls[n]).toMatchObject({ query: "waste", page: 1 });
     await waitFor(() => expect(button("重新检索")).toBeUndefined(), WAIT);
     const sentence = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="语境长度"] button')].find((b) => b.textContent === "整句");
     expect(sentence?.disabled).toBe(false);

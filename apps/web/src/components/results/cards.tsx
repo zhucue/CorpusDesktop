@@ -1,23 +1,75 @@
 import { createContext, useContext } from "react";
 import { Link, useNavigate } from "react-router";
-import type { EvidenceInput, JobKind, JobState, Scope } from "../../api";
+import type { CollocateCondition, EvidenceInput, JobKind, JobState, Scope, SearchScope } from "../../api";
+import { countedLayers, type SearchLink, searchLink } from "../../features/search/links";
+import { COOC_TIP, measureDigits, measureLabel, noLinkTip } from "../../features/stats/measures";
+import { useStatResult } from "../../features/stats/useStatJob";
 import { useJob } from "../../lib/data";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
-import { Empty, JobStateTag, Progress } from "../common";
+import { Empty, JobStateTag, OUTDATED_TEXT, Progress, Tip } from "../common";
 import { PinButton } from "../global/evidence";
 import { jobKindLabels } from "../global/TaskTray";
 import { Icon, type IconName } from "../Icon";
 import { jobKindIcon } from "../iconSets";
-import { KwicTable as KwicRows } from "./Kwic";
+import { KwicTable as KwicRows, spanOfId } from "./Kwic";
 
 /** Where result cards link to: the project and the session scope. */
 export const ResultContext = createContext<{ projectId: string; scope: Scope | null }>({ projectId: "", scope: null });
 
-function searchUrl(projectId: string, query: string, scope: Scope | null) {
-  const p = new URLSearchParams({ q: query });
-  if (scope) p.set("scope", JSON.stringify(scope));
-  return `/p/${projectId}/search?${p.toString()}`;
+/** The search of a card row, copied from the statistics row; null: no search lists the same hits. */
+export interface RowSearch {
+  search_query?: string | null;
+  search_scope?: Record<string, unknown>;
+}
+
+/** Opens a row's example sentences, in the row's own range when it has one. */
+export function useOpenRow() {
+  const { projectId, scope } = useContext(ResultContext);
+  const navigate = useNavigate();
+  return (r: RowSearch, rest?: Pick<SearchLink, "aligned" | "collocate" | "layers">) => {
+    if (r.search_query) navigate(`/p/${projectId}/search?${searchLink({ query: r.search_query, scope: (r.search_scope as SearchScope | undefined) ?? scope, ...rest, layers: countedLayers(r.search_query, rest?.layers) })}`);
+  };
+}
+
+/** Why a card's row (by its item) has no example link: as the statistics page says, or the result is of an older version. */
+export function useNoLinkTip(statId: string, rows: RowSearch[]): (item: string) => string | undefined {
+  const stat = useStatResult(rows.some((r) => !r.search_query) ? statId : undefined).data;
+  return (item) => (!stat ? undefined : stat.outdated ? OUTDATED_TEXT : noLinkTip(stat, item));
+}
+
+/** 例句 at the end of a card row. */
+export function RowLink({ row, tip, onOpen }: { row: RowSearch; tip?: string; onOpen: () => void }) {
+  const button = (
+    <button className="back" type="button" disabled={!row.search_query} onClick={onOpen}>
+      例句
+      <Icon name="right" size={14} />
+    </button>
+  );
+  return !row.search_query && tip ? (
+    <Tip title={tip}>
+      <span className="tip-host">{button}</span>
+    </Tip>
+  ) : (
+    button
+  );
+}
+
+/** Props of a row or bar that opens its examples as a whole; without a search it is not clickable. */
+function rowButton(r: RowSearch, open: (r: RowSearch) => void, tip?: string) {
+  if (!r.search_query) return { title: tip };
+  return {
+    role: "button",
+    tabIndex: 0,
+    title: "打开例句",
+    style: { cursor: "pointer" },
+    onClick: () => open(r),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      open(r);
+    },
+  };
 }
 
 export function Card({
@@ -81,6 +133,10 @@ export interface KwicTableProps {
   total: number;
   /** semantic: search.semantic results (contracts/p10.md §六) — query is the input sentence, rows carry the cosine similarity. */
   mode?: "query" | "semantic";
+  /** The conditions the search was run with. */
+  match?: "word" | "substring";
+  no_cross?: boolean;
+  script_variants?: boolean;
 }
 
 export function KwicTableCard(p: KwicTableProps) {
@@ -96,7 +152,10 @@ export function KwicTableCard(p: KwicTableProps) {
       right={semantic ? `${fmt(rows.length)} 句` : `${fmt(p.counts?.hits ?? p.total)} 命中`}
       foot={
         semantic ? undefined : (
-          <Link className="btn xs" to={searchUrl(projectId, p.query, scope)}>
+          <Link
+            className="btn xs"
+            to={`/p/${projectId}/search?${searchLink({ query: p.query, scope, match: p.match, no_cross: p.no_cross, script_variants: p.script_variants, layers: countedLayers(p.query) })}`}
+          >
             <Icon name="external" size={14} />
             打开完整结果
           </Link>
@@ -110,6 +169,7 @@ export function KwicTableCard(p: KwicTableProps) {
           left: r.left,
           match: r.match,
           right: r.right,
+          span: spanOfId(r.hit_id),
           source: r.source,
           locator: r.score != null ? `相似度 ${fmtValue(r.score, 3)}` : undefined,
           aligned: r.aligned ? [{ language: "", text: r.aligned }] : undefined,
@@ -131,16 +191,16 @@ export interface FreqChartProps {
   stat_id: string;
   title: string;
   unit: string;
-  rows: { label: string; value: number; per_million?: number }[];
+  rows: ({ label: string; value: number; per_million?: number } & RowSearch)[];
   top: number;
 }
 
 export function FreqChartCard(p: FreqChartProps) {
-  const { projectId, scope } = useContext(ResultContext);
-  const navigate = useNavigate();
+  const open = useOpenRow();
   // bar length is the value: longest first, whatever order the rows came in
   const rows = [...(p.rows ?? [])].sort((a, b) => b.value - a.value).slice(0, p.top || 10);
   const max = Math.max(...rows.map((r) => r.value), 1);
+  const noLink = useNoLinkTip(p.stat_id, rows);
   return (
     <Card
       component="FreqChart"
@@ -156,26 +216,21 @@ export function FreqChartCard(p: FreqChartProps) {
           <Empty icon="barchart" text="无结果" />
         ) : (
           <div className="hbars">
-            {rows.map((r, i) => (
-              <div
-                className="hbar"
-                key={i}
-                style={{ ["--i" as string]: i, cursor: "pointer" }}
-                role="button"
-                tabIndex={0}
-                title="打开例句"
-                onClick={() => navigate(searchUrl(projectId, `"${r.label}"`, scope))}
-              >
-                <span className="lab">{r.label}</span>
-                <span className="track">
-                  <i style={{ ["--v" as string]: `${((r.value / max) * 100).toFixed(1)}%` }} />
-                </span>
-                <span className="val">
-                  {fmtValue(r.value)}
-                  {r.per_million != null ? ` · ${fmtFixed(r.per_million, 2)}` : ""}
-                </span>
-              </div>
-            ))}
+            {rows.map((r, i) => {
+              const button = rowButton(r, open, noLink(r.label));
+              return (
+                <div className="hbar" key={i} {...button} style={{ ["--i" as string]: i, ...button.style }}>
+                  <span className="lab">{r.label}</span>
+                  <span className="track">
+                    <i style={{ ["--v" as string]: `${((r.value / max) * 100).toFixed(1)}%` }} />
+                  </span>
+                  <span className="val">
+                    {fmtValue(r.value)}
+                    {r.per_million != null ? ` · ${fmtFixed(r.per_million, 3)}` : ""}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -187,21 +242,22 @@ export function FreqChartCard(p: FreqChartProps) {
 export interface CollocationTableProps {
   stat_id: string;
   node: string;
-  window: number;
+  window_left: number;
+  window_right: number;
+  /** The likelihood or effect size `score` holds. */
   measure: string;
-  rows: { collocate: string; freq: number; score: number }[];
+  rows: ({ collocate: string; freq: number; score: number; search_collocate?: Record<string, unknown> } & RowSearch)[];
 }
 
 export function CollocationTableCard(p: CollocationTableProps) {
-  const { projectId, scope } = useContext(ResultContext);
-  const navigate = useNavigate();
-  const gap = p.window > 1 ? ` $${p.window - 1} ` : " ";
+  const open = useOpenRow();
+  const noLink = useNoLinkTip(p.stat_id, p.rows ?? []);
   return (
     <Card
       component="CollocationTable"
       icon="chartnetwork"
       title="搭配"
-      meta={`${p.node} · ±${p.window} · ${p.measure}`}
+      meta={`${p.node} · 左 ${p.window_left} — 右 ${p.window_right} · ${measureLabel(p.measure)}`}
       right={`${fmt(p.rows?.length ?? 0)} 项`}
       pin={cardPin("CollocationTable", `${p.node} 搭配 · ${(p.rows ?? []).slice(0, 3).map((r) => r.collocate).join("、")}`)}
       foot={<StatLink statId={p.stat_id} />}
@@ -211,8 +267,12 @@ export function CollocationTableCard(p: CollocationTableProps) {
           <thead>
             <tr>
               <th>搭配词</th>
-              <th className="r">共现</th>
-              <th className="r">{p.measure}</th>
+              <th className="r">
+                <Tip title={COOC_TIP}>
+                  <span className="col-tip">共现</span>
+                </Tip>
+              </th>
+              <th className="r">{measureLabel(p.measure)}</th>
               <th />
             </tr>
           </thead>
@@ -222,13 +282,10 @@ export function CollocationTableCard(p: CollocationTableProps) {
                 <td style={{ fontWeight: 500 }}>{r.collocate}</td>
                 <td className="r num">{fmt(r.freq)}</td>
                 <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                  {fmtFixed(r.score, 2)}
+                  {fmtFixed(r.score, measureDigits(p.measure))}
                 </td>
                 <td className="r">
-                  <button className="back" type="button" onClick={() => navigate(searchUrl(projectId, `${p.node}${gap}"${r.collocate}"`, scope))}>
-                    例句
-                    <Icon name="right" size={14} />
-                  </button>
+                  <RowLink row={r} tip={noLink(r.collocate)} onOpen={() => open(r, { collocate: r.search_collocate as unknown as CollocateCondition | undefined })} />
                 </td>
               </tr>
             ))}
@@ -244,24 +301,21 @@ export interface KeywordTableProps {
   stat_id: string;
   target: string;
   reference: string;
+  /** The likelihood or effect size `score` holds. */
   measure: string;
-  rows: { word: string; target_freq: number; reference_freq: number; score: number }[];
+  rows: ({ word: string; target_freq: number; reference_freq: number; score: number } & RowSearch)[];
 }
 
-/** Column name of the ranking measure (contracts/p8.md §三). */
-const KEYWORD_MEASURES: Record<string, string> = { ll: "LL", log_ratio: "Log Ratio", pct_diff: "%DIFF", odds_ratio: "Odds Ratio" };
-const keywordMeasure = (measure: string) => KEYWORD_MEASURES[measure] ?? measure;
-
 export function KeywordTableCard(p: KeywordTableProps) {
-  const { projectId, scope } = useContext(ResultContext);
-  const navigate = useNavigate();
+  const open = useOpenRow();
+  const noLink = useNoLinkTip(p.stat_id, p.rows ?? []);
   return (
     <Card
       component="KeywordTable"
       icon="chartscatter"
       title="关键词"
       meta={`${p.target} 对 ${p.reference}`}
-      right={keywordMeasure(p.measure)}
+      right={measureLabel(p.measure)}
       pin={cardPin("KeywordTable", `关键词 · ${(p.rows ?? []).slice(0, 3).map((r) => r.word).join("、")}`)}
       foot={<StatLink statId={p.stat_id} />}
     >
@@ -272,18 +326,21 @@ export function KeywordTableCard(p: KeywordTableProps) {
               <th>词</th>
               <th className="r">目标</th>
               <th className="r">参照</th>
-              <th className="r">{keywordMeasure(p.measure)}</th>
+              <th className="r">{measureLabel(p.measure)}</th>
             </tr>
           </thead>
           <tbody className="stagger">
-            {(p.rows ?? []).map((r, i) => (
-              <tr key={i} style={{ ["--i" as string]: i, cursor: "pointer" }} onClick={() => navigate(searchUrl(projectId, `"${r.word}"`, scope))}>
-                <td className="mono">{r.word}</td>
-                <td className="r num">{fmt(r.target_freq)}</td>
-                <td className="r num">{fmt(r.reference_freq)}</td>
-                <td className="r num">{fmtFixed(r.score, 2)}</td>
-              </tr>
-            ))}
+            {(p.rows ?? []).map((r, i) => {
+              const button = rowButton(r, open, noLink(r.word));
+              return (
+                <tr key={i} {...button} style={{ ["--i" as string]: i, ...button.style }}>
+                  <td className="mono">{r.word}</td>
+                  <td className="r num">{fmt(r.target_freq)}</td>
+                  <td className="r num">{fmt(r.reference_freq)}</td>
+                  <td className="r num">{fmtFixed(r.score, measureDigits(p.measure))}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

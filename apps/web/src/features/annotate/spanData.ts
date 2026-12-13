@@ -389,8 +389,10 @@ export interface SampleItem {
   n: number;
   span: Span & { document_id: string; sentence_index: number | null };
   document_title: string;
+  /** All the sentences the hit runs through; the last one is sentence_end_index. */
   sentence: { start_cp: number; end_cp: number; text: string } | null;
-  /** Parallel corpora: the sentences aligned to the hit's sentence (as in search hits). */
+  sentence_end_index: number | null;
+  /** Parallel corpora: the sentences aligned to them (as in search hits). */
   aligned: { language: string; text: string }[];
 }
 
@@ -411,6 +413,8 @@ export interface SampleSummary {
   coded: number;
   rejected: number;
   seed: number | null;
+  /** Sampled before words were counted this way: total_hits cannot be estimated from. */
+  outdated?: boolean;
   labels: SampleSummaryRow[];
 }
 

@@ -241,6 +241,18 @@ export function Skeleton({ rows = 5 }: { rows?: number }) {
 
 /** One line while an index job for the scoped corpus is queued or running (contracts/p9.md §八). */
 export const INDEX_PENDING_TEXT = "索引更新中，完成前结果可能包含已删除或修改前的文档";
+/** Results from before words were counted this way: they are not converted, only run again (contracts/p15.md §7.2). */
+export const OUTDATED_TEXT = "旧版本结果，请重新检索或重算";
+export function OutdatedNote({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
+  return (
+    <div className="alert info" role="status" style={style}>
+      <Icon name="info" size={14} />
+      <span className="grow">{OUTDATED_TEXT}</span>
+      {children}
+    </div>
+  );
+}
+
 export function IndexPendingNote({ corpus, style }: { corpus: { index_pending?: boolean } | null | undefined; style?: React.CSSProperties }) {
   if (!corpus?.index_pending) return null;
   return (

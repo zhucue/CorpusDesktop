@@ -39,10 +39,11 @@ export function canWriteLayer(layer: Pick<Layer, "mode" | "annotators" | "create
   return layer.created_by === userId || listed.includes(userId);
 }
 
-/** Most recently updated ready layer of `kind` on the corpus. */
+/** Most recently updated ready layer of `kind` on the corpus. A layer of 抽样编码 holds the sampled hits only: it is
+ * read where the user chooses it, never by default (contracts/p15-a.md). */
 export function defaultLayer(layers: Layer[], corpusId: string | undefined, kind: LayerKind): Layer | null {
   if (!corpusId) return null;
-  const list = layers.filter((l) => l.corpus_id === corpusId && l.kind === kind && l.status === "ready");
+  const list = layers.filter((l) => l.corpus_id === corpusId && l.kind === kind && l.status === "ready" && !l.meta?.sample);
   list.sort((a, b) => (b.updated_at ?? b.created_at).localeCompare(a.updated_at ?? a.created_at));
   return list[0] ?? null;
 }

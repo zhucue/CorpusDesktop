@@ -1,9 +1,9 @@
-import type { SearchScope, StatColumn, StatProfile, StatResult, StatRow } from "../../api";
+import type { SearchScope, StatColumn, StatMethod, StatResult, StatRow } from "../../api";
 import { fmtFixed, fmtValue } from "../../lib/format";
+import { COOC_TIP, measureDigits, statEffect } from "./measures";
 
-export function statProfile(stat: Pick<StatResult, "params">): StatProfile {
-  return (stat.params as { profile?: unknown } | null)?.profile === "antconc" ? "antconc" : "platform";
-}
+/** Methods whose result is a table in pages with every row kept: ranks, hidden stop words, 3 decimals. */
+export const PAGED_METHODS: StatMethod[] = ["frequency", "keywords", "ngrams", "collocations", "breakdown"];
 
 /** Find a column by key or label pattern; the contract fixes labels but not keys. */
 export function findColumn(columns: StatColumn[], keys: RegExp, labels?: RegExp): StatColumn | undefined {
@@ -58,34 +58,25 @@ export function rowLabel(stat: Pick<StatResult, "columns">, row: StatRow): strin
   return v != null && v !== "" ? String(v) : row.key;
 }
 
-/** One-line formula shown when hovering a column header (contracts/p8.md §二、§三、§四). */
+/** One-line formula shown when hovering a column header; the effect size of a result is in EFFECT_TIPS. */
 export const COLUMN_TIPS: Record<string, string> = {
-  per_million: "频次 / 范围词数 × 1,000,000",
+  per_million: "频次 / 总词数 × 1,000,000",
   target_pm: "目标频次 / 目标总词数 × 1,000,000",
   ref_pm: "参照频次 / 参照总词数 × 1,000,000",
   pct: "该项命中 / 全部命中 × 100",
-  range: "出现该项的部分数",
-  range_pct: "range / 部分总数 × 100",
+  part_range: "出现该项的部分数",
+  part_range_pct: "出现该项的部分数 / 部分总数 × 100",
   dp: "DP = ½ Σ|vᵢ − sᵢ|，vᵢ = 部分频次 / 总频次，sᵢ = 部分词数 / 范围词数；0 为均匀，越大越集中",
   dp_norm: "DPnorm = DP / (1 − min sᵢ)",
   juilland_d: "D = 1 − CV / √(n − 1)，CV 为各部分相对频率 fᵢ / 部分词数的变异系数",
-  ll: "对数似然比 G²（2×2 列联表）",
+  ll: "四项式对数似然 G² = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)（2×2 列联表四格求和）",
   log_ratio: "log₂(目标每百万 / 参照每百万)，0 次按 0.5 平滑",
-  pct_diff: "%DIFF = (目标每百万 − 参照每百万) / 参照每百万 × 100，参照为 0 时按 0.5 平滑",
-  odds_ratio: "OR = (a / (A − a)) / (b / (B − b))，a、b 为目标、参照频次，A、B 为两库词数",
   log_ratio_ci_low: "Log Ratio 95% 区间下限，SE = √(1/a + 1/b)",
   log_ratio_ci_high: "Log Ratio 95% 区间上限，SE = √(1/a + 1/b)",
-  bonferroni: "按检验词型数做 Bonferroni 校正后的显著性（0.05 / 0.01 / 0.001）",
   logdice: "logDice = 14 + log₂(2O / (f节点 + f搭配))",
-  mi: "MI = log₂(O / E)",
-  mi3: "MI3 = log₂(O³ / E)",
-  t: "t = (O − E) / √O",
-  z: "z = (O − E) / √E",
-  delta_p_node: "ΔP = P(搭配词 | 节点) − P(搭配词 | 非节点)",
-  delta_p_coll: "ΔP = P(节点 | 搭配词) − P(节点 | 非搭配词)",
   dice: "Dice = 2a / (n + b)，a 共现句数，n 命中句数，b 目标侧含该词句数",
   // P10 text metrics (contracts/p10.md §一)
-  ttr: "TTR = 词种数 / 词数（不含标点）",
+  ttr: "TTR = 词种数 / 词数",
   sttr: "STTR：按 STTR 窗口词数分段，各段 TTR 的均值；最后不足一段的不计；词数 < 100 为空",
   mtld: "MTLD：顺序累计 TTR 降到 0.72 记一个因子，词数 / 因子数，正反两向取均值（McCarthy & Jarvis 2010）；词数 < 100 为空",
   lexical_density: "实词数 / 词数；实词 = NOUN、PROPN、VERB、ADJ、ADV（jieba n、v、a、d）",
@@ -104,31 +95,41 @@ export const COLUMN_TIPS: Record<string, string> = {
   ref_norm_range: "NormRange = 参照文档数 / 参照文档总数",
 };
 
-/** Hover formula of a column header, sensitive to the result's profile, likelihood and effect (frontend-design.md 4.16.5). */
+/** Formulas of the effect sizes of the Keyword table (contracts/p15.md §6.2). */
+const KEYWORD_EFFECT_TIPS: Record<string, string> = {
+  dice: "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为目标频次，R₁ 为目标总词数，C₁ 为两侧频次之和",
+  log_ratio: "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，参照频次为 0 时以 0.5 代入",
+  pct_diff: "%DIFF = (O₁₁ / R₁ − O₂₁ / R₂) / (O₂₁ / R₂) × 100，参照频次为 0 时以 0.5 代入",
+  odds_ratio: "Odds Ratio = (O₁₁ / (R₁ − O₁₁)) / (O₂₁ / (R₂ − O₂₁))，参照频次为 0 时以 0.5 代入",
+};
+
+/** The same for the Collocate table, on the contingency table scaled by the window. */
+const COLLOCATION_EFFECT_TIPS: Record<string, string> = {
+  mi: "MI = log₂(O₁₁ / E₁₁)",
+  mi3: "MI3 = log₂(O₁₁³ / E₁₁)",
+  t: "T = (O₁₁ − E₁₁) / √O₁₁",
+  z: "Z = (O₁₁ − E₁₁) / √E₁₁",
+  dice: "Dice = 2 · O₁₁ / (R₁ + C₁)",
+  logdice: "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))",
+  delta_p_node: "ΔP 搭配词→节点 = O₁₁ / C₁ − O₁₂ / C₂，有搭配词时出现节点的概率差",
+  delta_p_coll: "ΔP 节点→搭配词 = O₁₁ / R₁ − O₂₁ / R₂，有节点时出现搭配词的概率差",
+};
+
+/** Hover formula of a column header, by the likelihood and effect size the result was computed with. */
 export function columnTip(stat: Pick<StatResult, "method" | "params" | "totals">, col: StatColumn): string | undefined {
-  const profile = statProfile(stat);
-  const p = stat.params as { likelihood?: string; effect?: string } | null;
-  if (col.key === "range" && profile === "antconc") return undefined;
-  if (col.key === "per_million" && profile === "antconc" && stat.method === "ngrams") {
-    return "频次 / n-gram 总数 × 1,000,000，n-gram 总数 = Σ max(0, 文档词数 − n + 1)";
+  if (col.key === "per_million" && stat.method === "ngrams") {
+    return "频次 / n-gram 总数 × 1,000,000";
   }
-  if (col.key === "likelihood" || (col.key === "ll" && stat.method === "keywords" && p?.likelihood)) {
-    const kind = stat.totals?.likelihood ?? p?.likelihood ?? (profile === "antconc" ? "ll4" : "ll2");
-    return kind === "ll4"
-      ? "四项式对数似然 G² = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)（2×2 列联表四格求和）"
-      : "二项式对数似然 G² = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]";
+  if (col.key === "freq" && stat.method === "collocations") return COOC_TIP;
+  if (col.key === "likelihood") {
+    const kind = stat.totals?.likelihood ?? (stat.params as { likelihood?: string } | null)?.likelihood;
+    return kind === "ll2" ? "二项式对数似然 G² = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]" : COLUMN_TIPS.ll;
   }
   if (col.key === "effect") {
-    const eff = stat.totals?.effect ?? p?.effect ?? (stat.method === "collocations" ? "mi" : "dice");
-    if (stat.method === "collocations") {
-      if (eff === "mi") return "MI = log₂(O₁₁ / E₁₁)（按窗口比例 S = L + R 放大后的列联表）";
-      if (eff === "t") return "T = (O₁₁ − E₁₁) / √O₁₁（按窗口比例 S = L + R 放大后的列联表）";
-      if (eff === "logdice") return "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))";
-      return "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为共现频次，R₁ = 节点频次 × 窗口宽度，C₁ = 搭配词频次 × 窗口宽度（窗口宽度 = L + R）";
-    }
-    return eff === "log_ratio"
-      ? "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，参照频次为 0 时以 0.5 代入"
-      : "Dice = 2 · O₁₁ / (R₁ + C₁)，O₁₁ 为目标频次，R₁ 为目标总词数，C₁ 为两侧频次之和";
+    const effect = statEffect(stat);
+    if (stat.method !== "collocations") return KEYWORD_EFFECT_TIPS[effect];
+    const formula = COLLOCATION_EFFECT_TIPS[effect];
+    return formula && `${formula}（按窗口 左 + 右 放大后的列联表）`;
   }
   return COLUMN_TIPS[col.key];
 }
@@ -156,6 +157,7 @@ const COUNT_COLUMNS = new Set([
   "coll_freq",
   "doc_freq",
   "range",
+  "part_range",
   "target_range",
   "ref_range",
   "doc_count",
@@ -172,27 +174,25 @@ const COUNT_COLUMNS = new Set([
   "freq_b",
 ]);
 
-/** Decimals of a numeric column on the page: counts 0; AntConc profile 3 (zero-padded); ΔP 4; other measures 2. */
-export function columnDigits(key: string, profile: StatProfile = "platform"): number {
+/** Measures between 0 and 1 that differ from the third decimal on. */
+const SMALL_COLUMNS = new Set(["dice", "ttr", "sttr", "lexical_density"]);
+
+/** Decimals of a numeric column on the page: counts 0, the methods in pages 3 (ΔP 4), other measures 2 (small ones 4). */
+export function columnDigits(key: string, stat?: Pick<StatResult, "method" | "params" | "totals">): number {
   if (COUNT_COLUMNS.has(key) || /^hits_\d+$/.test(key)) return 0;
-  if (profile === "antconc") return 3;
-  if (key.startsWith("delta_p")) return 4;
-  return 2;
+  if (SMALL_COLUMNS.has(key)) return 4;
+  if (!stat || !PAGED_METHODS.includes(stat.method)) return 2;
+  return key === "effect" ? measureDigits(statEffect(stat)) : 3;
 }
 
 /**
  * Page text of a stat value: one fixed number of decimals per column so decimal points line up, a true minus sign
  * for negatives. `value` (对比 by a numeric field such as 年份) is the group's own value: its own precision, true minus.
- * Display only: CSV / XLSX exports and the API keep the raw numbers.
+ * Display only: XLSX exports and the API keep the raw numbers.
  */
-export function fmtStat(key: string, v: unknown, profile: StatProfile = "platform"): string {
+export function fmtStat(key: string, v: unknown, stat?: Pick<StatResult, "method" | "params" | "totals">): string {
   const n = num(v);
   if (n == null) return v == null ? "" : String(v);
   if (key === "value") return fmtValue(n, 10).replace(/,/g, "");
-  return fmtFixed(n, columnDigits(key, profile));
-}
-
-/** Row value key of a collocation measure: ΔP has two columns, sorted by the node → collocate one. */
-export function measureKey(m: string): string {
-  return m === "delta_p" ? "delta_p_node" : m;
+  return fmtFixed(n, columnDigits(key, stat));
 }

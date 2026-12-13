@@ -19,17 +19,21 @@ describe("fmtFixed", () => {
 });
 
 describe("stat columns on the page", () => {
-  it("counts have no decimals; measures two; ΔP four", () => {
+  it("counts have no decimals; measures two, the methods in pages three; ΔP and small ratios four", () => {
     for (const k of ["freq", "hits", "tokens", "doc_freq", "target_freq", "ref_freq", "cooc", "freq_a", "words", "hits_2"]) expect(columnDigits(k)).toBe(0);
-    for (const k of ["per_million", "ll", "logdice", "ttr", "log_ratio", "diff", "pct", "dp"]) expect(columnDigits(k)).toBe(2);
-    expect(columnDigits("delta_p_node")).toBe(4);
+    for (const k of ["per_million", "ll", "logdice", "log_ratio", "diff", "pct", "dp"]) expect(columnDigits(k)).toBe(2);
+    for (const k of ["dice", "ttr", "sttr", "lexical_density"]) expect(columnDigits(k)).toBe(4);
+    const paged = (effect: string) => ({ method: "collocations" as const, params: { effect }, totals: {} });
+    for (const k of ["per_million", "likelihood", "effect"]) expect(columnDigits(k, paged("mi"))).toBe(3);
+    expect(columnDigits("effect", paged("delta_p_node"))).toBe(4);
+    expect(columnDigits("freq", paged("mi"))).toBe(0);
   });
 
   it("lines up a column: one number of decimals whatever the value", () => {
     expect([6253.77, 5910.8, 61.9, 0].map((v) => fmtStat("per_million", v))).toEqual(["6,253.77", "5,910.80", "61.90", "0.00"]);
-    expect([0.69, 0.7, 0.77].map((v) => fmtStat("ttr", v))).toEqual(["0.69", "0.70", "0.77"]);
+    expect([0.69, 0.7, 0.77].map((v) => fmtStat("ttr", v))).toEqual(["0.6900", "0.7000", "0.7700"]);
     expect(fmtStat("freq", 22382)).toBe("22,382");
-    expect(fmtStat("delta_p_node", 0.00493)).toBe("0.0049");
+    expect(fmtStat("effect", 0.00493, { method: "collocations", params: { effect: "delta_p_node" }, totals: {} })).toBe("0.0049");
   });
 
   it("negative measures take the true minus; the raw value is unchanged", () => {

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Counts, SearchRequest, SearchResult } from "../../api";
 
-/** POST /search fields of contracts/p7.md §1: the background count can fail; left / right / random apply
+/** POST /search fields of contracts/p7.md §1: the background count can fail; the order applies
  *  only once the count is complete (sort_applied). */
 export type SearchCounts = Counts & { failed?: boolean; message?: string; pairs?: number | null };
-export type SearchPage = Omit<SearchResult, "counts"> & { counts: SearchCounts; sort_applied?: boolean; script_variants?: boolean; searched_query?: string };
+export type SearchPage = Omit<SearchResult, "counts"> & { counts: SearchCounts };
 
 export const COUNT_POLL_MS = 3000;
 export const SORT_PENDING = "排序在计数完成后生效";
@@ -38,7 +38,7 @@ export function useCountPoll(o: {
   /** the search_id expired: run this request again without it */
   expired: (req: SearchRequest) => void;
   /** the count of this search finished (complete or failed): kept with its cached pages */
-  settled?: (searchId: string, counts: SearchCounts) => void;
+  settled?: (searchId: string, counts: SearchCounts, otherScript: SearchResult["other_script"]) => void;
   isExpired: (e: unknown) => boolean;
   /** no polling (the search is known to have expired) */
   paused?: boolean;
@@ -66,7 +66,7 @@ export function useCountPoll(o: {
         const r = await cb.current.post({ ...body, search_id: id });
         if (stopped) return;
         setPolled({ id, counts: r.counts });
-        if (r.counts.complete || r.counts.failed) cb.current.settled?.(id, r.counts);
+        if (r.counts.complete || r.counts.failed) cb.current.settled?.(id, r.counts, r.other_script);
         if (r.counts.complete) {
           if (s && s.result.search_id === id && latest.current === s.req && refetchOnComplete(s.result, r.counts)) {
             cb.current.refetch({ ...s.req, search_id: id });

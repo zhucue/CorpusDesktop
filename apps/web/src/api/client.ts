@@ -9,7 +9,7 @@ const codeLabels: Record<string, { label: string; detail?: boolean; server?: boo
   EXPORT_EXPIRED: { label: "导出文件已过期，请重新导出", server: true },
   LANGUAGE_UNSUPPORTED: { label: "暂只支持中文与英文语料", server: true },
   RATE_LIMITED: { label: "请求过于频繁，请稍后再试", server: true },
-  CORPUS_NOT_READY: { label: "语料库尚未就绪" },
+  CORPUS_NOT_READY: { label: "语料库尚未就绪", server: true },
   SEARCH_EXPIRED: { label: "检索结果已失效" },
   JOB_IN_PROGRESS: { label: "任务仍在进行" },
   JOB_FINISHED: { label: "任务已结束" },
@@ -39,11 +39,20 @@ export function codeLabel(code: string, message: string): string {
   return known.detail && message && message !== known.label ? `${known.label}：${message}` : known.label;
 }
 
+/** Where a query error belongs and how to rewrite the query (contracts/p15.md §5.3). */
+export interface ErrorDetails {
+  /** The request field: query, aligned.query, node, items.0.query, queries.0. */
+  field?: string;
+  position?: number;
+  suggestion?: string | null;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
     message: string,
+    public details?: ErrorDetails | null,
   ) {
     super(codeLabel(code, message));
   }
@@ -68,11 +77,13 @@ export function unavailableText(method = "GET"): string {
 export async function errorFromResponse(res: Response, method?: string): Promise<ApiError> {
   let code = "http_error";
   let message = `${res.status} ${res.statusText}`;
+  let details: ErrorDetails | null = null;
   try {
     const data = await res.json();
     if (data?.error) {
       code = data.error.code ?? code;
       message = data.error.message ?? message;
+      details = data.error.details ?? null;
     }
   } catch {
     /* non-JSON body */
@@ -83,7 +94,7 @@ export async function errorFromResponse(res: Response, method?: string): Promise
     message = "";
   }
   if (code === "http_error" && UNAVAILABLE_STATUS.has(res.status)) return new ApiError(res.status, "UNAVAILABLE", unavailableText(method));
-  return new ApiError(res.status, code, message);
+  return new ApiError(res.status, code, message, details);
 }
 
 export function buildInit(method: string, body?: unknown): RequestInit {

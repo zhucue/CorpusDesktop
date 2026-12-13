@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchRequest } from "../src/api";
 import { refetchOnComplete, SORT_PENDING, sortNote, useCountPoll, type SearchCounts, type SearchPage } from "../src/features/search/countPoll";
 
-const req: SearchRequest = { scope: { corpus_id: "c1" }, query: "语言", sort: "left", page: 1, page_size: 2 } as SearchRequest;
+const req: SearchRequest = { scope: { corpus_id: "c1" }, query: "语言", sort: "left3", page: 1, page_size: 2 } as SearchRequest;
 const pending: SearchCounts = { hits: null as unknown as number, sentences: null as unknown as number, documents: null as unknown as number, complete: false };
 const done: SearchCounts = { hits: 5, sentences: 4, documents: 2, complete: true };
 

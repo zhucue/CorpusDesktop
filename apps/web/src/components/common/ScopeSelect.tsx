@@ -1,8 +1,20 @@
 import { Select } from "antd";
+import { corpusState } from "../../lib/corpusReady";
 import type { Scope, SearchScope } from "../../api";
 import { sameNormalizedScope, scopeFromKey, scopeKey, useCorpora, useSubcorpora } from "../../lib/data";
 
-/** Corpus / subcorpus picker; only ready (or stale) corpora are selectable. */
+/** A picker option with the corpus's state at the right. */
+export function OptionState({ label, state }: { label: React.ReactNode; state: string }) {
+  return (
+    <span className="row" style={{ gap: 8 }}>
+      <span className="grow ellipsis">{label}</span>
+      <span className="small muted tnum">{state}</span>
+    </span>
+  );
+}
+
+/** Corpus / subcorpus picker. A corpus without an index can be chosen too, with its state beside the name: the page
+ * that uses the range says why it cannot run yet. */
 export function ScopeSelect({
   projectId,
   value,
@@ -29,7 +41,7 @@ export function ScopeSelect({
         .map((c) => ({
           value: `corpus:${c.id}`,
           label: c.project_id === null ? `${c.name}（内置）` : c.name,
-          disabled: c.status !== "ready" && c.status !== "stale",
+          state: corpusState(c),
         })),
     },
     {
@@ -51,6 +63,10 @@ export function ScopeSelect({
       showSearch
       optionFilterProp="label"
       options={groups}
+      optionRender={(o) => {
+        const state = (o.data as { state?: string | null }).state;
+        return state ? <OptionState label={o.label} state={state} /> : o.label;
+      }}
     />
   );
 }
