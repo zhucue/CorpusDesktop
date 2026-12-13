@@ -351,6 +351,7 @@ export default function Annotate() {
                 trigger={["click"]}
                 disabled={!layer || exporter.busy}
                 menu={{
+                  className: "export-menu",
                   style: { maxWidth: 340 },
                   items: layer
                     ? [

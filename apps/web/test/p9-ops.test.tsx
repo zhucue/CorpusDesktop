@@ -298,7 +298,7 @@ describe("课题设置", () => {
     if (c.path === "/api/auth/me") return owner;
     if (c.path === "/api/projects/p1") return { id: "p1", name: "P", role, created_at: "" };
     if (c.path === "/api/projects/p1/members") return { items: [], total: 0 };
-    if (c.path === "/api/projects/p1/usage") return { corpora: 1, layers: 0, notes: 0, kb_documents: 0, terms: 0, members: 1 };
+    if (c.path === "/api/projects/p1/usage") return { corpora: 1, layers: 0, notes: 0, kb_documents: 0, terms: 0, excerpts: 44, members: 1 };
     if (c.path === "/api/projects/p1/audit")
       return { items: [{ id: 3, at: "2026-11-06T00:00:00Z", actor_id: "u2", actor_email: "li@x.edu", action: "member_add", target_type: "user", target_id: "u5", target_name: "zhao@x.edu", project_id: "p1", detail: {}, ip: "1.1.1.1" }], total: 1 };
     if (c.method === "POST") return {};
@@ -315,6 +315,7 @@ describe("课题设置", () => {
     fireEvent.click(screen.getByRole("tab", { name: "课题" }));
     fireEvent.click(await screen.findByRole("button", { name: /删除课题/ }));
     await screen.findByText("以下内容会一并删除，7 天内可由负责人或管理员恢复：");
+    expect((await screen.findByRole("row", { name: /摘录/ })).textContent).toBe("摘录44 条");
   });
 
   it("hides the audit from non-owners, by its address too", async () => {

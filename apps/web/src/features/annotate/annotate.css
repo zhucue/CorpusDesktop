@@ -212,6 +212,8 @@
 .dis-target { font-size: 14px; font-weight: 600; }
 .dis-sent { font-size: 13px; line-height: 1.7; color: var(--text-2); }
 .dis-sent mark { background: var(--mark-bg); color: var(--text); border-radius: 3px; padding: 0 2px; box-shadow: inset 0 -2px 0 var(--accent); }
+/* every format starts at the same edge, in the group and after it */
+.ant-dropdown .export-menu.ant-dropdown-menu .ant-dropdown-menu-item-group-list { margin-inline: 0; }
 .export-scope { display: block; max-width: 320px; white-space: normal; line-height: 1.5; font-size: 12px; }
 .tgt-list { display: flex; flex-wrap: wrap; gap: 4px; }
 /* The left column stays in the viewport (sticky, above): layers and sentences scroll inside it, so J/K never scroll the page away from the editor. */

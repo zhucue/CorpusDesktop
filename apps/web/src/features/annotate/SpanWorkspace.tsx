@@ -16,6 +16,7 @@ import { AgreementTab } from "./Agreement";
 import { useLabelSets, useLayerDocs } from "./data";
 import { LabelPanel } from "./LabelPanel";
 import {
+  sampleBase,
   sampleOf,
   useAnnotatorView,
   useSampleActions,
@@ -1225,7 +1226,7 @@ function SampleSummaryCard({ layer, data, error, pending, onMethod }: { layer: L
   const done = !!data && data.reviewed > 0 && data.reviewed === data.sampled;
   const whole = done && !data.outdated;
   const interval = whole && !data.exhaustive;
-  const shareOf = data?.reviewed ? `（共 ${fmt(data.valid)} 条${done ? "" : `，基于已审阅 ${fmt(data.reviewed)} / ${fmt(data.sampled)} 条`}）` : "";
+  const shareOf = data?.reviewed ? sampleBase(data) : "";
   return (
     <section className="card" aria-label="抽样汇总">
       <div className="card-head">

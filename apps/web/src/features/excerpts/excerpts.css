@@ -40,7 +40,17 @@ textarea.ex-title { max-width: 720px; }
 .three th { border-bottom: .75px solid var(--text); font-weight: 600; text-align: center; white-space: nowrap; }
 .three td { max-width: 420px; overflow-wrap: break-word; white-space: pre-line; }
 .three td.end { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.three td.mid { text-align: center; white-space: nowrap; }
+.three td.mid { text-align: center; }
+/* hits: 左文, 右文 and 译文 share the width evenly and wrap, the hit and the source take what they need */
+.three.hits { width: 100%; }
+.three.hits :is(th, td) { padding-inline: 8px; }
+.three.hits td { max-width: none; }
+.three.hits td.pass { white-space: pre-line; overflow-wrap: anywhere; }
+.three-hit { display: block; width: max-content; max-width: 150px; margin: 0 auto; overflow-wrap: anywhere; }
+.three-src { display: flex; width: max-content; max-width: 132px; white-space: pre; }
+.ex-fig .three-src { max-width: 200px; }
+.three-src > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.three-src > :last-child:not(:first-child) { flex-shrink: 0; }
 .three .lead { width: 30px; padding-right: 0; }
 .ex-fig .ex-more { margin-top: 4px; }
 

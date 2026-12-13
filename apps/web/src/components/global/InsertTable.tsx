@@ -3,7 +3,7 @@ import { Checkbox, Input, Modal, Pagination } from "antd";
 import { useState } from "react";
 import { api, type Excerpt, type SearchRequest, type SearchResult, type SearchScope, type StatResult, type StatRow, type StatSearch, type TableContent } from "../../api";
 import { useLayers } from "../../features/annotate/data";
-import type { SampleSummary } from "../../features/annotate/spanData";
+import { sampleBase, type SampleSummary } from "../../features/annotate/spanData";
 import { DemoGuard } from "../../features/demo/demo";
 import { headText, type CellSource } from "../../features/excerpts/cell";
 import { ThreeLines } from "../../features/excerpts/ThreeLines";
@@ -17,7 +17,7 @@ import { ErrorAlert, Skeleton, Tip } from "../common";
 import { Icon } from "../Icon";
 import { BarLabel } from "../shell/barLabel";
 import { useExcerpts } from "./excerpts";
-import { insertedColumns, searchTableTitle, useTableTitle } from "./tableTitle";
+import { insertedColumns, say, searchTableTitle, useTableTitle } from "./tableTitle";
 import "./insert.css";
 
 /** What 插入表格 takes its rows from: the result as the page shows it. */
@@ -143,7 +143,11 @@ function TableDialog({
       okButtonProps={{ disabled: !title.trim() || !keys.length, loading: insert.isPending }}
       footer={(buttons) => (
         <div className="ins-foot">
-          {choosing && <span>已选 {own.size} 行</span>}
+          {choosing && (
+            <span>
+              已选 {own.size} 行{own.size >= MOST && `，最多 ${MOST} 行`}
+            </span>
+          )}
           {buttons}
         </div>
       )}
@@ -368,8 +372,8 @@ function SampleDialog({ source: { layer, summary }, onClose }: { source: Extract
   ];
   return (
     <TableDialog
-      name={`${layer.name}的编码汇总（${summary.exhaustive ? "全部" : "抽样"} ${fmt(summary.sampled)} 条）`.slice(0, 200)}
-      line={`抽样编码 · ${layer.name}`}
+      name={`${say(layer.name, "的编码汇总")}（${summary.exhaustive ? "全部" : "抽样"} ${fmt(summary.sampled)} 条）`.slice(0, 200)}
+      line={`抽样编码 · ${layer.name} · 占有效例句${sampleBase(summary)}`}
       cells={{ sample: {} }}
       columns={columns}
       shown={columns.map((c) => c.key)}

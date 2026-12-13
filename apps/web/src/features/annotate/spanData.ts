@@ -19,7 +19,7 @@ import {
   type SpanPatch,
 } from "../../api";
 import { useMe } from "../../lib/data";
-import { personName } from "../../lib/format";
+import { fmt, personName } from "../../lib/format";
 import { effectiveAlignPatch, effectiveSpanPatch, patchedSpan } from "./spanModel";
 
 export const SPAN_PAGE = 20;
@@ -433,6 +433,9 @@ export interface SampleSummary {
   notice?: string;
   labels: SampleSummaryRow[];
 }
+
+/** The base of the shares of a summary, as the server writes it (services/api/excerpts.py sample_source). */
+export const sampleBase = (s: SampleSummary) => `（共 ${fmt(s.valid)} 条${s.reviewed < s.sampled ? `，基于已审阅 ${fmt(s.reviewed)} / ${fmt(s.sampled)} 条` : ""}）`;
 
 /** The hits drawn and the search they were drawn from (null for a layer of before). */
 export interface SampleItems {

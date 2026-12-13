@@ -17,6 +17,7 @@ import {
 } from "../../api";
 import { ErrorAlert, exportTip, Tip } from "../../components/common";
 import { Icon, type IconName } from "../../components/Icon";
+import { BarLabel } from "../../components/shell/barLabel";
 import { routes } from "../../components/shell/routes";
 
 type MenuItem = NonNullable<MenuProps["items"]>[number];
@@ -228,16 +229,17 @@ export function AnalyzeMenu({
     else if (key === "distribution") launch.run("distribution", { ...base, by: "document" }, search.search_id);
     else if (key.startsWith("by:")) launch.run("breakdown", { ...base, by: key.slice(3), min_freq: 1, min_range: 1 }, search.search_id);
   };
-  const menu = (
+  return (
     <Dropdown trigger={["click"]} placement="bottomRight" disabled={!!off} menu={{ items, onClick: ({ key }) => pick(key) }}>
-      <button className="btn s" type="button" aria-haspopup="menu" disabled={!!off}>
-        {launch.busy ? <span className="spin" /> : <Icon name="sigma" size={14} />}
-        分析
-        <Icon name="down" size={14} />
-      </button>
+      <BarLabel label="分析" tip={off}>
+        <button className="btn s" type="button" aria-haspopup="menu" disabled={!!off}>
+          {launch.busy ? <span className="spin" /> : <Icon name="sigma" size={14} />}
+          <span className="lbl">分析</span>
+          <Icon name="down" size={14} />
+        </button>
+      </BarLabel>
     </Dropdown>
   );
-  return <OffTip why={off}>{menu}</OffTip>;
 }
 
 /** A control that is off says why on hover; one that is on stays as it is. */
@@ -278,7 +280,7 @@ export function ExportMenu({
     entry("tidy:xlsx", "整洁数据 XLSX", "table", !!itemsOff, itemsOff ?? undefined),
   ];
   const disabled = off || busy || !!offTip;
-  const menu = (
+  return (
     <Dropdown
       trigger={["click"]}
       placement="bottomRight"
@@ -291,14 +293,15 @@ export function ExportMenu({
         },
       }}
     >
-      <button className="btn s" type="button" aria-haspopup="menu" disabled={disabled}>
-        {busy ? <span className="spin" /> : <Icon name="download" size={14} />}
-        导出
-        <Icon name="down" size={14} />
-      </button>
+      <BarLabel label="导出" tip={offTip}>
+        <button className="btn s" type="button" aria-haspopup="menu" disabled={disabled}>
+          {busy ? <span className="spin" /> : <Icon name="download" size={14} />}
+          <span className="lbl">导出</span>
+          <Icon name="down" size={14} />
+        </button>
+      </BarLabel>
     </Dropdown>
   );
-  return <OffTip why={offTip}>{menu}</OffTip>;
 }
 
 /* ---------- 抽样编码 (contracts/p8.md §五) ---------- */

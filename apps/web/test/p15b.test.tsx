@@ -409,6 +409,11 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
     shown.unmount();
 
     const calls = mockApi(gone);
+    const ngrams = page({ pathname: "/p/p1/stats", search: "?stat=old", state: { method: "ngrams", params: { scope: { corpus_id: "en" }, unit: "word", n: 3, min_freq: 7, min_range: 1 } } });
+    // the card is on its method and parameters
+    await waitFor(() => expect(screen.getByRole("tab", { name: "n-gram" }).getAttribute("aria-selected")).toBe("true"), WAIT);
+    await waitFor(() => expect([...document.querySelectorAll<HTMLInputElement>(".params input")].map((i) => i.value)).toContain("7"), WAIT);
+    ngrams.unmount();
     page({ pathname: "/p/p1/stats", search: "?stat=old", state: { method: "frequency", params: { scope: { corpus_id: "en", filter: { 年份: 2021 } }, unit: "lemma", min_freq: 3, min_range: 1, snapshot: { tokens: 9 } } } });
     fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
     await waitFor(() => expect(posts(calls, "frequency")).toHaveLength(1), WAIT);

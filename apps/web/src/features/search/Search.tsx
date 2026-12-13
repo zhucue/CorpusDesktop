@@ -36,6 +36,7 @@ import { useExcerpts } from "../../components/global/excerpts";
 import { InsertTable } from "../../components/global/InsertTable";
 import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
+import { BarStepContext } from "../../components/shell/barLabel";
 import { HelpButton } from "../help/HelpButton";
 import { refreshSaved } from "../results/data";
 import { useShell } from "../../components/shell/shell";
@@ -401,18 +402,27 @@ function PosPicker({ info, word, onInsert }: { info: ParseCorpus | undefined; /*
   );
 }
 
-/** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. `full`: the range
- * shows every switch; below 1440 the row then keeps no chips and, where it fits, to one line (`tight`). */
-function useChipsShown(rest: number, full: boolean, folded: boolean) {
+/** The width of an element, followed as it changes. */
+function useWidth() {
   const [width, setWidth] = useState(Infinity);
   const observer = useRef<ResizeObserver | null>(null);
-  const row = useCallback((el: HTMLElement | null) => {
+  const ref = useCallback((el: HTMLElement | null) => {
     observer.current?.disconnect();
     if (!el || typeof ResizeObserver === "undefined") return;
     setWidth(el.clientWidth);
     observer.current = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
     observer.current.observe(el);
   }, []);
+  return [ref, width] as const;
+}
+
+/** Below this width the card of the results has no room for the words on 分析, 插入表格 and 导出. */
+const BAR_LABELS = 980;
+
+/** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. `full`: the range
+ * shows every switch; below 1440 the row then keeps no chips and, where it fits, to one line (`tight`). */
+function useChipsShown(rest: number, full: boolean, folded: boolean) {
+  const [row, width] = useWidth();
   // a change of the viewport changes the row's width too
   const tight = full && window.innerWidth < WIDE && width >= ONE_LINE + (folded ? ROW_WIDTH.layers : 0);
   return { row, tight, shown: tight ? 0 : Math.max(0, Math.min(CHIPS_SHOWN, Math.floor((width - rest) / 50))) };
@@ -899,6 +909,8 @@ export default function Search() {
   const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
   const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
   const layersFolded = layerKinds.length > 0 && !showLayers;
+  const [resultsRef, resultsWidth] = useWidth();
+  const barTight = resultsWidth < BAR_LABELS;
   const chips = useChipsShown(
     ROW_WIDTH.base + (caseShown ? ROW_WIDTH.cased : 0) + (zh ? ROW_WIDTH.chinese : 0) + (layersFolded ? ROW_WIDTH.layers : 0),
     zh && caseShown,
@@ -1764,7 +1776,7 @@ export default function Search() {
           </form>
           <div className={`row wrap q-tools ${chips.tight ? "tight" : ""}`} ref={chips.row}>
             <span className="small muted" style={{ marginRight: 2 }}>
-              插入
+              语法
             </span>
             <PosPicker info={facts} word={wordExample(info.corpus)} onInsert={insert} />
             {CHIPS.slice(0, chips.shown).map(([label, snippet, tip]) => (
@@ -1962,7 +1974,7 @@ export default function Search() {
         {!block && (result || shownSearchError || expired || search.isFetching) && (
           // also a query with a syntax error greys out the previous results (QA Q23)
           <section className={`results-row insp-host ${resultsOff || parseBad ? "res-off" : ""}`}>
-            <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
+            <div className="card grow" style={{ display: "flex", flexDirection: "column" }} ref={resultsRef}>
               {(result || search.isFetching) && (
                 <div className="res-sum">
                   <SummaryCounts
@@ -2004,84 +2016,86 @@ export default function Search() {
               {distField && (result || picked != null) && (
                 <DistributionRow field={distField} rows={dRows} running={dist.running} error={isExpired(dist.error) ? null : dist.error} picked={picked} onPick={pickDist} disabled={!!resultsOff} />
               )}
-              <div className="card-head kwic-head">
-                <SegmentedCtx value={ctxShown} onChange={setCtxPick} disabled={!!resultsOff} />
-                <SortMenu value={sort} sortMode={sortMode} onChange={setSort} onSortModeChange={setSortMode} off={resultsOff} />
-                <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
-                  <Select
-                    size="small"
-                    value={withinOp}
-                    onChange={setWithinOp}
-                    disabled={!!resultsOff}
-                    style={{ width: 72 }}
-                    aria-label="筛选方式"
-                    options={[
-                      { value: "+", label: "含" },
-                      { value: "-", label: "不含" },
-                    ]}
-                  />
-                  <Tip title="作为同句条件重新检索全部结果，回车生效">
-                    <Input
+              <BarStepContext value={barTight ? 2 : 0}>
+                <div className={`card-head kwic-head ${barTight ? "tight" : ""}`}>
+                  <SegmentedCtx value={ctxShown} onChange={setCtxPick} disabled={!!resultsOff} />
+                  <SortMenu value={sort} sortMode={sortMode} onChange={setSort} onSortModeChange={setSortMode} off={resultsOff} />
+                  <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
+                    <Select
                       size="small"
-                      placeholder="结果内筛选"
-                      value={within}
-                      onChange={(e) => {
-                        setWithin(e.target.value);
-                        if (!e.target.value && withinBase != null) applyWithin("");
-                      }}
-                      onPressEnter={() => applyWithin(within)}
-                      style={{ width: 128 }}
+                      value={withinOp}
+                      onChange={setWithinOp}
                       disabled={!!resultsOff}
-                      allowClear
+                      style={{ width: 72 }}
+                      aria-label="筛选方式"
+                      options={[
+                        { value: "+", label: "含" },
+                        { value: "-", label: "不含" },
+                      ]}
                     />
-                  </Tip>
-                </Space.Compact>
-                <span className="pos-toggle">
-                  <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
-                    <button
-                      className="switch"
-                      type="button"
-                      role="switch"
-                      aria-checked={posShown}
-                      aria-label="词性着色"
-                      disabled={!posAvailable || !!resultsOff}
-                      onClick={() => setPosOn((o) => !o)}
-                    />
-                  </Tip>
-                  <span>词性</span>
-                </span>
-                <div className="grow" />
-                {sortNote(result, counts) && (
-                  <span className="muted sort-note" role="status" title={sortNote(result, counts) ?? undefined}>
-                    {sortNote(result, counts)}
+                    <Tip title="作为同句条件重新检索全部结果，回车生效">
+                      <Input
+                        size="small"
+                        placeholder="结果内筛选"
+                        value={within}
+                        onChange={(e) => {
+                          setWithin(e.target.value);
+                          if (!e.target.value && withinBase != null) applyWithin("");
+                        }}
+                        onPressEnter={() => applyWithin(within)}
+                        style={{ width: 128 }}
+                        disabled={!!resultsOff}
+                        allowClear
+                      />
+                    </Tip>
+                  </Space.Compact>
+                  <span className="pos-toggle">
+                    <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
+                      <button
+                        className="switch"
+                        type="button"
+                        role="switch"
+                        aria-checked={posShown}
+                        aria-label="词性着色"
+                        disabled={!posAvailable || !!resultsOff}
+                        onClick={() => setPosOn((o) => !o)}
+                      />
+                    </Tip>
+                    <span>词性</span>
                   </span>
-                )}
-                <div className="kwic-acts">
-                  <DemoGuard action="analyze">
-                    <AnalyzeMenu
-                      off={resultsOff}
-                      projectId={projectId}
-                      search={resultFresh ? searchRef(result) : null}
-                      fields={distFields}
-                      translations={parallel || !!req?.aligned}
-                      sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
-                      onSample={() => setSampling(true)}
-                      onExpired={expire}
-                    />
-                  </DemoGuard>
-                  <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
-                  <DemoGuard action="export">
-                    <ExportMenu
-                      busy={exporter.busy}
-                      off={!req}
-                      offTip={resultsOff}
-                      itemsOff={exportOff}
-                      onHits={exportAs}
-                      onTidy={tidyExport}
-                    />
-                  </DemoGuard>
+                  <div className="grow" />
+                  {sortNote(result, counts) && (
+                    <span className="muted sort-note" role="status" title={sortNote(result, counts) ?? undefined}>
+                      {sortNote(result, counts)}
+                    </span>
+                  )}
+                  <div className="kwic-acts">
+                    <DemoGuard action="analyze">
+                      <AnalyzeMenu
+                        off={resultsOff}
+                        projectId={projectId}
+                        search={resultFresh ? searchRef(result) : null}
+                        fields={distFields}
+                        translations={parallel || !!req?.aligned}
+                        sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
+                        onSample={() => setSampling(true)}
+                        onExpired={expire}
+                      />
+                    </DemoGuard>
+                    <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
+                    <DemoGuard action="export">
+                      <ExportMenu
+                        busy={exporter.busy}
+                        off={!req}
+                        offTip={resultsOff}
+                        itemsOff={exportOff}
+                        onHits={exportAs}
+                        onTidy={tidyExport}
+                      />
+                    </DemoGuard>
+                  </div>
                 </div>
-              </div>
+              </BarStepContext>
               {posShown && result && result.items.length > 0 && (
                 <div className="pos-legend-row legend-list" aria-label="词性颜色">
                   {posLegend.map(([c, label]) => (

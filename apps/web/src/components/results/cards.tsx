@@ -265,7 +265,7 @@ export interface FreqChartProps {
 
 export function FreqChartCard(p: FreqChartProps) {
   const open = useOpenRow(p.stat_id);
-  const insert = useRowInsert(p.stat_id);
+  const insert = useRowInsert(p.stat_id, true);
   // bar length is the value: longest first, whatever order the rows came in
   const rows = [...(p.rows ?? [])].sort((a, b) => b.value - a.value).slice(0, p.top || 10);
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -293,7 +293,9 @@ export function FreqChartCard(p: FreqChartProps) {
               const button = rowButton(r, open);
               return (
                 <div className="hbar" key={i} {...button} style={{ ["--i" as string]: i, ...button.style }}>
-                  <span className="lab">{r.label}</span>
+                  <span className="lab" title={r.label}>
+                    {r.label}
+                  </span>
                   <span className="track">
                     <i style={{ ["--v" as string]: `${((r.value / max) * 100).toFixed(1)}%`, background: colors[i] }} />
                   </span>
@@ -451,7 +453,7 @@ export interface DistributionChartProps {
 
 export function DistributionChartCard(p: DistributionChartProps) {
   const rows = p.rows ?? [];
-  const insert = useRowInsert(p.stat_id);
+  const insert = useRowInsert(p.stat_id, true);
   // the bars are written without their keys: found by their names in the result
   const stat = useAllRows(useStatResult(p.stat_id || null).data).data;
   const keys = new Map(stat?.rows.map((r) => [rowLabel(stat, r), r.key]));

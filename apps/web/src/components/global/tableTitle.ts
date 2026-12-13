@@ -17,7 +17,7 @@ const MAX_TITLE = 200;
 const UNITS: Record<string, string> = { word: "词形", lemma: "词元", pos: "词性", deprel: "依存关系", span_label: "片段标签", relation_label: "关系标签", left1: "左一词", right1: "右一词" };
 
 /** Joins the parts of a title, with a space between Chinese and what is not. */
-function say(...parts: string[]): string {
+export function say(...parts: string[]): string {
   return parts.reduce((a, b) => a + (/[㐀-鿿][A-Za-z0-9]|[A-Za-z0-9%)\]][㐀-鿿]/.test(a.slice(-1) + b.charAt(0)) ? " " : "") + b, "");
 }
 

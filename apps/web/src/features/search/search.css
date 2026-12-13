@@ -60,10 +60,12 @@
 .kwic-head > .grow + :not(.sort-note), .kwic-head > .sort-note + * { margin-left: auto; }
 /* the sort note only takes the room left, truncated, so it never pushes the bar to a second row */
 .kwic-head .sort-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+/* BAR_LABELS (Search.tsx): the words on the three buttons go first, the icons name them on hover */
+.kwic-head.tight .btn .lbl { display: none; }
 @container results (min-width: 780px) and (max-width: 920px) {
   .kwic-head { flex-wrap: nowrap; gap: 6px; padding-inline: 12px; }
-  .kwic-head > .within { flex-shrink: 1; min-width: 0; }
-  .kwic-head > .btn > svg:first-child { display: none; }
+  /* 含 ▾ and a word still fit */
+  .kwic-head > .within { flex-shrink: 1; min-width: 152px; }
 }
 .pager { display: flex; gap: 4px; }
 .pager button { min-width: 30px; height: 30px; border-radius: 6px; border: 1px solid transparent; background: none; cursor: pointer; font-family: var(--mono); font-size: 12px; color: var(--text-2); transition: background var(--t-fast), color var(--t-fast); display: inline-grid; place-items: center; }

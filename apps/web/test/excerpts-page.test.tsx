@@ -228,6 +228,11 @@ describe("摘录页", () => {
     expect(gone()).toBe(1);
   }, SLOW);
 
+  it("a sentence inserted whole, as from 语义检索, is not bold", async () => {
+    show({ items: [of(EXAMPLE, { content: { ...EXAMPLE.content, sentence: "Clean water.", match: [0, 12] } })] });
+    expect((await card(/^例句：/)).querySelector("b")).toBeNull();
+  }, SLOW);
+
   it("清空我加的 asks with the number of one's own", async () => {
     const other = of(TEXT, { id: "o1", created_by: "x", created_by_name: "张三", text: "他人的一条" });
     const calls = show({ items: [other, EXAMPLE], answer: (c) => (c.method === "DELETE" ? json(fixture.clear.response) : undefined) });

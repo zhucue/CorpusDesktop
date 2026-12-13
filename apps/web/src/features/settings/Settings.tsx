@@ -36,6 +36,7 @@ interface ProjectUsage {
   notes: number;
   kb_documents: number;
   terms: number;
+  excerpts?: number;
   members: number;
 }
 
@@ -45,6 +46,7 @@ const USAGE_LABELS: [keyof ProjectUsage, string, string][] = [
   ["notes", "笔记", "篇"],
   ["kb_documents", "文献与规范", "篇"],
   ["terms", "术语", "条"],
+  ["excerpts", "摘录", "条"],
   ["members", "成员", "人"],
 ];
 
@@ -147,7 +149,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
             usage.data && (
               <table className="tbl mid">
                 <tbody>
-                  {USAGE_LABELS.map(([k, label, unit]) => (
+                  {USAGE_LABELS.filter(([k]) => usage.data[k] != null).map(([k, label, unit]) => (
                     <tr key={k}>
                       <td className="sm">{label}</td>
                       <td className="r num">

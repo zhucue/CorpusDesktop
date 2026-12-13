@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, errorText, type Excerpt, type Hit } from "../../api";
 import { OUTDATED_TEXT, Tip } from "../../components/common";
-import { dropExcerpt, putExcerpt } from "../../components/global/excerpts";
+import { dropExcerpt, EXCERPT_KINDS, putExcerpt, removal } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { routes } from "../../components/shell/routes";
 import { fmt, fmtMonthMinute, fmtTime } from "../../lib/format";
@@ -15,7 +15,6 @@ import { EditText } from "./EditText";
 import { ThreeLines } from "./ThreeLines";
 
 const ROWS = 5;
-const KINDS: Record<Excerpt["kind"], string> = { example: "例句", table: "表", figure: "图", text: "文字" };
 
 /** What an item is called where one is asked for. */
 const nameOf = (x: Excerpt) => x.title ?? (x.kind === "example" ? x.content.sentence : x.text).slice(0, 40);
@@ -91,11 +90,13 @@ const More = ({ open, onClick, closed }: { open: boolean; onClick: () => void; c
 function Example({ content: c }: { content: Extract<Excerpt, { kind: "example" }>["content"] }) {
   const chars = Array.from(c.sentence);
   const [a, b] = c.match;
+  // the whole sentence of 语义检索 has nothing in it to set off
+  const Match = a === 0 && b >= chars.length ? "span" : "b";
   return (
     <div className="ex-sent">
       <p>
         {chars.slice(0, a).join("")}
-        <b>{chars.slice(a, b).join("")}</b>
+        <Match>{chars.slice(a, b).join("")}</Match>
         {chars.slice(b).join("")}
       </p>
       {c.aligned.map((t, i) => (
@@ -164,17 +165,10 @@ export function ExcerptCard({
   // a demo visitor sees the controls; the guard answers
   const editable = demo || x.actions.includes("edit");
   const others = !x.actions.includes("edit");
-  const what = KINDS[x.kind];
+  const what = EXCERPT_KINDS[x.kind];
   const askDelete = () => {
     if (!others && !x.note && (x.kind === "example" || x.kind === "text")) return remove.mutate();
-    modal.confirm({
-      title: x.title ? `删除${what}「${x.title}」？` : `删除这条${what}？`,
-      content: [others && `${x.created_by_name} 加入的。`, x.note && "备注会一并删除。"].filter(Boolean).join(""),
-      okText: "删除",
-      okButtonProps: { danger: true },
-      cancelText: "取消",
-      onOk: () => remove.mutateAsync().catch(() => {}),
-    });
+    modal.confirm({ ...removal(x), onOk: () => remove.mutateAsync().catch(() => {}) });
   };
 
   const title = (className: string) => <EditText value={x.title ?? ""} label={x.kind === "table" ? "改表题" : "改图题"} max={200} required editable={editable} className={className} save={(v) => save({ title: v })} />;

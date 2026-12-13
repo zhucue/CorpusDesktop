@@ -91,7 +91,7 @@ describe("插入", () => {
   }, SLOW);
 
   it("takes an item out with a second click, and asks first when it has a note", async () => {
-    const calls = serve({ items: [item(1), item(2, { note: "第三章用" })] });
+    const calls = serve({ items: [item(1), item(2, { note: "第三章用" })], add: () => json({ ...item(1), existing: false }) });
     show(
       <>
         <div data-testid="r1">
@@ -104,12 +104,31 @@ describe("插入", () => {
     );
     fireEvent.click(await within(screen.getByTestId("r1")).findByRole("button", { name: "移出摘录" }, WAIT));
     await waitFor(() => expect(deleted(calls)).toEqual(["/excerpts/e1"]), WAIT);
+    // one's own comes back with 撤销
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }, WAIT));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path === "/projects/p1/excerpts").map((c) => c.body)).toEqual([{ kind: "example", ref: hit(1).ref }]), WAIT);
     fireEvent.click(within(screen.getByTestId("r2")).getByRole("button", { name: "移出摘录" }));
-    expect((await screen.findAllByText("移出这条摘录？", {}, WAIT)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("删除这条例句？", {}, WAIT)).length).toBeGreaterThan(0);
     expect(screen.getByText("备注会一并删除。")).toBeTruthy();
     expect(deleted(calls)).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: /移\s*出$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^删\s*除$/ }));
     await waitFor(() => expect(deleted(calls)).toEqual(["/excerpts/e1", "/excerpts/e2"]), WAIT);
+  }, SLOW);
+
+  // B177
+  it("someone else's item says whose it is and is asked about before it goes, with no way back as one's own", async () => {
+    const calls = serve({ role: "editor", items: [item(1, { created_by_name: "张三", actions: ["delete"] })] });
+    show(<InsertButton input={hit(1)} />);
+    const button = await screen.findByRole("button", { name: "移出摘录" }, WAIT);
+    fireEvent.mouseEnter(button);
+    expect(await screen.findByText("张三 加入的", {}, WAIT)).toBeTruthy();
+    fireEvent.click(button);
+    expect(await screen.findByText("张三 加入的。", {}, WAIT)).toBeTruthy();
+    expect(deleted(calls)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /^删\s*除$/ }));
+    expect(await screen.findByText("已移出摘录", {}, WAIT)).toBeTruthy();
+    expect(deleted(calls)).toEqual(["/excerpts/e1"]);
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
   }, SLOW);
 
   it("someone else's item is on and cannot be taken out without the right to", async () => {

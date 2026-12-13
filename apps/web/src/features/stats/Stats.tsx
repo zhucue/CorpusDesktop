@@ -1872,6 +1872,19 @@ export default function Stats() {
   /** 填入参数 on a result of an older version: its range and the parameters that still exist go into the card; 计算 is
    * the user's. */
   const refillFrom = (s: StatResult) => {
+    const gone = fillFrom(s);
+    requestAnimationFrame(() => {
+      const empty = gone && [...document.querySelectorAll(".params .scope-select")].find((x) => !x.querySelector(".ant-select-selection-item"));
+      const el = empty ? empty.querySelector("input") : document.querySelector<HTMLElement>(".params-run");
+      if (!el) return;
+      // after a click of the mouse the browser draws no ring on an element the page focuses
+      el.dataset.next = "";
+      el.addEventListener("blur", () => delete el.dataset.next, { once: true });
+      el.focus();
+    });
+  };
+  /** Puts the method's card on the range and the parameters of a result; whether its range is gone. */
+  const fillFrom = (s: StatResult): boolean => {
     applyResultToDraft(s, projectScope);
     const gone = !!resultGone(s);
     // a range that is gone is left for the user to choose: the current one would count another corpus unasked
@@ -1883,15 +1896,7 @@ export default function Stats() {
     });
     const base = baseScope(resultSearchScope(s));
     if (s.method !== "compare" && base && !sameBaseScope(base, projectScope) && describeScope(base, allCorpora, allSubs).corpus) switchToResultScope(s);
-    requestAnimationFrame(() => {
-      const empty = gone && [...document.querySelectorAll(".params .scope-select")].find((x) => !x.querySelector(".ant-select-selection-item"));
-      const el = empty ? empty.querySelector("input") : document.querySelector<HTMLElement>(".params-run");
-      if (!el) return;
-      // after a click of the mouse the browser draws no ring on an element the page focuses
-      el.dataset.next = "";
-      el.addEventListener("blur", () => delete el.dataset.next, { once: true });
-      el.focus();
-    });
+    return gone;
   };
   useEffect(() => {
     if (linkPending && linked.data && linked.data.id === linkPending) {
@@ -1958,6 +1963,13 @@ export default function Stats() {
   // 回到结果 in 摘录 says what the deleted result was calculated with
   const kept = location.state as Partial<Pick<StatResult, "method" | "params">> | null;
   const rerunGone = linkGone && kept?.method && kept.params ? { method: kept.method, params: kept.params } : null;
+  // its method and parameters are on the card, to be calculated with again or changed
+  const fillGone = !!rerunGone && corpora.isSuccess && subs.isSuccess;
+  useEffect(() => {
+    if (!fillGone) return;
+    fillFrom({ ...rerunGone!, totals: {} } as StatResult);
+    setTab(rerunGone!.method);
+  }, [fillGone, linkToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rangeKey = JSON.stringify(projectScope);
   useEffect(() => {

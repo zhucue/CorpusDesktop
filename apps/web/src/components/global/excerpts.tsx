@@ -240,6 +240,32 @@ export function ExcerptsProvider({ projectId, children }: { projectId: string; c
       }),
     [message, projectId, undo],
   );
+  /** Says that an item is out; `back`: puts it in again. */
+  const removed = useCallback(
+    (back?: () => void) =>
+      message.info({
+        key: NOTICE,
+        duration: 5,
+        content: (
+          <span className="ins-done">
+            已移出摘录
+            {back && (
+              <button
+                className="ins-undo"
+                type="button"
+                onClick={() => {
+                  message.destroy(NOTICE);
+                  back();
+                }}
+              >
+                撤销
+              </button>
+            )}
+          </span>
+        ),
+      }),
+    [message],
+  );
   const add = useMutation({
     mutationFn: (input: ExcerptInput) => api.post<Excerpt & { existing: boolean }>(`/projects/${projectId}/excerpts`, requestOf(input)),
     onSuccess: ({ existing, ...item }) => {
@@ -261,18 +287,17 @@ export function ExcerptsProvider({ projectId, children }: { projectId: string; c
       const item = find(input);
       // one of before is inserted again, which brings it up to date
       if (item && !renewable(item)) {
-        const remove = () => {
-          del.mutate(item.id);
-          message.info({ key: NOTICE, content: "已移出摘录" });
-        };
-        if (item.note) modal.confirm({ title: "移出这条摘录？", content: "备注会一并删除。", okText: "移出", okButtonProps: { danger: true }, cancelText: "取消", onOk: remove });
-        else remove();
+        const own = item.actions.includes("edit");
+        // one's own comes back with 撤销; another's would come back as one's own
+        const remove = () => del.mutate(item.id, { onSuccess: () => removed(own ? () => add.mutate(input) : undefined) });
+        if (own && !item.note) remove();
+        else modal.confirm({ ...removal(item), onOk: remove });
         return;
       }
       if (from && rowRef.current) flyTo(from, rowRef.current, input.text);
       add.mutate(input);
     },
-    [find, add, del, message, modal],
+    [find, add, del, removed, modal],
   );
 
   const inserted = useCallback(
@@ -290,6 +315,20 @@ export function ExcerptsProvider({ projectId, children }: { projectId: string; c
 
 /** The user's own item from before words were counted this way. */
 const renewable = (item: Excerpt) => !!item.outdated && item.actions.includes("edit");
+
+export const EXCERPT_KINDS: Record<Excerpt["kind"], string> = { example: "例句", table: "表", figure: "图", text: "文字" };
+
+/** The question before an item is deleted, the same at 插入 and on the page 摘录. */
+export function removal(x: Excerpt) {
+  const what = EXCERPT_KINDS[x.kind];
+  return {
+    title: x.title ? `删除${what}「${x.title}」？` : `删除这条${what}？`,
+    content: [!x.actions.includes("edit") && `${x.created_by_name} 加入的。`, x.note && "备注会一并删除。"].filter(Boolean).join(""),
+    okText: "删除",
+    okButtonProps: { danger: true },
+    cancelText: "取消",
+  };
+}
 
 const addedBy = (item: Excerpt) => `${item.created_by_name}${/[!-~]$/.test(item.created_by_name) ? " " : ""}已加入摘录`;
 
@@ -328,7 +367,7 @@ export function InsertButton({ input, className = "", label, off }: { input: Exc
     </button>
   );
   return (
-    <Tip title={blocked ?? (on ? "已在摘录中，点此移出" : label ? null : "插入")}>
+    <Tip title={blocked ?? (on ? (item.actions.includes("edit") ? "已在摘录中，点此移出" : `${item.created_by_name} 加入的`) : label ? null : "插入")}>
       {blocked ? <span className="tip-host">{button}</span> : <DemoGuard action="excerpt">{button}</DemoGuard>}
     </Tip>
   );

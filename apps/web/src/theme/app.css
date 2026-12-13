@@ -702,6 +702,8 @@ body:has(.asst-drawer) .ant-notification-bottomRight { margin-inline-end: calc(v
 body:has(.asst-page) .ant-notification-bottomRight { margin-bottom: 116px; }
 
 /* result cards in the drawer (contracts/p12.md §3.4); KWIC, word sketch and alignment rules sit in their own sheets */
+.asst-drawer .hbars.dist { grid-template-columns: fit-content(32%) minmax(0, 1fr) max-content max-content; column-gap: 8px; }
+.asst-drawer .hbars.dist .lab { white-space: nowrap; }
 .asst-drawer .ou[data-component="FreqChart"] .hbars { grid-template-columns: 64px minmax(0, 1fr) minmax(44px, max-content) max-content; column-gap: 8px; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) > .ou-body { overflow-x: auto; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) .tbl td { white-space: nowrap; }

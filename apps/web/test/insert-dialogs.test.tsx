@@ -168,7 +168,7 @@ describe("插入表格", () => {
     expect(boxes()).toHaveLength(60);
     for (let i = 0; i < 50; i++) fireEvent.click(boxes()[i]);
     expect(insert.disabled).toBe(false);
-    expect(dialog.getByText("已选 50 行")).toBeTruthy();
+    expect(dialog.getByText("已选 50 行，最多 50 行")).toBeTruthy();
     expect(boxes().map((b) => b.disabled)).toEqual(Array.from({ length: 60 }, (_, i) => i >= 50));
   }, SLOW);
 
@@ -179,6 +179,9 @@ describe("插入表格", () => {
     expect(dialog.getAllByRole("tab").map((t) => t.textContent)).toEqual(["本页前 10 行", "全部 12 行", "自选"]);
     expect(dialog.queryByRole("checkbox", { name: "译文" })).toBeNull();
     expect(table()[0]).toEqual(["51", "The", "language", "is", "a · 句 1"]);
+    // B171: both passages have the same width, the others what they hold
+    const widths = () => [...document.querySelectorAll<HTMLElement>(".ins-preview .three.hits th")].map((h) => h.style.width);
+    expect(widths()).toEqual(["", "50%", "", "50%", ""]);
     submit();
     await waitFor(() => expect(posted[0]?.body).toEqual({
       kind: "table",
@@ -195,8 +198,17 @@ describe("插入表格", () => {
     expect(dialog.queryByRole("tab")).toBeNull();
     expect([...document.querySelectorAll(".ins-preview th")].map((x) => x.textContent)).toEqual(["标签", "条数", "占有效例句", "占比 95% 区间下限", "占比 95% 区间上限", "估计全库条数", "条数 95% 区间下限", "条数 95% 区间上限"]);
     expect(table()).toEqual([["字面", "3", "75.0%", "30.0%", "95.0%", "8", "3", "10"]]);
+    expect(dialog.getByText("抽样编码 · 用法 · 占有效例句（共 4 条）")).toBeTruthy();
     submit();
     await waitFor(() => expect(posted[0]?.body).toEqual({ kind: "table", layer_id: "l1", title: "用法的编码汇总（抽样 4 条）" }), WAIT);
+  }, SLOW);
+
+  // B174
+  it("the source of a sample not reviewed yet says so, and a name that ends in Latin letters keeps a space", async () => {
+    show(<InsertTable source={{ layer: { id: "l1", name: "抽样 the" }, summary: { ...summary(false), sampled: 5, reviewed: 2, valid: 2 } }} />);
+    const dialog = await open("插入表格");
+    expect(dialog.getByText("抽样编码 · 抽样 the · 占有效例句（共 2 条，基于已审阅 2 / 5 条）")).toBeTruthy();
+    expect((dialog.getByLabelText("表题") as HTMLTextAreaElement).value).toBe("抽样 the 的编码汇总（抽样 5 条）");
   }, SLOW);
 
   it("a sample of every hit has counts alone", async () => {
