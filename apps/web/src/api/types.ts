@@ -142,6 +142,40 @@ export interface MetadataField {
 export type FilterValue = string | number | (string | number)[] | { gte?: number; lte?: number };
 export type Filter = Record<string, FilterValue>;
 
+// ---------- P19: editing in tables (contracts/p19.md §五) ----------
+
+/** A condition of the document or term table: what a sub-corpus takes, plus null (an empty cell) among the values and
+ * 包含 (case ignored). */
+export type TableCondition = FilterValue | (string | number | null)[] | { contains: string };
+/** The `filter` of GET /corpora/{id}/documents and /projects/{id}/kb/terms, and of their batch endpoints. */
+export type TableFilter = Record<string, TableCondition>;
+
+/** What a metadata cell can be set to; null removes the field from the document. */
+export type CellValue = string | number | null;
+
+/** GET /corpora/{id}/documents: `words` is null while a document of the result is not counted yet. */
+export interface DocumentPage extends Page<Doc> {
+  words: number | null;
+}
+
+/** PATCH /corpora/{id}/documents/{doc}: `base` holds the changed keys with the values the page showed before. A value
+ * changed meanwhile answers 409 EDIT_CONFLICT with the row as it is now in `details.current`. */
+export type DocumentPatch = { title: string; base: { title: string } } | { set: Record<string, CellValue>; base: Record<string, unknown> };
+
+/** PATCH /corpora/{id}/documents: one field of the named documents, of all that match, or one value per document.
+ * `dry_run` counts without writing. A text in a number column answers 422 FIELD_TYPE with `details.document_ids`. */
+export type DocumentBatch = { field: string; dry_run?: boolean } & (
+  | { value: CellValue; document_ids: string[] }
+  | { value: CellValue; filter: TableFilter; q?: string }
+  | { values: [documentId: string, value: CellValue][] }
+);
+
+/** `overwrites`: how many of the changed documents had a value in this field. */
+export interface DocumentBatchResult {
+  updated: number;
+  overwrites: number;
+}
+
 export interface Subcorpus {
   id: string;
   project_id: string;
@@ -1151,6 +1185,7 @@ export interface Span {
   revision: number;
   annotator_id: string | null;
   updated_at: string;
+  note?: string | null;
 }
 
 export interface Relation {
@@ -1184,6 +1219,10 @@ export type SpanPatch = {
   end_cp?: number;
   attrs?: Record<string, string>;
 };
+
+/** PATCH /layers/{id}/spans/{span} of a sample layer: `clear` takes the code back (not reviewed), `note` leaves code and
+ * status as they are. */
+export type SamplePatch = { action: "modify"; label: string } | { action: "reject" | "clear" } | { action: "note"; note: string | null };
 
 /** Tokens arrive as strings or `{index?, form}`; indices are 1-based. */
 export type PairToken = string | { index?: number; form: string };
@@ -1342,8 +1381,8 @@ export interface Term {
   term: string;
   language: string;
   translations: TermTranslation[];
-  definition: string;
-  domain: string;
+  definition: string | null;
+  domain: string | null;
   examples: TermExample[];
   source: "manual" | "corpus" | "literature" | "model";
   status: "draft" | "confirmed";
@@ -1352,6 +1391,20 @@ export interface Term {
   created_at: string;
   updated_at: string;
 }
+
+/** GET /projects/{id}/kb/terms: `counts` by every condition except the status; `domains` of the whole project. */
+export interface TermPage extends Page<Term> {
+  counts: Record<Term["status"], number>;
+  domains: string[];
+}
+
+type TermFields = Pick<Term, "term" | "language" | "translations" | "definition" | "domain" | "status">;
+/** PATCH /kb/terms/{id}: `base` as in DocumentPatch. */
+export type TermPatch = Partial<TermFields> & { base: Partial<TermFields> };
+
+/** PATCH /projects/{id}/kb/terms → {updated}; POST …/kb/terms/delete takes the same choice → {deleted}. */
+export type TermSelection = { term_ids: string[] } | { filter: TableFilter; q?: string };
+export type TermBatch = TermSelection & { set: Partial<Pick<Term, "status" | "domain">> };
 
 export type NoteRefKind = "search" | "stat" | "excerpt" | "chunk" | "term";
 

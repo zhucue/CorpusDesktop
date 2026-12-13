@@ -47,6 +47,10 @@ export interface ErrorDetails {
   suggestion?: string | null;
   /** Worksheets of a workbook whose chosen one cannot be read. */
   sheets?: string[];
+  /** EDIT_CONFLICT: the row as it is now, in the shape the endpoint answers with. */
+  current?: unknown;
+  /** FIELD_TYPE in a batch: the documents whose value does not fit the column. */
+  document_ids?: string[];
 }
 
 export class ApiError extends Error {

@@ -1,0 +1,81 @@
+/* EditTable (contracts/p19.md §2.1): 36 px rows, the table fills its box and scrolls inside. */
+.et { height: 100%; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.et-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 50px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.et-count { font-size: 13px; }
+.et-link { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; }
+.et-link:hover { color: var(--accent-hover); }
+.et-fill { flex: 1; min-height: 0; padding: 16px; }
+.et-foot { display: flex; justify-content: flex-end; padding: 9px 12px; border-top: 1px solid var(--line); flex-shrink: 0; }
+
+/* conditions */
+.et-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 320px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px; background: var(--accent-tint); color: var(--accent-text); font-size: 12.5px; }
+.et-chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; flex-shrink: 0; }
+.et-chip button:hover { background: var(--accent-tint-2); }
+
+/* the table takes the height left; its body scrolls */
+.et-table { flex: 1; min-height: 0; }
+.et-table :is(.ant-spin-nested-loading, .ant-spin-container, .ant-table, .ant-table-container) { height: 100%; min-height: 0; }
+.et-table .ant-table-container { display: flex; flex-direction: column; }
+.et-table .ant-table-header { flex-shrink: 0; }
+.et-table .ant-table-body { flex: 1; min-height: 0; overflow: auto !important; max-height: none !important; scroll-padding: 8px 12px 24px 312px; overscroll-behavior: contain; }
+.et-table.ant-table-wrapper .ant-table-thead > tr > th { height: 36px; padding: 0 12px; font-size: 12px; font-weight: 500; border-bottom: 1px solid var(--line); }
+.et-table.ant-table-wrapper .ant-table-thead > tr > th:is(:hover, .ant-table-column-sort) { background: var(--surface); }
+.et-table.ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { padding: 0; vertical-align: top; }
+.et-table.ant-table-wrapper .ant-table-tbody > tr.ant-table-placeholder > td { border-bottom: 0; }
+.et-table.ant-table-wrapper :is(.ant-table-thead > tr > th, .ant-table-tbody > tr > td).ant-table-selection-column { padding: 0; text-align: center; }
+.et-table .ant-table-tbody .ant-checkbox-wrapper { display: flex; align-items: center; justify-content: center; height: 35px; user-select: none; }
+.et-table.ant-table-wrapper td.ant-table-column-sort { background: var(--surface); }
+.et-table.ant-table-wrapper .ant-table-tbody > tr.et-current > td { background: var(--accent-fill); }
+
+/* the library repeats the header here to measure the widths: keep its buttons out of the tab order */
+.et-table .ant-table-measure-row { visibility: hidden; }
+
+/* cells */
+.et-cell { position: relative; min-height: 35px; padding: 7px 12px; line-height: 21px; outline: none; }
+.et-cell .btn { margin-block: -3px; vertical-align: top; }
+.et-cell.can { cursor: text; }
+.et-cell.can:hover { background: var(--fill); }
+.et-cell:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.et-cell.failed { box-shadow: inset 0 0 0 1.5px var(--error-solid); cursor: text; }
+.et-spin { position: absolute; right: 8px; top: 12px; width: 11px; height: 11px; color: var(--accent); box-shadow: 0 0 0 4px var(--surface); background: var(--surface); }
+.et-cell.saving { padding-right: 26px; }
+/* shown while the pointer or the focus is in the row: the pencil, a delete button of the page */
+.et-hover { opacity: 0; }
+tr:is(:hover, :focus-within) .et-hover { opacity: 1; }
+.et-cell .et-pencil { position: absolute; right: 4px; top: 5px; width: 26px; margin: 0; }
+tr:hover .et-cell:has(> .et-pencil) { padding-right: 34px; }
+
+/* why a cell was not saved: the row grows by one line, the text may run under the neighbours' empty space */
+.et-table td:has(.et-reason, .et-area) { z-index: 1; }
+.et-reason { position: relative; height: 22px; font-size: 12px; line-height: 20px; color: var(--error); font-family: var(--font); text-align: left; }
+.et-reason > div { position: absolute; top: 0; padding: 0 12px; white-space: nowrap; }
+
+/* editors: the cell's own box, so that nothing moves when one opens */
+.et-edit { position: relative; min-height: 35px; }
+.et-edit:not(.textarea, .custom)::after, .et-area { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.et-edit:not(.textarea, .custom)::after { content: ""; position: absolute; inset: 0 0 auto; height: 35px; pointer-events: none; }
+.et-edit.failed:not(.textarea, .custom)::after, .et-edit.failed .et-area { box-shadow: inset 0 0 0 1.5px var(--error-solid); }
+.et-input { display: block; width: 100%; height: 35px; padding: 0 12px; border: 0; outline: none; background: var(--surface); color: var(--text); font: inherit; line-height: 21px; text-align: inherit; }
+.et-edit .et-choice { display: block; width: 100%; height: 35px; background: var(--surface); }
+.et-edit .et-choice .ant-select-selector { height: 35px !important; padding: 0 12px !important; border-radius: 0; }
+.et-edit .et-choice:not(.ant-select-customize-input) .ant-select-selector .ant-select-selection-search-input { height: 35px; }
+.et-edit .et-choice .ant-select-selection-search { inset-inline: 0 !important; }
+.et-area { position: absolute; top: 0; left: 0; width: 100%; background: var(--surface); }
+.et-area::after { content: ""; position: absolute; inset: 0; z-index: -1; box-shadow: var(--shadow-pop); }
+.et-area .ant-input { padding: 7px 12px; line-height: 21px; border-radius: 0; }
+
+/* what a header funnel opens */
+.et-table .ant-table-filter-trigger { color: var(--text-4); margin-inline: 2px -6px; }
+/* over numbers the icons stand left of the name, which lines up with the digits */
+.et-table th.num-col { font-family: var(--font); }
+.et-table th.num-col :is(.ant-table-filter-column, .ant-table-column-sorters) { flex-direction: row-reverse; justify-content: flex-start; }
+.et-table th.num-col .ant-table-column-title { flex: 0 1 auto; }
+.et-table th.num-col .ant-table-column-sorter { margin-inline: 0 4px; }
+.et-table th.num-col .ant-table-filter-trigger { margin-inline: -6px 2px; }
+.et-table .ant-table-filter-trigger:is(.active, :hover) { color: var(--accent); background: none; }
+.et-filter { width: 220px; }
+.et-filter-body { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow: auto; padding: 12px; }
+.et-filter-body .ant-checkbox-wrapper { margin: 0; }
+.et-range { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.et-range .ant-input-number { flex: 1; width: 0; }
+.et-filter-foot { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
