@@ -6,7 +6,7 @@ export interface LineRange {
   to: number;
 }
 
-const lineAt = (text: HTMLElement, idx: number) => text.querySelector<HTMLElement>(`[data-line="${idx}"]`);
+export const lineAt = (text: HTMLElement, idx: number) => text.querySelector<HTMLElement>(`[data-line="${idx}"]`);
 
 /** The part of the screen the text shows in, below the names of the columns. */
 function viewOf(scroller: HTMLElement, text: HTMLElement): { top: number; bottom: number } {
@@ -23,6 +23,16 @@ function centre(scroller: HTMLElement, text: HTMLElement, { from, to }: LineRang
   const end = (lineAt(text, to) ?? first).getBoundingClientRect().bottom;
   scroller.scrollTop += start - view.top - Math.max(16, (view.bottom - view.top - (end - start)) / 2);
 }
+
+/** Brings an element of the text to the middle of the view, unless it stands in it already, clear of the edges. */
+export function intoView(scroller: HTMLElement, text: HTMLElement, el: Element | null) {
+  if (!el) return;
+  const view = viewOf(scroller, text);
+  const { top, bottom } = el.getBoundingClientRect();
+  if (top >= view.top + EDGE && bottom <= view.bottom - EDGE) return;
+  scroller.scrollTop += top - view.top - Math.max(EDGE, (view.bottom - view.top - (bottom - top)) / 2);
+}
+const EDGE = 48;
 
 /** How long the page may still settle under an opened text: fonts, the sidebar folding. */
 const SETTLES = 1000;

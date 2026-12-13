@@ -10,21 +10,23 @@ import { layerIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
 import { useOpenRequest } from "../../components/shell/openRequest";
 import { BarLabel } from "../../components/shell/barLabel";
-import { LAYERS_SHOWN } from "../../components/shell/sections";
-import { useShell } from "../../components/shell/shell";
+import { routes } from "../../components/shell/routes";
+import { useFoldedSide, useShell } from "../../components/shell/shell";
 import { canEdit, useCorpora, useJob, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
 import { fmt } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
-import { canWriteLayer, listOf, useLayers } from "./data";
+import { canWriteLayer, listOf, useLabelSets, useLayers } from "./data";
 import { failedRetryBody, layerPct, modelName } from "./model";
 import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
-import { KappaGauge, meanKappa, useAgreement } from "./Agreement";
+import { AgreementTab, KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import { scrollWithin } from "./Stream";
 import AlignWorkspace from "./AlignWorkspace";
+import { CodingPage } from "./coding/CodingPage";
+import { Seg } from "./coding/Seg";
 import SampleTable from "./SampleTable";
 import { sampleOf } from "./spanData";
-import SpanWorkspace from "./SpanWorkspace";
+import { SpanDiffTab, StatsTab } from "./Tabs";
 import Workspace from "./Workspace";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./annotate.css";
@@ -50,6 +52,15 @@ const COLLAPSE_KEY = "annotate.layers.collapsed";
 
 /** The question before a layer is deleted. */
 const deleteText = (layer: Layer) => ({ title: `删除标注层「${layer.name}」？`, text: "该层的全部标注一并删除。" });
+
+/** The pages of a span or relation layer (?tab=). */
+type View = "edit" | "diff" | "stats" | "agreement";
+const VIEWS: [View, string][] = [
+  ["edit", "阅读编码"],
+  ["diff", "预标差异"],
+  ["stats", "统计"],
+  ["agreement", "一致性"],
+];
 
 export function ProgressRing({ pct, ok }: { pct: number; ok?: boolean }) {
   return (
@@ -167,6 +178,19 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
   );
 }
 
+/** A span or relation layer: 阅读编码 over the whole page, or one of the pages beside it (contracts/p20.md §2.4, §2.7). */
+function CodingLayer({ view, onView, ...props }: React.ComponentProps<typeof CodingPage> & { view: View; onView: (params: { tab?: string; doc?: string; s?: string }) => void }) {
+  const { layer, projectId, canManage } = props;
+  const [params] = useSearchParams();
+  const sets = useLabelSets(projectId);
+  useFoldedSide();
+  if (view === "edit") return <CodingPage {...props} />;
+  if (view === "diff")
+    return <SpanDiffTab layer={layer} projectId={projectId} canManage={canManage} document={params.get("doc")} onDocument={(doc) => onView({ tab: "diff", doc })} onOpen={(doc, s) => onView({ doc, s: String(s) })} />;
+  if (view === "stats") return <StatsTab layer={layer} />;
+  return <AgreementTab layer={layer} labels={sets.data?.find((s) => s.id === layer.label_set_id)?.labels ?? []} canAdjudicate={canManage} />;
+}
+
 export default function Annotate() {
   const projectId = useProjectId();
   const project = useProject();
@@ -222,7 +246,21 @@ export default function Annotate() {
   const probed = probe ? ordered.find((_, i) => docLists[i]?.data?.some((d) => d.document_id === docParam)) : undefined;
   const probing = probe && !probed && docLists.some((q) => q.isPending);
 
-  const layer = list.find((l) => l.id === layerParam) ?? probed ?? (probing ? undefined : ((kindParam ? list.find((l) => l.kind === kindParam) : undefined) ?? list[0]));
+  const found = layerParam ? undefined : (probed ?? (kindParam && !probing ? list.find((l) => l.kind === kindParam) : undefined));
+  const layer = list.find((l) => l.id === layerParam) ?? found;
+  // the address names the layer that was found: going through its documents stays on it
+  useEffect(() => {
+    if (!found) return;
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.delete("kind");
+        next.set("layer", found.id);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [found?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function selectLayer(id: string) {
     setParams({ layer: id }, { replace: false });
@@ -260,7 +298,7 @@ export default function Annotate() {
   const hasCorpora = (corpora.data?.items ?? []).some((c) => c.status !== "empty");
   const currentCorpus = shell.scopeInfo.corpus?.id;
 
-  // Collapsed, the list shows only the current layer; expanded it scrolls on its own (many layers never push the editor away).
+  // Beside an editor: collapsed, the list shows only the current layer; expanded it scrolls on its own (many layers never push the editor away).
   const shownLayers = layersCollapsed && layer ? list.filter((l) => l.id === layer.id) : list;
   const layerListRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -288,14 +326,14 @@ export default function Annotate() {
           标注层 <span className="small muted num">{fmt(list.length)}</span>
         </h2>
         <span className="row gap-4">
-          {list.length > 1 && (
+          {layer && list.length > 1 && (
             <Tip title={layersCollapsed ? "展开全部标注层" : "只显示当前层"}>
               <button className="btn ghost icon xs" type="button" aria-label={layersCollapsed ? "展开标注层" : "收起标注层"} aria-expanded={!layersCollapsed} onClick={() => setLayersCollapsed(!layersCollapsed)}>
                 <Icon name={layersCollapsed ? "down" : "up"} size={14} />
               </button>
             </Tip>
           )}
-          {showNew && (
+          {layer && showNew && (
             <DemoGuard action="annotate">
               <Tip title="新建标注层">
                 <button className="btn ghost icon xs" type="button" aria-label="新建标注层" onClick={() => setCreating(true)}>
@@ -326,33 +364,49 @@ export default function Annotate() {
   const canAnnotate = !!layer && canWriteLayer(layer, me.data?.id, role);
   const readOnlyNote = canAnnotateRole ? "只有创建者和名单内的标注者可以修改此层" : "查看者只读";
 
-  // A layer of 抽样编码 is a page of its own, without the list of layers: 全部 in the sidebar, which leads here without
-  // one, has the list to choose from.
+  // a layer of 抽样编码 is one table over the whole page
   const sample = !!layer && !!sampleOf(layer);
-  const choosing = sample && !layerParam && !probe && list.length > LAYERS_SHOWN;
-  const coding = sample && !choosing;
+  const coding = !!layer && (layer.kind === "span" || layer.kind === "relation") && !sample;
+  const views = VIEWS.filter(([v]) => v !== "agreement" || layer?.mode === "multi");
+  const view = views.find(([v]) => v === params.get("tab"))?.[0] ?? "edit";
+  const openView = ({ tab, doc, s }: { tab?: string; doc?: string; s?: string }) => {
+    const next = new URLSearchParams(params);
+    if (tab && tab !== "edit") next.set("tab", tab);
+    else next.delete("tab");
+    if (doc) {
+      for (const name of ["s", "e", "from"]) next.delete(name);
+      next.set("doc", doc);
+      if (s) next.set("s", s);
+    }
+    // another document of 预标差异 is no page of its own to go back from
+    setParams(next, { replace: tab === view });
+  };
 
   return (
     <>
       <PageHeader
         title={
-          coding ? (
+          sample ? (
             <span className="title-path">
-              <span className="muted">标注</span>
+              <Link to={routes.annotate(projectId)}>标注</Link>
               <Icon name="right" size={14} />
               <span className="name ellipsis" title={layer.name}>
                 {layer.name}
               </span>
             </span>
+          ) : layer ? (
+            <Link to={routes.annotate(projectId)}>标注</Link>
           ) : (
             "标注"
           )
         }
+        views={coding && <Seg large label="标注层" value={view} onChange={(tab) => openView({ tab })} options={views.map(([value, label]) => ({ value, label }))} />}
         actions={
           <>
-            {canManage &&
+            {layer &&
+              canManage &&
               !sample &&
-              (layer?.mode === "multi" ? (
+              (layer.mode === "multi" ? (
                 // Every annotator gets the same suggestions: agreement measured afterwards is no longer independent.
                 <Popconfirm
                   title="多人层预标"
@@ -371,45 +425,45 @@ export default function Annotate() {
                 </Popconfirm>
               ) : (
                 <BarLabel label="预标注">
-                  <button className="btn s" type="button" disabled={!layer || !!busy || preannotate.isPending} onClick={() => layer && preannotate.mutate({ id: layer.id })}>
+                  <button className="btn s" type="button" disabled={!!busy || preannotate.isPending} onClick={() => preannotate.mutate({ id: layer.id })}>
                     <Icon name="spark" size={14} />
                     <span className="lbl">预标注</span>
                   </button>
                 </BarLabel>
               ))}
-            <DemoGuard action="export">
-              <Dropdown
-                trigger={["click"]}
-                disabled={!layer || exporter.busy}
-                menu={{
-                  className: "export-menu",
-                  style: { maxWidth: 340 },
-                  items: layer
-                    ? [
-                        ...(sample ? SAMPLE_EXPORTS : [{ scope: EXPORT_SCOPE[layer.kind], formats: EXPORTS[layer.kind] }]).map(({ scope, formats }) => ({
-                          type: "group" as const,
-                          label: <span className="export-scope">{scope}</span>,
-                          children: formats.map((f) => {
-                            const note = f === "tmx" && layer.level !== "word" ? undefined : FORMAT_NOTE[f];
-                            return { key: f, label: note ? `${formatName(layer, f)} · ${note}` : formatName(layer, f) };
-                          }),
-                        })),
-                        ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
-                        ...(layer.kind === "span" ? [{ type: "divider" as const }, { key: "qdpx", label: "质性分析软件（.qdpx）…" }] : []),
-                      ]
-                    : [],
-                  onClick: ({ key }) => (key === "qdpx" ? setQdpx(true) : layer && exportLayer(layer, key === "json+annotators" ? "json" : key, key === "json+annotators")),
-                }}
-              >
-                <BarLabel label="导出">
-                  <button className="btn s" type="button" disabled={!layer || exporter.busy} title={exportTip("导出所选层")}>
-                    <Icon name="download" size={14} />
-                    <span className="lbl">导出</span>
-                    <Icon name="down" size={14} />
-                  </button>
-                </BarLabel>
-              </Dropdown>
-            </DemoGuard>
+            {layer && (
+              <DemoGuard action="export">
+                <Dropdown
+                  trigger={["click"]}
+                  disabled={exporter.busy}
+                  menu={{
+                    className: "export-menu",
+                    style: { maxWidth: 340 },
+                    items: [
+                      ...(sample ? SAMPLE_EXPORTS : [{ scope: EXPORT_SCOPE[layer.kind], formats: EXPORTS[layer.kind] }]).map(({ scope, formats }) => ({
+                        type: "group" as const,
+                        label: <span className="export-scope">{scope}</span>,
+                        children: formats.map((f) => {
+                          const note = f === "tmx" && layer.level !== "word" ? undefined : FORMAT_NOTE[f];
+                          return { key: f, label: note ? `${formatName(layer, f)} · ${note}` : formatName(layer, f) };
+                        }),
+                      })),
+                      ...(layer.mode === "multi" ? [{ type: "divider" as const }, { key: "json+annotators", label: "JSON · 另附各标注者原始标注" }] : []),
+                      ...(layer.kind === "span" ? [{ type: "divider" as const }, { key: "qdpx", label: "质性分析软件（.qdpx）…" }] : []),
+                    ],
+                    onClick: ({ key }) => (key === "qdpx" ? setQdpx(true) : exportLayer(layer, key === "json+annotators" ? "json" : key, key === "json+annotators")),
+                  }}
+                >
+                  <BarLabel label="导出">
+                    <button className="btn s" type="button" disabled={exporter.busy} title={exportTip("导出所选层")}>
+                      <Icon name="download" size={14} />
+                      <span className="lbl">导出</span>
+                      <Icon name="down" size={14} />
+                    </button>
+                  </BarLabel>
+                </Dropdown>
+              </DemoGuard>
+            )}
             {showNew && (
               <DemoGuard action="annotate">
                 <BarLabel label="新建标注层">
@@ -420,7 +474,7 @@ export default function Annotate() {
                 </BarLabel>
               </DemoGuard>
             )}
-            {coding && canManage && (
+            {(coding || sample) && canManage && (
               <Dropdown
                 trigger={["click"]}
                 placement="bottomRight"
@@ -440,9 +494,9 @@ export default function Annotate() {
           </>
         }
       />
-      <div className={coding ? "content fill" : "content"}>
+      <div className={sample || (coding && view === "edit") ? "content fill" : "content"}>
         <ErrorAlert error={layers.error} />
-        {layers.isPending || probing ? (
+        {layers.isPending || probing || (!layer && !!layerParam && layers.isFetching) ? (
           <div className="card">
             <Skeleton rows={6} />
           </div>
@@ -470,20 +524,24 @@ export default function Annotate() {
               )}
             </div>
           </section>
-        ) : choosing ? (
-          <div className="layer-page">{layerList}</div>
-        ) : layer && coding ? (
-          <SampleTable key={layer.id} layer={layer} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={canAnnotateRole ? "只有创建者可以编码" : "查看者只读"} />
-        ) : layer ? (
-          layer.kind === "span" || layer.kind === "relation" ? (
-            <SpanWorkspace key={layer.id} layer={layer} layers={list} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} canManage={canManage} leftTop={layerList} />
-          ) : layer.kind === "alignment" ? (
-            <AlignWorkspace key={layer.id} layer={layer} layers={list} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} canManage={canManage} leftTop={layerList} />
+        ) : !layer ? (
+          layerParam ? (
+            <Empty icon="highlighter" text="标注层不存在或已删除">
+              <Link className="btn s" to={routes.annotate(projectId)}>
+                全部标注层
+              </Link>
+            </Empty>
           ) : (
-            <Workspace key={layer.id} layer={layer} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} leftTop={layerList} />
+            <div className="layer-page">{layerList}</div>
           )
+        ) : coding ? (
+          <CodingLayer key={layer.id} view={view} onView={openView} layer={layer} layers={list} projectId={projectId} canManage={canManage} readOnlyNote={readOnlyNote} onRetry={(body) => preannotate.mutate({ id: layer.id, body })} />
+        ) : sample ? (
+          <SampleTable key={layer.id} layer={layer} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={canAnnotateRole ? "只有创建者可以编码" : "查看者只读"} />
+        ) : layer.kind === "alignment" ? (
+          <AlignWorkspace key={layer.id} layer={layer} layers={list} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} canManage={canManage} leftTop={layerList} />
         ) : (
-          <Empty icon="highlighter" text="选择标注层" />
+          <Workspace key={layer.id} layer={layer} projectId={projectId} canAnnotate={canAnnotate} readOnlyNote={readOnlyNote} leftTop={layerList} />
         )}
       </div>
       <NewLayerDialog

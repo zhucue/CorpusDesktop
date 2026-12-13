@@ -214,7 +214,7 @@ export function AgreementView({ data, labels }: { data: Agreement; labels?: Labe
                     <td className={`r num k-${kappaBand(l.kappa).cls || "hi"}`} style={{ width: 90 }}>
                       {fmtKappa(l.kappa)}
                     </td>
-                    <td className="r num muted" style={{ width: 70 }}>
+                    <td className="r num muted" style={{ width: 110, whiteSpace: "nowrap" }}>
                       {l.n != null ? `n = ${fmt(l.n)}` : ""}
                     </td>
                     <td className="small muted" style={{ width: 110 }}>
@@ -320,7 +320,7 @@ function Adjudicate({
             </span>
             <span className="mono grow">{valueText(v.value, name)}</span>
             {canAdjudicate && (
-              <button className="btn xs" type="button" disabled={save.isPending} onClick={() => save.mutate(v.value)}>
+              <button className="btn xs" type="button" disabled={save.isPending} onClick={() => save.mutate(v.value ?? (labelish ? { label: null } : v.value))}>
                 采用
               </button>
             )}

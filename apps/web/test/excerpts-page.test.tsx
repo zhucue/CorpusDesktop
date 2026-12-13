@@ -109,6 +109,7 @@ describe("摘录页", () => {
     expect(example.querySelector("b")!.textContent).toBe("Language");
     expect(example.textContent).toContain("a · 句 1 · 作文");
     expect(within(example).getByRole("link", { name: "回到检索" }).getAttribute("href")).toContain(`/p/${P}/search`);
+    expect(within(example).getByRole("link", { name: "a" }).getAttribute("href")).toBe(`/p/${P}/corpora/documents/${EXAMPLE.ref.document_id}?s=0`);
 
     const table = await card("表：词频");
     expect([...table.querySelectorAll("th")].map((x) => x.textContent)).toEqual(["词", "频次"]);
@@ -282,6 +283,8 @@ describe("回到", () => {
     const origin = originOf(of(EXAMPLE, { ref }))!;
     expect(origin).toMatchObject({ label: "上下文", hit: { left: "", match: "Language", right: " is a system.", sentence_index: 0, document_id: EXAMPLE.ref.document_id } });
     expect(originOf(of(TEXT, { state: "current" }))).toEqual({ label: "回到原处", to: `/p/${P}/annotate?layer=${TEXT.ref.layer_id}&doc=${TEXT.ref.document_id}&s=0` });
+    const { layer_id: _l, ...read } = TEXT.ref;
+    expect(originOf(of(TEXT, { state: "current", ref: read }))).toEqual({ label: "回到原处", to: `/p/${P}/corpora/documents/${TEXT.ref.document_id}?s=0` });
     expect(originOf(TEXT)).toBeNull();
     expect(originOf(of(TABLE, { state: "deleted" }))).toBeNull();
   });

@@ -1,10 +1,10 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/api";
-import { anchors } from "../src/components/annot/SpanText";
+import { anchors } from "../src/components/annot/geometry";
 import { MarkedText, valueText } from "../src/features/annotate/Agreement";
 import { labelName, modelName, sourceText, uposOf } from "../src/features/annotate/model";
-import { sortSpans, spanKeyCommand, stepSpan } from "../src/features/annotate/spanModel";
+import { sortSpans, spanKeyCommand } from "../src/features/annotate/spanModel";
 
 const span = (id: string, start_cp: number, end_cp: number): Span => ({
   id,
@@ -27,23 +27,6 @@ describe("span traversal (Q53)", () => {
 
   it("orders by start, the longer span first at the same start", () => {
     expect(sortSpans(spans).map((s) => s.id)).toEqual(["hv", "have", "take"]);
-  });
-
-  it("walks every span by position with → and ←, wrapping", () => {
-    let cur: Span | null = null;
-    const seen: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      cur = stepSpan(spans, cur, 1);
-      seen.push(cur!.id);
-    }
-    expect(seen).toEqual(["hv", "have", "take", "hv"]);
-    expect(stepSpan(spans, null, -1)?.id).toBe("take");
-    expect(stepSpan(spans, spans[2], -1)?.id).toBe("take"); // hv ← wraps to the last
-  });
-
-  it("continues from the start offset of a selection outside the list", () => {
-    expect(stepSpan(spans, { id: "ctx", start_cp: 20 }, 1)?.id).toBe("take");
-    expect(stepSpan(spans, { id: "ctx", start_cp: 20 }, -1)?.id).toBe("have");
   });
 
   it("Shift+Enter confirms the sentence", () => {

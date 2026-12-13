@@ -77,6 +77,7 @@ describe("the highlighted hit (contracts/p15.md 5.2)", () => {
       />,
     );
     expect(cells(container, 0)).toEqual(["", "Policy", "　　Framework"]);
+    expect(container.querySelector(".src-n")!.getAttribute("href")).toMatch(/\/corpora\/documents\/d1\?at=0-6$/);
     expect(cells(container, 1)).toEqual(["the ", "policy", " of"]);
   });
 });

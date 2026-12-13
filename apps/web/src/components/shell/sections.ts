@@ -83,7 +83,7 @@ export function useSections(): Section[] {
     to: routes.layer(projectId, l.id),
     on: page === "annotate" && params.get("layer") === l.id,
   }));
-  if (all.length > LAYERS_SHOWN) layerItems.push({ key: "all", label: `全部 ${fmt(all.length)}`, icon: "listtree", to: routes.annotate(projectId), on: false });
+  if (all.length > LAYERS_SHOWN) layerItems.push({ key: "all", label: `全部 ${fmt(all.length)}`, icon: "listtree", to: routes.annotate(projectId), on: page === "annotate" && !params.get("layer") });
 
   const kinds = docs.data;
   const counts: Record<KnowledgeTab, number | undefined> = {

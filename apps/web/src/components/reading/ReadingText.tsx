@@ -2,8 +2,8 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type 
 import type { DocSentence } from "../../api";
 import { translationsOf } from "./data";
 import { lineNumber, lineOf, readSelection, type TextSelection } from "./selection";
-import { Sentence, type ReadingRow, type ReadingSide } from "./Sentence";
-import { followTarget, lineInView, type LineRange } from "./scroll";
+import { followTarget, intoView, lineAt, lineInView, type LineRange } from "./scroll";
+import { Lines, type ReadingRow, type ReadingSide } from "./Sentence";
 import "./reading.css";
 
 export interface ReadingHandle {
@@ -11,7 +11,12 @@ export interface ReadingHandle {
   scroller: HTMLElement;
   /** The sentence being read: the current one while it is in view, else the first that is. */
   inView: () => number | null;
+  /** Brings a mark or a sentence into view: to the middle, or not at all while it can be seen. */
+  reveal: (at: { mark: string } | { line: number }) => void;
 }
+
+/** Sentences passed over together while nothing of them changes. */
+const RUN = 100;
 
 export interface ReadingTextProps<R extends ReadingRow> {
   ref?: Ref<ReadingHandle>;
@@ -53,7 +58,16 @@ export function ReadingText<R extends ReadingRow = ReadingRow>(props: ReadingTex
 
   const at = useRef(current);
   at.current = current;
-  useImperativeHandle(props.ref, () => ({ scroller: scroller.current!, inView: () => lineInView(scroller.current!, text.current!, at.current) }), []);
+  useImperativeHandle(
+    props.ref,
+    () => ({
+      scroller: scroller.current!,
+      inView: () => lineInView(scroller.current!, text.current!, at.current),
+      reveal: (to) => intoView(scroller.current!, text.current!, "line" in to ? lineAt(text.current!, to.line) : text.current!.querySelector(`[data-mark="${CSS.escape(to.mark)}"]`)),
+    }),
+    [],
+  );
+  const runs = useMemo(() => Array.from({ length: Math.ceil(sentences.length / RUN) }, (_, i) => i * RUN), [sentences]);
 
   useLayoutEffect(() => (target ? followTarget(scroller.current!, text.current!, target) : undefined), [target]);
   // Page Down, Space and the arrow keys scroll the text without a click into it
@@ -96,8 +110,8 @@ export function ReadingText<R extends ReadingRow = ReadingRow>(props: ReadingTex
     <div className="rd" ref={scroller} tabIndex={0} role="region" aria-label="正文">
       {props.head}
       <div className={`rd-text${translation ? ` ${translation}` : ""}`} ref={text} lang={props.language} onPointerDown={pressed} onClick={clicked}>
-        {sentences.map((s, i) => (
-          <Sentence key={s.idx} sentence={s} translation={translations?.[i]} row={rows?.get(s.idx)} current={!!current && s.idx >= current.from && s.idx <= current.to} Side={Side} />
+        {runs.map((from) => (
+          <Lines key={from} sentences={sentences} translations={translations} from={from} to={Math.min(from + RUN, sentences.length)} rows={rows} current={current} Side={Side} />
         ))}
         {props.children}
       </div>

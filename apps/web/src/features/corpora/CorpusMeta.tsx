@@ -1,4 +1,5 @@
 import type { Corpus, CorpusMeta as FullMeta } from "../../api";
+import { langCode } from "./zhSegment";
 
 /** The source and license fields (the index profile in `meta` is shown elsewhere). */
 type CorpusMeta = Pick<FullMeta, "license" | "attribution" | "source_url" | "version">;
@@ -88,8 +89,14 @@ export const languageOptions = [
   { value: "ru", label: "俄语" },
 ];
 
-/** 英语 for en; an unknown code as it is. */
-export const languageText = (code: string) => languageOptions.find((l) => l.value === code)?.label ?? code;
+/** Languages texts may be in without automatic annotation. */
+const OTHER_LANGUAGES: Record<string, string> = { ko: "韩语", kor: "韩语", it: "意大利语", ita: "意大利语", pt: "葡萄牙语", por: "葡萄牙语", ar: "阿拉伯语", ara: "阿拉伯语" };
+
+/** 英语 for en and eng; an unknown code as it is. */
+export function languageText(code: string): string {
+  const primary = langCode(code);
+  return languageOptions.find((l) => l.value === primary)?.label ?? OTHER_LANGUAGES[primary] ?? code;
+}
 
 /** "中文、英语" for corpora whose documents are in several languages (parallel), else the corpus language. */
 export function corpusLanguages(c: Corpus): string {

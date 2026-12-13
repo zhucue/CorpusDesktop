@@ -6,7 +6,7 @@ import { corpusState } from "../../lib/corpusReady";
 import { describeScope, sameNormalizedScope, scopeFromKey, scopeKey, useCorpora, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { toScope } from "./formParts";
-import { languageName } from "./VocabLists";
+import { languageText } from "../corpora/CorpusMeta";
 
 export function isWordlistRef(v: unknown): v is WordlistRef {
   return !!v && typeof v === "object" && "wordlist" in v && (v as { wordlist?: unknown }).wordlist === "be06";
@@ -169,11 +169,11 @@ export function KeywordLanguageWarning({
     const wl = wordlists.find((w) => w.id === reference.wordlist);
     const code = normLang(wl?.language ?? "en");
     rLangs = [code];
-    refText = `${wl?.name ?? "BE06"} ${languageName(code)}`;
+    refText = `${wl?.name ?? "BE06"} ${languageText(code)}`;
   } else {
     const info = describeScope(reference, corpora, subcorpora);
     rLangs = corpusLangs(info.corpus);
-    if (rLangs.length > 0) refText = `${info.name} ${languageName(rLangs[0])}`;
+    if (rLangs.length > 0) refText = `${info.name} ${languageText(rLangs[0])}`;
   }
   if (rLangs.length === 0 || tLangs.some((l) => rLangs.includes(l))) return null;
 
@@ -181,7 +181,7 @@ export function KeywordLanguageWarning({
     <Alert
       type="warning"
       showIcon
-      message={`目标语料（${languageName(tLangs[0])}）与参照库（${refText}）语言不同，关键词结果可能无效。`}
+      message={`目标语料（${languageText(tLangs[0])}）与参照库（${refText}）语言不同，关键词结果可能无效。`}
     />
   );
 }

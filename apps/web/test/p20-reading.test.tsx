@@ -63,7 +63,7 @@ describe("阅读页", () => {
     const marked = () => [...document.querySelectorAll(".rd-line.cur")].map((l) => l.getAttribute("data-line"));
     expect(marked()).toEqual(["1", "2"]);
     expect([0, 1, 2, 3].map((i) => line(i).querySelector(".rd-tgt")!.textContent)).toEqual(["接着读。", "我收到了很多信息，很喜欢。", "", ""]);
-    expect(document.querySelector(".rd-head")!.textContent).toBe("英文中文");
+    expect(document.querySelector(".rd-head")!.textContent).toBe("英语中文");
     // paragraphs begin where the document has them; the number is no text of the page
     expect([0, 1, 2, 3].map((i) => line(i).classList.contains("p"))).toEqual([true, true, false, true]);
     expect(line(2).textContent).toBe("I like it.");
@@ -107,7 +107,7 @@ describe("阅读页", () => {
     renderApp(PAGE);
     await loaded();
     const meta = document.querySelector(".rp-meta")!;
-    expect(meta.textContent).toBe("4 句 · 英文 · 年份 1994 · 体裁 新闻 · 链接 https://example.org/a");
+    expect(meta.textContent).toBe("4 句 · 英语 · 年份 1994 · 体裁 新闻 · 链接 https://example.org/a");
     expect(within(meta as HTMLElement).getByRole("link").getAttribute("href")).toBe("https://example.org/a");
   }, SLOW);
 

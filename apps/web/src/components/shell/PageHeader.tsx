@@ -1,10 +1,10 @@
 import { useIsFetching, useIsMutating } from "@tanstack/react-query";
 import { Popover } from "antd";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useIsDemo } from "../../features/demo/demo";
 import { useMembers } from "../../features/annotate/spanData";
 import { personName } from "../../lib/format";
+import { fitClass, useFit } from "../../lib/useFit";
 import { Avatar, Tip } from "../common";
 import { Icon } from "../Icon";
 import { BarStepContext } from "./barLabel";
@@ -15,39 +15,9 @@ import { usePageId, useShell } from "./shell";
 /**
  * The topbar gives way by the width it has (sidebar, drawer and page actions all change it), one step after another,
  * styled as `fit-1` … `fit-4`: 1 成员 keeps its avatars only · 2 page actions keep their icons · 3 the scope names are
- * shortened · 4 the page actions go into ⋯. It goes on to the next step while it overflows, and back once the width
- * it needed is there again.
+ * shortened · 4 the page actions go into ⋯.
  */
 const BAR_STEPS = 4;
-const STEP_CLASS = Array.from({ length: BAR_STEPS + 1 }, (_, n) => Array.from({ length: n }, (_, i) => ` fit-${i + 1}`).join(""));
-
-function useBarFit() {
-  const ref = useRef<HTMLElement>(null);
-  const [step, setStep] = useState(0);
-  const need = useRef<number[]>([]);
-  const fit = useRef(() => {});
-  useLayoutEffect(() => {
-    fit.current = () => {
-      const el = ref.current;
-      if (!el) return;
-      if (el.scrollWidth > el.clientWidth + 1) {
-        if (step < BAR_STEPS) {
-          need.current[step] = el.scrollWidth;
-          setStep(step + 1);
-        }
-      } else if (step > 0 && el.clientWidth >= (need.current[step - 1] ?? 0)) setStep(step - 1);
-    };
-    fit.current();
-  });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => fit.current());
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, step] as const;
-}
 
 /** Up to three avatars and 成员: opens the project's members. */
 function Members({ projectId, short }: { projectId: string; short: boolean }) {
@@ -70,20 +40,21 @@ function Members({ projectId, short }: { projectId: string; short: boolean }) {
 }
 
 /**
- * The topbar of every page inside a project (contracts/p16.md 3.3): title, the scope on 检索与统计 (`scope`), the page's
- * own actions, 助手, 成员. `busy` runs the progress line under the bar, as any request of the page does.
+ * The topbar of every page inside a project (contracts/p16.md 3.3): title, the views of the page (`views`), the scope on
+ * 检索与统计 (`scope`), the page's own actions, 助手, 成员. `busy` runs the progress line under the bar, as any request of the page does.
  */
-export function PageHeader({ title, scope, actions, busy }: { title: React.ReactNode; scope?: boolean; actions?: React.ReactNode; busy?: boolean }) {
+export function PageHeader({ title, views, scope, actions, busy }: { title: React.ReactNode; views?: React.ReactNode; scope?: boolean; actions?: React.ReactNode; busy?: boolean }) {
   const fetching = useIsFetching({ predicate: (q) => !q.meta?.background && q.state.fetchStatus === "fetching" });
   const mutating = useIsMutating();
   const { projectId, assistantOpen, setAssistantOpen } = useShell();
   const page = usePageId();
   const demo = useIsDemo();
-  const [barRef, step] = useBarFit();
+  const [barRef, step] = useFit<HTMLElement>(BAR_STEPS);
   const tucked = step >= 4;
   return (
-    <header ref={barRef} className={`topbar${STEP_CLASS[step]}${busy || fetching + mutating > 0 ? " busy" : ""}`}>
+    <header ref={barRef} className={`topbar${fitClass(step)}${busy || fetching + mutating > 0 ? " busy" : ""}`}>
       <h1>{title}</h1>
+      {views}
       {scope && <ScopeCrumbs />}
       <div className="grow" />
       {actions && (

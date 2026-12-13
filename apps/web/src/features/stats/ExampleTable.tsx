@@ -1,14 +1,15 @@
 import type { Hit, SearchResult } from "../../api";
 import { InsertButton } from "../../components/global/excerpts";
-import { lineText, markTerms, splitHit } from "../../components/results/Kwic";
+import { lineText, markTerms, SourceName, splitHit } from "../../components/results/Kwic";
 import { CROSS_SENTENCE_OFF, hitExcerpt, sentenceNumbers } from "../search/ContextInspector";
 import { searchRef } from "../search/definition";
 
 /**
  * The examples of a statistics row (contracts/p16.md 4.4): number, left context, hit, right context, source, and the
- * translation on a line below in a parallel corpus. A row opens nothing: its text can be copied, or the sentence inserted.
+ * translation on a line below in a parallel corpus. A row opens nothing: its text can be copied, or the sentence inserted; the
+ * name of the document leads to it.
  */
-export function ExampleTable({ page, terms, parallel }: { page: SearchResult; terms: string[]; parallel: boolean }) {
+export function ExampleTable({ page, terms, parallel, to }: { page: SearchResult; terms: string[]; parallel: boolean; to?: (h: Hit) => string }) {
   const hits = page.items;
   return (
     <table className="tbl kwic ex-tbl">
@@ -48,7 +49,7 @@ export function ExampleTable({ page, terms, parallel }: { page: SearchResult; te
               </td>
               <td className="src" title={`${h.document_title} · ${place}`}>
                 <span className="src-line">
-                  <span className="src-n">{h.document_title}</span>
+                  <SourceName to={to?.(h)}>{h.document_title}</SourceName>
                   <span className="loc">{place}</span>
                 </span>
               </td>

@@ -3,6 +3,7 @@ import type { StatMethod } from "../../api";
 import { ClipText, Empty, ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { conditionTerms } from "../../components/results/Kwic";
+import { hitPlace, routes } from "../../components/shell/routes";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
@@ -64,7 +65,8 @@ export function SideCard({
   const found = !search ? null : counts?.complete ? (method === "translations" ? `${fmt(counts.sentences)} 句` : `${fmt(counts.hits)} 次`) : !error && "计算中";
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
-  const parallel = !!search && !!describeScope(search.scope, corpora, subs).corpus?.parallel;
+  const corpus = describeScope(search?.scope, corpora, subs).corpus;
+  const parallel = !!corpus?.parallel;
   const terms = conditionTerms(page?.parse.conditions, page?.definition.collocate);
 
   return (
@@ -131,7 +133,7 @@ export function SideCard({
             <Empty icon="searchx" text="没有命中" />
           ) : (
             <ScrollBox key={`${row.key}-${choice}`} className="ex-scroll" name="examples" scrolled={scrolled}>
-              <ExampleTable page={page} terms={terms} parallel={parallel} />
+              <ExampleTable page={page} terms={terms} parallel={parallel} to={corpus ? (h) => routes.document(projectId, corpus.id, h.document_id, hitPlace(h)) : undefined} />
             </ScrollBox>
           ))}
       </div>

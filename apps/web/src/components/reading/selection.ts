@@ -5,11 +5,12 @@ import { boundaryToCp, normalizeSelection } from "../annot/spans";
 export const lineOf = (node: Node | null): HTMLElement | null => (node instanceof Element ? node : (node?.parentElement ?? null))?.closest<HTMLElement>("[data-line]") ?? null;
 export const lineNumber = (line: HTMLElement) => Number(line.dataset.line);
 
-/** Part of a document in code points, and where the last line of the selection stands on the screen. */
+/** Part of a document in code points, and where it stands on the screen: its last line, and the top of its first. */
 export interface TextSelection {
   start: number;
   end: number;
   rect: DOMRect;
+  top: number;
 }
 
 /** One end of a selection → code point of the document. Ends beside the text of a sentence (its number, its translation)
@@ -51,5 +52,6 @@ export function readSelection(root: HTMLElement, sentences: DocSentence[], range
   if (!first || !last) return null;
   // a selection that ends before the first character of a line has an empty box there
   const rects = [...range.getClientRects()].filter((r) => r.width > 0);
-  return { start: first.start_cp + part(first)!.start, end: last.start_cp + part(last)!.end, rect: rects[rects.length - 1] ?? range.getBoundingClientRect() };
+  const whole = range.getBoundingClientRect();
+  return { start: first.start_cp + part(first)!.start, end: last.start_cp + part(last)!.end, rect: rects[rects.length - 1] ?? whole, top: whole.top };
 }

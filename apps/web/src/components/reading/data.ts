@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, type AlignedSentence, type DocSentence, type Page } from "../../api";
 
 /** Sentences drawn at once: a longer document is read in segments (contracts/p20.md §2.8). */
@@ -12,13 +12,14 @@ export const segmentsOf = (total: number): { from: number; to: number }[] =>
   Array.from({ length: Math.ceil(total / SEGMENT) }, (_, i) => ({ from: i * SEGMENT, to: Math.min((i + 1) * SEGMENT, total) }));
 
 /** One segment of a document, in one request. The text of a document never changes. */
-export function useSentences(corpusId: string, documentId: string, from: number) {
-  return useQuery({
+export const sentencesQuery = (corpusId: string, documentId: string, from: number) =>
+  queryOptions({
     queryKey: ["doc-sentences", documentId, from],
     queryFn: () => api.get<Page<DocSentence>>(`/corpora/${corpusId}/documents/${documentId}/sentences`, { from, limit: SEGMENT }),
     staleTime: Infinity,
   });
-}
+
+export const useSentences = (corpusId: string, documentId: string, from: number, enabled = true) => useQuery({ ...sentencesQuery(corpusId, documentId, from), enabled });
 
 /** What stands beside or under each sentence: its translations, without those the sentence before has too. Sentences
  * that share one translation show it once, at the first of them. */

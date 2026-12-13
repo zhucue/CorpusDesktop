@@ -129,6 +129,114 @@ export function stackArcs<T extends StackItem>(items: T[]): T[] {
 
 const r = (n: number) => Math.round(n * 10) / 10;
 
+/* ---------- relations between spans (SpanText, the coding page) ---------- */
+
+/** The first line of a span on the page: its centre, its top and its ends. */
+export interface RelationEnd {
+  x: number;
+  y: number;
+  left: number;
+  right: number;
+}
+
+export interface RelationLike {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+}
+
+export interface RelationArc<T extends RelationLike> {
+  relation: T;
+  path: string;
+  /** Centre of the label, and its width. */
+  mx: number;
+  my: number;
+  lw: number;
+  /** Where the arrow stands. */
+  x2: number;
+  y2: number;
+  /** First label of a shared arc: the ground behind the whole group of labels. */
+  bg?: { x: number; w: number };
+}
+
+/** The height one more arc above a line takes. */
+export const ARC_LEVEL = 20;
+const MIN_ARC = 40;
+const LABEL_GAP = 4;
+
+/**
+ * Arc end points: span centres, except for spans whose centres are close (nested spans such as book ⊂ three book),
+ * whose arcs start and end at the facing edges so they keep a width and their labels do not stack on one spot.
+ */
+export function anchors(a: { x: number; left: number; right: number }, b: { x: number; left: number; right: number }): [number, number] {
+  if (Math.abs(a.x - b.x) >= MIN_ARC) return [a.x, b.x];
+  const inset = (s: { left: number; right: number }) => Math.min(8, (s.right - s.left) / 4);
+  // keep the direction: the end that is further right moves right, the other left
+  if (a.x > b.x || (a.x === b.x && a.right - a.left < b.right - b.left)) return [a.right - inset(a), b.left + inset(b)];
+  return [a.left + inset(a), b.right - inset(b)];
+}
+
+/** Width of the label of a relation, as drawn at 11 px. */
+export const relationLabelWidth = (label: string) => [...label].reduce((w, ch) => w + (/[⺀-￿]/.test(ch) ? 11 : 6.8), 0) + 10;
+
+/** Relations between the same two spans in the same direction share one arc, their labels side by side on it. */
+export function sharedArcs<T extends RelationLike>(relations: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const x of relations) {
+    const k = `${x.from}>${x.to}`;
+    groups.set(k, [...(groups.get(k) ?? []), x]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Arcs above the text between two spans each. `place` finds a span on the page; `levelOf` gives the level an arc has
+ * (1 the lowest), without it the arcs are stacked by their width. Returns the arcs and the highest level.
+ */
+export function layRelations<T extends RelationLike>(
+  relations: T[],
+  place: (id: string) => RelationEnd | null,
+  levelOf?: (shared: T[]) => number,
+): { arcs: RelationArc<T>[]; levels: number } {
+  const work = sharedArcs(relations).flatMap((rs) => {
+    const a = place(rs[0].from);
+    const b = place(rs[0].to);
+    if (!a || !b) return [];
+    const [ax, bx] = anchors(a, b);
+    const widths = rs.map((x) => relationLabelWidth(x.label));
+    const lw = widths.reduce((x, y) => x + y, 0) + LABEL_GAP * (rs.length - 1);
+    return [{ rs, widths, ax, bx, ay: a.y - 3, by: b.y - 3, lo: Math.min(ax, bx), hi: Math.max(ax, bx), mx: (ax + bx) / 2, lw, lvl: levelOf?.(rs) ?? 1 }];
+  });
+  if (!levelOf) stackArcs(work);
+  const arcs = work.flatMap(({ rs, widths, ax, bx, ay, by, lw, lvl }) => {
+    const h = 10 + lvl * ARC_LEVEL;
+    const top = Math.min(ay, by) - h * 1.33;
+    const path = `M${r(ax)} ${r(ay)} C${r(ax)} ${r(top)} ${r(bx)} ${r(top)} ${r(bx)} ${r(by)}`;
+    // the labels stand on the highest point of the arc: its middle when both ends are on one line
+    const t = highest(ay, top, by);
+    const mx = bezier(t, ax, ax, bx, bx);
+    const my = bezier(t, ay, top, top, by);
+    let left = mx - lw / 2;
+    return rs.map((relation, k): RelationArc<T> => {
+      const arc = { relation, path, mx: left + widths[k] / 2, my, lw: widths[k], x2: bx, y2: by, bg: k === 0 && rs.length > 1 ? { x: mx - lw / 2, w: lw } : undefined };
+      left += widths[k] + LABEL_GAP;
+      return arc;
+    });
+  });
+  return { arcs, levels: Math.max(0, ...work.map((w) => w.lvl)) };
+}
+
+const bezier = (t: number, a: number, b: number, c: number, d: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d;
+
+/** Where a curve from `a` over `top` to `b` is highest. */
+function highest(a: number, top: number, b: number): number {
+  if (Math.abs(a - b) < 1) return 0.5;
+  let best = 0.5;
+  for (let t = 0.05; t < 1; t += 0.05) if (bezier(t, a, top, top, b) < bezier(best, a, top, top, b)) best = t;
+  return best;
+}
+
 /** Token whose slot (box plus half the gap on each side) contains x; null outside the token row. */
 export function tokenAt(layout: DepLayout, x: number): number | null {
   for (const t of layout.tokens) if (x >= t.x - t.w / 2 - GAP / 2 && x <= t.x + t.w / 2 + GAP / 2) return t.index;

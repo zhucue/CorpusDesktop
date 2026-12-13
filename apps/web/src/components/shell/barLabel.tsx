@@ -5,7 +5,7 @@ import { Tip } from "../common";
  * Kept apart from AppShell.tsx and shell.tsx: page tests mock those two modules, and the pages import BarLabel.
  */
 
-/** The topbar's compaction step (AppShell useBarFit) for the page actions inside it; 0 elsewhere. */
+/** The topbar's compaction step (PageHeader) for the page actions inside it; 0 elsewhere. */
 export const BarStepContext = createContext(0);
 
 /** From this step the topbar hides page-action labels (`.topbar.fit-2 .tb-actions .btn .lbl`). */

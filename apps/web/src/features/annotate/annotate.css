@@ -152,7 +152,6 @@
 }
 
 /* P5: span, alignment and agreement views */
-.bound-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .bi-pair { display: flex; flex-direction: column; gap: 10px; }
 .bi-pair .algraph { padding: 4px 40px; }
 .bi-head { gap: 12px; }
@@ -185,6 +184,9 @@
 .ed-card:focus { outline: none; }
 .ed-card:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
 .layer-list { max-height: min(42vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+/* 标注层列表 as a page of its own (contracts/p20.md §2.3) */
+.content > .layer-page { width: 100%; max-width: 960px; }
+.layer-page .layer-list { max-height: none; }
 .dis-target { font-size: 14px; font-weight: 600; }
 .dis-sent { font-size: 13px; line-height: 1.7; color: var(--text-2); }
 .dis-sent mark { background: var(--mark-bg); color: var(--text); border-radius: 3px; padding: 0 2px; box-shadow: inset 0 -2px 0 var(--accent); }

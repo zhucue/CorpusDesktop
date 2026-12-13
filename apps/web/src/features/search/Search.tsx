@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Checkbox, Input, Popover, Segmented, Select, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import {
   ApiError,
   api,
@@ -37,6 +37,7 @@ import { InsertTable } from "../../components/global/InsertTable";
 import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarStepContext } from "../../components/shell/barLabel";
+import { hitPlace, routes } from "../../components/shell/routes";
 import { HelpButton } from "../help/HelpButton";
 import { refreshSaved } from "../results/data";
 import { useShell } from "../../components/shell/shell";
@@ -803,10 +804,12 @@ export default function Search() {
     pathShown.current = window.location.pathname;
   }, [location.pathname]);
   const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
-  // Back on 检索 without a link (nav, palette): the search as it was left in this project. A range switched elsewhere
-  // since clears its temporary filter and collocate, as a switch on this page does.
+  const navigation = useNavigationType();
+  // Back on 检索 without a link (nav, palette), or with the browser's 后退: the search as it was left in this project. A
+  // range switched elsewhere since clears its temporary filter and collocate, as a switch on this page does.
   const [restored] = useState<SearchView | undefined>(() => {
-    const v = params.toString() ? undefined : keptView<SearchView>(qc, projectId, "search");
+    const v = keptView<SearchView>(qc, projectId, "search");
+    if (params.toString()) return navigation === "POP" && v?.params === params.toString() && v.shellScopeKey === shellScopeKey && !v.linkNote ? v : undefined;
     return v && v.shellScopeKey !== shellScopeKey ? { ...v, tempScope: null, collocate: null } : v;
   });
 
@@ -1581,6 +1584,7 @@ export default function Search() {
       match: h.match,
       right: h.right,
       source: h.document_title,
+      to: hitCorpusId && routes.document(projectId, hitCorpusId, h.document_id, hitPlace(h)),
       locator: `句 ${sentenceNumbers(h)}`,
       aligned: h.aligned,
       noAligned: parallel,

@@ -17,12 +17,11 @@ import {
   type SamplePatch,
   type SentenceSpans,
   type Span,
-  type SpanPatch,
 } from "../../api";
 import { notSaved } from "../../components/table";
 import { useMe } from "../../lib/data";
 import { fmt, personName } from "../../lib/format";
-import { codedSpan, effectiveAlignPatch, effectiveSpanPatch, patchedSpan } from "./spanModel";
+import { codedSpan, effectiveAlignPatch } from "./spanModel";
 
 export const SPAN_PAGE = 20;
 
@@ -31,8 +30,6 @@ const normSpan = (x: Span): Span => ({ ...x, id: String(x.id) });
 const normRel = (r: Relation): Relation => ({ ...r, id: String(r.id), from_span_id: String(r.from_span_id), to_span_id: String(r.to_span_id) });
 const normSentence = (s: SentenceSpans): SentenceSpans => ({ ...s, spans: (s.spans ?? []).map(normSpan), relations: (s.relations ?? []).map(normRel) });
 const normPage = (p: CursorPage<SentenceSpans>): CursorPage<SentenceSpans> => ({ ...p, items: p.items.map(normSentence) });
-/** Numeric ids go back to the API as numbers. */
-const apiId = (id: string): string | number => (/^\d+$/.test(id) ? Number(id) : id);
 
 export function useMembers(projectId: string | undefined) {
   return useQuery({
@@ -45,16 +42,18 @@ export function useMembers(projectId: string | undefined) {
 
 /* ---------- spans ---------- */
 
-export function useSpanSentences(layerId: string, docId: string | null, status: "pending" | "all") {
+/** The sentences of a document with their spans: the user's own on a layer of several annotators, or those of `who`. */
+export function useSpanSentences(layerId: string, docId: string | null, who: string | undefined) {
   return useInfiniteQuery({
-    queryKey: ["span-sentences", layerId, docId, status],
+    queryKey: ["span-sentences", layerId, docId, who],
     queryFn: async ({ pageParam }) =>
       normPage(
         await api.get<CursorPage<SentenceSpans>>(`/layers/${layerId}/spans`, {
           document_id: docId ?? undefined,
           cursor: pageParam ?? undefined,
           page_size: SPAN_PAGE,
-          status,
+          status: "all",
+          annotator_id: who,
         }),
       ),
     initialPageParam: null as string | null,
@@ -62,65 +61,6 @@ export function useSpanSentences(layerId: string, docId: string | null, status: 
     enabled: !!docId,
     staleTime: Infinity,
   });
-}
-
-/**
- * Sentences around `idx` (paragraph view): the page after cursor `<doc>:<idx-3>`, five sentences.
- * Assumes the P3 cursor convention (items after the cursor sentence).
- */
-export function useSpanWindow(layerId: string, docId: string | null, idx: number | null, enabled: boolean) {
-  return useQuery({
-    queryKey: ["span-window", layerId, docId, idx],
-    queryFn: async () =>
-      normPage(
-        await api.get<CursorPage<SentenceSpans>>(`/layers/${layerId}/spans`, {
-          document_id: docId ?? undefined,
-          cursor: idx != null && idx >= 3 ? `${docId}:${idx - 3}` : undefined,
-          page_size: idx != null && idx < 3 ? idx + 3 : 5,
-          status: "all",
-        }),
-      ),
-    enabled: enabled && !!docId && idx != null,
-    staleTime: Infinity,
-  });
-}
-
-/** One sentence's spans (KWIC highlight): cursor before it, page size 1; null when the sentence is not in the layer. */
-export async function fetchSentenceSpans(layerId: string, docId: string, idx: number): Promise<SentenceSpans | null> {
-  const page = await api.get<CursorPage<SentenceSpans>>(`/layers/${layerId}/spans`, {
-    document_id: docId,
-    sentence_index: idx,
-    cursor: idx > 0 ? `${docId}:${idx - 1}` : undefined,
-    page_size: 1,
-    status: "all",
-  });
-  const s = page.items.find((x) => x.document_id === docId && x.sentence_index === idx);
-  return s ? normSentence(s) : null;
-}
-
-/** A sentence opened by link (?s=) that the loaded list does not contain. */
-export function useSpanSentence(layerId: string, docId: string | null, idx: number | null, enabled: boolean) {
-  return useQuery({
-    queryKey: ["span-one", layerId, docId, idx],
-    queryFn: () => fetchSentenceSpans(layerId, docId!, idx!),
-    enabled: enabled && !!docId && idx != null,
-    staleTime: Infinity,
-  });
-}
-
-type SentFn =(s: SentenceSpans) => SentenceSpans;
-
-/** Apply `fn` to one sentence wherever it is cached (sentence lists and paragraph windows of the list layer). */
-function useSentencePatcher(listLayerId: string) {
-  const qc = useQueryClient();
-  return (docId: string, idx: number, fn: SentFn) => {
-    const hit = (s: SentenceSpans) => (s.document_id === docId && s.sentence_index === idx ? fn(s) : s);
-    qc.setQueriesData<InfiniteData<CursorPage<SentenceSpans>>>({ queryKey: ["span-sentences", listLayerId] }, (d) =>
-      d ? { ...d, pages: d.pages.map((p) => ({ ...p, items: p.items.map(hit) })) } : d,
-    );
-    qc.setQueriesData<CursorPage<SentenceSpans>>({ queryKey: ["span-window", listLayerId] }, (d) => (d ? { ...d, items: d.items.map(hit) } : d));
-    qc.setQueriesData<SentenceSpans | null>({ queryKey: ["span-one", listLayerId] }, (d) => (d ? hit(d) : d));
-  };
 }
 
 function useRefresh(layerIds: (string | null | undefined)[], projectId: string) {
@@ -138,117 +78,6 @@ function useRefresh(layerIds: (string | null | undefined)[], projectId: string) 
       }
     }, 800);
   };
-}
-
-/**
- * Span and relation actions. Spans live on the span layer, relations on the relation layer; the sentence list
- * belongs to the layer being reviewed. Status and label changes show at once; failures reload and show the API error.
- */
-export function useSpanActions(opts: { listLayerId: string; spanLayerId: string; relationLayerId: string | null; projectId: string }) {
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const patch = useSentencePatcher(opts.listLayerId);
-  const refresh = useRefresh([opts.listLayerId, opts.spanLayerId, opts.relationLayerId], opts.projectId);
-
-  function fail(e: unknown) {
-    message.error(errorText(e));
-    qc.invalidateQueries({ queryKey: ["span-sentences", opts.listLayerId] });
-    qc.invalidateQueries({ queryKey: ["span-window", opts.listLayerId] });
-  }
-  const putSpan = (s: SentenceSpans, span: Span) =>
-    patch(s.document_id, s.sentence_index, (x) => ({ ...x, spans: x.spans.some((y) => y.id === span.id) ? x.spans.map((y) => (y.id === span.id ? span : y)) : [...x.spans, span] }));
-  const putRel = (s: SentenceSpans, rel: Relation) =>
-    patch(s.document_id, s.sentence_index, (x) => ({ ...x, relations: x.relations.some((y) => y.id === rel.id) ? x.relations.map((y) => (y.id === rel.id ? rel : y)) : [...x.relations, rel] }));
-
-  async function createSpan(s: SentenceSpans, start_cp: number, end_cp: number, label: string): Promise<Span | null> {
-    try {
-      const span = normSpan(await api.post<Span>(`/layers/${opts.spanLayerId}/spans`, { document_id: s.document_id, start_cp, end_cp, label }));
-      putSpan(s, span);
-      refresh();
-      return span;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
-
-  async function patchSpan(s: SentenceSpans, span: Span, request: SpanPatch): Promise<boolean> {
-    const body = effectiveSpanPatch(span, request);
-    if (!body) return true;
-    putSpan(s, patchedSpan(span, body));
-    try {
-      putSpan(s, normSpan(await api.patch<Span>(`/layers/${opts.spanLayerId}/spans/${span.id}`, body)));
-      refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  async function deleteSpan(s: SentenceSpans, span: Span): Promise<boolean> {
-    try {
-      await api.del(`/layers/${opts.spanLayerId}/spans/${span.id}`);
-      patch(s.document_id, s.sentence_index, (x) => ({
-        ...x,
-        spans: x.spans.filter((y) => y.id !== span.id),
-        relations: x.relations.filter((r) => r.from_span_id !== span.id && r.to_span_id !== span.id),
-      }));
-      refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  async function createRelation(s: SentenceSpans, from: string, to: string, label: string): Promise<Relation | null> {
-    if (!opts.relationLayerId) return null;
-    try {
-      const rel = normRel(await api.post<Relation>(`/layers/${opts.relationLayerId}/relations`, { from_span_id: apiId(from), to_span_id: apiId(to), label }));
-      putRel(s, rel);
-      refresh();
-      return rel;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
-
-  async function patchRelation(s: SentenceSpans, rel: Relation, body: { action: "confirm" | "modify" | "reject"; label?: string }): Promise<boolean> {
-    if (!opts.relationLayerId) return false;
-    putRel(s, { ...rel, status: body.action === "confirm" ? "confirmed" : body.action === "reject" ? "rejected" : "modified", label: body.label ?? rel.label });
-    try {
-      putRel(s, normRel(await api.patch<Relation>(`/layers/${opts.relationLayerId}/relations/${rel.id}`, body)));
-      refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  /**
-   * Shift+Enter: the user's suggestions in the sentence → confirmed (spans of a span layer starting in it, or the
-   * relations of a relation layer) and the sentence counts as reviewed; the server's sentence replaces the cache.
-   */
-  async function confirmSentence(s: SentenceSpans, kind: "span" | "relation", keep: (x: { annotator_id: string | null }) => boolean): Promise<boolean> {
-    const done = <T extends { status: string; annotator_id: string | null }>(x: T): T => (x.status === "suggested" && keep(x) ? { ...x, status: "confirmed" } : x);
-    patch(s.document_id, s.sentence_index, (x) =>
-      kind === "span" ? { ...x, spans: x.spans.map((y) => (y.start_cp >= x.start_cp ? done(y) : y)) } : { ...x, relations: x.relations.map(done) },
-    );
-    try {
-      const r = normSentence(await api.post<SentenceSpans>(`/layers/${opts.listLayerId}/sentences/${s.document_id}/${s.sentence_index}/confirm`, {}));
-      patch(s.document_id, s.sentence_index, (x) => ({ ...x, spans: r.spans, relations: kind === "relation" ? r.relations : x.relations, done: r.done ?? true }));
-      refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  return { createSpan, patchSpan, deleteSpan, createRelation, patchRelation, confirmSentence };
 }
 
 /* ---------- alignment ---------- */
@@ -372,7 +201,6 @@ export function useAnnotatorView(layer: Layer, canManage: boolean, projectId: st
   const keep = useCallback((x: { annotator_id: string | null }) => !multi || !value || x.annotator_id == null || x.annotator_id === value, [multi, value]);
   return { multi, value, setValue: (v: string | null) => setPick(v), options, keep, name };
 }
-
 
 /* ---------- sample layers (contracts/p8.md §五) ---------- */
 

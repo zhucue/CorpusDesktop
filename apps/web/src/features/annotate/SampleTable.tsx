@@ -1,12 +1,13 @@
 import { Select } from "antd";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { LabelDef, Layer, SearchDefinition } from "../../api";
 import { labelColor, cpLength, cpSlice } from "../../components/annot/spans";
 import { Empty, ErrorAlert, OutdatedNote, Skeleton } from "../../components/common";
 import { InsertTable } from "../../components/global/InsertTable";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { Icon } from "../../components/Icon";
+import { routes } from "../../components/shell/routes";
 import { EditTable, type EditColumn, type EditTableHandle } from "../../components/table";
 import { useCorpora } from "../../lib/data";
 import { fmt, fmtFixed } from "../../lib/format";
@@ -139,7 +140,7 @@ function Summary({ data, counts, rejected, labels, show, onShow }: { data: Sampl
 /* ---------- cells ---------- */
 
 /** The whole sentences of a hit with the hit in bold, and where they stand. */
-function Example({ item: { span, sentence, sentence_end_index: end, document_title } }: { item: SampleItem }) {
+function Example({ item: { span, sentence, sentence_end_index: end, document_title }, href, onOpen }: { item: SampleItem; href: string; onOpen: () => void }) {
   const from = sentence ? span.start_cp - sentence.start_cp : 0;
   const to = sentence ? span.end_cp - sentence.start_cp : 0;
   const first = span.sentence_index;
@@ -151,7 +152,9 @@ function Example({ item: { span, sentence, sentence_end_index: end, document_tit
         {sentence && cpSlice(sentence.text, to, cpLength(sentence.text))}
       </p>
       <p className="smp-src">
-        {document_title}
+        <Link className="src-doc" to={href} onClick={onOpen}>
+          {document_title}
+        </Link>
         {first != null && ` · 句 ${first + 1}${end != null && end !== first ? `–${end + 1}` : ""}`}
       </p>
     </>
@@ -248,8 +251,8 @@ const onWide = (changed: () => void) => {
 const isWide = () => !!window.matchMedia?.(WIDE).matches;
 
 /** The current hit, `n` in the address. The address follows a moment after the keys, which would otherwise draw the
- * whole shell again with each of them. */
-function useCurrent(): [number | null, (n: number) => void] {
+ * whole shell again with each of them; `write` does it at once, for a link that leaves the page. */
+function useCurrent(): [at: number | null, setAt: (n: number) => void, write: (n: number) => void] {
   const [params, setParams] = useSearchParams();
   const linked = Number(params.get("n")) || null;
   const [at, setAt] = useState(linked);
@@ -259,23 +262,24 @@ function useCurrent(): [number | null, (n: number) => void] {
     written.current = linked;
     setAt(linked);
   }, [linked]);
+  const write = (n: number) => {
+    written.current = n;
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        next.set("n", String(n));
+        for (const k of ["doc", "s"]) next.delete(k);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   useEffect(() => {
     if (at === null || at === written.current) return;
-    const t = setTimeout(() => {
-      written.current = at;
-      setParams(
-        (now) => {
-          const next = new URLSearchParams(now);
-          next.set("n", String(at));
-          for (const k of ["doc", "s"]) next.delete(k);
-          return next;
-        },
-        { replace: true },
-      );
-    }, 300);
+    const t = setTimeout(() => write(at), 300);
     return () => clearTimeout(t);
-  }, [at, setParams]);
-  return [at, setAt];
+  }, [at, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [at, setAt, write];
 }
 
 /** 抽样编码 (contracts/p19.md §2.4): the hits drawn for a layer as one table, coded with the keys, over their summary. */
@@ -298,7 +302,7 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
 
   /* ---------- rows and the current one ---------- */
   const [show, setShow] = useState<Show>({});
-  const [at, setAt] = useCurrent();
+  const [at, setAt, write] = useCurrent();
   // a row coded here stays where it is until the rows are filtered again, also when it no longer meets the filter
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
   const shown = useMemo(() => items.filter((x) => meets(x, show) || kept.has(x.n)), [items, show, kept]);
@@ -345,7 +349,7 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
     if (command.type === "note") table.current?.edit(String(current.n), "note");
     else pick(current, command.type === "label" ? command.label : null, true);
   };
-  const latest = { onKey, pick };
+  const latest = { onKey, pick, write };
   const run = useRef(latest);
   run.current = latest;
   useEffect(() => {
@@ -359,7 +363,7 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
   const columns = useMemo<EditColumn<SampleItem>[]>(
     () => [
       { key: "n", title: "序号", width: 44, value: (x) => x.n },
-      { key: "text", title: "例句", width: 240, grow: true, wrap: true, value: (x) => x.sentence?.text ?? x.span.text, render: (x) => <Example item={x} /> },
+      { key: "text", title: "例句", width: 240, grow: true, wrap: true, value: (x) => x.sentence?.text ?? x.span.text, render: (x) => <Example item={x} href={routes.document(projectId, layer.corpus_id, x.span.document_id, { s: x.span.sentence_index ?? undefined, e: x.sentence_end_index ?? undefined })} onOpen={() => run.current.write(x.n)} /> },
       ...(parallel
         ? [
             {
@@ -441,7 +445,7 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
         edit: { type: "textarea", maxLength: 5000, enter: "stay", ...(!wide && { minWidth: 320, under: true }) },
       },
     ],
-    [parallel, wide, can, demo, labels],
+    [parallel, wide, can, demo, labels, projectId, layer.corpus_id],
   );
 
   /* ---------- numbers ---------- */

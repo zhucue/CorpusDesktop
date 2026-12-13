@@ -27,25 +27,25 @@ const FOLD_WITH_ASSISTANT = 1520;
 const FOLD_BY_DEFAULT = 1280;
 
 /**
- * Sidebar state: the user's choice (button or `[`) is kept in localStorage; opening the assistant up to 1520 folds an
- * expanded sidebar without touching that choice, and a toggle while the drawer is open holds until it closes.
+ * Sidebar state: the user's choice (button or `[`) is kept in localStorage. Opening the assistant up to 1520 folds an
+ * expanded sidebar without touching that choice, and so does a page that needs the width (`page`); a toggle meanwhile
+ * holds until the drawer or that page closes.
  */
-function useSideFold(drawer: boolean, vw: number): { rail: boolean; toggle: () => void } {
+function useSideFold(drawer: boolean, page: boolean, vw: number): { rail: boolean; toggle: () => void } {
   const [pref, setPref] = useState<boolean | null>(() => {
     const v = readJson<unknown>(SIDEBAR_KEY, null);
     return typeof v === "boolean" ? v : null;
   });
-  const [whileDrawer, setWhileDrawer] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!drawer) setWhileDrawer(null);
-  }, [drawer]);
+  const [meanwhile, setMeanwhile] = useState<boolean | null>(null);
+  useEffect(() => setMeanwhile(null), [drawer, page]);
   const base = pref ?? vw < FOLD_BY_DEFAULT;
-  const rail = drawer ? (whileDrawer ?? (vw <= FOLD_WITH_ASSISTANT || base)) : base;
+  const rail = (drawer || page ? meanwhile : null) ?? (base || page || (drawer && vw <= FOLD_WITH_ASSISTANT));
   const toggle = () => {
     const next = !rail;
+    if (drawer || page) setMeanwhile(next);
+    if (page) return;
     setPref(next);
     writeJson(SIDEBAR_KEY, next);
-    if (drawer) setWhileDrawer(next);
   };
   return { rail, toggle };
 }
@@ -101,7 +101,7 @@ function ShellFrame() {
   const vw = useViewportWidth();
   const [panel, setPanel] = useState(false);
   const drawer = shell.assistantOpen && page !== "assistant";
-  const side = useSideFold(drawer, vw);
+  const side = useSideFold(drawer, shell.sideFolded, vw);
   const mainRef = useRef<HTMLElement>(null);
   const narrow = useMeasureNarrow(mainRef);
   const toggleSide = useRef(side.toggle);

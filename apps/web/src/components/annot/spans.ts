@@ -192,11 +192,14 @@ export function boundaryToCp(root: Element, node: Node, offset: number): number 
   return Number(last.dataset.cp) + cpLength(last.textContent ?? "");
 }
 
-/** A DOM range inside the flow → [start, end) in flow code points; null when collapsed or outside. */
-export function rangeToCp(root: Element, range: Range): { start: number; end: number } | null {
-  if (range.collapsed) return null;
-  const a = boundaryToCp(root, range.startContainer, range.startOffset);
-  const b = boundaryToCp(root, range.endContainer, range.endOffset);
-  if (a == null || b == null || a === b) return null;
-  return { start: Math.min(a, b), end: Math.max(a, b) };
+/** Code point of the text under a point of the screen, or null beside it. */
+export function cpAtPoint(root: Element, x: number, y: number): number | null {
+  const d = root.ownerDocument as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const pos = d.caretPositionFromPoint?.(x, y);
+  if (pos) return boundaryToCp(root, pos.offsetNode, pos.offset);
+  const r = d.caretRangeFromPoint?.(x, y);
+  return r ? boundaryToCp(root, r.startContainer, r.startOffset) : null;
 }

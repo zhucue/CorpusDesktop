@@ -1,17 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { App } from "antd";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import type { Agreement, Layer, SentenceSpans } from "../src/api";
+import type { Agreement, Layer } from "../src/api";
 import { linkPairs } from "../src/components/annot/AlignGraph";
 import { toggleLink, type LinkGroup } from "../src/components/annot/align";
 import { SpanText } from "../src/components/annot/SpanText";
-import { cpLength, cpToUtf16, normalizeSelection, rangeToCp, utf16ToCp } from "../src/components/annot/spans";
+import { boundaryToCp, cpLength, cpToUtf16, normalizeSelection, utf16ToCp } from "../src/components/annot/spans";
 import { ResultContext } from "../src/components/results/cards";
-import { AgreementView } from "../src/features/annotate/Agreement";
-import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
+import { AgreementTab, AgreementView } from "../src/features/annotate/Agreement";
 import UiBlock from "../src/openui/UiBlock";
 
 /** Text node of the holder whose flow code point is `cp`. */
@@ -27,6 +25,9 @@ function select(start: [Node, number], end: [Node, number]): Range {
   r.setEnd(...end);
   return r;
 }
+
+/** Both ends of a range in the code points of the text. */
+const rangeToCp = (root: Element, r: Range) => ({ start: boundaryToCp(root, r.startContainer, r.startOffset), end: boundaryToCp(root, r.endContainer, r.endOffset) });
 
 describe("code points", () => {
   it("counts surrogate pairs as one code point and maps UTF-16 offsets", () => {
@@ -147,6 +148,27 @@ describe("agreement", () => {
     expect(screen.getByTestId("kappa-mean").textContent).toBe("0.59"); // mean of 0.82 and 0.355
     expect(screen.getByText("冠词")).toBeTruthy();
   });
+
+  it("仲裁：采用标了的一方发它的标签，采用未标注的一方发空标签", async () => {
+    const item = {
+      target_kind: "span", target_key: "d1:0-5", target_text: "water", document_id: "d1", sentence_index: 0, text: "water flows", marks: [], adjudicated: false, final: null,
+      values: [{ annotator_id: "u1", value: { label: "用词", attrs: {} } }, { annotator_id: "u2", value: null }],
+    };
+    const sent: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (init?.method === "POST") sent.push(JSON.parse(String(init.body)).final);
+      return new Response(JSON.stringify(path.includes("/disagreements") ? { items: [item], next_cursor: null } : path.includes("/agreement") ? FIX : {}), { headers: { "Content-Type": "application/json" } });
+    });
+    wrap(<AgreementTab layer={{ id: "l1", kind: "span", mode: "multi" } as Layer} labels={[]} canAdjudicate />);
+    const adopt = await screen.findAllByRole("button", { name: "采用" });
+    fireEvent.click(adopt[0]);
+    await waitFor(() => expect(sent).toEqual([{ label: "用词", attrs: {} }]));
+    await waitFor(() => expect((adopt[1] as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(adopt[1]);
+    await waitFor(() => expect(sent[1]).toEqual({ label: null }));
+    vi.restoreAllMocks();
+  });
 });
 
 function wrap(node: React.ReactNode, entry = "/") {
@@ -190,157 +212,5 @@ describe("P5 OpenUI components", () => {
     const lines = [...document.querySelectorAll(".align-line")].map((p) => `${p.getAttribute("data-la")}-${p.getAttribute("data-lb")}${p.classList.contains("sugg") ? "s" : ""}`);
     expect(lines.sort()).toEqual(["1-1", "2-2s", "3-2s", "4-3", "4-4"]);
     expect(screen.getByText("1 组建议")).toBeTruthy();
-  });
-});
-
-/* ---------- span workspace: select text, pick a label → POST span ---------- */
-
-const SENT: SentenceSpans = {
-  document_id: "d1",
-  sentence_index: 0,
-  text: "Yesterday I go to the library.",
-  start_cp: 40,
-  end_cp: 70,
-  spans: [
-    {
-      id: "sp1",
-      start_cp: 52,
-      end_cp: 54,
-      text: "go",
-      label: "时态",
-      attrs: {},
-      source: "model:qwen",
-      status: "suggested",
-      model_label: "时态",
-      revision: 0,
-      annotator_id: null,
-      updated_at: "",
-    },
-  ],
-  relations: [],
-};
-
-const LAYER: Layer = {
-  id: "L5",
-  project_id: "p1",
-  corpus_id: "c1",
-  corpus_name: "学习者作文",
-  kind: "span",
-  name: "偏误",
-  label_set_id: "ls-le",
-  source_model: "qwen",
-  status: "ready",
-  job_id: null,
-  progress: { total: 1, suggested: 1, confirmed: 0, modified: 0, rejected: 0 },
-  documents: { total: 1, done: 0 },
-  error: null,
-  created_by: "u1",
-  created_at: "",
-  updated_at: "",
-  mode: "single",
-};
-
-describe("span workspace", () => {
-  it("creates a span from a text selection and confirms a suggestion with Enter", async () => {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), "http://x");
-      const method = init?.method ?? "GET";
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ method, path: url.pathname, body });
-      const p = url.pathname;
-      if (p === "/api/auth/me") return json({ id: "u1", email: "a@b", display_name: "A", is_admin: false });
-      if (p === "/api/label-sets")
-        return json({ items: [{ id: "ls-le", project_id: null, name: "learner-errors", kind: "span", language: null, labels: [{ id: "时态", name: "时态" }, { id: "冠词", name: "冠词" }], created_at: "" }] });
-      if (p === "/api/layers/L5/documents") return json({ items: [{ document_id: "d1", title: "作文 1", sentences: 1, done: 0, pending: 1 }] });
-      if (p === "/api/layers/L5/spans" && method === "GET") return json({ items: [SENT], next_cursor: null });
-      if (p === "/api/layers/L5/spans" && method === "POST") return json({ ...SENT.spans[0], id: "sp2", ...body, text: "library", source: "human", status: "confirmed" });
-      if (p === "/api/layers/L5/spans/sp1" && method === "PATCH") return json({ ...SENT.spans[0], status: "confirmed", revision: 1 });
-      return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: `unexpected ${method} ${p}` } }), { status: 404 });
-    });
-    wrap(<SpanWorkspace layer={LAYER} layers={[LAYER]} projectId="p1" canAnnotate canManage />, "/p/p1/annotate?layer=L5");
-    await waitFor(() => expect(document.querySelector(".smk")?.textContent).toBe("go"));
-
-    // Select "library" (sentence cps 22–29 → document 62–69) with a trailing space-free range, then press 2.
-    const root = document.querySelector(".span-flow")!;
-    const tail = holderText(root, 54); // text after the "go" span
-    const from = tail.data.indexOf("library");
-    const sel = window.getSelection()!;
-    sel.removeAllRanges();
-    sel.addRange(select([tail, from], [tail, from + 7]));
-    fireEvent.mouseUp(root);
-    await waitFor(() => expect(document.querySelector(".smk.pend")?.textContent).toBe("library"));
-    fireEvent.keyDown(document.body, { key: "2" });
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toEqual({ method: "POST", path: "/api/layers/L5/spans", body: { document_id: "d1", start_cp: 62, end_cp: 69, label: "冠词" } });
-    await waitFor(() => expect([...document.querySelectorAll(".stag")].map((t) => t.textContent)).toEqual(["时态", "冠词"]));
-
-    // Select the suggestion and confirm it.
-    fireEvent.click(document.querySelector("[data-tag='sp1']")!);
-    fireEvent.keyDown(document.body, { key: "Enter" });
-    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")).toEqual({ method: "PATCH", path: "/api/layers/L5/spans/sp1", body: { action: "confirm" } });
-  });
-});
-
-describe("span boundary buttons and Enter (B10)", () => {
-  function mockSpans() {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), "http://x");
-      const method = init?.method ?? "GET";
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ method, path: url.pathname, body });
-      const p = url.pathname;
-      if (p === "/api/auth/me") return json({ id: "u1", email: "a@b", display_name: "A", is_admin: false });
-      if (p === "/api/label-sets")
-        return json({ items: [{ id: "ls-le", project_id: null, name: "learner-errors", kind: "span", language: null, labels: [{ id: "时态", name: "时态" }], created_at: "" }] });
-      if (p === "/api/layers/L5/documents") return json({ items: [{ document_id: "d1", title: "作文 1", sentences: 1, done: 0, pending: 1 }] });
-      if (p === "/api/layers/L5/spans" && method === "GET") return json({ items: [SENT], next_cursor: null });
-      if (p === "/api/layers/L5/spans/sp1" && method === "PATCH") return json({ ...SENT.spans[0], end_cp: (body as { end_cp?: number }).end_cp ?? 53, status: "modified", revision: 1 });
-      if (p === "/api/layers/L5/sentences/d1/0/confirm" && method === "POST") return json({ ...SENT, spans: [{ ...SENT.spans[0], end_cp: 53, status: "modified" }] });
-      return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: `unexpected ${method} ${p}` } }), { status: 404 });
-    });
-    return { calls, patches: () => calls.filter((c) => c.method === "PATCH") };
-  }
-
-  it("Enter / Shift+Enter after clicking a boundary button confirm without moving the boundary", async () => {
-    const { calls, patches } = mockSpans();
-    const user = userEvent.setup();
-    wrap(<SpanWorkspace layer={LAYER} layers={[LAYER]} projectId="p1" canAnnotate canManage />, "/p/p1/annotate?layer=L5");
-    await waitFor(() => expect(document.querySelector(".smk")?.textContent).toBe("go"));
-    await user.click(document.querySelector("[data-tag='sp1']")!);
-
-    await user.click(await screen.findByRole("button", { name: "终点左移" }));
-    await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0].body).toEqual({ action: "modify", start_cp: 52, end_cp: 53 });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "终点左移" })); // the button kept focus
-
-    // arrows switch spans (and make the clicked button :focus-visible); Enter still confirms
-    await user.keyboard("{ArrowRight}{ArrowLeft}{Enter}");
-    await waitFor(() => expect(patches()).toHaveLength(2));
-    expect(patches()[1].body).toEqual({ action: "confirm" });
-
-    await user.keyboard("{Shift>}{Enter}{/Shift}");
-    await waitFor(() => expect(calls.some((c) => c.path === "/api/layers/L5/sentences/d1/0/confirm")).toBe(true));
-    expect(patches()).toHaveLength(2); // the boundary was not changed again
-  });
-
-  it("Enter on a boundary button reached with Tab presses that button", async () => {
-    const { calls, patches } = mockSpans();
-    const user = userEvent.setup();
-    wrap(<SpanWorkspace layer={LAYER} layers={[LAYER]} projectId="p1" canAnnotate canManage />, "/p/p1/annotate?layer=L5");
-    await waitFor(() => expect(document.querySelector(".smk")?.textContent).toBe("go"));
-    await user.click(document.querySelector("[data-tag='sp1']")!);
-    const button = await screen.findByRole("button", { name: "终点左移" });
-    for (let i = 0; i < 80 && document.activeElement !== button; i++) await user.tab();
-    expect(document.activeElement).toBe(button);
-
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0].body).toEqual({ action: "modify", start_cp: 52, end_cp: 53 });
-    expect(calls.some((c) => c.path === "/api/layers/L5/sentences/d1/0/confirm")).toBe(false);
   });
 });

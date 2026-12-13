@@ -1,11 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { api, type Corpus, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, Tip } from "../../components/common";
 import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
+import { SourceName } from "../../components/results/Kwic";
+import { hitPlace, routes } from "../../components/shell/routes";
 import { corpusBlock } from "../../lib/corpusReady";
 import { fmt } from "../../lib/format";
+import { keepView, keptView } from "../stats/kept";
 import ContextInspector, { hitExcerpt } from "./ContextInspector";
 import { sentenceExample } from "./examples";
 import { SemanticIndexPanel } from "./SemanticIndexPanel";
@@ -14,7 +17,7 @@ import { SEMANTIC_MAX_TEXT, useSemanticIndex, type SemanticHit, type SemanticReq
 const TOP = 50;
 
 /** One similar sentence: similarity (number and bar), the whole sentence, its source, then 上下文 and 插入. */
-function SemanticRow({ hit, i, selected, onSelect }: { hit: SemanticHit; i: number; selected: boolean; onSelect: () => void }) {
+function SemanticRow({ hit, to, i, selected, onSelect }: { hit: SemanticHit; to?: string; i: number; selected: boolean; onSelect: () => void }) {
   const score = fmt(hit.score, 2);
   const source = `${hit.document_title} · 句 ${hit.sentence_index + 1}`;
   return (
@@ -44,7 +47,7 @@ function SemanticRow({ hit, i, selected, onSelect }: { hit: SemanticHit; i: numb
         ))}
       </div>
       <div className="sem-src" title={source}>
-        <span className="src-n">{hit.document_title}</span>
+        <SourceName to={to}>{hit.document_title}</SourceName>
         <span className="loc">句 {hit.sentence_index + 1}</span>
       </div>
       <div className="sem-acts">
@@ -68,29 +71,41 @@ function SemanticRow({ hit, i, selected, onSelect }: { hit: SemanticHit; i: numb
   );
 }
 
+/** The page as the user left it. */
+interface Left {
+  text: string;
+  req: SemanticRequest | null;
+  selected: string | null;
+  shownScope: string;
+}
+
 /**
  * 语义检索 (contracts/p10.md §六): one sentence in, the most similar sentences of the scope out, with their cosine
  * similarity. The results are a list of whole sentences (no keyword to centre on), with the context inspector and
  * 插入 of the KWIC results.
  */
 export default function SemanticSearch({ projectId, scope, corpus }: { projectId: string; scope: SearchScope | null; corpus: Corpus | null | undefined }) {
-  const [text, setText] = useState("");
-  const [req, setReq] = useState<SemanticRequest | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  // A new scope clears the results and context of the old one (B03); the sentence stays for a rerun.
+  const qc = useQueryClient();
   const scopeKey = JSON.stringify(scope);
-  const [shownScope, setShownScope] = useState(scopeKey);
+  const [left] = useState(() => keptView<Left>(qc, projectId, "semantic"));
+  const [text, setText] = useState(left?.text ?? "");
+  const [req, setReq] = useState<SemanticRequest | null>(left?.req ?? null);
+  const [selected, setSelected] = useState<string | null>(left?.selected ?? null);
+  // A new scope clears the results and context of the old one (B03); the sentence stays for a rerun.
+  const [shownScope, setShownScope] = useState(left?.shownScope ?? scopeKey);
   if (shownScope !== scopeKey) {
     setShownScope(scopeKey);
     setReq(null);
     setSelected(null);
   }
+  useEffect(() => keepView(qc, projectId, "semantic", { text, req, selected, shownScope } satisfies Left));
   const index = useSemanticIndex(corpus?.id);
   const result = useQuery({
     queryKey: ["semantic-search", req],
     queryFn: () => api.post<SemanticResult>("/search/semantic", req),
     enabled: !!req,
     staleTime: Infinity,
+    gcTime: 30 * 60 * 1000,
     retry: false,
   });
   const ready = !!index.data?.searchable;
@@ -178,6 +193,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
                     <SemanticRow
                       key={h.hit_id}
                       hit={h}
+                      to={corpus ? routes.document(projectId, corpus.id, h.document_id, hitPlace(h)) : undefined}
                       i={i}
                       selected={selected === h.hit_id}
                       onSelect={() => setSelected(h.hit_id)}

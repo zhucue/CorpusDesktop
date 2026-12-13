@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Select } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { api, type DiffResult, type Layer, type LayerStats } from "../../api";
 import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/annot/DiffRows";
@@ -10,8 +11,11 @@ import { hbarOption } from "../stats/StatChart";
 import { searchHref } from "../search/links";
 import { Link } from "react-router";
 import { useProjectId } from "../../lib/data";
+import { useAnnotators, useLayerDocuments } from "./coding/data";
 import { useLabelSets } from "./data";
 import { diffTokens, labelName, modelName } from "./model";
+import { useSpanSentences } from "./spanData";
+import { spanDiffBlocks } from "./spanModel";
 
 const KIND_VIEW: [DiffKind, string, string][] = [
   ["changed", "改动", "var(--warning-solid)"],
@@ -94,6 +98,86 @@ export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string 
               />
             </div>
           ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 预标差异 of span and relation layers: the model's label and the human result by sentence, for one document and annotator. */
+export function SpanDiffTab({ layer, projectId, canManage, document, onDocument, onOpen }: { layer: Layer; projectId: string; canManage: boolean; document: string | null; onDocument: (id: string) => void; onOpen: (documentId: string, sentenceIndex: number) => void }) {
+  const annotators = useAnnotators(layer, canManage, projectId);
+  const docs = useLayerDocuments(layer.id, annotators.who);
+  const docId = document ?? docs.data?.[0]?.document_id ?? null;
+  const q = useSpanSentences(layer.id, docId, annotators.who);
+  const [filter, setFilter] = useState<DiffKind | "all">("all");
+  const blocks = useMemo(() => spanDiffBlocks(q.data?.pages.flatMap((p) => p.items) ?? []).map((b) => ({ ...b, c: diffCounts(b.toks) })), [q.data]);
+  const total = blocks.reduce((acc, b) => ({ changed: acc.changed + b.c.changed, confirmed: acc.confirmed + b.c.confirmed, rejected: acc.rejected + b.c.rejected, pending: acc.pending + b.c.pending }), { changed: 0, confirmed: 0, rejected: 0, pending: 0 });
+  const shown = filter === "all" ? blocks : blocks.filter((b) => b.c[filter] > 0);
+  return (
+    <section className="card" aria-label="预标差异">
+      <div className="card-head">
+        <Select
+          size="small"
+          style={{ width: 240 }}
+          aria-label="文档"
+          showSearch
+          optionFilterProp="label"
+          popupMatchSelectWidth={false}
+          loading={docs.isPending}
+          value={docId ?? undefined}
+          options={docs.data?.map((d) => ({ value: d.document_id, label: d.title }))}
+          onChange={onDocument}
+        />
+        {annotators.options.length > 0 && <Select size="small" aria-label="标注者" popupMatchSelectWidth={false} value={annotators.value} options={annotators.options} onChange={annotators.choose} />}
+        <div className="grow" />
+        <DiffKey modelSource={modelName(layer.source_model)} />
+      </div>
+      <div className="card-pad" style={{ paddingBottom: 6 }}>
+        <div className="diff-sum" role="group" aria-label="差异计数">
+          <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+            全部 <b>{fmt(blocks.length)}</b> 句
+          </button>
+          {KIND_VIEW.map(([k, label, color]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(filter === k ? "all" : k)} data-kind={k}>
+              <span className="dot" style={{ color }} />
+              {label} <b>{fmt(total[k])}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+      <ErrorAlert error={docs.error ?? q.error} style={{ margin: 16 }} />
+      {q.isPending && (docId || docs.isPending) ? (
+        <Skeleton rows={4} />
+      ) : shown.length === 0 && !q.error ? (
+        <Empty icon="squaredashed" text="本文档没有片段" />
+      ) : (
+        <div className="diff-list">
+          {shown.map(({ s, toks, c }, i) => (
+            <div className="diff-blk" key={s.sentence_index} style={{ ["--i" as string]: Math.min(i, 12) }}>
+              <div className="row">
+                <span className="mono small muted grow ellipsis">
+                  句 {s.sentence_index + 1} · {s.text}
+                </span>
+                {c.changed > 0 && <span className="tag t-warn">{c.changed} 处改动</span>}
+                {c.rejected > 0 && <span className="tag t-err">{c.rejected} 处拒绝</span>}
+                {c.pending > 0 && <span className="tag t-gray">{c.pending} 处待办</span>}
+                <button className="btn xs ghost" type="button" onClick={() => onOpen(s.document_id, s.sentence_index)}>
+                  <Icon name="edit" size={14} />
+                  编辑
+                </button>
+              </div>
+              <DiffRows tokens={toks} showKey={false} unit="处" />
+            </div>
+          ))}
+        </div>
+      )}
+      {q.hasNextPage && (
+        <div className="card-foot">
+          <button className="btn s ghost" type="button" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
+            {q.isFetchingNextPage && <span className="spin" />}
+            加载更多
+          </button>
         </div>
       )}
     </section>

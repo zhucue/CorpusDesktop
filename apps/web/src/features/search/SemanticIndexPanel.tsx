@@ -6,7 +6,7 @@ import { ErrorAlert, Progress } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtRelative } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
-import { languageName } from "../stats/VocabLists";
+import { languageText } from "../corpora/CorpusMeta";
 import { estimateText, useBuildSemantic, useSemanticIndex, type SemanticIndex } from "./semantic";
 
 const STATUS: Record<SemanticIndex["status"], { label: string; cls: string }> = {
@@ -44,7 +44,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
   const target = language ? (s.languages[language] ?? 0) : s.sentences;
   const tooLarge = target > s.max_sentences;
   const running = s.status === "building" && job;
-  const langLabel = s.language ? `${languageName(s.language)} · ` : "";
+  const langLabel = s.language ? `${languageText(s.language)} · ` : "";
   return (
     <div className="col" style={{ gap: 8 }} role="group" aria-label="语义索引">
       <div className="row wrap" style={{ gap: 8 }}>
@@ -82,7 +82,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
                 onChange={setPick}
                 style={{ width: 170 }}
                 aria-label="建索引的语言"
-                options={[{ value: ALL, label: `全部语言 · ${fmt(s.sentences)} 句` }, ...langs.map(([l, n]) => ({ value: l, label: `${languageName(l)} · ${fmt(n)} 句` }))]}
+                options={[{ value: ALL, label: `全部语言 · ${fmt(s.sentences)} 句` }, ...langs.map(([l, n]) => ({ value: l, label: `${languageText(l)} · ${fmt(n)} 句` }))]}
               />
             )}
             <button className="btn xs ghost" type="button" title="重建语义索引" disabled={tooLarge || build.isPending} onClick={() => build.mutate(language || undefined)}>
@@ -100,7 +100,7 @@ export function SemanticIndexPanel({ corpusId, projectId }: { corpusId: string; 
                 onChange={setPick}
                 style={{ width: 170 }}
                 aria-label="建索引的语言"
-                options={[{ value: ALL, label: `全部语言 · ${fmt(s.sentences)} 句` }, ...langs.map(([l, n]) => ({ value: l, label: `${languageName(l)} · ${fmt(n)} 句` }))]}
+                options={[{ value: ALL, label: `全部语言 · ${fmt(s.sentences)} 句` }, ...langs.map(([l, n]) => ({ value: l, label: `${languageText(l)} · ${fmt(n)} 句` }))]}
               />
             )}
             <span className="small sub tnum">

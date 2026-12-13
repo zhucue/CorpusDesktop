@@ -7,6 +7,7 @@ import { Empty, ErrorAlert, Skeleton } from "../../components/common";
 import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { markTerms } from "../../components/results/Kwic";
+import { hitPlace, routes } from "../../components/shell/routes";
 import { useAlignPair } from "../annotate/spanData";
 import { tokenForms } from "../annotate/spanModel";
 import { metadataText } from "../../lib/format";
@@ -183,7 +184,15 @@ export default function ContextInspector({
           <div className="insp-body">
             <dl className="kv">
               <dt>文档</dt>
-              <dd>{hit.document_title}</dd>
+              <dd>
+                {projectId && ctx.data?.document.id === hit.document_id ? (
+                  <Link to={routes.document(projectId, ctx.data.document.corpus_id, hit.document_id, hitPlace(hit))}>
+                    {hit.document_title}
+                  </Link>
+                ) : (
+                  hit.document_title
+                )}
+              </dd>
               <dt>句序号</dt>
               <dd className="mono">{sentenceNumbers(hit)}</dd>
               {/* research metadata only: ids, keys and import bookkeeping stay out (QA Q34) */}

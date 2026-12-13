@@ -18,6 +18,9 @@ body {
 body:has(.login-page, .fluid-page) { min-width: 0; }
 a { color: var(--accent); text-decoration: none; transition: color var(--t-fast); }
 a:hover { color: var(--accent-hover); }
+/* the document in a source opens it (contracts/p20.md 2.1) */
+:is(a.src-n, .src-doc):not(:hover) { color: inherit; }
+:is(a.src-n, .src-doc):hover { text-decoration: underline; }
 h1, h2, h3, h4, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Ant Design resets link outlines; keyboard focus on links (nav, brand, link buttons) stays visible. */
@@ -171,6 +174,8 @@ a.mi:hover, .mi:hover, .mi:focus-visible { background: var(--fill-hover); color:
   background: var(--surface); border-bottom: 1px solid var(--line); white-space: nowrap;
 }
 .topbar h1 { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.topbar h1 > a { color: inherit; }
+.topbar h1 > a:hover { color: var(--accent); }
 .topbar .btn { flex-shrink: 0; }
 .topbar .btn > .ic { color: var(--text-3); }
 .topbar .btn.on > .ic, .topbar .btn.soft > .ic { color: var(--accent); }
@@ -178,6 +183,8 @@ a.mi:hover, .mi:hover, .mi:focus-visible { background: var(--fill-hover); color:
 .topbar-prog { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; opacity: 0; transition: opacity var(--t-base); pointer-events: none; }
 .topbar-prog::after { content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 100%; border-radius: 2px; background: var(--accent); animation: indet 1.4s var(--ease-in-out) infinite; }
 .topbar.busy .topbar-prog { opacity: 1; }
+/* running unseen it has the page painted again in every frame */
+.topbar:not(.busy) .topbar-prog::after { animation-play-state: paused; }
 @keyframes indet { from { left: -40%; } to { left: 100%; } }
 .content { padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; flex: 1; min-width: 0; }
 /* a page that ends at the bottom of the window: its table scrolls inside */
@@ -219,7 +226,7 @@ a.mi:hover, .mi:hover, .mi:focus-visible { background: var(--fill-hover); color:
 .crumb-pop .ant-dropdown-menu { box-shadow: none; padding: 0; }
 .crumb-none { padding: 8px 12px; color: var(--text-3); font-size: 13px; }
 
-/* the topbar gives way by its measured width (PageHeader useBarFit) */
+/* the topbar gives way by its measured width (PageHeader) */
 .topbar.fit-1 .members { padding: 0 4px; }
 .topbar.fit-2 .tb-actions .btn .lbl { display: none; }
 .topbar.fit-2 .tb-actions .btn:has(> .ic) { font-size: 0; gap: 0; }

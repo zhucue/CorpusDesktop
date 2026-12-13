@@ -12,9 +12,10 @@ import { useTableView, viewQuery } from "../../../components/table";
 import { useCorpus, useProjectId } from "../../../lib/data";
 import { fmt } from "../../../lib/format";
 import { useKeptScroll, type BackState, type FromTable } from "../../../lib/keptScroll";
+import { languageText } from "../CorpusMeta";
 import { documentsPath, tableParams } from "../documents/data";
 import type { Frame } from "../documents/Documents";
-import { textLanguage, translationLanguages } from "./language";
+import { translationLanguages } from "./language";
 import LayersMenu from "./LayersMenu";
 import MetaLine from "./MetaLine";
 import "./reading.css";
@@ -147,7 +148,7 @@ export function Reading({ corpusId, documentId, projectId, back, frame }: { corp
         head={
           beside && (
             <div className="rd-head">
-              <span>{textLanguage(doc.data?.language ?? "")}</span>
+              <span>{languageText(doc.data?.language ?? "")}</span>
               <span>{translationLanguages(doc.data?.language ?? "", items, corpus.data)}</span>
             </div>
           )

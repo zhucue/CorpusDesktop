@@ -18,6 +18,9 @@
 .kwic .src-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .kwic .src-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kwic .src-line .loc { display: inline; flex-shrink: 0; }
+/* the name of a document opens it: only as wide as its text, the rest of the cell is of the row */
+.kwic .src-line > a.src-n { flex-grow: 0; }
+.kwic .src-line > a.src-n + .loc { margin-left: auto; }
 
 /* parallel corpora: the translation is a compact second line across the context columns, part of its row */
 .kwic tr.has-al td { border-bottom: 0; padding-bottom: 2px; }

@@ -117,7 +117,8 @@ describe("插入 at a row of statistics", () => {
 
   it("an example beside them is inserted as a hit of its search; one across sentences cannot be, and says why", async () => {
     const hit = (i: number, over: Partial<Hit> = {}) => ({ hit_id: `d:${i}-${i + 4}`, document_id: "d", document_title: `文档${i}`, sentence_index: i, start_cp: i, end_cp: i + 4, left: "a", match: `hit${i}`, right: "b", metadata: {}, aligned: [], ...over }) as Hit;
-    const posted = show(<ExampleTable page={{ search_id: "q1", index_version: "v1", definition: SEARCH.definition, items: [hit(1), hit(2, { cross_sentence: true })] } as unknown as SearchResult} terms={[]} parallel={false} />);
+    const posted = show(<ExampleTable page={{ search_id: "q1", index_version: "v1", definition: SEARCH.definition, items: [hit(1), hit(2, { cross_sentence: true })] } as unknown as SearchResult} terms={[]} parallel={false} to={(h) => `/read/${h.sentence_index}`} />);
+    expect(screen.getByRole("link", { name: "文档2" }).getAttribute("href")).toBe("/read/2");
     expect(await sent(posted, "hit1")).toMatchObject({ kind: "example", ref: { hit_id: "d:1-5", search: { ...SEARCH, search_id: "q1", index_version: "v1" } } });
     const off = await insertIn("hit2");
     expect(off.disabled).toBe(true);

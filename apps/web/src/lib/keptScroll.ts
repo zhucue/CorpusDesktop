@@ -28,8 +28,10 @@ export function useKeptScroll(find: () => HTMLElement | null | undefined, ready:
     if (top !== undefined) box.scrollTop = top;
     const keep = () => void kept.set(key, box.scrollTop);
     keep();
-    box.addEventListener("scroll", keep, { passive: true });
-    return () => box.removeEventListener("scroll", keep);
+    // the page itself tells the window
+    const teller = box === document.documentElement ? window : box;
+    teller.addEventListener("scroll", keep, { passive: true });
+    return () => teller.removeEventListener("scroll", keep);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- find looks in the document
   }, [ready, key]);
   return { entry: key, top };

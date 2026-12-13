@@ -51,8 +51,25 @@ export function originOf(x: Excerpt): Origin | null {
       },
     };
   }
-  const place = new URLSearchParams(Object.entries({ layer: ref.layer_id, doc: ref.document_id, s: ref.sentence_index?.toString() }).filter((e): e is [string, string] => e[1] != null));
-  return place.size ? { label: "回到原处", to: `${routes.annotate(project_id)}?${place}` } : null;
+  const at = { s: ref.sentence_index };
+  if (ref.layer_id) return { label: "回到原处", to: routes.layer(project_id, ref.layer_id, ref.document_id, at) };
+  return ref.document_id ? { label: "回到原处", to: routes.findDocument(project_id, ref.document_id, at) } : null;
+}
+
+/** Where an item is from; the document of an example leads to its sentence there, unless it is deleted. */
+function Source({ item: x }: { item: Excerpt }) {
+  const { document_id, start_cp = 0, end_cp = 0 } = x.ref;
+  if (x.kind !== "example" || x.state === "deleted" || !document_id || !x.source.startsWith(x.content.document_title)) return <span>{x.source}</span>;
+  const name = x.content.document_title;
+  const s = x.content.sentence_index ?? x.ref.sentence_index;
+  return (
+    <span>
+      <Link className="src-doc" to={routes.findDocument(x.project_id, document_id, s == null ? { at: [start_cp, end_cp] } : { s })}>
+        {name}
+      </Link>
+      {x.source.slice(name.length)}
+    </span>
+  );
 }
 
 /** A text of at most four lines until it is unfolded. */
@@ -194,7 +211,7 @@ export function ExcerptCard({
           </figure>
         )}
         <div className="ex-from">
-          <span>{x.source}</span>
+          <Source item={x} />
           {x.detail.length > 0 && (
             <button className="ex-more" type="button" aria-expanded={detail} onClick={() => setDetail(!detail)}>
               详情

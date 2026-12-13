@@ -12,7 +12,7 @@ configure({ asyncUtilTimeout: 8000 });
 vi.setConfig({ testTimeout: 30_000 });
 
 const shell = vi.hoisted(() => ({ scope: null, scopeInfo: { corpus: null, subcorpus: null, name: "" }, setScope: () => {}, setAssistantContext: () => {} }));
-vi.mock("../src/components/shell/shell", () => ({ useShell: () => shell, useOptionalShell: () => shell }));
+vi.mock("../src/components/shell/shell", () => ({ useShell: () => shell, useOptionalShell: () => shell, useFoldedSide: () => {} }));
 vi.mock("../src/components/shell/AppShell", () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
     <header>
@@ -21,7 +21,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
     </header>
   ),
 }));
-vi.mock("../src/features/annotate/SpanWorkspace", () => ({ default: () => null }));
+vi.mock("../src/features/annotate/coding/CodingPage", () => ({ CodingPage: () => null }));
 vi.mock("../src/features/annotate/Workspace", () => ({ default: () => null }));
 vi.mock("../src/features/search/SemanticIndexPanel", () => ({ SemanticIndexPanel: () => null }));
 

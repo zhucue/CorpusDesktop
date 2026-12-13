@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { Link } from "react-router";
 import type { CollocateCondition, ExcerptInput, HitToken } from "../../api";
 import { isPunctPos, posCat } from "../../lib/pos";
 import { cpLength, cpSlice } from "../annot/spans";
@@ -13,6 +14,8 @@ export interface KwicRow {
   match: string;
   right: string;
   source: string;
+  /** Where the document of the source opens, at the hit. */
+  to?: string;
   /** Position inside the source, shown under it (句 747). */
   locator?: string;
   aligned?: { language: string; text: string }[];
@@ -228,6 +231,17 @@ function Hit({ full, children }: { full: string | null; children: ReactNode }) {
   return full ? <Tip title={full}>{hit}</Tip> : hit;
 }
 
+/** The document in the source of a hit, a link to it where there is one; the row itself is not chosen with it. */
+export function SourceName({ to, children }: { to?: string; children: string }) {
+  return to ? (
+    <Link className="src-n" to={to} onClick={(e) => e.stopPropagation()}>
+      {children}
+    </Link>
+  ) : (
+    <span className="src-n">{children}</span>
+  );
+}
+
 /** KWIC table: right-aligned left context, centred match, right context with aligned sentence, source, 插入. */
 export function KwicTable({
   rows,
@@ -362,12 +376,12 @@ export function KwicTable({
               <td className="src" title={r.locator ? `${r.source} · ${r.locator}` : r.source}>
                 {compact ? (
                   <>
-                    {r.source}
+                    <SourceName to={r.to}>{r.source}</SourceName>
                     {r.locator && <span className="loc">{r.locator}</span>}
                   </>
                 ) : (
                   <span className="src-line">
-                    <span className="src-n">{r.source}</span>
+                    <SourceName to={r.to}>{r.source}</SourceName>
                     {r.locator && <span className="loc">{r.locator}</span>}
                   </span>
                 )}

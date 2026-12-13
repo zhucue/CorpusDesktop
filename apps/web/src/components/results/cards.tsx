@@ -19,6 +19,7 @@ import { rowInput, useTableTitle } from "../global/tableTitle";
 import { jobKindLabels } from "../global/TaskTray";
 import { Icon, type IconName } from "../Icon";
 import { jobKindIcon } from "../iconSets";
+import { routes } from "../shell/routes";
 import { KwicTable as KwicRows, spanOfId } from "./Kwic";
 import { ChartExport } from "./paper/ChartExport";
 
@@ -241,6 +242,7 @@ export function KwicTableCard(p: KwicTableProps) {
           right: r.right,
           span: spanOfId(r.hit_id),
           source: r.source,
+          to: routes.findDocument(projectId, r.hit_id.split(":")[0], { at: spanOfId(r.hit_id) }),
           locator: r.score != null ? `相似度 ${fmtValue(r.score, 3)}` : undefined,
           aligned: r.aligned ? [{ language: "", text: r.aligned }] : undefined,
           actionsOff: off,

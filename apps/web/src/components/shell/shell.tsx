@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Scope, SearchRef, SearchScope } from "../../api";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
@@ -50,6 +50,9 @@ interface ShellState {
   /** The saved search or statistic the workspace shows, by its id: the sidebar selects it. */
   openSaved: string | null;
   setOpenSaved: (id: string | null) => void;
+  /** The page needs the width: the sidebar is folded while it is open (useFoldedSide). */
+  sideFolded: boolean;
+  setSideFolded: (folded: boolean) => void;
   openPalette: (query?: string) => void;
   openKeys: () => void;
 }
@@ -65,6 +68,15 @@ export function useShell(): ShellState {
 /** Safe variant for components that may render outside the shell (onboarding, tests). */
 export function useOptionalShell(): ShellState | null {
   return useContext(Ctx);
+}
+
+/** Folds the sidebar while the component is on the page; it comes back as it was. */
+export function useFoldedSide() {
+  const fold = useOptionalShell()?.setSideFolded;
+  useLayoutEffect(() => {
+    fold?.(true);
+    return () => fold?.(false);
+  }, [fold]);
 }
 
 /**
@@ -116,6 +128,7 @@ export function ShellProvider({
   }, []);
   const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [assistantContext, setAssistantContext] = useState<AssistantContext | null>(null);
+  const [sideFolded, setSideFolded] = useState(false);
   const corpora = useCorpora(projectId);
   const subcorpora = useSubcorpora(projectId);
 
@@ -167,6 +180,8 @@ export function ShellProvider({
     setAssistantContext,
     openSaved,
     setOpenSaved,
+    sideFolded,
+    setSideFolded,
     openPalette,
     openKeys,
   };

@@ -1,55 +1,14 @@
-import type { Alignment, AlignmentPatch, AnnotStatus, LabelDef, PairToken, Relation, SamplePatch, SentenceSpans, Span, SpanPatch } from "../../api";
+import type { Alignment, AlignmentPatch, AnnotStatus, LabelDef, PairToken, SamplePatch, SentenceSpans, Span, SpanPatch } from "../../api";
 import type { DiffToken } from "../../components/annot/DiffRows";
-import type { FlowRelation, FlowSpan } from "../../components/annot/SpanText";
-import { labelColor } from "../../components/annot/spans";
 import { fmtFixed } from "../../lib/format";
 import { labelForKey, labelValue, type KeyLike } from "./model";
 
 export const isSuggested = (x: { status: AnnotStatus }) => x.status === "suggested";
 export const isHumanSource = (source: string) => source === "human" || source.startsWith("human");
 
-/**
- * A sentence is done when nothing in it is still a suggestion and it was annotated or confirmed: `done` from the
- * api (every required annotator; untouched sentences are not done), or rows added here since the list loaded.
- */
-export function spanSentenceDone(s: SentenceSpans, kind: "span" | "relation" = "span"): boolean {
-  if (s.spans.some(isSuggested) || s.relations.some(isSuggested)) return false;
-  return s.done !== false || (kind === "relation" ? s.relations : s.spans).length > 0;
-}
-
 /** Text order: by start, the longer span first when two start together, then id (stable for equal extents). */
-export function sortSpans(spans: Span[]): Span[] {
+export function sortSpans<T extends Span>(spans: T[]): T[] {
   return [...spans].sort((a, b) => a.start_cp - b.start_cp || b.end_cp - a.end_cp || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-}
-
-/**
- * ←/→ over the sentence's spans in text order, wrapping. Without a selection: the first (→) or last (←) span; a
- * selection outside the list (e.g. a context sentence) continues from its start offset.
- */
-export function stepSpan(spans: Span[], current: { id: string; start_cp: number } | null, delta: 1 | -1): Span | null {
-  const order = sortSpans(spans);
-  if (!order.length) return null;
-  const i = current ? order.findIndex((x) => x.id === current.id) : -1;
-  if (i >= 0) return order[(i + delta + order.length) % order.length];
-  if (!current) return delta > 0 ? order[0] : order[order.length - 1];
-  if (delta > 0) return order.find((x) => x.start_cp > current.start_cp) ?? order[0];
-  return [...order].reverse().find((x) => x.start_cp < current.start_cp) ?? order[order.length - 1];
-}
-
-export function flowSpans(spans: Span[], labelOrder: string[]): FlowSpan[] {
-  return spans.map((s) => ({
-    id: s.id,
-    start: s.start_cp,
-    end: s.end_cp,
-    label: s.label,
-    status: s.status,
-    color: labelColor(s.label, labelOrder),
-    hasAttrs: !!s.attrs && Object.keys(s.attrs).length > 0,
-  }));
-}
-
-export function flowRelations(relations: Relation[]): FlowRelation[] {
-  return relations.map((r) => ({ id: r.id, from: r.from_span_id, to: r.to_span_id, label: r.label, status: r.status }));
 }
 
 /**
@@ -76,14 +35,10 @@ export function spanDiffTokens(s: SentenceSpans, show: (x: Span) => boolean = ()
 }
 
 /** Diff rows per sentence in list order; a span that crosses sentences appears only in the first one. */
-export function spanDiffBlocks(sentences: SentenceSpans[], keep: (x: { annotator_id: string | null }) => boolean): { s: SentenceSpans; toks: DiffToken[] }[] {
+export function spanDiffBlocks(sentences: SentenceSpans[]): { s: SentenceSpans; toks: DiffToken[] }[] {
   const seen = new Set<string>();
   return sentences
-    .map((s) => {
-      const mine = { ...s, spans: s.spans.filter(keep), relations: s.relations.filter(keep) };
-      const toks = spanDiffTokens(mine, (x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
-      return { s, toks };
-    })
+    .map((s) => ({ s, toks: spanDiffTokens(s, (x) => (seen.has(x.id) ? false : (seen.add(x.id), true))) }))
     .filter((b) => b.toks.length > 0);
 }
 
@@ -138,33 +93,40 @@ export type SpanCommand =
   | { type: "confirm" }
   | { type: "confirmSentence" }
   | { type: "reject" }
-  | { type: "span"; delta: 1 | -1 }
+  | { type: "card"; delta: 1 | -1 }
   | { type: "sentence"; delta: 1 | -1 }
   | { type: "label"; label: string }
-  | { type: "edit" }
+  | { type: "write" }
+  | { type: "labels" }
   | { type: "relation" }
   | { type: "cancel" };
 
-/** Span editor keys: digits / letters pick labels, Enter confirms, Shift+Enter confirms the sentence, Del rejects, ←/→ spans, J/K sentences, R starts a relation. */
-export function spanKeyCommand(e: KeyLike, ctx: { labels: LabelDef[]; relations: boolean }): SpanCommand | null {
+/**
+ * Keys of the coding page (contracts/p20.md §2.6): digits / letters give labels, Enter accepts, Shift+Enter finishes the
+ * sentence, Del rejects or deletes, ↑/↓ go through the cards, J/K through the sentences, Tab writes the correction, R
+ * starts a relation, E opens all labels, Esc goes back.
+ */
+export function spanKeyCommand(e: KeyLike, ctx: { labels: LabelDef[]; relations: boolean; writing?: boolean }): SpanCommand | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === "Enter") return e.shiftKey ? { type: "confirmSentence" } : { type: "confirm" };
+  if (e.shiftKey && e.key.length > 1) return null;
   switch (e.key) {
-    case "Enter":
-      return e.shiftKey ? { type: "confirmSentence" } : { type: "confirm" };
     case "Delete":
     case "Backspace":
       return { type: "reject" };
-    case "ArrowRight":
-      return { type: "span", delta: 1 };
-    case "ArrowLeft":
-      return { type: "span", delta: -1 };
+    case "ArrowDown":
+      return { type: "card", delta: 1 };
+    case "ArrowUp":
+      return { type: "card", delta: -1 };
+    case "Tab":
+      return ctx.writing ? { type: "write" } : null;
     case "Escape":
       return { type: "cancel" };
   }
   const k = e.key.toLowerCase();
   if (k === "j") return { type: "sentence", delta: 1 };
   if (k === "k") return { type: "sentence", delta: -1 };
-  if (k === "e") return { type: "edit" };
+  if (k === "e") return { type: "labels" };
   if (k === "r" && ctx.relations) return { type: "relation" };
   const l = labelForKey(e.key, ctx.labels);
   return l ? { type: "label", label: labelValue(l) } : null;

@@ -275,6 +275,21 @@ describe("抽样编码表", () => {
     expect([1, 2].map((n) => row(n).children[2].textContent)).toEqual(["ZH · 我们需要水。", "无对齐译文"]);
   }, SLOW);
 
+  it("出处的文档名到阅读页的那一句，跨句为起止两句；后退回到这一条", async () => {
+    const s = server();
+    renderApp(PAGE);
+    await loaded();
+    const { document_id, sentence_index } = samples.sampleItems.response.items[0].span;
+    const source = (n: number) => row(n).querySelector<HTMLAnchorElement>(".src-doc")!;
+    const read = at(`corpora/c1/documents/${document_id}`);
+    expect([1, 2].map((n) => source(n).getAttribute("href"))).toEqual([`${read}?s=${sentence_index}`, `${read}?s=${sentence_index}&e=1`]);
+    fireEvent.click(source(4));
+    await seen(() => expect(screen.getByTestId("where").textContent).toBe(`${read}?s=${sentence_index}`));
+    fireEvent.click(screen.getByTestId("back"));
+    await seen(() => expect(current()).toBe(4));
+    expect(s.sent).toEqual([]);
+  }, SLOW);
+
   it("不是创建者：只读，看得到编码，键盘只能移动", async () => {
     const s = server({ creator: "u2" });
     renderApp(PAGE);

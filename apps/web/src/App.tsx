@@ -13,6 +13,7 @@ import { useMe } from "./lib/data";
 const Overview = lazy(() => import("./features/overview/Overview"));
 const Corpora = lazy(() => import("./features/corpora/Corpora"));
 const CorpusPage = lazy(() => import("./features/corpora/documents/CorpusPage"));
+const FindDocument = lazy(() => import("./features/corpora/reading/FindDocument"));
 const ReadingPage = lazy(() => import("./features/corpora/reading/ReadingPage"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
@@ -197,6 +198,7 @@ function AppRoutes() {
         <Route path="overview" element={<Overview />} />
         <Route path="corpora" element={<Corpora />} />
         <Route path="corpora/:corpusId" element={<CorpusPage />} />
+        <Route path="corpora/documents/:documentId" element={<FindDocument />} />
         <Route path="corpora/:corpusId/documents/:documentId" element={<ReadingPage />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />

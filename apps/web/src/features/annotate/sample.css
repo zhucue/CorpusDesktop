@@ -5,8 +5,6 @@
 .smp-head > .grow { min-width: 0; }
 .sample-q { font-weight: 600; }
 .sample-sum { margin-top: 2px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.layer-page { max-width: 560px; }
-.layer-page .layer-list { max-height: none; }
 
 /* the summary: one column per label, the names of the rows stay while it scrolls sideways */
 .smp-sum { flex-shrink: 0; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px 0; border-block: 1px solid var(--line); }

@@ -14,6 +14,7 @@ import { routes } from "../../components/shell/routes";
 import { useProjectId } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
 import { fmt } from "../../lib/format";
+import { useKeptScroll } from "../../lib/keptScroll";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import ContextInspector from "../search/ContextInspector";
 import { ExcerptCard } from "./ExcerptCard";
@@ -90,6 +91,7 @@ function ExcerptsOf({ projectId }: { projectId: string }) {
   const [mine, setMine] = useMine(projectId);
   const { list, items, total, own } = useCards(projectId, mine);
   const all = useExcerpts()?.total ?? 0;
+  useKeptScroll(() => document.documentElement, items.length > 0);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [context, setContext] = useState<{ id: string; hit: Hit } | null>(null);
   const [appendix, setAppendix] = useState(false);

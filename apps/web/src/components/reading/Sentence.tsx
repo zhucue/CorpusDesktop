@@ -2,6 +2,7 @@ import { memo, type ComponentType, type ReactNode } from "react";
 import type { AlignedSentence, DocSentence } from "../../api";
 import { fmt } from "../../lib/format";
 import { cpLength, cpToUtf16, segmentText, spanLevels } from "../annot/spans";
+import type { LineRange } from "./scroll";
 
 /** A stretch of text that is marked: a span, with its label's colour. Positions in code points of the document; it may
  * begin or end in another sentence. */
@@ -14,11 +15,15 @@ export interface ReadingMark {
   /** A suggestion of the model: a dashed line without a ground. */
   suggested?: boolean;
   selected?: boolean;
+  /** Selected text that has no label yet. */
+  draft?: boolean;
 }
 
 /** What a page knows of one sentence beyond its text. A new object draws that sentence again, and no other. */
 export interface ReadingRow {
   marks?: ReadingMark[];
+  /** Room kept above every line of the sentence, in px: the arcs of its relations. */
+  space?: number;
 }
 
 /** What a page puts to the right of every sentence, e.g. its tick. */
@@ -41,7 +46,7 @@ function marked(s: DocSentence, marks: ReadingMark[]): ReactNode {
     for (const id of [...part.ids].reverse()) {
       const m = byId.get(id)!;
       node = (
-        <span key={part.start} className={`rd-m${m.suggested ? " sg" : ""}${m.selected ? " on" : ""}`} data-mark={id} data-c={m.color} style={{ ["--lv" as string]: levels.get(id) }}>
+        <span key={part.start} className={`rd-m${m.suggested ? " sg" : ""}${m.draft ? " dr" : ""}${m.selected ? " on" : ""}`} data-mark={id} data-c={m.color} style={{ ["--lv" as string]: levels.get(id) }}>
           {node}
         </span>
       );
@@ -65,7 +70,7 @@ interface SentenceProps<R extends ReadingRow> {
  */
 function Line<R extends ReadingRow>({ sentence: s, translation, row, current, Side }: SentenceProps<R>) {
   return (
-    <div className={`rd-line${s.paragraph ? " p" : ""}${current ? " cur" : ""}`} data-line={s.idx} data-n={fmt(s.idx + 1)} aria-current={current || undefined}>
+    <div className={`rd-line${s.paragraph ? " p" : ""}${current ? " cur" : ""}`} data-line={s.idx} data-n={fmt(s.idx + 1)} aria-current={current || undefined} style={row?.space ? { ["--rd-space" as string]: `${row.space}px` } : undefined}>
       <div className="rd-src" data-text>
         {row?.marks?.length ? marked(s, row.marks) : <span data-cp={s.start_cp}>{s.text}</span>}
       </div>
@@ -83,4 +88,40 @@ function Line<R extends ReadingRow>({ sentence: s, translation, row, current, Si
   );
 }
 
-export const Sentence = memo(Line) as typeof Line;
+const Sentence = memo(Line) as typeof Line;
+
+interface LinesProps<R extends ReadingRow> {
+  sentences: DocSentence[];
+  translations: AlignedSentence[][] | null;
+  /** The lines drawn, counted from the first of `sentences`. */
+  from: number;
+  to: number;
+  rows?: ReadonlyMap<number, R>;
+  current?: LineRange | null;
+  Side?: ReadingSide<R>;
+}
+
+const holds = (range: LineRange | null | undefined, idx: number) => !!range && idx >= range.from && idx <= range.to;
+
+/** A run of sentences: passed over as a whole while nothing of them changes, which a long text needs to keep up with typing. */
+function Run<R extends ReadingRow>({ sentences, translations, from, to, rows, current, Side }: LinesProps<R>) {
+  return (
+    <>
+      {sentences.slice(from, to).map((s, i) => (
+        <Sentence key={s.idx} sentence={s} translation={translations?.[from + i]} row={rows?.get(s.idx)} current={holds(current, s.idx)} Side={Side} />
+      ))}
+    </>
+  );
+}
+
+function unchanged<R extends ReadingRow>(a: LinesProps<R>, b: LinesProps<R>): boolean {
+  if (a.sentences !== b.sentences || a.translations !== b.translations || a.Side !== b.Side || a.from !== b.from || a.to !== b.to) return false;
+  if (a.rows === b.rows && a.current === b.current) return true;
+  for (let i = a.from; i < a.to; i++) {
+    const { idx } = a.sentences[i];
+    if (a.rows?.get(idx) !== b.rows?.get(idx) || holds(a.current, idx) !== holds(b.current, idx)) return false;
+  }
+  return true;
+}
+
+export const Lines = memo(Run, unchanged) as typeof Run;

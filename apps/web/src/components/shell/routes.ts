@@ -25,6 +25,8 @@ export interface Place {
   s?: number;
   e?: number;
 }
+/** The sentences of a hit. */
+export const hitPlace = (h: { sentence_index: number; sentence_end_index?: number | null }): Place => ({ s: h.sentence_index, e: h.sentence_end_index ?? undefined });
 const place = ({ s, e }: Place): Params => ({ s: s?.toString(), e: e === s ? undefined : e?.toString() });
 
 export const routes = {
@@ -46,6 +48,10 @@ export const routes = {
    * 下一篇 follow it, and the corpus name leads back to it. */
   document: (projectId: string, corpusId: string, documentId: string, at: Place = {}, table: Params = {}) =>
     page(projectId, `corpora/${corpusId}/documents/${documentId}`, { ...place(at), ...table }),
+  /** The same where the corpus is not known: the page finds it. `at`: a hit by its code points, where its sentence is
+   * not known either. */
+  findDocument: (projectId: string, documentId: string, { at, ...rest }: Place & { at?: [start: number, end: number] } = {}) =>
+    page(projectId, `corpora/documents/${documentId}`, { ...place(rest), at: at?.join("-") }),
   search: (projectId: string) => page(projectId, "search"),
   savedQuery: (projectId: string, queryId: string) => page(projectId, "search", { saved: queryId }),
   stats: (projectId: string, tool?: StatMethod) => page(projectId, "stats", { tool }),

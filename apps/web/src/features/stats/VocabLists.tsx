@@ -6,19 +6,7 @@ import { Empty, ErrorAlert, Skeleton } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { listOf } from "../../lib/data";
 import { fmt } from "../../lib/format";
-
-export const VOCAB_LANGUAGES = [
-  { value: "zh", label: "中文" },
-  { value: "en", label: "英语" },
-  { value: "ja", label: "日语" },
-  { value: "fr", label: "法语" },
-  { value: "de", label: "德语" },
-  { value: "es", label: "西班牙语" },
-  { value: "ru", label: "俄语" },
-];
-
-/** 英语 for en; an unknown code as it is. */
-export const languageName = (code: string) => VOCAB_LANGUAGES.find((l) => l.value === code)?.label ?? code;
+import { languageOptions, languageText } from "../corpora/CorpusMeta";
 
 /** GET /projects/{id}/vocab-lists: built-in lists (project_id null) and the project's own. */
 export function useVocabLists(projectId: string) {
@@ -29,7 +17,7 @@ export function useVocabLists(projectId: string) {
 }
 
 export function vocabListLabel(l: Pick<VocabList, "name" | "project_id" | "language">): string {
-  return `${l.name}${l.project_id === null ? "（内置）" : ""}${l.language ? ` · ${languageName(l.language)}` : ""}`;
+  return `${l.name}${l.project_id === null ? "（内置）" : ""}${l.language ? ` · ${languageText(l.language)}` : ""}`;
 }
 
 /** 管理词表: the lists in a dialog. */
@@ -110,7 +98,7 @@ export function VocabListsPanel({ projectId, editable }: { projectId: string; ed
                       {l.project_id === null && <span className="tag t-info">内置</span>}
                     </span>
                   </td>
-                  <td className="nowrap">{languageName(l.language)}</td>
+                  <td className="nowrap">{languageText(l.language)}</td>
                   <td className="ellipsis" title={l.levels.join("、")}>
                     {l.levels.join("、")}
                   </td>
@@ -143,7 +131,7 @@ export function VocabListsPanel({ projectId, editable }: { projectId: string; ed
             </label>
             <label className="col" style={{ gap: 4 }}>
               <span className="small">语言</span>
-              <Select value={language} onChange={setLanguage} options={VOCAB_LANGUAGES} aria-label="语言" />
+              <Select value={language} onChange={setLanguage} options={languageOptions} aria-label="语言" />
             </label>
             <div className="col" style={{ gap: 4, minWidth: 0 }}>
               <span className="small">文件（CSV / TXT，每行 词,等级）</span>

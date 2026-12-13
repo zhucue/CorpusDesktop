@@ -4,8 +4,8 @@ import type { Doc } from "../../../api";
 import { Icon } from "../../../components/Icon";
 import { fmt } from "../../../lib/format";
 import { fieldLabel, rowIndexField } from "../../search/fields";
+import { languageText } from "../CorpusMeta";
 import { cellText } from "../documents/data";
-import { textLanguage } from "./language";
 
 const value = (v: unknown): ReactNode => {
   const text = cellText(v);
@@ -18,7 +18,7 @@ const value = (v: unknown): ReactNode => {
   );
 };
 
-/** 42 句 · 812 词 · 英文 · 年份 1994 · 体裁 新闻 on one line; what does not fit is listed under 全部. */
+/** 42 句 · 812 词 · 英语 · 年份 1994 · 体裁 新闻 on one line; what does not fit is listed under 全部. */
 export default function MetaLine({ doc }: { doc: Doc }) {
   const line = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
@@ -32,7 +32,7 @@ export default function MetaLine({ doc }: { doc: Doc }) {
     return () => ro.disconnect();
   }, [doc]);
 
-  const size = [`${fmt(doc.sentences)} 句`, doc.tokens != null && `${fmt(doc.tokens)} 词`, doc.language && textLanguage(doc.language)].filter(Boolean).join(" · ");
+  const size = [`${fmt(doc.sentences)} 句`, doc.tokens != null && `${fmt(doc.tokens)} 词`, doc.language && languageText(doc.language)].filter(Boolean).join(" · ");
   const fields = Object.entries(doc.metadata).filter(([field, v]) => !rowIndexField(field) && cellText(v));
   return (
     <div className="rp-meta">
