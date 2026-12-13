@@ -21,7 +21,8 @@ export function StatFoot({ statId }: { statId: string }) {
 }
 
 const BY_LABELS: Record<string, string> = { word: "词形", lemma: "词元", pos: "词性", left1: "左一词", right1: "右一词" };
-const byLabel = (by: string) => BY_LABELS[by] ?? (by.startsWith("meta:") ? by.slice(5) : by);
+/** 词形, 左一词, or the metadata field a breakdown is by. */
+export const byLabel = (by: string) => BY_LABELS[by] ?? (by.startsWith("meta:") ? by.slice(5) : by);
 
 /* ---------- BreakdownTable ---------- */
 export interface BreakdownTableProps {

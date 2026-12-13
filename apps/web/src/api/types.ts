@@ -944,6 +944,8 @@ export interface AgentMessage {
   parts: MessagePart[];
   tool_calls: ToolCall[];
   created_at: string;
+  /** The range the turn ran on. */
+  scope?: Scope | null;
   duration_ms?: number;
   /** The user stopped the run. */
   stopped?: boolean;

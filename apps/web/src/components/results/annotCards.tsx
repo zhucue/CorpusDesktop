@@ -7,7 +7,7 @@ import { Icon } from "../Icon";
 import { Card, ResultContext } from "./cards";
 import { Empty } from "../common";
 
-function annotateUrl(projectId: string, q: Record<string, string | number | undefined>) {
+export function annotateUrl(projectId: string, q: Record<string, string | number | undefined>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
   return `/p/${projectId}/annotate?${p.toString()}`;

@@ -1,26 +1,5 @@
 import type { IconName } from "../Icon";
 
-/** Agent tools (contracts/p2–p5, same names as services/agent/src/tools.ts), grouped by capability as on the assistant page. */
-export const AGENT_TOOLS: { group: string; tools: string[] }[] = [
-  { group: "语料与检索", tools: ["corpora.list", "corpora.get", "corpora.documents", "subcorpora.list", "subcorpora.create", "corpus.parse", "corpus.search", "corpus.context", "corpus.sentence", "search.semantic", "stoplists.list"] },
-  { group: "统计", tools: ["stats.frequency", "stats.ngrams", "stats.collocations", "stats.keywords", "stats.distribution", "stats.breakdown", "stats.translations", "stats.list", "stats.save"] },
-  { group: "研究统计", tools: ["stats.text_metrics", "vocab.lists", "stats.vocab_profile", "stats.compare", "stats.word_sketch", "stats.sketch_diff"] },
-  { group: "词性与依存标注", tools: ["annot.layers", "annot.create_layer", "annot.sentence", "annot.diff", "annot.stats", "annot.suggest", "annot.export"] },
-  { group: "片段与对齐", tools: ["annot.spans", "annot.suggest_spans", "align.pairs", "align.suggest", "annot.agreement", "sample.create", "sample.summary"] },
-  { group: "资料", tools: ["kb.search", "kb.terms", "kb.documents", "kb.save", "kb.extract_terms", "kb.summarize"] },
-  { group: "证据与导出", tools: ["evidence.add", "evidence.list", "queries.save", "queries.list", "export.create", "export.tidy", "methods.appendix"] },
-  { group: "研究流程", tools: ["skills.read"] },
-  { group: "任务", tools: ["jobs.get", "jobs.cancel"] },
-];
-
-/** Write tools: the assistant proposes them and runs them only after 执行 on the confirm card. */
-export const CONFIRM_TOOLS = new Set([
-  "subcorpora.create", "evidence.add", "queries.save", "stats.save", "export.create", "jobs.cancel", "annot.create_layer", "annot.suggest",
-  "annot.export", "annot.suggest_spans", "align.suggest", "kb.save", "kb.extract_terms", "kb.summarize", "sample.create", "export.tidy",
-]);
-
-export const TOOL_COUNT = AGENT_TOOLS.reduce((n, g) => n + g.tools.length, 0);
-
 /** Chinese step title, running label and family icon (corpus / stats kind / annotation / knowledge base / results) for the thinking chain. */
 export const TOOL_VIEW: Record<string, { title: string; label: string; icon: IconName }> = {
   "corpora.list": { title: "列出语料库", label: "正在读取语料库…", icon: "library" },

@@ -7,7 +7,7 @@ import { readSse } from "./sse";
 
 /** `context` of POST /agent/sessions/{id}/messages (contracts/p15-a.md §七): seen by the model, not shown. */
 export interface AgentPageContext {
-  page: "search" | "stats" | "annotate" | "knowledge" | "corpora";
+  page: "overview" | "corpora" | "search" | "stats" | "annotate" | "knowledge" | "results" | "jobs" | "assistant" | "settings" | "help";
   label: string;
   /** The range on the page; on the search page the one searched, with its temporary filter. */
   scope: SearchScope | null;
@@ -23,7 +23,8 @@ export interface AgentPageContext {
  */
 const connectionLost = () => new ApiError(0, "CONNECTION_LOST", "连接中断，发送结果未确认，请在对话列表中查看");
 
-export type ChatItem ={ kind: "user"; id: string; content: string } | { kind: "ai"; m: ChainMessage };
+/** `scope` of a reply: the range its turn ran on. */
+export type ChatItem = { kind: "user"; id: string; content: string } | { kind: "ai"; m: ChainMessage; scope?: Scope | null };
 
 export function useAgentHealth() {
   return useQuery({
@@ -51,12 +52,12 @@ export const detailKey = (demo: boolean, sessionId: string | null) => [demo ? "a
 
 export function itemsFrom(detail: AgentSessionDetail): ChatItem[] {
   const items = detail.messages.map((m) =>
-    m.role === "user" ? ({ kind: "user", id: m.id, content: m.content } as ChatItem) : ({ kind: "ai", m: fromMessage(m) } as ChatItem),
+    m.role === "user" ? ({ kind: "user", id: m.id, content: m.content } as ChatItem) : ({ kind: "ai", m: fromMessage(m), scope: m.scope } as ChatItem),
   );
   // A run still going on the server (another tab, a dropped stream): its message is running even before any tool starts.
   // A demo snapshot taken during a run: that last reply is cut off (contracts/p12.md §7.2).
   const last = items.at(-1);
-  if (detail.state !== "idle" && last?.kind === "ai") items[items.length - 1] = { kind: "ai", m: { ...last.m, status: detail.state } };
+  if (detail.state !== "idle" && last?.kind === "ai") items[items.length - 1] = { ...last, m: { ...last.m, status: detail.state } };
   return items;
 }
 
@@ -87,8 +88,9 @@ export function useAgentChat({
 }: {
   projectId: string;
   sessionId: string | null;
+  /** The range of the next question. */
   scope: Scope | null;
-  /** The drawer's page context, attached to every new question. */
+  /** The page context, attached to every new question. */
   context?: AgentPageContext | null;
   onSessionCreated?: (s: AgentSession) => void;
   /** Demo visitor: one of the chosen conversations, read through GET /agent/demo/sessions/{id} (contracts/p12.md §1.4). */
@@ -159,7 +161,7 @@ export function useAgentChat({
         loaded.map((it) => {
           if (it.kind !== "ai") return it;
           const old = prev.find((p) => p.kind === "ai" && p.m.id === it.m.id);
-          return old && old.kind === "ai" && old.m.answerAt ? { kind: "ai", m: { ...it.m, startedAt: old.m.startedAt, answerAt: old.m.answerAt } } : it;
+          return old && old.kind === "ai" && old.m.answerAt ? { ...it, m: { ...it.m, startedAt: old.m.startedAt, answerAt: old.m.answerAt } } : it;
         }),
       );
       // a demo conversation is a snapshot: it never polls nor offers 停止
@@ -190,14 +192,14 @@ export function useAgentChat({
 
   /**
    * Streams one run. `sid` null: a new conversation, named by the stream's `session` event. `prepare` adds the
-   * placeholders. False when the request is refused before the turn starts (an HTTP error: 409 SESSION_BUSY, 429, 503
-   * MODEL_NOT_CONFIGURED…) and this view still shows where it was sent from (that conversation, or a new one): nothing
+   * placeholders, the reply with its range. False when the request is refused before the turn starts (an HTTP error:
+   * 409 SESSION_BUSY, 429, 503 MODEL_NOT_CONFIGURED…) and this view still shows where it was sent from (that conversation, or a new one): nothing
    * was stored, the list goes back to how it was, the error shows and the caller puts the question back. Without an
    * answer (network) or a conversation id, the result is unknown: CONNECTION_LOST, the question is not put back. What
    * comes back after the view moved on is dropped; the session list is refreshed either way.
    */
   const streamRun = useCallback(
-    async (sid: string | null, url: string, payload: unknown, prepare: (list: ChatItem[], placeholder: ChatItem) => ChatItem[]): Promise<boolean> => {
+    async (sid: string | null, url: string, payload: unknown, prepare: (list: ChatItem[], placeholder: ChatItem & { kind: "ai" }) => ChatItem[]): Promise<boolean> => {
       const from = sid;
       const localId = `local-${Date.now()}`;
       const run: Run = { abort: new AbortController(), owned: true, reading: false, stop: false };
@@ -247,7 +249,7 @@ export function useAgentChat({
             if (ev.event === "done" || ev.event === "error") finished = true;
             if (ev.event === "tool_result") invalidateFor(ev.data);
             const next = chain;
-            setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === prevId ? { kind: "ai", m: next } : it)));
+            setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === prevId ? { ...it, m: next } : it)));
           },
           run.abort.signal,
         );
@@ -272,7 +274,7 @@ export function useAgentChat({
             }
           } else if (run.owned) {
             setError(e);
-            setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === chain.id && it.m.status === "running" ? { kind: "ai", m: { ...it.m, status: "error" } } : it)));
+            setItems((list) => list.map((it) => (it.kind === "ai" && it.m.id === chain.id && it.m.status === "running" ? { ...it, m: { ...it.m, status: "error" } } : it)));
           }
           finished = true;
         }
@@ -299,20 +301,20 @@ export function useAgentChat({
       if (!text || active.current) return false;
       setError(null);
       const sid = current.current;
-      const ask = context ? { content: text, context } : { content: text };
+      const ask = { content: text, scope, ...(context ? { context } : {}) };
       const userId = `u-${Date.now()}`;
-      const prepare = (list: ChatItem[], ai: ChatItem): ChatItem[] => [...list, { kind: "user", id: userId, content: text }, ai];
+      const prepare = (list: ChatItem[], ai: ChatItem & { kind: "ai" }): ChatItem[] => [...list, { kind: "user", id: userId, content: text }, { ...ai, scope }];
       // A new conversation starts with its first question in one request (contracts/p2.md 会话接口).
       return sid
         ? streamRun(sid, `/agent/sessions/${sid}/messages`, ask, prepare)
-        : streamRun(null, "/agent/sessions", { project_id: projectId, scope, ...ask }, prepare);
+        : streamRun(null, "/agent/sessions", { project_id: projectId, ...ask }, prepare);
     },
     [projectId, scope, context, streamRun],
   );
 
   /**
-   * Re-ask the last question: its old answer (and any confirm runs after it) is replaced, not repeated. `replyId`: the
-   * reply clicked; when another window has added messages since, the server refuses (409 CONVERSATION_CHANGED).
+   * Re-ask the last question on its own range: its old answer (and any confirm runs after it) is replaced, not
+   * repeated. `replyId`: the reply clicked; when another window has added messages since, the server refuses (409 CONVERSATION_CHANGED).
    */
   const regenerate = useCallback(async (replyId?: string): Promise<boolean> => {
     const sid = current.current;
@@ -320,8 +322,9 @@ export function useAgentChat({
     setError(null);
     return streamRun(sid, `/agent/sessions/${sid}/messages`, replyId ? { regenerate: true, message_id: replyId } : { regenerate: true }, (list, ai) => {
       const at = list.map((it) => it.kind).lastIndexOf("user");
-      if (at < 0) return [...list, ai];
-      return [...list.slice(0, at + 1), ai];
+      const old = list[at + 1];
+      const again = old?.kind === "ai" ? { ...ai, scope: old.scope } : ai;
+      return [...list.slice(0, at + 1 || list.length), again];
     });
   }, [streamRun]);
 
@@ -335,7 +338,7 @@ export function useAgentChat({
         list.map((it) =>
           it.kind === "ai" && it.m.tools.some((t) => ids.includes(t.id))
             ? ({
-                kind: "ai",
+                ...it,
                 m: { ...it.m, tools: it.m.tools.map((t) => (ids.includes(t.id) ? { ...t, state: action === "execute" ? "confirmed" : "declined" } : t)) },
               } as ChatItem)
             : it,
@@ -350,7 +353,10 @@ export function useAgentChat({
         qc.invalidateQueries({ queryKey: ["agent-session", sid] });
         return;
       }
-      await streamRun(sid, `/agent/sessions/${sid}/confirm`, { tool_call_ids: ids, action }, (list, ai) => [...mark(list), ai]);
+      await streamRun(sid, `/agent/sessions/${sid}/confirm`, { tool_call_ids: ids, action }, (list, ai) => {
+        const asked = list.find((it) => it.kind === "ai" && it.m.tools.some((t) => ids.includes(t.id)));
+        return [...mark(list), asked?.kind === "ai" ? { ...ai, scope: asked.scope } : ai];
+      });
     },
     [qc, streamRun],
   );
@@ -362,7 +368,7 @@ export function useAgentChat({
     if (a) {
       // a new conversation without an id yet is cancelled when its `session` event names it
       a.stop = true;
-      setItems((list) => list.map((it) => (it.kind === "ai" && it.m.status === "running" ? { kind: "ai", m: markStopped(it.m, Date.now()) } : it)));
+      setItems((list) => list.map((it) => (it.kind === "ai" && it.m.status === "running" ? { ...it, m: markStopped(it.m, Date.now()) } : it)));
     }
     if (sid) {
       try {

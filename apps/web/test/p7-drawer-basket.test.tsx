@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const shell = {
@@ -39,6 +39,8 @@ function mockFetch(handle: (method: string, path: string, q: URLSearchParams) =>
   return calls;
 }
 
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
+
 function renderAt(path: string, node: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -55,29 +57,35 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("assistant drawer scope", () => {
-  it("shows the session and page scopes when they differ and starts a new conversation on request", async () => {
-    localStorage.setItem("drawer-session:p1", JSON.stringify("s1"));
-    const session = { id: "s1", project_id: "p1", owner_id: "u1", title: "旧会话", scope: { corpus_id: "c1" }, state: "idle", created_at: "", updated_at: "", message_count: 0 };
+describe("助手抽屉", () => {
+  it("历史列出最近 10 个对话，点开一个，再从全部对话打开它", async () => {
+    const session = (i: number) => ({ id: `s${i}`, project_id: "p1", owner_id: "u1", title: `对话 ${i}`, scope: { corpus_id: "c1" }, state: "idle", created_at: "", updated_at: `2026-12-${String(i).padStart(2, "0")}T08:00:00Z`, message_count: 2 });
+    const all = Array.from({ length: 12 }, (_, i) => session(i + 1));
     mockFetch((_m, path) => {
-      if (path === "/api/corpora")
-        return {
-          items: [
-            { id: "c1", name: "UD 中文" },
-            { id: "c2", name: "Tatoeba" },
-          ],
-          total: 2,
-        };
-      if (path === "/api/projects/p1/subcorpora") return { items: [], total: 0 };
       if (path === "/agent/health") return { ok: true, model_id: "m" };
-      if (path === "/agent/sessions") return { items: [session], total: 1 };
-      if (path === "/agent/sessions/s1") return { ...session, messages: [] };
-      return {};
+      if (path === "/agent/sessions") return { items: all, total: 12 };
+      if (path.startsWith("/agent/sessions/")) return { ...all.find((s) => path.endsWith(`/${s.id}`)), messages: [] };
+      return { items: [], total: 0 };
     });
-    renderAt("/p/p1/search", <AssistantDrawer onClose={() => {}} />);
-    expect(await screen.findByText("会话范围：UD 中文；当前页面：Tatoeba", {}, WAIT)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "按当前范围新对话" }));
-    await waitFor(() => expect(screen.queryByText(/会话范围：/)).toBeNull(), WAIT);
+    renderAt(
+      "/p/p1/search",
+      <Routes>
+        <Route path="/p/:projectId/search" element={<AssistantDrawer onClose={() => {}} />} />
+        <Route path="/p/:projectId/assistant/:sessionId" element={<Where />} />
+      </Routes>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "历史" }));
+    const items = await waitFor(() => {
+      const found = screen.getAllByRole("menuitem");
+      expect(found).toHaveLength(10);
+      return found;
+    }, WAIT);
+    expect(items[0].textContent).toContain("对话 12");
+    expect(items[9].textContent).toContain("对话 3");
+    fireEvent.click(items[1]);
+    await waitFor(() => expect(localStorage.getItem("drawer-session:p1")).toBe(JSON.stringify("s11")), WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "全部对话" }));
+    expect((await screen.findByTestId("where", {}, WAIT)).textContent).toBe("/p/p1/assistant/s11");
   }, SLOW);
 });
 

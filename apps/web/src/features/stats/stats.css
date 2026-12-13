@@ -167,7 +167,6 @@
 .stat-tbl .stat-lead .clip-text { max-width: 260px; }
 .stat-tbl .stat-lead::after { content: ""; position: absolute; left: 100%; top: 0; bottom: 0; width: 8px; background: linear-gradient(to right, var(--row-bg), transparent); pointer-events: none; }
 .stat-tbl .stat-acts::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 8px; background: linear-gradient(to left, var(--row-bg), transparent); pointer-events: none; }
-.stat-tabs .ant-tabs-nav { margin-bottom: 0; }
 .col-tip { cursor: help; border-bottom: 1px dotted var(--line); }
 /* P10 对比: one row per item (标签 · 范围 · 查询式), full width of the parameter grid. */
 .cmp-items { display: flex; flex-direction: column; gap: 22px; }

@@ -505,9 +505,11 @@ describe("a part of the distribution", () => {
       searchHref("p1", { scope: { subcorpus_id: "sub1" }, query: "cat" }),
     );
     const drawer = document.querySelector<HTMLElement>(".asst-drawer")!;
-    expect(await within(drawer).findByText("当前检索 · 7 命中", {}, WAIT)).toBeTruthy();
+    await waitFor(() => expect(shell.assistantContext).toMatchObject({ label: "当前检索 · 7 命中" }), WAIT);
     await openPart(label);
-    expect(await within(drawer).findByText("当前检索 · 5 命中", {}, WAIT)).toBeTruthy();
+    await waitFor(() => expect(shell.assistantContext).toMatchObject({ label: "当前检索 · 5 命中" }), WAIT);
+    // the input names the range of the page alone (contracts/p16.md 4.7)
+    expect(drawer.querySelector(".composer-bar .pill")?.textContent).not.toContain("命中");
     expect(within(drawer).getByPlaceholderText("针对当前结果提问")).toBeTruthy();
     expect(shell.assistantContext).toMatchObject({ scope: part, search: { search_id: "s-part" } });
   }, SLOW);

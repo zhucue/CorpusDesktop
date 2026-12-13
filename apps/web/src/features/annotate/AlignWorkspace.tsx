@@ -503,7 +503,7 @@ export default function AlignWorkspace({
         {stream}
       </div>
       <div className={`col gap-16 ws-center ${tab !== "edit" ? "wide" : ""}`} style={{ minWidth: 0 }}>
-        <Tabs className="stat-tabs" activeKey={tab} onChange={(k) => setTab(k as Tab)} items={tabs} />
+        <Tabs activeKey={tab} onChange={(k) => setTab(k as Tab)} items={tabs} />
         <div className="panel-in" key={tab}>
           {tab === "edit" ? (
             editor

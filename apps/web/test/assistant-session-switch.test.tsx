@@ -156,7 +156,6 @@ function Page() {
       sessionId={sessionId ?? null}
       onSessionCreated={(s) => navigate(`/p/${projectId}/assistant/${s.id}`, { replace: true })}
       scope={null}
-      scopeLabel="UD 中文"
     />
   );
 }

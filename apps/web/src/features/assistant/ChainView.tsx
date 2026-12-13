@@ -457,8 +457,11 @@ export function AiMessage({
   onRegenerate,
   onConfirm,
   noteTitle,
+  range,
 }: {
   m: ChainMessage;
+  /** The range the reply is based on, above it. */
+  range?: string;
   /** The reply after this one: the run that executes this message's confirm card. */
   next?: ChainMessage;
   onRegenerate?: () => void;
@@ -470,6 +473,7 @@ export function AiMessage({
   const chainShown = m.tools.length > 0 || !!thinkingText(m) || m.status === "running";
   return (
     <div className="msg-ai" data-status={m.status}>
+      {range && <span className="tag t-gray msg-range">{range}</span>}
       <ThinkingChain m={m} />
       <Answer m={m} />
       <ConfirmCard m={m} next={next} onConfirm={onConfirm} />

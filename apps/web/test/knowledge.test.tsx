@@ -12,6 +12,7 @@ import { KbHits } from "../src/features/knowledge/KbSearch";
 import { NoteEditor } from "../src/features/knowledge/Notes";
 import { TermDrawer } from "../src/features/knowledge/Terms";
 import { blockMarkdown, uiBlocks } from "../src/features/knowledge/uiMarkdown";
+import { COMPONENTS } from "../src/openui/library";
 import UiBlock from "../src/openui/UiBlock";
 
 function wrap(node: React.ReactNode) {
@@ -91,7 +92,8 @@ describe("knowledge base search results", () => {
     expect([...hits[1].querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["Domestication"]);
     expect(hits[1].textContent).toContain("2 核心概念 › 2.1 定义");
     expect(screen.getByRole("button", { name: /归化 \/ domestication/ })).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("向量模型未就绪");
+    expect(screen.getByRole("alert").textContent).toContain("已按字面检索");
+    expect([...document.querySelectorAll(".kb-group")].map((g) => g.textContent)).toEqual(["文献 1", "术语 1", "笔记 1"]);
     expect(screen.getAllByRole("button", { name: /打开文档位置/ })).toHaveLength(2);
   });
 
@@ -303,5 +305,49 @@ describe("P4 OpenUI components", () => {
     ]);
     // a card of before has no search to open
     expect(blockMarkdown({ component: "KwicTable", props: card }, "p1")).not.toContain("打开完整结果");
+  });
+
+  it("writes every result into the note with the names and decimals of its card", () => {
+    const md = (component: string, props: Record<string, unknown>) => blockMarkdown({ component, props }, "p1");
+    const key = { key: "k" };
+    const notes: Record<string, [Record<string, unknown>, string[]]> = {
+      KwicTable: [{ query: "water", scope_name: "EEB", rows: [{ left: "the", match: "water", right: "is", source: "a.txt" }] }, ["| the | water | is | a.txt |"]],
+      FreqChart: [{ stat_id: "s", title: "词频", unit: "次", rows: [{ label: "water", value: 20, per_million: 565 }] }, ["**词频**（次）", "| water | 20 | 565 |"]],
+      CollocationTable: [
+        { stat_id: "s", node: "water", window_left: 5, window_right: 5, measure: "ll4", rows: [{ collocate: "enhancing", freq: 6, score: 39.702, ...key }] },
+        ["· 按 LL 排序", "| 搭配词 | 共现 | LL |", "| enhancing | 6 | 39.702 |"],
+      ],
+      KeywordTable: [
+        { stat_id: "s", target: "甲", reference: "乙", measure: "log_ratio", rows: [{ word: "water", target_freq: 20, reference_freq: 1, score: -4.3, ...key }] },
+        ["| 词 | 目标 | 参照 | Log Ratio |", "| water | 20 | 1 | -4.300 |"],
+      ],
+      DistributionChart: [{ stat_id: "s", field: "document", rows: [{ bin: "a.txt", hits: 3, per_million: 12.5 }] }, ["| a.txt | 3 | 12.5 |"]],
+      BreakdownTable: [{ stat_id: "s", query: "run", by: "left1", rows: [{ item: "to", hits: 7, pct: 35, per_million: 9.5, ...key }] }, ["按左一词", "| to | 7 | 35.000 | 9.500 |"]],
+      TranslationTable: [{ stat_id: "s", query: "翻译", measure: "dice", rows: [{ item: "translate", cooc: 4, pct: 50, score: 0.5, ...key }] }, ["| 译文词 | 共现句 | 占命中句 % | Dice |", "| translate | 4 | 50.000 | 0.500 |"]],
+      WordSketch: [{ stat_id: "s", lemma: "make", relations: [{ relation: "宾语", rows: [{ collocate: "decision", freq: 5, logdice: 9.1, ...key }] }] }, ["| 宾语 | decision | 5 | 9.10 |"]],
+      SketchDiff: [
+        { stat_id: "s", lemma_a: "big", lemma_b: "large", a: [{ collocate: "deal", relation: "修饰", freq_a: 4, freq_b: 0, diff: 3.2, ...key }], common: [], b: [] },
+        ["big / large", "| 偏 big | deal | 修饰 | 4 | 0 | 3.20 |"],
+      ],
+      CompareChart: [{ stat_id: "s", title: "逐年", unit: "每百万词", categories: ["2019", "2020"], series: [{ name: "甲", values: [1.5, null] }], chart: "line" }, ["**逐年**（每百万词）", "| 2019 | 1.5 |", "| 2020 |  |"]],
+      EvidenceCard: [{ evidence_id: "e", text: "原句", source: "a.txt" }, ["> 原句"]],
+      JobStatus: [{ job_id: "12345678-x", kind: "import", state: "succeeded", progress: { done: 1, total: 1, message: "" } }, ["导入任务 #12345678：已完成"]],
+      Callout: [{ tone: "info", text: "提示" }, ["> 提示"]],
+      DependencyTree: [{ document_id: "d", sentence_index: 0, tokens: [{ index: 1, form: "cat", pos: "NOUN" }], arcs: [] }, ["cat/NOUN"]],
+      AnnotationDiff: [{ layer_id: "l", document_id: "d", sentence_index: 0, tokens: [{ form: "cat", model: "VERB", human: "NOUN", status: "modified" }] }, ["| cat | VERB | NOUN | 已修改 |"]],
+      TermCard: [{ term_id: "t", term: "归化", translations: [], definition: "策略", domain: "", examples: [], status: "confirmed" }, ["**归化**：策略"]],
+      KbCitation: [{ items: [{ chunk_id: "c", document_id: "d", title: "综述", locator: "第 1 行", text: "原文" }] }, ["[综述 · 第 1 行]"]],
+      SpanView: [
+        { document_id: "d", sentence_index: 1, text: "他很高兴", spans: [{ start: 0, end: 1, label: "人" }, { start: 2, end: 4, label: "情绪" }], relations: [{ from: 0, to: 1, label: "感受" }] },
+        ["句 2：他很高兴", "| 高兴 | 情绪 |", "- 他 → 高兴：感受", "/p/p1/annotate?doc=d&s=1&kind=span"],
+      ],
+      AlignmentGraph: [{ src_tokens: ["good", "morning"], tgt_tokens: ["早上", "好"], links: [{ src: [1], tgt: [2] }] }, ["| good | 好 |"]],
+    };
+    expect(Object.keys(notes).sort()).toEqual(COMPONENTS.map((c) => c.name).sort());
+    for (const [name, [props, parts]] of Object.entries(notes)) {
+      const text = md(name, props);
+      for (const part of parts) expect(text).toContain(part);
+      expect(text).not.toMatch(/ll4|left1|succeeded|modified|没有写入笔记/);
+    }
   });
 });

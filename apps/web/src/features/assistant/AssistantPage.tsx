@@ -4,43 +4,43 @@ import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { agentApi, errorText, type AgentSession, type AgentSessionDetail, type Scope, type ToolCall } from "../../api";
 import { Empty, ErrorAlert } from "../../components/common";
-import { TOOL_COUNT, TOOL_VIEW } from "../../components/global/tools";
+import { TOOL_VIEW } from "../../components/global/tools";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
+import { routes } from "../../components/shell/routes";
 import { useShell, useViewportWidth } from "../../components/shell/shell";
 import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../lib/data";
 import { dayGroup, fmt, fmtCount, fmtRelative, fmtShortTime } from "../../lib/format";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
+import { knowledgeHref } from "../knowledge/data";
 import "./assistant.css";
-import AssistantPanel, { HealthNotice } from "./AssistantPanel";
-import { ToolList } from "./ToolList";
-import { detailKey, useSessions, type ChatItem } from "./useAgentChat";
+import AssistantPanel, { HealthNotice, useRangeText } from "./AssistantPanel";
+import { detailKey, useSessions, type AgentPageContext, type ChatItem } from "./useAgentChat";
 
 export function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {
   if (!ref) return null;
-  const base = `/p/${projectId}`;
   switch (ref.kind) {
     case "stat":
-      return `${base}/stats?stat=${encodeURIComponent(ref.id)}`;
+      return routes.stat(projectId, ref.id);
     case "job":
-      return `${base}/jobs?job=${encodeURIComponent(ref.id)}`;
+      return routes.jobs(projectId, ref.id);
     case "layer":
-      return `${base}/annotate?layer=${encodeURIComponent(ref.id)}`;
+      return routes.layer(projectId, ref.id);
     case "corpus":
-      return `${base}/corpora/${ref.id}`;
+      return routes.corpus(projectId, ref.id);
     case "subcorpus":
-    case "evidence":
-      return `${base}/corpora`;
+      return routes.corpora(projectId);
     case "query":
+      return routes.savedQuery(projectId, ref.id);
     case "search":
-      return `${base}/search`;
+      return routes.search(projectId);
     case "note":
     case "kb_document":
     case "document":
-      return `${base}/knowledge?doc=${encodeURIComponent(ref.id)}`;
+      return knowledgeHref(projectId, { doc: ref.id });
     case "term":
-      return `${base}/knowledge?tab=terms&term=${encodeURIComponent(ref.id)}`;
+      return knowledgeHref(projectId, { tab: "terms", term: ref.id });
     default:
       return null;
   }
@@ -62,13 +62,13 @@ function SessionList({ projectId, current }: { projectId: string; current: strin
   const items = [...(sessions.data?.items ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   let group = "";
   return (
-    <nav className="convs" aria-label="会话">
+    <nav className="convs" aria-label="对话列表">
       <button className="btn p" type="button" style={{ margin: "0 2px 8px" }} onClick={() => navigate(`/p/${projectId}/assistant`)}>
         <Icon name="plus" size={14} />
         新对话
       </button>
       <ErrorAlert error={sessions.error} />
-      {sessions.isSuccess && items.length === 0 && <Empty icon="messages" text="暂无会话" />}
+      {sessions.isSuccess && items.length === 0 && <Empty icon="messages" text="暂无对话" />}
       {items.map((s) => {
         const g = dayGroup(s.updated_at);
         const head = g !== group ? <div className="conv-group">{(group = g)}</div> : null;
@@ -89,8 +89,8 @@ function SessionList({ projectId, current }: { projectId: string; current: strin
                   </>
                 )}
               </span>
-              <Popconfirm title="删除这个会话？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
-                <button className="btn ghost icon danger conv-del" type="button" aria-label="删除会话" onClick={(e) => e.stopPropagation()}>
+              <Popconfirm title="删除这个对话？" okText="删除" cancelText="取消" onConfirm={() => del.mutate(s.id)}>
+                <button className="btn ghost icon danger conv-del" type="button" aria-label="删除对话" onClick={(e) => e.stopPropagation()}>
                   <Icon name="trash" size={14} />
                 </button>
               </Popconfirm>
@@ -108,7 +108,7 @@ function DemoSessionList({ projectId, current }: { projectId: string; current: s
   const info = useDemoInfo();
   const convs = info.data?.conversations ?? [];
   return (
-    <nav className="convs" aria-label="会话">
+    <nav className="convs" aria-label="对话列表">
       <ErrorAlert error={info.error} />
       {info.isSuccess && convs.length === 0 && <Empty icon="messages" text="暂无演示对话" />}
       {convs.map((c) => (
@@ -143,19 +143,16 @@ function DemoAssistantPage() {
     meta: { background: true },
   });
   const scope = detail.data?.scope ?? shell.scope;
-  const corpora = useCorpora(projectId);
-  const subs = useSubcorpora(projectId);
-  const label = describeScope(scope, corpora.data?.items ?? [], subs.data?.items ?? []).name;
   const [items, setItems] = useState<ChatItem[]>([]);
   const onItems = useCallback((x: ChatItem[]) => setItems(x), []);
   const rail = useRailLayout();
   return (
     <div className="asst-page">
-      <PageHeader title="助手" actions={rail.button} />
+      <PageHeader title="全部对话" actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <DemoSessionList projectId={projectId} current={current} />
         <section className="chat-col" aria-label="对话">
-          {info.isPending ? null : <AssistantPanel demo projectId={projectId} sessionId={current} scope={scope} scopeLabel={label} onItems={onItems} />}
+          {info.isPending ? null : <AssistantPanel demo projectId={projectId} sessionId={current} scope={scope} onItems={onItems} />}
         </section>
         {rail.wrap(<Rail projectId={projectId} scope={scope} items={items} />)}
       </div>
@@ -163,7 +160,7 @@ function DemoAssistantPage() {
   );
 }
 
-/** Below 1360 the right column (当前范围, 引用结果, 工具) leaves the grid and opens as a drawer from the topbar. */
+/** Below 1360 the right column (当前范围, 引用结果) leaves the grid and opens as a drawer from the topbar. */
 const RAIL_DOCKED = 1360;
 
 function useRailLayout() {
@@ -193,10 +190,8 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
   const subs = useSubcorpora(projectId);
   const info = describeScope(scope, corpora.data?.items ?? [], subs.data?.items ?? []);
   const calls = items.flatMap((i) => (i.kind === "ai" ? i.m.tools : []));
-  const used = new Set(calls.map((c) => c.name));
   const cited = calls.filter((c) => c.state === "succeeded" && c.result_ref);
   const stats = info.subcorpus?.stats ?? info.corpus?.stats;
-  const [toolsOpen, setToolsOpen] = useState(false);
   return (
     <aside className="rail" id="asst-rail" aria-label="上下文">
       <section>
@@ -206,10 +201,10 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
         </h2>
         {info.corpus ? (
           <dl className="kv" style={{ gridTemplateColumns: "64px 1fr" }}>
-            <dt>语料库</dt>
+            <dt>语料</dt>
             <dd>{info.corpus.name}</dd>
             <dt>子库</dt>
-            <dd>{info.subcorpus?.name ?? "全部"}</dd>
+            <dd>{info.subcorpus?.name ?? "不限子库"}</dd>
             {stats && (
               <>
                 <dt>句</dt>
@@ -250,14 +245,6 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
           );
         })}
       </section>
-      <section>
-        <button className="rail-toggle" type="button" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
-          <Icon name="tool" size={14} />
-          <span className="grow">工具 {TOOL_COUNT}</span>
-          <Icon name="down" size={14} className="chev" />
-        </button>
-        {toolsOpen && <ToolList used={used} />}
-      </section>
     </aside>
   );
 }
@@ -271,34 +258,24 @@ function MemberAssistantPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const shell = useShell();
-  const qc = useQueryClient();
   const sessions = useSessions(projectId);
-  const session: AgentSession | undefined = sessions.data?.items.find((s) => s.id === sessionId);
-  const scope = (sessionId ? (session?.scope ?? null) : null) ?? shell.scope;
-  const corpora = useCorpora(projectId);
-  const subs = useSubcorpora(projectId);
-  const label = describeScope(scope, corpora.data?.items ?? [], subs.data?.items ?? []).name;
+  const session = sessions.data?.items.find((s) => s.id === sessionId);
   const [items, setItems] = useState<ChatItem[]>([]);
   const onItems = useCallback((x: ChatItem[]) => setItems(x), []);
-  const { message } = App.useApp();
-
-  const changeScope = async (s: Scope) => {
-    if (!sessionId) return shell.setScope(s);
-    try {
-      await agentApi.patch(`/sessions/${sessionId}`, { scope: s });
-      qc.invalidateQueries({ queryKey: ["agent-sessions", projectId] });
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  // the range picked beside the input, of the conversation it was picked in; before that the one of its last reply
+  const [picked, setPicked] = useState<{ id: string | undefined; scope: Scope } | null>(null);
+  const last = [...items].reverse().find((i) => i.kind === "ai");
+  const scope = (picked?.id === sessionId ? picked?.scope : sessionId ? ((last?.kind === "ai" ? last.scope : null) ?? session?.scope) : null) ?? shell.scope;
+  // names the range to the model too: it would otherwise go by the page of an earlier question asked in the drawer
+  const label = useRangeText(projectId)(scope) || "当前范围";
+  const context = useMemo<AgentPageContext>(() => ({ page: "assistant", label, scope }), [label, scope]);
 
   const onCreated = useMemo(() => (s: AgentSession) => navigate(`/p/${projectId}/assistant/${s.id}`, { replace: true }), [navigate, projectId]);
   const rail = useRailLayout();
 
   return (
     <div className="asst-page">
-      {/* the range belongs to the conversation (composer pill and 当前范围), so the bar names only the project */}
-      <PageHeader title="助手" actions={rail.button} />
+      <PageHeader title="全部对话" actions={rail.button} />
       <div className={`asst ${rail.docked ? "" : "no-rail"}`}>
         <SessionList projectId={projectId} current={sessionId ?? null} />
         <section className="chat-col" aria-label="对话">
@@ -310,8 +287,8 @@ function MemberAssistantPage() {
             sessionId={sessionId ?? null}
             onSessionCreated={onCreated}
             scope={scope}
-            scopeLabel={label}
-            onScopeChange={changeScope}
+            context={context}
+            onScopeChange={(s) => setPicked({ id: sessionId, scope: s })}
             onItems={onItems}
           />
         </section>

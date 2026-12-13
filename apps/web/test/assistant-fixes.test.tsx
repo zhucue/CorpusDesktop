@@ -7,7 +7,6 @@ import { ResultContext } from "../src/components/results/cards";
 import { fromMessage, scrubIds, type ChainMessage } from "../src/features/assistant/chain";
 import { AiMessage } from "../src/features/assistant/ChainView";
 import { Markdown } from "../src/features/assistant/Markdown";
-import { ToolList } from "../src/features/assistant/ToolList";
 import UiBlock from "../src/openui/UiBlock";
 
 function wrap(node: React.ReactNode) {
@@ -258,18 +257,6 @@ describe("what a step says (contracts/p15-a.md 第七节, B90)", () => {
     const raw = "SEARCH_EXPIRED: 语料已更新，请重新检索（layer_id L9）";
     expect(step({ state: "failed", result_summary: raw, error_message: "语料已更新，请重新检索" })[0]).toBe("语料已更新，请重新检索");
     expect(step({ state: "failed", result_summary: raw })[0]).toBe("失败");
-  });
-});
-
-describe("tools rail", () => {
-  it("groups tools by capability with Chinese names, folded until opened", () => {
-    render(<ToolList used={new Set(["corpus.search"])} />);
-    expect(screen.getByText("语料与检索")).toBeTruthy();
-    expect(screen.queryByText("检索语料")).toBeNull();
-    fireEvent.click(screen.getByText("语料与检索"));
-    expect(screen.getByText("检索语料")).toBeTruthy();
-    expect(screen.getByText("已用 1")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("corpus.search");
   });
 });
 

@@ -7,6 +7,7 @@
 .kb-hit .score { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .kb-hit .sbar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--text-3); white-space: nowrap; }
 .kb-terms-row { gap: 6px; }
+.kb-group { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 .tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .tabs button { position: relative; height: 40px; padding: 0 14px; border: 0; background: none; color: var(--text-3); font: inherit; font-weight: 500; cursor: pointer; transition: color var(--t-fast); }

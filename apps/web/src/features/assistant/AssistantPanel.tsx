@@ -3,13 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentSession, Scope } from "../../api";
 import { Empty, ErrorAlert } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
-import { TOOL_COUNT } from "../../components/global/tools";
 import { Icon } from "../../components/Icon";
 import { ResultContext } from "../../components/results/cards";
+import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { useEndDemo } from "../demo/demo";
 import { reducedMotion } from "../../theme/motion";
 import { AiMessage } from "./ChainView";
-import { ToolList } from "./ToolList";
 import { useAgentChat, useAgentHealth, useSessions, type AgentPageContext, type ChatItem } from "./useAgentChat";
 import "./assistant.css";
 
@@ -49,12 +48,23 @@ function DemoComposer() {
 }
 
 /** Conversation + composer, shared by the assistant page and the 420 px drawer. */
+/** A range as the answers and the input name it: EEB 英文 · 不限子库; empty while the lists load. */
+export function useRangeText(projectId: string): (s: Scope | null) => string {
+  const corpora = useCorpora(projectId);
+  const subs = useSubcorpora(projectId);
+  return (s) => {
+    if (!s) return "未选择范围";
+    const { corpus, subcorpus } = describeScope(s, corpora.data?.items ?? [], subs.data?.items ?? []);
+    if (corpus) return `${corpus.name} · ${subcorpus?.name ?? "不限子库"}`;
+    return corpora.isSuccess && subs.isSuccess ? "范围已删除" : "";
+  };
+}
+
 export default function AssistantPanel({
   projectId,
   sessionId,
   onSessionCreated,
   scope,
-  scopeLabel,
   onScopeChange,
   compact,
   prefill,
@@ -66,8 +76,9 @@ export default function AssistantPanel({
   projectId: string;
   sessionId: string | null;
   onSessionCreated?: (s: AgentSession) => void;
+  /** The range of the next question. */
   scope: Scope | null;
-  scopeLabel: string;
+  /** Given where the reader picks it beside the input (全部对话); the drawer shows that of the page. */
   onScopeChange?: (s: Scope) => void;
   compact?: boolean;
   prefill?: string;
@@ -81,6 +92,8 @@ export default function AssistantPanel({
 }) {
   const health = useAgentHealth();
   const chat = useAgentChat({ projectId, sessionId, scope, context, onSessionCreated, demo });
+  const rangeText = useRangeText(projectId);
+  const scopeLabel = rangeText(scope);
   const [text, setText] = useState(prefill ?? "");
   const [scopeOpen, setScopeOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -152,7 +165,6 @@ export default function AssistantPanel({
   }
 
   const lastUser = [...chat.items].reverse().find((i) => i.kind === "user");
-  const used = new Set(chat.items.flatMap((i) => (i.kind === "ai" ? i.m.tools.map((t) => t.name) : [])));
   const sessions = useSessions(projectId, !demo);
   const sessionTitle = sessions.data?.items.find((s) => s.id === sessionId)?.title;
   const firstUser = chat.items.find((i) => i.kind === "user");
@@ -193,6 +205,7 @@ export default function AssistantPanel({
                   <AiMessage
                     key={it.m.id || i}
                     m={it.m}
+                    range={it.scope === undefined ? undefined : rangeText(it.scope)}
                     next={replyAfter(i)}
                     noteTitle={noteTitle}
                     onRegenerate={i === chat.items.length - 1 && lastUser?.kind === "user" && !disabled && !chat.running ? () => void chat.regenerate(it.m.id) : undefined}
@@ -242,40 +255,34 @@ export default function AssistantPanel({
                 }}
               />
               <div className="row composer-bar">
-                <Popover
-                  open={scopeOpen && !!onScopeChange}
-                  onOpenChange={setScopeOpen}
-                  trigger="click"
-                  content={
-                    <ScopeSelect
-                      projectId={projectId}
-                      value={scope}
-                      onChange={(s) => {
-                        onScopeChange?.(s);
-                        setScopeOpen(false);
-                      }}
-                    />
-                  }
-                >
-                  <button className="pill" type="button" title="范围只影响新消息">
-                    <Icon name="db" size={14} />
-                    <span>{scopeLabel || "未选择范围"}</span>
-                  </button>
-                </Popover>
-                {!compact && (
-                  <Popover trigger="click" placement="topLeft" content={<ToolList used={used} />} classNames={{ root: "tool-pop" }}>
-                    <button className="pill" type="button" aria-haspopup="dialog">
-                      <Icon name="tool" size={14} />
-                      <span>工具 {TOOL_COUNT}</span>
+                {onScopeChange ? (
+                  <Popover
+                    open={scopeOpen}
+                    onOpenChange={setScopeOpen}
+                    trigger="click"
+                    content={
+                      <ScopeSelect
+                        projectId={projectId}
+                        value={scope}
+                        onChange={(s) => {
+                          onScopeChange(s);
+                          setScopeOpen(false);
+                        }}
+                      />
+                    }
+                  >
+                    <button className="pill" type="button" title="范围只影响新消息">
+                      <Icon name="db" size={14} />
+                      <span>{scopeLabel}</span>
                     </button>
                   </Popover>
-                )}
-                <div className="grow" />
-                {health.data?.model_id && (
-                  <span className="small muted mono model-id" title={health.data.model_id}>
-                    {health.data.model_id}
+                ) : (
+                  <span className="pill" title={scopeLabel}>
+                    <Icon name="db" size={14} />
+                    <span>{scopeLabel}</span>
                   </span>
                 )}
+                <div className="grow" />
                 {chat.running ? (
                   <button className="send stop" type="button" aria-label="停止" onClick={() => void chat.stop()}>
                     <Icon name="stop" />

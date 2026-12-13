@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_TOOLS, CONFIRM_TOOLS, TOOL_INVALIDATES, TOOL_VIEW } from "../src/components/global/tools";
+import { TOOL_INVALIDATES, TOOL_VIEW } from "../src/components/global/tools";
 import { resultName } from "../src/features/results/name";
 import { resetScopeStore } from "../src/lib/scope";
 import { at, corpus, failed, job, mockShellApi, P, renderApp, savedItem } from "./shellMock";
@@ -341,14 +341,13 @@ describe("失去课题", () => {
 });
 
 describe("助手的工具名称表", () => {
-  it("每个工具都有名称；保存检索和统计后，左栏与概览的列表跟着更新", () => {
-    const listed = AGENT_TOOLS.flatMap((g) => g.tools);
+  it("每个工具都有名称；保存检索和统计后，左栏与概览的列表跟着更新", async () => {
+    const fs = (await import("node:fs" as string)) as { readFileSync: (path: string, encoding: "utf8") => string };
+    const listed = [...fs.readFileSync("../../services/agent/src/tools.ts", "utf8").matchAll(/^ {6}name: '([a-z_]+\.[a-z_]+)'/gm)].map((m) => m[1]);
+    expect(listed.length).toBeGreaterThan(40);
     expect(listed.filter((t) => !TOOL_VIEW[t])).toEqual([]);
     expect(Object.keys(TOOL_VIEW).filter((t) => !listed.includes(t))).toEqual([]);
-    for (const t of ["queries.save", "stats.save"]) {
-      expect(CONFIRM_TOOLS.has(t)).toBe(true);
-      expect(TOOL_INVALIDATES[t]).toContainEqual(["saved"]);
-    }
+    for (const t of ["queries.save", "stats.save"]) expect(TOOL_INVALIDATES[t]).toContainEqual(["saved"]);
   });
 });
 

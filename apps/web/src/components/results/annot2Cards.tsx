@@ -5,14 +5,9 @@ import { AlignGraph } from "../annot/AlignGraph";
 import { SpanText, type FlowSpan } from "../annot/SpanText";
 import { cpLength, labelColor } from "../annot/spans";
 import { Icon } from "../Icon";
+import { annotateUrl } from "./annotCards";
 import { Card, ResultContext } from "./cards";
 import { Empty } from "../common";
-
-function annotateUrl(projectId: string, q: Record<string, string | number | undefined>) {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
-  return `/p/${projectId}/annotate?${p.toString()}`;
-}
 
 /* ---------- SpanView (contracts/p5.md §四: start/end are code points in text; relation from/to index spans, 0-based) ---------- */
 export interface SpanViewProps {

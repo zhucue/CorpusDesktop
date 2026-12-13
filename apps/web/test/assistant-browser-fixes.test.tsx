@@ -65,7 +65,6 @@ function Page() {
       sessionId={sessionId ?? null}
       onSessionCreated={(s) => navigate(`/p/p1/assistant/${s.id}`, { replace: true })}
       scope={{ corpus_id: "c2" }}
-      scopeLabel="UD 英文 EWT"
     />
   );
 }
@@ -132,13 +131,18 @@ describe("B15 concurrent run limit", () => {
   );
 });
 
-describe("B16 drawer follows the corpus picked on the page", () => {
+describe("the drawer asks on the range of the page", () => {
   it(
-    "shows the mismatch after the breadcrumb switches corpus, with no new search",
+    "each answer names its own range; the input names that of the page",
     async () => {
       localStorage.setItem("drawer-session:p1", JSON.stringify("s1"));
       const session = { id: "s1", project_id: "p1", owner_id: "u1", title: "翻译", scope: { corpus_id: "c1" }, state: "idle", created_at: "", updated_at: "", message_count: 2 };
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const asked: unknown[] = [];
+      const messages: unknown[] = [
+        { id: "m1", role: "user", content: "翻译有多少", parts: [], tool_calls: [], created_at: "", scope: { corpus_id: "c1" } },
+        { id: "m2", role: "assistant", content: "84 处", parts: [{ type: "text", text: "84 处" }], tool_calls: [], created_at: "", scope: { corpus_id: "c1" } },
+      ];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(String(input), "http://x").pathname;
         if (path === "/api/corpora")
           return json({
@@ -151,15 +155,30 @@ describe("B16 drawer follows the corpus picked on the page", () => {
         if (path === "/api/projects/p1/subcorpora") return json({ items: [], total: 0 });
         if (path === "/agent/health") return json({ ok: true, model_id: "m" });
         if (path === "/agent/sessions") return json({ items: [session], total: 1 });
-        if (path === "/agent/sessions/s1") return json({ ...session, messages: [] });
+        if (path === "/agent/sessions/s1")
+          return json({ ...session, messages });
+        if (path === "/agent/sessions/s1/messages") {
+          asked.push(JSON.parse(String(init?.body)));
+          const message = { id: "m4", role: "assistant", content: "3 处", parts: [{ type: "text", text: "3 处" }], tool_calls: [], created_at: "", scope: { corpus_id: "c2" } };
+          messages.push({ ...message, id: "m3", role: "user", content: "translate 呢", parts: [] }, message);
+          return new Response(`event: start\ndata: {"message_id":"m4"}\n\nevent: done\ndata: ${JSON.stringify({ message })}\n\n`, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+        }
         return json({});
       });
       // the search page still holds the old Tatoeba search; the breadcrumb already set EWT
       shell.assistantContext = { label: "当前检索 · 84 命中", scope: { corpus_id: "c1" }, search: { definition: { query: "翻译", scope: { corpus_id: "c1" } }, search_id: "x1", index_version: "v1" } };
       shell.scope = { corpus_id: "c2" };
       wrap("/p/p1/search", <AssistantDrawer onClose={() => {}} />);
-      expect(await screen.findByText("会话范围：Tatoeba 中文侧；当前页面：UD 英文 EWT", {}, WAIT)).toBeTruthy();
-      expect(screen.getByRole("button", { name: "按当前范围新对话" })).toBeTruthy();
+      const ranges = () => [...document.querySelectorAll(".msg-range")].map((r) => r.textContent);
+      await waitFor(() => expect(ranges()).toEqual(["Tatoeba 中文侧 · 不限子库"]), WAIT);
+      expect(document.querySelector(".composer-bar .pill")?.textContent).toBe("UD 英文 EWT · 不限子库");
+      expect(screen.queryByText(/会话范围|当前页面：|按当前范围新对话/)).toBeNull();
+
+      fireEvent.change(screen.getByLabelText("向助手提问"), { target: { value: "translate 呢" } });
+      fireEvent.click(screen.getByRole("button", { name: "发送" }));
+      expect(await screen.findByText("3 处", {}, WAIT)).toBeTruthy();
+      expect(asked).toMatchObject([{ content: "translate 呢", scope: { corpus_id: "c2" } }]);
+      expect(ranges()).toEqual(["Tatoeba 中文侧 · 不限子库", "UD 英文 EWT · 不限子库"]);
     },
     SLOW,
   );

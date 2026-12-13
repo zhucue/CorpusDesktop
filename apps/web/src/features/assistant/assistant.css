@@ -18,11 +18,17 @@
 .compact .composer { padding: 0 14px 14px; }
 .rail { border-left: 1px solid var(--line); background: var(--surface); padding: 18px; display: flex; flex-direction: column; gap: 22px; overflow: auto; }
 .rail-drawer .rail { border-left: 0; height: 100%; }
-/* composer bottom row: the scope pill and model name shorten, the send button keeps its place */
+/* composer bottom row: the range shortens, the send button keeps its place; in the drawer it is only shown */
 .composer-bar { flex-wrap: nowrap; min-width: 0; }
 .composer-box.demo-ask { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; color: var(--text-3); font-size: 14px; }
 .composer-bar .pill { min-width: 0; flex-shrink: 1; }
-.composer-bar .model-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; max-width: 160px; }
+.composer-bar span.pill, .composer-bar span.pill:hover { cursor: default; background: var(--fill); color: var(--text-2); }
+/* the range above each answer; the recent conversations of the drawer */
+.msg-range { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat:not(.compact) .msg-range { background: var(--surface); }
+.asst-recent .ant-dropdown-menu { width: 280px; max-height: 60vh; overflow: auto; }
+.asst-recent .ant-dropdown-menu-title-content { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.asst-recent .ant-dropdown-menu-title-content > .ellipsis { flex: 1; min-width: 0; }
 /* below 1360 the right column opens as a drawer (AssistantPage useRailLayout); narrower list and chat padding */
 .asst.no-rail { grid-template-columns: 220px minmax(0, 1fr); }
 @media (max-width: 1359px) {
@@ -94,23 +100,6 @@
 .ui-fallback { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ui-fallback-text { margin: 0; }
 
-/* tools: grouped by capability, folded */
-.rail-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; }
-.rail-toggle .chev { transition: transform 240ms var(--ease-out); color: var(--text-4); }
-.rail-toggle[aria-expanded="false"] .chev { transform: rotate(-90deg); }
-.rail-toggle .grow, .tool-grp-head .grow { text-align: left; }
-.rail-toggle + .tool-list { margin-top: 10px; }
-.tool-list { display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
-.tool-grp-head { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
-.tool-grp-head:hover { background: var(--fill); }
-.tool-grp-head .chev { color: var(--text-4); transition: transform 240ms var(--ease-out); }
-.tool-grp[data-open="false"] .tool-grp-head .chev { transform: rotate(-90deg); }
-.tool-used { font-size: 12px; color: var(--accent-text); background: var(--accent-tint); padding: 1px 6px; border-radius: 999px; margin-right: 6px; line-height: 18px; }
-.tool-items { list-style: none; margin: 0 0 4px; padding: 0 0 0 26px; display: flex; flex-direction: column; }
-.tool-items li { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 13px; color: var(--text-2); }
-.tool-items li.used { color: var(--accent-text); }
-.tool-confirm { font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; line-height: 18px; }
-.tool-pop .ant-popover-inner { max-height: 60vh; overflow: auto; }
 /* demo visitor (contracts/p12.md §1.2): conversation chips under the read-only conversation */
 .asst-drawer .demo-sub { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); flex-shrink: 0; }
 .demo-chips { display: flex; gap: 6px; padding: 8px 14px; overflow-x: auto; flex-shrink: 0; }

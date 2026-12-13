@@ -79,6 +79,7 @@ import {
 import SemanticSearch from "./SemanticSearch";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDemoLanding } from "../demo/landing";
+import { useMeaningOff } from "../settings/system";
 import "./search.css";
 
 const PAGE_SIZE = 50;
@@ -873,7 +874,7 @@ export default function Search() {
   const caseShown = caseSensitive || casedCorpus(info.corpus);
   const parallel = !!info.corpus?.parallel;
   const block = corpusBlock(info.corpus);
-  const semanticOff = scope?.position ? POSITION_OFF : scope?.document_id ? DOCUMENT_OFF : block?.text;
+  const semanticOff = useMeaningOff() ?? (scope?.position ? POSITION_OFF : scope?.document_id ? DOCUMENT_OFF : block?.text);
   const shownMode = semanticOff ? "query" : mode;
   const corpusOf = (sc: SearchScope) => describeScope(sc, allCorpora, allSubs).corpus;
   const ctxOf = (sc: SearchScope): CtxMode => ctxPick ?? (corpusOf(sc)?.parallel ? "sentence" : "word");
