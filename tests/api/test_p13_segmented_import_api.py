@@ -185,7 +185,13 @@ def test_protected_import_settings_metadata_immutability_and_corpus_summary(
         f"/api/corpora/{c['id']}/documents/{doc1_id}",
         json={
             "title": "新标题",
-            "metadata": {"genre": "policy", "segmentation": "auto", "zh_script": "hans"},
+            "set": {"genre": "policy", "segmentation": "auto", "zh_script": "hans"},
+            "base": {
+                "title": docs[0]["title"],
+                "genre": "report",
+                "segmentation": None,
+                "zh_script": None,
+            },
         },
     )
     assert pr.status_code == 200, pr.text

@@ -71,7 +71,12 @@ def test_a_scope_has_one_number_of_words(owner, project, english):  # noqa: F811
     """Acceptance 6: 12 words in the corpus, 10 in document a; tokens, numbers and punctuation are 25 and 20."""
     other = make_corpus(owner, project, "参照", {"b.txt": OTHER})
     url = f"/api/corpora/{english['id']}/documents/{document(owner, english, 'a')}"
-    assert owner.patch(url, json={"metadata": {"part": "a"}}).status_code == 200
+    assert (
+        owner.patch(
+            url, json={"set": {"part": "a"}, "base": {"part": None}}
+        ).status_code
+        == 200
+    )
     drain()
     lists = owner.get(f"/api/projects/{project['id']}/vocab-lists").json()["items"]
 
@@ -324,7 +329,13 @@ def marked(owner, project):
             r = owner.post(url, json={"document_id": doc, **body})
             assert r.status_code == 200, r.text
         url = f"/api/corpora/{c['id']}/documents/{doc}"
-        r = owner.patch(url, json={"metadata": {"group": title, "n": ord(title) - 96}})
+        r = owner.patch(
+            url,
+            json={
+                "set": {"group": title, "n": ord(title) - 96},
+                "base": {"group": None, "n": None},
+            },
+        )
         assert r.status_code == 200, r.text
     drain()
     return {**c, "layer": layer}

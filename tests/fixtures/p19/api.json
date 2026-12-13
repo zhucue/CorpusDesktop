@@ -1,0 +1,1015 @@
+{
+  "filters": [
+    {
+      "filter": {
+        "year": {
+          "gte": 1990,
+          "lte": 1999
+        },
+        "genre": [
+          "新闻",
+          "小说"
+        ]
+      },
+      "text": "年份 1990–1999 · 体裁 新闻、小说"
+    },
+    {
+      "filter": {
+        "year": {
+          "gte": 1990
+        }
+      },
+      "text": "年份 1990 起"
+    },
+    {
+      "filter": {
+        "year": {
+          "lte": 1999
+        }
+      },
+      "text": "年份 1999 止"
+    },
+    {
+      "filter": {
+        "genre": [
+          "新闻",
+          "小说"
+        ]
+      },
+      "text": "体裁 新闻、小说"
+    },
+    {
+      "filter": {
+        "year": 1994
+      },
+      "text": "年份 1994"
+    }
+  ],
+  "documents": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents",
+    "request": {
+      "filter": {
+        "year": {
+          "gte": 1990,
+          "lte": 1999
+        },
+        "genre": [
+          "新闻",
+          "小说"
+        ]
+      },
+      "sort": "-meta:year"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "title": "news_001",
+          "language": "en",
+          "metadata": {
+            "year": 1998,
+            "genre": "新闻"
+          },
+          "sentences": 1,
+          "tokens": 3,
+          "created_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "total": 1,
+      "words": 3
+    }
+  },
+  "document": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003",
+    "request": {
+      "set": {
+        "year": 1994
+      },
+      "base": {
+        "year": 1998
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "title": "news_001",
+      "language": "en",
+      "metadata": {
+        "year": 1994,
+        "genre": "新闻"
+      },
+      "sentences": 1,
+      "tokens": 3,
+      "created_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "title": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003",
+    "request": {
+      "title": "news_001a",
+      "base": {
+        "title": "news_001"
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "title": "news_001a",
+      "language": "en",
+      "metadata": {
+        "year": 1998,
+        "genre": "新闻"
+      },
+      "sentences": 1,
+      "tokens": 3,
+      "created_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "preview": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents",
+    "request": {
+      "field": "genre",
+      "value": "新闻",
+      "filter": {},
+      "q": "news",
+      "dry_run": true
+    },
+    "status": 200,
+    "response": {
+      "updated": 180,
+      "overwrites": 3
+    }
+  },
+  "batch": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents",
+    "request": {
+      "field": "genre",
+      "value": "新闻",
+      "document_ids": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "updated": 2,
+      "overwrites": 0
+    }
+  },
+  "paste": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents",
+    "request": {
+      "field": "year",
+      "values": [
+        [
+          "00000000-0000-4000-8000-000000000003",
+          1994
+        ],
+        [
+          "00000000-0000-4000-8000-000000000004",
+          1996
+        ]
+      ]
+    },
+    "status": 200,
+    "response": {
+      "updated": 2,
+      "overwrites": 1
+    }
+  },
+  "EDIT_CONFLICT": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003",
+    "request": {
+      "set": {
+        "year": 1994
+      },
+      "base": {
+        "year": null
+      }
+    },
+    "status": 409,
+    "response": {
+      "error": {
+        "code": "EDIT_CONFLICT",
+        "message": "别人刚改过，请看最新内容",
+        "details": {
+          "current": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "corpus_id": "00000000-0000-4000-8000-000000000002",
+            "title": "news_001",
+            "language": "en",
+            "metadata": {
+              "year": 1998,
+              "genre": "新闻"
+            },
+            "sentences": 1,
+            "tokens": 3,
+            "created_at": "2026-12-13T10:00:00Z"
+          }
+        }
+      }
+    }
+  },
+  "FIELD_TYPE": {
+    "method": "PATCH",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents",
+    "request": {
+      "field": "year",
+      "values": [
+        [
+          "00000000-0000-4000-8000-000000000003",
+          "约1990"
+        ],
+        [
+          "00000000-0000-4000-8000-000000000004",
+          1996
+        ]
+      ]
+    },
+    "status": 422,
+    "response": {
+      "error": {
+        "code": "FIELD_TYPE",
+        "message": "「年份」这一列都是数字，请填数字或留空",
+        "details": {
+          "document_ids": [
+            "00000000-0000-4000-8000-000000000003"
+          ]
+        }
+      }
+    }
+  },
+  "fields": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/metadata-fields",
+    "request": {},
+    "status": 200,
+    "response": [
+      {
+        "field": "genre",
+        "type": "string",
+        "values": [
+          "新闻"
+        ]
+      },
+      {
+        "field": "year",
+        "type": "number",
+        "values": [
+          1998
+        ]
+      }
+    ]
+  },
+  "sentences": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003/sentences",
+    "request": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": 11,
+          "idx": 0,
+          "text": "We need water.",
+          "aligned": []
+        }
+      ],
+      "total": 1
+    }
+  },
+  "deleteImpact": {
+    "method": "GET",
+    "path": "/api/documents/00000000-0000-4000-8000-000000000003/delete-impact",
+    "request": {},
+    "status": 200,
+    "response": {
+      "documents": 1,
+      "sentences": 1,
+      "layers": [],
+      "human_annotations": 0,
+      "excerpts": 0,
+      "kb_refs": 0
+    }
+  },
+  "corpusImpact": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/delete-impact",
+    "request": {},
+    "status": 200,
+    "response": {
+      "documents": 1,
+      "sentences": 1,
+      "layers": [],
+      "human_annotations": 0,
+      "excerpts": 0,
+      "kb_refs": 0
+    }
+  },
+  "deleteDocument": {
+    "method": "DELETE",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003",
+    "request": {},
+    "status": 204,
+    "response": null
+  },
+  "subcorpus": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/subcorpora",
+    "request": {
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "name": "年份 1990–1999 · 体裁 新闻、小说",
+      "filter": {
+        "year": {
+          "gte": 1990,
+          "lte": 1999
+        },
+        "genre": [
+          "新闻",
+          "小说"
+        ]
+      }
+    },
+    "status": 200,
+    "response": {
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "name": "年份 1990–1999 · 体裁 新闻、小说",
+      "filter": {
+        "year": {
+          "gte": 1990,
+          "lte": 1999
+        },
+        "genre": [
+          "新闻",
+          "小说"
+        ]
+      },
+      "id": "00000000-0000-4000-8000-000000000011",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "stats": {
+        "documents": 1,
+        "sentences": 1,
+        "tokens": 3
+      }
+    }
+  },
+  "sample": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/samples",
+    "request": {
+      "search": {
+        "definition": {
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "query": "water",
+          "match": "word",
+          "no_cross": true,
+          "script_variants": false,
+          "case_sensitive": false
+        }
+      },
+      "n": 1,
+      "seed": 7,
+      "layer": {
+        "name": "词义",
+        "label_set_id": "00000000-0000-4000-8000-000000000006"
+      }
+    },
+    "status": 200,
+    "response": {
+      "layer_id": "00000000-0000-4000-8000-000000000005",
+      "sampled": 1,
+      "total": 1,
+      "seed": 7,
+      "layer": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "project_id": "00000000-0000-4000-8000-000000000001",
+        "corpus_id": "00000000-0000-4000-8000-000000000002",
+        "corpus_name": "新闻",
+        "kind": "span",
+        "name": "词义",
+        "label_set_id": "00000000-0000-4000-8000-000000000006",
+        "source_model": "human",
+        "status": "ready",
+        "job_id": null,
+        "progress": {
+          "total": 1,
+          "suggested": 1,
+          "modified": 0,
+          "confirmed": 0,
+          "rejected": 0,
+          "failed_sentences": []
+        },
+        "documents": {
+          "total": 1,
+          "done": 0
+        },
+        "error": null,
+        "created_by": "00000000-0000-4000-8000-000000000009",
+        "created_at": "2026-12-13T10:00:00Z",
+        "updated_at": "2026-12-13T10:00:00Z",
+        "mode": "single",
+        "annotators": [
+          "00000000-0000-4000-8000-000000000009"
+        ],
+        "base_layer_id": null,
+        "src_corpus_id": null,
+        "tgt_corpus_id": null,
+        "level": null,
+        "guideline_document_id": null,
+        "meta": {
+          "sample": {
+            "n": 1,
+            "seed": 7,
+            "search": {
+              "definition": {
+                "scope": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "query": "water",
+                "match": "word",
+                "no_cross": true,
+                "script_variants": false,
+                "case_sensitive": false
+              },
+              "index_version": "v1",
+              "doc_sig": "e61a9d",
+              "key": "0adb38",
+              "searched_at": "2026-12-13T10:00:00Z",
+              "counts": {
+                "hits": 1,
+                "sentences": 1,
+                "documents": 1,
+                "complete": true
+              }
+            },
+            "schema": 3,
+            "created_at": "2026-12-13T10:00:00Z"
+          }
+        }
+      }
+    }
+  },
+  "sampleItems": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/sample-items",
+    "request": {},
+    "status": 200,
+    "response": {
+      "search": {
+        "scope": {
+          "corpus_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "query": "water",
+        "match": "word",
+        "no_cross": true,
+        "script_variants": false,
+        "case_sensitive": false
+      },
+      "items": [
+        {
+          "n": 1,
+          "span": {
+            "id": 9182,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 0,
+            "start_cp": 8,
+            "end_cp": 13,
+            "text": "water",
+            "label": "fig",
+            "attrs": {},
+            "source": "sample:7",
+            "status": "modified",
+            "model_label": "",
+            "model_attrs": null,
+            "revision": 2,
+            "annotator_id": "00000000-0000-4000-8000-000000000009",
+            "updated_at": "2026-12-13T10:00:00Z",
+            "note": null
+          },
+          "document_title": "news_001",
+          "sentence": {
+            "start_cp": 0,
+            "end_cp": 14,
+            "text": "We need water."
+          },
+          "sentence_end_index": 0,
+          "aligned": []
+        }
+      ]
+    }
+  },
+  "modify": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/9182",
+    "request": {
+      "action": "modify",
+      "label": "fig"
+    },
+    "status": 200,
+    "response": {
+      "id": 9182,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 0,
+      "start_cp": 8,
+      "end_cp": 13,
+      "text": "water",
+      "label": "fig",
+      "attrs": {},
+      "source": "human:00000000-0000-4000-8000-000000000009",
+      "status": "modified",
+      "model_label": "",
+      "model_attrs": null,
+      "revision": 2,
+      "annotator_id": "00000000-0000-4000-8000-000000000009",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null
+    }
+  },
+  "reject": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/9182",
+    "request": {
+      "action": "reject"
+    },
+    "status": 200,
+    "response": {
+      "id": 9182,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 0,
+      "start_cp": 8,
+      "end_cp": 13,
+      "text": "water",
+      "label": "fig",
+      "attrs": {},
+      "source": "human:00000000-0000-4000-8000-000000000009",
+      "status": "rejected",
+      "model_label": "",
+      "model_attrs": null,
+      "revision": 3,
+      "annotator_id": "00000000-0000-4000-8000-000000000009",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null
+    }
+  },
+  "clear": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/9182",
+    "request": {
+      "action": "clear"
+    },
+    "status": 200,
+    "response": {
+      "id": 9182,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 0,
+      "start_cp": 8,
+      "end_cp": 13,
+      "text": "water",
+      "label": "",
+      "attrs": {},
+      "source": "human:00000000-0000-4000-8000-000000000009",
+      "status": "suggested",
+      "model_label": "",
+      "model_attrs": null,
+      "revision": 4,
+      "annotator_id": "00000000-0000-4000-8000-000000000009",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null
+    }
+  },
+  "note": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/9182",
+    "request": {
+      "action": "note",
+      "note": "像固定搭配"
+    },
+    "status": 200,
+    "response": {
+      "id": 9182,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 0,
+      "start_cp": 8,
+      "end_cp": 13,
+      "text": "water",
+      "label": "fig",
+      "attrs": {},
+      "source": "human:00000000-0000-4000-8000-000000000009",
+      "status": "modified",
+      "model_label": "",
+      "model_attrs": null,
+      "revision": 3,
+      "annotator_id": "00000000-0000-4000-8000-000000000009",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": "像固定搭配"
+    }
+  },
+  "sampleSummary": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/sample-summary",
+    "request": {},
+    "status": 200,
+    "response": {
+      "total_hits": 1,
+      "sampled": 1,
+      "reviewed": 1,
+      "valid": 1,
+      "rejected": 0,
+      "seed": 7,
+      "exhaustive": true,
+      "estimate_valid": 1,
+      "outdated": false,
+      "labels": [
+        {
+          "label": "fig",
+          "name": "比喻义",
+          "count": 1,
+          "pct": 1.0,
+          "ci_low": null,
+          "ci_high": null,
+          "estimate": 1,
+          "estimate_low": null,
+          "estimate_high": null
+        }
+      ]
+    }
+  },
+  "appendix": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/method-appendix",
+    "request": {
+      "layer_ids": [
+        "00000000-0000-4000-8000-000000000005"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "markdown": "# 方法附录\n\n## 标注\n\n词义，抽样 1 条。\n",
+      "citations": []
+    }
+  },
+  "sample_xlsx": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/export",
+    "request": {
+      "format": "xlsx"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000009",
+      "owner_email": "user@example.edu",
+      "summary": "词义 · XLSX",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "sample_json": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/export",
+    "request": {
+      "format": "json"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000009",
+      "owner_email": "user@example.edu",
+      "summary": "词义 · JSON",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "terms": {
+    "method": "GET",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms",
+    "request": {
+      "filter": {
+        "status": [
+          "draft"
+        ],
+        "domain": [
+          null
+        ]
+      },
+      "sort": "term"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "term": "water crisis",
+          "language": "en",
+          "translations": [
+            {
+              "language": "zh",
+              "text": "水危机"
+            }
+          ],
+          "domain": null,
+          "definition": null,
+          "status": "draft",
+          "source": "corpus",
+          "examples": [],
+          "created_by": "00000000-0000-4000-8000-000000000009",
+          "confirmed_by": null,
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "total": 1,
+      "counts": {
+        "draft": 1,
+        "confirmed": 2
+      },
+      "domains": [
+        "水利",
+        "环境"
+      ]
+    }
+  },
+  "term": {
+    "method": "GET",
+    "path": "/api/kb/terms/00000000-0000-4000-8000-000000000007",
+    "request": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "term": "water crisis",
+      "language": "en",
+      "translations": [
+        {
+          "language": "zh",
+          "text": "水危机"
+        }
+      ],
+      "domain": null,
+      "definition": null,
+      "status": "draft",
+      "source": "corpus",
+      "examples": [],
+      "created_by": "00000000-0000-4000-8000-000000000009",
+      "confirmed_by": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "createTerm": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms",
+    "request": {
+      "term": "water crisis",
+      "language": "en",
+      "translations": [
+        {
+          "language": "zh",
+          "text": "水危机"
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "term": "water crisis",
+      "language": "en",
+      "translations": [
+        {
+          "language": "zh",
+          "text": "水危机"
+        }
+      ],
+      "domain": null,
+      "definition": null,
+      "status": "draft",
+      "source": "manual",
+      "examples": [],
+      "created_by": "00000000-0000-4000-8000-000000000009",
+      "confirmed_by": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "editTerm": {
+    "method": "PATCH",
+    "path": "/api/kb/terms/00000000-0000-4000-8000-000000000007",
+    "request": {
+      "domain": "环境",
+      "base": {
+        "domain": null
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "term": "water crisis",
+      "language": "en",
+      "translations": [
+        {
+          "language": "zh",
+          "text": "水危机"
+        }
+      ],
+      "domain": "环境",
+      "definition": null,
+      "status": "draft",
+      "source": "corpus",
+      "examples": [],
+      "created_by": "00000000-0000-4000-8000-000000000009",
+      "confirmed_by": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "confirm": {
+    "method": "PATCH",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms",
+    "request": {
+      "term_ids": [
+        "00000000-0000-4000-8000-000000000007",
+        "00000000-0000-4000-8000-000000000008"
+      ],
+      "set": {
+        "status": "confirmed"
+      }
+    },
+    "status": 200,
+    "response": {
+      "updated": 2
+    }
+  },
+  "domain": {
+    "method": "PATCH",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms",
+    "request": {
+      "filter": {
+        "status": [
+          "draft"
+        ]
+      },
+      "set": {
+        "domain": "环境"
+      }
+    },
+    "status": 200,
+    "response": {
+      "updated": 62
+    }
+  },
+  "deleteTerms": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms/delete",
+    "request": {
+      "term_ids": [
+        "00000000-0000-4000-8000-000000000007",
+        "00000000-0000-4000-8000-000000000008"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "deleted": 2
+    }
+  },
+  "deleteTerm": {
+    "method": "DELETE",
+    "path": "/api/kb/terms/00000000-0000-4000-8000-000000000007",
+    "request": {},
+    "status": 204,
+    "response": null
+  },
+  "example": {
+    "method": "POST",
+    "path": "/api/kb/terms/00000000-0000-4000-8000-000000000007/examples",
+    "request": {
+      "text": "A water crisis looms.",
+      "source": "新闻"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "term": "water crisis",
+      "language": "en",
+      "translations": [
+        {
+          "language": "zh",
+          "text": "水危机"
+        }
+      ],
+      "domain": null,
+      "definition": null,
+      "status": "draft",
+      "source": "corpus",
+      "examples": [
+        {
+          "text": "A water crisis looms.",
+          "source": "新闻"
+        }
+      ],
+      "created_by": "00000000-0000-4000-8000-000000000009",
+      "confirmed_by": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "extract": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms/extract",
+    "request": {
+      "source": "corpus",
+      "scope": {
+        "corpus_id": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000009",
+      "owner_email": "user@example.edu",
+      "summary": "术语抽取 · 新闻",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "kb_extract",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "termExport": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/kb/terms/export",
+    "request": {
+      "format": "xlsx"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000009",
+      "owner_email": "user@example.edu",
+      "summary": "术语表 · XLSX",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  }
+}

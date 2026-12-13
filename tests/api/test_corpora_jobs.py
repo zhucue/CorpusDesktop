@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from tests.api.conftest import drain, upload
+from tests.api.conftest import drain, due_indexes, upload
 
 TEXT_A = "Language is a system.\nThe language of science."
 TEXT_B = "Grammar rules apply.\nNo match here."
@@ -92,13 +92,18 @@ def test_import_index_ready(owner, project, corpus):
 
     r = owner.patch(
         f"/api/corpora/{corpus['id']}/documents/{a['id']}",
-        json={"title": "A 篇", "metadata": {"year": 2002}},
+        json={
+            "title": "A 篇",
+            "set": {"year": 2002, "genre": None},
+            "base": {"title": a["title"], "year": 2001, "genre": "news"},
+        },
     )
     assert r.json()["title"] == "A 篇" and r.json()["metadata"] == {"year": 2002}
     c = owner.get(f"/api/corpora/{corpus['id']}").json()
     # metadata changes queue an index build (contracts/p9.md §八); a manual one then conflicts
     assert c["status"] == "stale" and c["index_pending"] is True
     assert owner.post(f"/api/corpora/{corpus['id']}/reindex").status_code == 409
+    due_indexes()
     drain()
     c = owner.get(f"/api/corpora/{corpus['id']}").json()
     assert c["status"] == "ready" and c["index_pending"] is False

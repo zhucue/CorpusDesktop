@@ -791,7 +791,7 @@ def run_export_terms(run):
                     f"{e.get('text', '')}（{e.get('source', '')}）" for e in t.examples
                 ),
                 TERM_SOURCE_LABELS.get(t.source, t.source),
-                {"draft": "草稿", "confirmed": "已确认"}[t.status],
+                {"draft": "待确认", "confirmed": "已确认"}[t.status],
             ]
             for t in terms
         ]

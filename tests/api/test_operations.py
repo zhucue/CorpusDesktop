@@ -757,19 +757,25 @@ def test_index_rebuild_after_document_changes(owner, project, corpus):
     before = index_jobs()
     docs = owner.get(f"/api/corpora/{cid}/documents").json()["items"]
     a, b = docs
-    r = owner.patch(f"/api/corpora/{cid}/documents/{a['id']}", json={"title": "新标题"})
+    r = owner.patch(
+        f"/api/corpora/{cid}/documents/{a['id']}",
+        json={"title": "新标题", "base": {"title": a["title"]}},
+    )
     assert (
         r.status_code == 200 and index_jobs() == before
     )  # titles are not in the index
     r = owner.patch(
-        f"/api/corpora/{cid}/documents/{a['id']}", json={"metadata": {"year": 2020}}
+        f"/api/corpora/{cid}/documents/{a['id']}",
+        json={"set": {"year": 2020}, "base": {"year": None}},
     )
     assert index_jobs("queued") == 1
     owner.patch(
-        f"/api/corpora/{cid}/documents/{a['id']}", json={"metadata": {"year": 2020}}
+        f"/api/corpora/{cid}/documents/{a['id']}",
+        json={"set": {"year": 2020}, "base": {"year": 2020}},
     )
     owner.patch(
-        f"/api/corpora/{cid}/documents/{b['id']}", json={"metadata": {"year": 2021}}
+        f"/api/corpora/{cid}/documents/{b['id']}",
+        json={"set": {"year": 2021}, "base": {"year": None}},
     )
     assert owner.delete(f"/api/corpora/{cid}/documents/{a['id']}").status_code == 204
     assert index_jobs("queued") == 1  # one queued build is enough

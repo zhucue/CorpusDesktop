@@ -399,7 +399,8 @@ class SpanInput(BaseModel):
 
 
 class SpanAction(BaseModel):
-    action: Literal["confirm", "modify", "reject"]
+    action: Literal["confirm", "modify", "reject", "clear", "note"]
+    note: str | None = Field(default=None, max_length=5000)
     label: str | None = Field(default=None, min_length=1, max_length=64)
     start_cp: int | None = Field(default=None, ge=0)
     end_cp: int | None = Field(default=None, ge=1)
@@ -483,9 +484,24 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
     human_only(user)
     layer = _span_layer(db, layer_id, user)
     span = _own_span(db, layer, span_id, user)
+    sample = (layer.meta or {}).get("sample")
+    if body.action in ("clear", "note") and not sample:
+        raise ApiError(422, "NOT_SAMPLE", "该操作仅适用于抽样层")
+    if ("note" in body.model_fields_set) != (body.action == "note"):
+        raise ApiError(422, "VALIDATION_ERROR", "请单独保存备注")
+    if body.action == "note":
+        span.note = body.note or None
+        span.revision += 1
+        span.updated_by, span.updated_at = user.id, now()
+        db.commit()
+        return span_view(span, doc_texts(db, [span.document_id])[span.document_id]) | {
+            "note": span.note
+        }
     progress = Progress(db, layer)
     progress.move(span.document_id, span.status, None)
-    if body.action == "reject":
+    if body.action == "clear":
+        span.label, span.status, span.attrs = "", "suggested", {}
+    elif body.action == "reject":
         span.status = "rejected"
     elif body.action == "confirm":
         if span.label == "":  # an uncoded sample hit (contracts/p8.md §五)
@@ -517,7 +533,10 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
     progress.move(span.document_id, None, span.status)
     progress.apply()
     db.commit()
-    return span_view(span, doc_texts(db, [span.document_id])[span.document_id])
+    result = span_view(span, doc_texts(db, [span.document_id])[span.document_id])
+    if sample:
+        result["note"] = span.note
+    return result
 
 
 @router.delete("/layers/{layer_id}/spans/{span_id}", status_code=204)

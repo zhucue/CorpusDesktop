@@ -508,6 +508,7 @@ async function regenerateAfterAnotherWindow(body: Record<string, unknown> | ((de
   assert.equal(other.at(-1)!.event, 'done');
   release();
   const response = await regenerating;
+  await response.clone().text(); // the turn ends with its stream
   const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
   return { model, response, detail };
 }
@@ -964,7 +965,7 @@ test('kb.extract_terms polls the job and returns the newest 20 drafts', async ()
   const { api, model, call, createSession } = await setup([
     { tool: 'kb_extract_terms', args: { source: 'corpus' } },
     { text: '将抽取术语，请确认。' },
-    { text: '新增 25 条草稿术语。' },
+    { text: '新增 25 条待确认术语。' },
   ]);
   const session = await createSession();
   parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '从语料抽取术语' })).text());
@@ -1938,7 +1939,7 @@ test('B84: confirmation uses filter labels and skips empty filters', async () =>
   const api = { get: async () => ({ name: '语料' }) } as unknown as ApiClient;
   const save = toolSpecs({ api, scope: null, projectId: PROJECT, jobPollMs: 1, jobWaitMs: 1 }).find(t => t.name === 'queries.save')!;
   const lines = async (filter: object) => (await save.confirm!({ name: '检索', definition: { scope: { corpus_id: CORPUS, filter }, query: 'x', no_cross: false } }, undefined)).lines.join(' ');
-  assert.match(await lines({ year: 2021, genre: ['news','book'], score: { gte: 10 } }), /年份 = 2021；体裁 = news、book；分数 10–/);
+  assert.match(await lines({ year: 2021, genre: ['news','book'], score: { gte: 10 } }), /年份 2021 · 体裁 news、book · 分数 10 起/);
   assert.doesNotMatch(await lines({}), /临时筛选/);
 });
 

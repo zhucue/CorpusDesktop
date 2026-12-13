@@ -145,7 +145,7 @@ def without_words(client, project, name):
     docs = client.get(f"/api/corpora/{c['id']}/documents").json()["items"]
     [n] = [d["id"] for d in docs if d["title"] == "n"]
     url = f"/api/corpora/{c['id']}/documents/{n}"
-    r = client.patch(url, json={"metadata": {"part": "n"}})
+    r = client.patch(url, json={"set": {"part": "n"}, "base": {"part": None}})
     assert r.status_code == 200, r.text
     drain()
     return {"corpus_id": c["id"], "filter": {"part": "n"}}

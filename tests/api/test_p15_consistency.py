@@ -11,7 +11,7 @@ from engine import cwb
 from services.api.storage import index_dir
 from services.worker import main, tasks
 from tests.api import test_kb, test_p15_layers
-from tests.api.conftest import drain, upload
+from tests.api.conftest import drain, due_indexes, upload
 from tests.api.test_annotations import act, label_set, make_layer
 from tests.api.test_kb import TMX_LINES
 from tests.api.test_p13_antconc_api import job_of, make_corpus, run_stat, scope
@@ -1047,10 +1047,14 @@ def test_stat_definitions(owner, project, examples):
                 assert (
                     owner.patch(
                         f"/api/corpora/{cid}/documents/{doc['id']}",
-                        json={"metadata": {"genre": "text"}},
+                        json={
+                            "set": {"genre": "text"},
+                            "base": {"genre": doc["metadata"].get("genre")},
+                        },
                     ).status_code
                     == 200
                 )
+            due_indexes()
             drain()
         ref, page = reference(owner, case["definition"])
         d = ref["definition"]
@@ -1332,7 +1336,10 @@ def test_parallel_rows(owner, project):
         assert (
             owner.patch(
                 f"/api/corpora/{cid}/documents/{doc['id']}",
-                json={"metadata": {"genre": "text"}},
+                json={
+                    "set": {"genre": "text"},
+                    "base": {"genre": doc["metadata"].get("genre")},
+                },
             ).status_code
             == 200
         )

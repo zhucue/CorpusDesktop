@@ -1,14 +1,25 @@
 import json
+import math
 import shutil
+import time
 import uuid
 from pathlib import Path, PurePath
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+)
 from sqlalchemy import Text, and_, cast, func, literal_column, or_, select, update
 
+from engine.methods import FIELD_LABELS
 from engine.nlp import (
     SEGMENTATIONS,
     SUPPORTED,
@@ -16,6 +27,8 @@ from engine.nlp import (
     lang_code,
     unsupported_message,
 )
+from engine.parsers.table import number_or_text
+from services.api import metadata
 from services.api.access import (
     WRITE,
     Paging,
@@ -104,9 +117,27 @@ class CorpusInput(BaseModel):
     meta: CorpusMeta | None = None
 
 
+Cell = str | StrictInt | StrictFloat | None
+
+
 class DocumentPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     title: str | None = Field(default=None, min_length=1, max_length=500)
-    metadata: dict | None = None
+    set: dict[str, Cell] = Field(default_factory=dict)
+    base: dict
+
+
+class DocumentBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    field: str
+    value: Cell = None
+    filter: dict | None = None
+    q: str | None = Field(default=None, max_length=200)
+    document_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=5000)
+    values: list[tuple[UUID, Cell]] | None = Field(
+        default=None, min_length=1, max_length=5000
+    )
+    dry_run: bool = False
 
 
 def _create(db, project_id, body):
@@ -128,29 +159,39 @@ def _mark_stale(corpus):
         corpus.status = "stale"
 
 
-def queue_reindex(db, corpus, user):
+def queue_reindex(db, corpus, user, *, delayed=False):
     """After documents were deleted or their metadata changed (contracts/p9.md §八): queue one index build
     of an indexed corpus, unless one is already queued. A first build may already have read the
     changed document. Call after the change is flushed."""
     if not corpus.index_version and not has_active_job(db, corpus.id, ["index"]):
         return  # the next import builds the index
     queued = db.scalar(
-        select(Job.id)
+        select(Job)
         .where(
             Job.kind == "index",
             Job.state == "queued",
             Job.params["corpus_id"].astext == str(corpus.id),
         )
         .limit(1)
+        .with_for_update()
     )
     if queued is None:
-        enqueue(
+        queued = enqueue(
             db,
             "index",
             {"corpus_id": str(corpus.id), "tokens": corpus_tokens(db, corpus.id)},
             user.id,
             corpus.project_id,
         )
+    elif delayed and not queued.params.get("not_before"):
+        # Never postpone an immediate rebuild (deletion or manual request).
+        return
+    params = dict(queued.params)
+    if delayed:
+        params["not_before"] = time.time() + 10
+    else:
+        params.pop("not_before", None)
+    queued.params = params
 
 
 @router.get("/corpora")
@@ -706,6 +747,15 @@ def preview_table(
         raise ApiError(422, "PARSE_ERROR", str(e), details) from e
 
 
+def document_where(corpus_id, q, filters, fields):
+    where = [Document.corpus_id == corpus_id]
+    if q:
+        where.append(Document.title.icontains(q, autoescape=True))
+    if filters:
+        where.append(metadata.filter_clause(filters, fields, table=True))
+    return where
+
+
 @router.get("/corpora/{corpus_id}/documents")
 def list_documents(
     corpus_id: UUID,
@@ -713,14 +763,18 @@ def list_documents(
     db: Db,
     paging: Paging,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    filter: str | None = None,
+    sort: str | None = None,
 ):
     load_corpus(db, corpus_id, user)
-    stmt = select(Document).where(Document.corpus_id == corpus_id)
-    if q:
-        pattern = (
-            "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        )
-        stmt = stmt.where(Document.title.ilike(pattern))
+    filters = metadata.parse_filter(filter)
+    key = (sort or "").removeprefix("-")
+    fields = (
+        metadata.field_types(db, corpus_id)
+        if filters or key.startswith("meta:")
+        else {}
+    )
+    where = document_where(corpus_id, q, filters, fields)
     # All documents in an import share the transaction timestamp. Sort digit runs as
     # numbers before pagination; never change the index's ordering of documents.
     title_parts = literal_column("""
@@ -728,11 +782,38 @@ def list_documents(
                           ELSE to_jsonb(part[1]::numeric) END
               FROM regexp_matches(documents.title, '([0-9]+)|([^0-9]+)', 'g') AS part)
     """)
-    return paging.run(
-        db,
-        stmt.order_by(Document.created_at, title_parts, Document.title, Document.id),
-        document_view,
+    order = [Document.created_at, title_parts, Document.title]
+    if sort is not None:
+        columns = {
+            "title": title_parts,
+            "sentences": Document.sentence_count,
+            "tokens": Document.word_count,
+        }
+        field = key.removeprefix("meta:")
+        if (
+            key.startswith("meta:")
+            and field in fields
+            and not metadata.row_index(field)
+        ):
+            col = metadata.column(field, fields[field])
+        elif key in columns:
+            col = columns[key]
+        else:
+            raise ApiError(422, "VALIDATION_ERROR", "排序字段无效")
+        order = [(col.desc() if sort.startswith("-") else col.asc()).nulls_last()]
+    totals = metadata.document_stats(db, where)
+    rows = db.scalars(
+        select(Document)
+        .where(*where)
+        .order_by(*order, Document.id)
+        .offset((paging.page - 1) * paging.size)
+        .limit(paging.size)
     )
+    return {
+        "items": [document_view(d) for d in rows],
+        "total": totals["documents"],
+        "words": totals["tokens"],
+    }
 
 
 def _document(db, corpus_id, document_id):
@@ -820,22 +901,130 @@ def get_sentence(
     }
 
 
+def _cell(field, value):
+    if not field.strip() or field != field.strip() or "\x00" in field:
+        raise ApiError(422, "VALIDATION_ERROR", "请填写有效的字段名")
+    if metadata.row_index(field):
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            f"「{field}」是行号字段名，保存后不显示，请换一个名称",
+        )
+    if isinstance(value, str):
+        if len(value) > 1000 or "\x00" in value:
+            raise ApiError(
+                422, "VALIDATION_ERROR", "字段值最多 1,000 字，不能包含空字符"
+            )
+        value = number_or_text(value) if value.strip() else None
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ApiError(422, "VALIDATION_ERROR", "数字超出范围")
+    return value
+
+
+def _check_type(field, fields, values):
+    if fields.get(field) == "number":
+        invalid = [str(k) for k, v in values.items() if isinstance(v, str)]
+        if invalid:
+            label = FIELD_LABELS.get(field, field)
+            raise ApiError(
+                422,
+                "FIELD_TYPE",
+                f"「{label}」这一列都是数字，请填数字或留空",
+                {"document_ids": invalid},
+            )
+
+
+def _changed(meta, key, value):
+    if isinstance(meta.get(key), (list, dict)):
+        raise ApiError(422, "VALIDATION_ERROR", "列表或对象不能在表格中修改")
+    result = meta.copy()
+    if value is None:
+        result.pop(key, None)
+    else:
+        result[key] = value
+    return result
+
+
+def _save_metadata(db, corpus, user):
+    db.flush()
+    _mark_stale(corpus)
+    queue_reindex(db, corpus, user, delayed=True)
+
+
 @router.patch("/corpora/{corpus_id}/documents/{document_id}")
 def patch_document(
     corpus_id: UUID, document_id: UUID, body: DocumentPatch, user: CurrentUser, db: Db
 ):
     corpus = load_corpus(db, corpus_id, user, write=True)
-    doc = _document(db, corpus_id, document_id)
-    if body.title is not None:
+    if body.set:
+        db.refresh(corpus, with_for_update=True)
+    doc = db.get(Document, document_id, with_for_update=True)
+    if not doc or doc.corpus_id != corpus_id:
+        raise not_found("文档")
+    current = {key: doc.meta.get(key) for key in body.set}
+    if "title" in body.model_fields_set:
+        if not body.title or not body.title.strip() or "title" in body.set:
+            raise ApiError(422, "VALIDATION_ERROR", "请填写有效的标题")
+        current["title"] = doc.title
+    metadata.check_base(body.base, current, document_view(doc))
+    if body.title:
         doc.title = body.title.strip()
-    if body.metadata is not None and body.metadata != doc.meta:
-        doc.meta = body.metadata
-        queue_reindex(
-            db, corpus, user
-        )  # metadata is in the index (filters); titles are not
-    _mark_stale(corpus)
+    if body.set:
+        fields = metadata.field_types(db, corpus_id)
+        meta = doc.meta
+        for key, raw in body.set.items():
+            value = _cell(key, raw)
+            _check_type(key, fields, {doc.id: value})
+            meta = _changed(meta, key, value)
+        if meta != doc.meta:
+            doc.meta = meta
+            _save_metadata(db, corpus, user)
     db.commit()
     return document_view(doc)
+
+
+@router.patch("/corpora/{corpus_id}/documents")
+def batch_documents(corpus_id: UUID, body: DocumentBatch, user: CurrentUser, db: Db):
+    human_only(user)
+    corpus = load_corpus(db, corpus_id, user, write=True)
+    choices = (body.filter, body.document_ids, body.values)
+    if (
+        sum(x is not None for x in choices) != 1
+        or (body.values is not None) == ("value" in body.model_fields_set)
+        or (body.q is not None and body.filter is None)
+    ):
+        raise ApiError(422, "VALIDATION_ERROR", "请选择文档和要修改的值")
+    if not body.dry_run:
+        db.refresh(corpus, with_for_update=True)
+    fields = metadata.field_types(db, corpus_id)
+    key = body.field
+    values = {k: _cell(key, v) for k, v in body.values or []}
+    if body.values and len(values) != len(body.values):
+        raise ApiError(422, "VALIDATION_ERROR", "同一篇文档只能填写一次")
+    value = _cell(key, body.value)
+    ids = body.document_ids or list(values)
+    where = document_where(corpus_id, body.q, body.filter, fields)
+    if ids:
+        where.append(Document.id.in_(ids))
+    stmt = select(Document).where(*where).order_by(Document.id)
+    docs = db.scalars(stmt if body.dry_run else stmt.with_for_update()).all()
+    if ids and len(docs) != len(set(ids)):
+        raise not_found("文档")
+    if not values:
+        values = dict.fromkeys((d.id for d in docs), value)
+    _check_type(key, fields, values)
+    overwritten = 0
+    changed = False
+    for d in docs:
+        new = _changed(d.meta, key, values[d.id])
+        overwritten += d.meta.get(key) is not None and new != d.meta
+        if new != d.meta and not body.dry_run:
+            d.meta = new
+            changed = True
+    if changed:
+        _save_metadata(db, corpus, user)
+        db.commit()
+    return {"updated": len(docs), "overwrites": overwritten}
 
 
 @router.delete("/corpora/{corpus_id}/documents/{document_id}", status_code=204)

@@ -1686,7 +1686,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.extract_terms',
-      description: `抽取术语候选（后台任务，最多等待 90 秒），结果为草稿，返回最新 ${MAX_DRAFT_TERMS} 条。source=corpus 从语料抽取（scope 省略用本轮范围；method pos_pattern 或 model；top 候选数）；source=literature 从文献抽取（需 document_ids，方法为 model）。`,
+      description: `抽取术语候选（后台任务，最多等待 90 秒），结果为待确认术语，返回最新 ${MAX_DRAFT_TERMS} 条。source=corpus 从语料抽取（scope 省略用本轮范围；method pos_pattern 或 model；top 候选数）；source=literature 从文献抽取（需 document_ids，方法为 model）。`,
       parameters: Type.Object({
         source: Type.Union([Type.Literal('corpus'), Type.Literal('literature')]),
         scope: ScopeArg,
@@ -1697,12 +1697,12 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       confirm: async (args, signal) => {
         if (args.source === 'literature') {
           if (!args.document_ids?.length) throw new Error('DOCUMENT_IDS_REQUIRED: 从文献抽取需要 document_ids（先用 kb_documents 查找）');
-          return { title: '从文献抽取术语草稿', lines: [`文献：${args.document_ids.length} 篇`, '方法：模型'] };
+          return { title: '从文献抽取待确认术语', lines: [`文献：${args.document_ids.length} 篇`, '方法：模型'] };
         }
         const scope = resolveScope(args.scope);
         const title = await documentTitle(scope, signal);
         return {
-          title: '从语料抽取术语草稿',
+          title: '从语料抽取待确认术语',
           lines: [await scopeLine(scope, signal), ...(title ? ['文档：' + title] : []), `方法：${String(args.method) === 'model' ? '模型' : '词性模式'}，候选 ${args.top ?? 100} 个`],
         };
       },
@@ -1722,8 +1722,8 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           .slice(0, MAX_DRAFT_TERMS).map(compactTerm);
         const created = Number(job.result?.created ?? 0);
         return {
-          data: { job_id: job.id, created, skipped: job.result?.skipped ?? 0, terms: drafts, note: '均为草稿，需用户在术语页确认。' },
-          summary: `新增草稿术语 ${created} 条`,
+          data: { job_id: job.id, created, skipped: job.result?.skipped ?? 0, terms: drafts, note: '待确认，请在术语页核对。' },
+          summary: `新增 ${created} 条待确认术语`,
           ref: { kind: 'job', id: job.id },
         };
       },
@@ -1752,7 +1752,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.terms',
-      description: `查询课题术语表（最多 ${MAX_LIST} 条）：q 匹配术语，status 为 draft 或 confirmed，language 如 zh、en。`,
+      description: `查询课题术语表（最多 ${MAX_LIST} 条）：q 匹配术语或译名，status 为 draft（待确认）或 confirmed（已确认），language 如 zh、en。`,
       parameters: Type.Object({
         q: Type.Optional(Type.String()),
         status: oneOf(['draft', 'confirmed']),

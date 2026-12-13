@@ -78,7 +78,15 @@ def verify(c, p, body, expected, software="qualcoder"):
             c, post(c, f"/api/layers/{lid}/export", {"format": "xlsx"})
         )
         wb = load_workbook(io.BytesIO(raw), read_only=True)
-        assert xlsx["spans"] == list(wb["偏误分布"].values)[-1][-1]
+        if layer["meta"].get("sample"):
+            valid = next(row[1] for row in wb["汇总"].values if row[0] == "有效")
+            coded = sum(
+                row[5] not in (None, "", "排除")
+                for row in list(wb["编码表"].values)[1:]
+            )
+            assert xlsx["spans"] == valid == coded == result["segments"]
+        else:
+            assert xlsx["spans"] == list(wb["偏误分布"].values)[-1][-1]
         if body["documents"] in ("all", "coded"):
             assert len(rows) == xlsx["spans"]
     docs = c.get(f"/api/corpora/{body['corpus_id']}/documents").json()["items"]

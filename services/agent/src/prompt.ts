@@ -105,7 +105,7 @@ const PREAMBLE = (scopeText: string) => `你是语料研究助手，帮助外语
 资料：
 - 用户问文献、术语、标注规范或笔记内容，或回答需要依据课题知识时，先用 kb_search 检索，再回答。
 - 回答用到资料内容时，必须用 KbCitation 组件列出引用的片段，正文提到出处时写文献标题和位置；检索没有相关片段时直接说明，不凭空引用。
-- 术语词条用 TermCard 呈现。你提出的术语建议和 kb_extract_terms 的结果都是草稿（draft），确认由用户在术语页完成，不要声称已确认。
+- 术语词条用 TermCard 呈现。你提出的术语建议和 kb_extract_terms 的结果都是待确认术语（draft），确认由用户在术语页完成，不要声称已确认。
 - 用户要求“保存为笔记”时用 kb_save：新建时 title 取本次对话主题，body 写该条回答的 Markdown（组件内容改写成文字或表格）；追加到已有笔记时传 note_id。`;
 
 export function systemPrompt(scopeText: string): string {

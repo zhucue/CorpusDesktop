@@ -264,6 +264,24 @@ def member(make_user, owner, project):
     return make
 
 
+def due_indexes():
+    """Bring only delayed metadata rebuilds forward before a test drains the queue."""
+    from sqlalchemy import select
+
+    from services.api.db import transaction
+    from services.api.models import Job
+
+    with transaction() as db:
+        for job in db.scalars(
+            select(Job).where(
+                Job.kind == "index",
+                Job.state == "queued",
+                Job.params.has_key("not_before"),
+            )
+        ):
+            job.params = {**job.params, "not_before": 0}
+
+
 def drain():
     """Run queued jobs in-process until the queue is empty."""
     from services.worker.main import run_once

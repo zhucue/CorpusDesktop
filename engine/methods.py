@@ -970,11 +970,16 @@ def filter_text(filters):
     for key, value in filters.items():
         label = FIELD_LABELS.get(key, key)
         if isinstance(value, dict):
-            parts.append(f"{label} {value.get('gte', '')}–{value.get('lte', '')}")
+            if "gte" in value and "lte" in value:
+                text = f"{value['gte']}–{value['lte']}"
+            elif "gte" in value:
+                text = f"{value['gte']} 起"
+            else:
+                text = f"{value['lte']} 止"
         else:
             text = "、".join(map(str, value)) if isinstance(value, list) else str(value)
-            parts.append(f"{label} = {text}")
-    return "；".join(parts)
+        parts.append(f"{label} {text}")
+    return " · ".join(parts)
 
 
 def _corpus_lines(c):

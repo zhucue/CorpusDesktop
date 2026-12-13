@@ -223,7 +223,12 @@ def test_a_span_is_distributed_where_its_first_word_is(owner, project, english):
         return [k + 1 for k, r in enumerate(stat["rows"]) if r["values"]["hits"]]
 
     url = f"/api/corpora/{english['id']}/documents/{document(owner, english, 'a')}"
-    assert owner.patch(url, json={"metadata": {"part": "a"}}).status_code == 200
+    assert (
+        owner.patch(
+            url, json={"set": {"part": "a"}, "base": {"part": None}}
+        ).status_code
+        == 200
+    )
     drain()
     assert parts("[用词]") == [3]
     assert parts("[标点]") == [4, 10]

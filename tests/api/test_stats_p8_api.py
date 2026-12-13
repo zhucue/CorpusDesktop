@@ -464,7 +464,7 @@ def test_filter_display(owner, project, corpus):
     sc = {"corpus_id": corpus["id"], "filter": {"year": 2001, "genre": ["news"]}}
     ref, page = reference(owner, {"scope": sc, "query": "language"})
     md = appendix(owner, project, searches=[ref])
-    assert md.count("年份 = 2001") == md.count("体裁 = news") == 2
+    assert md.count("年份 2001") == md.count("体裁 news") == 2
     assert '"year"' not in md
     endpoint = f"/api/projects/{project['id']}/excerpts"
     stat = run_stat(owner, "frequency", {"scope": sc})
@@ -487,7 +487,7 @@ def test_filter_display(owner, project, corpus):
     result = owner.get(f"/api/jobs/{job['id']}").json()
     assert result["state"] == "succeeded", result["error"]
     content = owner.get(f"/api/jobs/{job['id']}/download").content.decode("utf-8-sig")
-    assert content.count("年份 = 2001") == 2
+    assert content.count("年份 2001") == 2
     ref, _ = reference(
         owner,
         {

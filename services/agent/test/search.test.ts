@@ -6,7 +6,7 @@ import { library } from '../src/components.ts';
 import { Value } from 'typebox/value';
 import type { ApiClient } from '../src/api.ts';
 import { describeContext } from '../src/prompt.ts';
-import { conditionText, SearchRefArg, type SearchDefinition } from '../src/search.ts';
+import { conditionText, filterText, SearchRefArg, type SearchDefinition } from '../src/search.ts';
 import { runConfirmed, toolSpecs } from '../src/tools.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p15/searches.json', import.meta.url), 'utf8'));
@@ -273,7 +273,7 @@ test('P15-C: export and typed note references keep the complete search; only exp
   assert.ok(Value.Check(exp.parameters, args));
   assert.ok(!Value.Check(exp.parameters, { target: 'search', format: 'xlsx', ...definition }));
   assert.deepEqual(await exp.confirm!(args, undefined), { title: '导出检索结果（XLSX）',
-    lines: ['查询式：energy', '译文含 能源 · 搭配词「clean」· 左 1 — 右 0', '范围：能源报道（临时筛选：年份 = 2020）'] });
+    lines: ['查询式：energy', '译文含 能源 · 搭配词「clean」· 左 1 — 右 0', '范围：能源报道（临时筛选：年份 2020）'] });
   await runConfirmed(ctx, 'export.create', args);
   assert.deepEqual(calls.at(-1), ['/search/export', { ...definition, ...order, format: 'xlsx', search_id: 's', project_id: 'p' }]);
   const note = { body: '笔记', refs: [{ kind: 'search', ref: { search } }, { kind: 'stat', ref: { stat_id: 'a', row_key: 'r' } },
@@ -401,4 +401,9 @@ test('P15-C review: invalid second reference stops before note creation or appen
   const refs = [{ kind: 'chunk', ref: { chunk_id: 1 } }, { kind: 'term', ref: { term_id: 'absent' } }];
   for (const note_id of [undefined, 'note']) await assert.rejects(runConfirmed(ctx, 'kb.save', { note_id, body: '记录', refs }), /missing term/);
   assert.deepEqual(saved, []);
+});
+
+test('文档表与子库共用条件文字', () => {
+  const { filters } = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p19/api.json', import.meta.url), 'utf8'));
+  for (const { filter, text } of filters) assert.equal(filterText(filter), text);
 });

@@ -159,7 +159,7 @@ def test_sections_and_metric_formulas():
         and "版本：2026-10-01" in md
         and "索引日期：2026-11-02" in md
     )
-    assert "子库「新闻」：筛选条件 体裁 = news；1 篇文档，600 句，7,000 词" in md
+    assert "子库「新闻」：筛选条件 体裁 news；1 篇文档，600 句，7,000 词" in md
     # tool versions
     assert (
         "jieba 0.42.1" in md

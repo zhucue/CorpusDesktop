@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 from engine import antconc
-from tests.api.conftest import ORIGIN, drain, upload
+from tests.api.conftest import ORIGIN, drain, due_indexes, upload
 from tests.api.test_p13_antconc_api import (  # noqa: F401 (real: fixture)
     REAL_PARSE,
     error,
@@ -670,12 +670,21 @@ def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
     with transaction() as db:
         t = db.get(KbTerm, uuid.UUID(tid))
         t.examples = [*t.examples, example(newline)]
-    kept = owner.patch(f"/api/kb/terms/{tid}", json={"examples": [example(newline)]})
+    kept = owner.patch(
+        f"/api/kb/terms/{tid}",
+        json={
+            "examples": [example(newline)],
+            "base": {"examples": [example(one), example(newline)]},
+        },
+    )
     assert kept.status_code == 200, kept.text
     error(
         owner.patch(
             f"/api/kb/terms/{tid}",
-            json={"examples": [example(newline), example(punct)]},
+            json={
+                "examples": [example(newline), example(punct)],
+                "base": {"examples": [example(newline)]},
+            },
         ),
         422,
         "HIT_CROSSES_SENTENCE",
@@ -859,7 +868,7 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_and_budget(
     # Edit second doc's metadata to "fiction" WITHOUT draining the queued reindex job
     patch_r = owner.patch(
         f"/api/corpora/{cm['id']}/documents/{docs_list[1]['id']}",
-        json={"metadata": {"genre": "fiction"}},
+        json={"set": {"genre": "fiction"}, "base": {"genre": "news"}},
     )
     assert patch_r.status_code == 200, patch_r.text
 
@@ -1108,8 +1117,12 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     ep_g = f"/api/corpora/{cg['id']}/documents"
     docs_g = owner.get(ep_g).json()["items"]
     for d in docs_g:
-        r = owner.patch(f"{ep_g}/{d['id']}", json={"metadata": {"genre": "news"}})
+        r = owner.patch(
+            f"{ep_g}/{d['id']}",
+            json={"set": {"genre": "news"}, "base": {"genre": None}},
+        )
         assert r.status_code == 200, r.text
+    due_indexes()
     drain()
 
     filt_body = {
@@ -1135,7 +1148,8 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     # Change one doc to fiction; run ONLY export worker before queued reindex runs
     assert (
         owner.patch(
-            f"{ep_g}/{docs_g[0]['id']}", json={"metadata": {"genre": "fiction"}}
+            f"{ep_g}/{docs_g[0]['id']}",
+            json={"set": {"genre": "fiction"}, "base": {"genre": "news"}},
         ).status_code
         == 200
     )
@@ -1165,6 +1179,7 @@ def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypat
     hidx = next(i for i, row in enumerate(unbound_csv) if row and row[0] == "命中 ID")
     doc_col = unbound_csv[hidx].index("文档 ID")
     assert [row[doc_col] for row in unbound_csv[hidx + 1 :]] == [docs_g[1]["id"]]
+    due_indexes()
     drain()
 
     # Also verify index-version change while a bound export is queued fails with SEARCH_EXPIRED

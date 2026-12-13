@@ -178,7 +178,7 @@ export const AnnotationDiff = defineComponent({
 
 export const TermCard = defineComponent({
   name: 'TermCard',
-  description: '一条术语的词条。用户问某个术语或术语建议时使用，数据取自 kb_terms、kb_search 的 terms 或 kb_extract_terms；status 原样复制（draft 为草稿，confirmed 为已确认），自己提出的术语建议只能写 draft；examples 最多 3 条。',
+  description: '一条术语的词条。用户问某个术语或术语建议时使用，数据取自 kb_terms、kb_search 的 terms 或 kb_extract_terms；status 原样复制（draft 为待确认，confirmed 为已确认），自己提出的术语建议只能写 draft；examples 最多 3 条。',
   props: z.object({
     term_id: z.string(),
     term: z.string(),

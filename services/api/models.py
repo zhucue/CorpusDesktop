@@ -677,6 +677,7 @@ class SpanAnnotation(_Reviewed, Base):
     attrs: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     model_label: Mapped[str | None] = mapped_column(Text)
     model_attrs: Mapped[dict | None] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class RelationAnnotation(_Reviewed, Base):

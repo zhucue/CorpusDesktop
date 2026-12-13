@@ -824,7 +824,15 @@ def build_cases(w: World):
             WRITE,
             lambda c, x, r: c.patch(
                 f"/api/corpora/{i['victim']}/documents/{i['victim_docs'][-1]}",
-                json={"title": f"t-{r}"},
+                json={
+                    "title": f"t-{r}",
+                    "base": {
+                        "title": o.ok(
+                            "GET",
+                            f"/api/corpora/{i['victim']}/documents/{i['victim_docs'][-1]}",
+                        )["title"]
+                    },
+                },
             ),
         ),
         C(
@@ -1979,7 +1987,15 @@ def build_cases(w: World):
             "PATCH /kb/terms/{id}",
             EDIT_C,
             lambda c, x, r: c.patch(
-                f"/api/kb/terms/{i['term']}", json={"definition": r}
+                f"/api/kb/terms/{i['term']}",
+                json={
+                    "definition": r,
+                    "base": {
+                        "definition": o.ok("GET", f"/api/kb/terms/{i['term']}")[
+                            "definition"
+                        ]
+                    },
+                },
             ),
         ),
         C(

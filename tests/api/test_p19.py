@@ -1,0 +1,331 @@
+"""P19 document and term tables, including the filters shared with saved scopes."""
+
+import json
+import time
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+
+from engine.methods import filter_text
+from tests.api.test_p13_antconc_api import make_corpus, run_stat
+from tests.api.test_stats_evidence import bearer_client
+
+API = json.loads(
+    (Path(__file__).parents[1] / "fixtures/p19/api.json").read_text("utf8")
+)
+
+
+def ok(response):
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.fixture
+def docs(owner, project):
+    corpus = make_corpus(
+        owner,
+        project,
+        "报道",
+        {
+            "news10.txt": "Two words 1998 .",
+            "News2.txt": "Three more words !",
+            "letter.txt": "Dear you .",
+        },
+    )
+    url = f"/api/corpora/{corpus['id']}/documents"
+    ids = {x["title"]: x["id"] for x in ok(owner.get(url))["items"]}
+    return url, [ids["letter"], ids["News2"], ids["news10"]]
+
+
+def test_filter_text():
+    for example in API["filters"]:
+        assert filter_text(example["filter"]) == example["text"]
+
+
+def test_table_and_scope(owner, project, docs):
+    from services.api.db import transaction
+    from services.api.models import Document
+
+    url, (a, b, c) = docs
+    assert ok(owner.get(url))["words"] == 7
+    assert ok(
+        owner.patch(url, json={"field": "year", "values": [[b, "1998"], [c, 2001]]})
+    ) == {"updated": 2, "overwrites": 0}
+    batch = {"field": "genre", "value": "新闻", "q": "NEWS", "filter": {}}
+    assert ok(owner.patch(url, json={**batch, "dry_run": True})) == {
+        "updated": 2,
+        "overwrites": 0,
+    }
+    assert ok(owner.get(f"{url}/{b}"))["metadata"] == {"year": 1998}
+    assert ok(owner.patch(url, json=batch)) == {"updated": 2, "overwrites": 0}
+    assert ok(owner.patch(url, json={**batch, "value": "小说", "dry_run": True})) == {
+        "updated": 2,
+        "overwrites": 2,
+    }
+
+    def page(f, sort="title"):
+        return ok(owner.get(url, params={"filter": json.dumps(f), "sort": sort}))
+
+    assert [x["id"] for x in page({"genre": {"contains": "新"}})["items"]] == [b, c]
+    assert [
+        x["id"] for x in page({"genre": ["新闻", None]}, "-meta:year")["items"]
+    ] == [c, b, a]
+    assert [x["id"] for x in page({"year": [None]})["items"]] == [a]
+    assert page({}, "-tokens")["items"][0]["id"] == b
+    f = API["filters"][0]["filter"]
+    table = page(f)
+    body = {"corpus_id": url.split("/")[3], "filter": f, "name": "新闻"}
+    subs = f"/api/projects/{project['id']}/subcorpora"
+    sub = ok(owner.post(subs, json=body))
+    stats = run_stat(owner, "frequency", {"scope": {"subcorpus_id": sub["id"]}})
+    assert table["total"] == sub["stats"]["documents"] == 1
+    assert table["words"] == sub["stats"]["tokens"] == stats["totals"]["tokens"] == 3
+    for bad in ({"year": [None]}, {"genre": {"contains": "新"}}):
+        assert owner.post(subs, json={**body, "filter": bad}).status_code == 422
+    with transaction() as db:
+        db.get(Document, UUID(a)).word_count = None
+    assert page({})["words"] is None and page(f)["words"] == 3
+    for args in (
+        {"filter": "["},
+        {"sort": "meta:missing"},
+        {"filter": '{"year":{"gte":"abc"}}'},
+    ):
+        assert owner.get(url, params=args).status_code == 422
+
+
+def test_saved_filter_after_type_change(owner, project, docs):
+    url, (a, _, _) = docs
+    item = f"{url}/{a}"
+    ok(owner.patch(item, json={"set": {"year": "未知"}, "base": {"year": None}}))
+    subs = f"/api/projects/{project['id']}/subcorpora"
+    body = {
+        "corpus_id": url.split("/")[3],
+        "name": "未注明年份",
+        "filter": {"year": ["未知"]},
+    }
+    saved = ok(owner.post(subs, json=body))
+    assert saved["stats"]["documents"] == 1
+    ok(owner.patch(item, json={"set": {"year": 1998}, "base": {"year": "未知"}}))
+    assert ok(owner.get(subs))["items"][0]["stats"]["documents"] == 0
+    stale = owner.post(
+        "/api/search", json={"scope": {"subcorpus_id": saved["id"]}, "query": "you"}
+    )
+    assert stale.status_code == 409
+    body.update(name="九十年代", filter={"year": {"gte": 1990, "lte": 1999}})
+    assert ok(owner.post(subs, json=body))["stats"]["tokens"] == 2
+
+
+def test_batch_validation(owner, docs):
+    url, (a, b, _) = docs
+    body = {"field": "year", "value": 2020, "document_ids": [a]}
+    for invalid in (
+        {"value": True},
+        {"document_ids": [a] * 5001},
+        {"filter": {}},
+        {"field": "idx"},
+        {"field": "year", "value": "a" * 1001},
+    ):
+        assert owner.patch(url, json={**body, **invalid}).status_code == 422
+    assert (
+        owner.patch(
+            url, json={**body, "document_ids": [b, str(UUID(int=0))]}
+        ).status_code
+        == 404
+    )
+    assert ok(owner.get(f"{url}/{a}"))["metadata"] == {}
+    assert ok(owner.get(f"{url}/{b}"))["metadata"] == {}
+
+
+def test_document_edits(owner, member, docs):
+    from services.api.db import session
+    from services.api.models import Job
+
+    url, (a, b, c) = docs
+    item = f"{url}/{a}"
+    root = url.removesuffix("/documents")
+    editor = member("editor")
+    title = ok(owner.patch(item, json={"title": "报道", "base": {"title": "letter"}}))
+    assert ok(owner.get(root))["status"] == "ready"
+    assert owner.patch(item, json={"metadata": {"bad": 1}}).status_code == 422
+    assert owner.patch(item, json={"set": {"year": 1998}}).status_code == 422
+    for key in ["index", "Idx", "Unnamed: 0", "__index_level_0__"]:
+        assert (
+            owner.patch(item, json={"set": {key: 1}, "base": {key: None}}).status_code
+            == 422
+        )
+
+    def put(key, value, base):
+        return owner.patch(item, json={"set": {key: value}, "base": {key: base}})
+
+    assert ok(put("year", "1998", None))["metadata"] == {"year": 1998}
+    merged = ok(
+        editor.patch(item, json={"set": {"code": "007"}, "base": {"code": None}})
+    )
+    assert merged["title"] == title["title"] and merged["metadata"] == {
+        "year": 1998,
+        "code": "007",
+    }
+    conflict = put("year", 2000, None)
+    assert conflict.status_code == 409
+    assert conflict.json()["error"] == {
+        **API["EDIT_CONFLICT"]["response"]["error"],
+        "details": {"current": merged},
+    }
+    assert put("year", "约1990", 1998).json()["error"]["code"] == "FIELD_TYPE"
+    assert put("code", "x" * 1001, "007").status_code == 422
+    bad = owner.patch(url, json={"field": "year", "values": [[b, 1996], [c, "约1990"]]})
+    assert bad.status_code == 422
+    assert bad.json()["error"] == {
+        **API["FIELD_TYPE"]["response"]["error"],
+        "details": {"document_ids": [c]},
+    }
+    assert "year" not in ok(owner.get(f"{url}/{b}"))["metadata"]
+    assert ok(put("code", "12", "007"))["metadata"]["code"] == 12
+    fields = ok(owner.get(root + "/metadata-fields"))
+    assert next(x for x in fields if x["field"] == "code")["type"] == "number"
+    assert "code" not in ok(put("code", None, 12))["metadata"]
+
+    def queued():
+        with session() as db:
+            return (
+                db.scalars(
+                    select(Job).where(Job.kind == "index", Job.state == "queued")
+                )
+                .one()
+                .params
+            )
+
+    start = queued()["not_before"]
+    for v in range(1999, 2009):
+        ok(put("year", v, v - 1))
+    assert start < queued()["not_before"] <= time.time() + 11
+    assert queued()["not_before"] > time.time() + 8
+    assert ok(
+        owner.post(
+            "/api/search",
+            json={"scope": {"corpus_id": url.split("/")[3]}, "query": "words"},
+        )
+    )["items"]
+    from services.worker.main import run_once
+
+    assert run_once() is False
+    due = queued()["not_before"]
+    time.sleep(max(0, due - time.time() + 0.1))
+    assert run_once() is True
+    assert run_once() is False
+    assert ok(owner.get(root))["status"] == "ready"
+    ok(put("year", 2009, 2008))
+    assert queued()["not_before"] > time.time()
+    assert owner.delete(item).status_code == 204
+    assert not queued().get("not_before")
+
+
+def test_terms(owner, project, member):
+    url = f"/api/projects/{project['id']}/kb/terms"
+    author = member("annotator")
+    a = ok(owner.post(url, json=API["createTerm"]["request"]))
+    b = ok(
+        author.post(
+            url, json={"term": "river", "domain": "水利", "definition": "A river"}
+        )
+    )
+    path = "/api/kb/terms/" + a["id"]
+    body = API["editTerm"]["request"]
+    saved = ok(author.patch(path, json=body))
+    conflict = owner.patch(path, json=body)
+    assert conflict.status_code == 409 and conflict.json()["error"]["details"] == {
+        "current": saved
+    }
+    assert (
+        ok(
+            owner.patch(
+                path, json={"definition": "Water", "base": {"definition": None}}
+            )
+        )["domain"]
+        == "环境"
+    )
+    assert owner.patch(path, json={"status": "confirmed"}).status_code == 422
+    ids = {"term_ids": [a["id"], b["id"]]}
+    assert ok(author.patch(url, json={**ids, "set": {"status": "confirmed"}})) == {
+        "updated": 2
+    }
+    assert ok(owner.patch(url, json={**ids, "set": {"status": "confirmed"}})) == {
+        "updated": 0
+    }
+    assert ok(owner.get(path))["confirmed_by"] == author.user_id
+
+    def listed(f, **kw):
+        return ok(owner.get(url, params={"filter": json.dumps(f), **kw}))
+
+    assert owner.get(url, params={"filter": '{"status":null}'}).status_code == 422
+    rows = listed({"status": ["draft"], "language": ["en"]})
+    assert rows["counts"] == {"draft": 0, "confirmed": 2} and rows["total"] == 0
+    assert set(rows["domains"]) == {"水利", "环境"}
+    assert (
+        listed({"translation_language": ["zh"], "definition": {"contains": "WATER"}})[
+            "total"
+        ]
+        == 1
+    )
+    assert listed({"translation_language": [None]})["items"][0]["id"] == b["id"]
+    assert listed({}, q="水危机", sort="term")["total"] == 1
+    assert listed({}, q="zh")["total"] == 0
+    old = saved["translations"]
+    ok(
+        owner.patch(
+            path,
+            json={
+                "base": {"translations": old},
+                "translations": [*old, {"language": "fr", "text": "eau"}],
+            },
+        )
+    )
+    assert listed({"translation_language": ["fr", "zh"]}, q="EAU")["total"] == 1
+    assert ok(
+        owner.patch(url, json={"filter": {"domain": ["环境"]}, "set": {"domain": None}})
+    ) == {"updated": 1}
+    assert listed({}, sort="-domain")["items"][-1]["domain"] is None
+    denied = author.post(url + "/delete", json=ids)
+    assert (
+        denied.status_code == 403
+        and denied.json()["error"]["message"] == "其中 1 条是别人建的，不能删除"
+    )
+    assert listed({})["total"] == 2
+    assert ok(owner.post(url + "/delete", json=ids)) == {"deleted": 2}
+
+
+def test_batch_permissions(owner, project, member, docs):
+    url, ids = docs
+    terms = f"/api/projects/{project['id']}/kb/terms"
+    token = ok(owner.post("/api/auth/agent-token", json={"project_id": project["id"]}))[
+        "token"
+    ]
+    for denied in (bearer_client(token), member("viewer")):
+        assert (
+            denied.patch(
+                url, json={"document_ids": ids, "field": "year", "value": 2001}
+            ).status_code
+            == 403
+        )
+        assert (
+            denied.patch(
+                terms, json={"filter": {}, "set": {"status": "confirmed"}}
+            ).status_code
+            == 403
+        )
+        assert denied.post(terms + "/delete", json={"filter": {}}).status_code == 403
+
+
+def test_term_wording():
+    root = Path(__file__).parents[2]
+    for directory, pattern in (
+        ("services/api", "*.py"),
+        ("services/worker", "*.py"),
+        ("services/agent/src", "*.ts"),
+    ):
+        for path in (root / directory).rglob(pattern):
+            content = path.read_text("utf8")
+            for phrase in ("草稿术语", "术语草稿", "条草稿"):
+                assert phrase not in content, (path, phrase)

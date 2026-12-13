@@ -211,7 +211,7 @@ def test_stale_after_document_changes(owner, corpus):
     # metadata edits re-index but keep the semantic index ready
     owner.patch(
         f"/api/corpora/{corpus['id']}/documents/{b['id']}",
-        json={"metadata": {"year": 2011}},
+        json={"set": {"year": 2011}, "base": {"year": b["metadata"].get("year")}},
     )
     drain()
     assert status(owner, corpus["id"])["status"] == "ready"

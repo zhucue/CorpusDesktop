@@ -4,8 +4,13 @@ A field is `number` when every non-null value in the corpus is a JSON number; th
 what engine.cwb.build zero-pads for range filters.
 """
 
-from sqlalchemy import Numeric, and_, cast, false, func, select, text
+import json
+import math
 
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import Numeric, and_, cast, false, func, or_, select, text
+
+from engine.parsers.table import ROW_INDEX
 from services.api.errors import ApiError
 from services.api.models import Document
 
@@ -32,6 +37,37 @@ VALUES_SQL = text(
 )
 
 
+def row_index(key):
+    return key.lower() in ("idx", "index") or ROW_INDEX.fullmatch(key)
+
+
+def check_base(base, current, row):
+    if not current or base.keys() != current.keys():
+        raise ApiError(422, "VALIDATION_ERROR", "请提供本次修改字段的原值")
+    if any(
+        base[k] != v or isinstance(base[k], bool) != isinstance(v, bool)
+        for k, v in current.items()
+    ):
+        raise ApiError(
+            409,
+            "EDIT_CONFLICT",
+            "别人刚改过，请看最新内容",
+            {"current": jsonable_encoder(row)},
+        )
+
+
+def parse_filter(raw):
+    if raw is None:
+        return {}
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        raise ApiError(422, "INVALID_FILTER", "筛选条件须为对象")
+    return result
+
+
 def field_types(db, corpus_id) -> dict[str, str]:
     rows = db.execute(FIELDS_SQL, {"corpus_id": corpus_id})
     return {key: "number" if numeric else "string" for key, numeric, _ in rows}
@@ -40,6 +76,8 @@ def field_types(db, corpus_id) -> dict[str, str]:
 def metadata_fields(db, corpus_id):
     fields = []
     for key, numeric, distinct in db.execute(FIELDS_SQL, {"corpus_id": corpus_id}):
+        if row_index(key):
+            continue
         item = {"field": key, "type": "number" if numeric else "string"}
         if distinct <= VALUES_LIMIT:
             values = db.scalars(VALUES_SQL, {"corpus_id": corpus_id, "key": key}).all()
@@ -54,20 +92,24 @@ def metadata_fields(db, corpus_id):
 
 def _scalar_ok(value, kind):
     if kind == "number":
-        return isinstance(value, int | float) and not isinstance(value, bool)
+        return type(value) is int or isinstance(value, float) and math.isfinite(value)
     return isinstance(value, str)
 
 
-def validate_filter(filter_, fields):
+def validate_filter(filter_, fields, *, table=False):
     """Raise 422 unless filter matches `{field: value | [values] | {gte, lte}}`."""
     if not isinstance(filter_, dict):
         raise ApiError(422, "INVALID_FILTER", "筛选条件须为对象")
     for field, cond in filter_.items():
         kind = fields.get(field)
-        if kind is None:
+        if kind is None or row_index(field):
             raise ApiError(422, "INVALID_FILTER", f"未知元数据字段：{field}")
         if isinstance(cond, list):
-            ok = bool(cond) and all(_scalar_ok(v, kind) for v in cond)
+            ok = bool(cond) and all(
+                (table and v is None) or _scalar_ok(v, kind) for v in cond
+            )
+        elif table and isinstance(cond, dict) and set(cond) == {"contains"}:
+            ok = kind == "string" and isinstance(cond["contains"], str)
         elif isinstance(cond, dict):
             ok = (
                 kind == "number"
@@ -81,32 +123,43 @@ def validate_filter(filter_, fields):
             raise ApiError(422, "INVALID_FILTER", f"字段 {field} 的条件格式不正确")
 
 
-def filter_clause(filter_, fields):
-    clauses = []
-    for field, cond in filter_.items():
-        raw = Document.meta[field].astext
-        number = fields[field] == "number"
-        col = cast(raw, Numeric) if number else raw
-        if isinstance(cond, list):
-            clauses.append(col.in_([v if number else str(v) for v in cond]))
-        elif isinstance(cond, dict):
-            if "gte" in cond:
-                clauses.append(col >= cond["gte"])
-            if "lte" in cond:
-                clauses.append(col <= cond["lte"])
-        else:
-            clauses.append(col == cond)
-    return and_(*clauses)
+def column(field, kind):
+    raw = Document.meta[field].astext
+    return cast(raw, Numeric) if kind == "number" else raw
 
 
-def subcorpus_stats(db, sub):
-    """tokens: the words of its documents, None while some of them are not counted."""
-    fields = field_types(db, sub.corpus_id)
-    where = [Document.corpus_id == sub.corpus_id]
-    if all(f in fields for f in sub.filter):
-        where.append(filter_clause(sub.filter, fields))
-    else:
-        where.append(false())  # a filtered field no longer exists: nothing matches
+def value_clause(col, condition):
+    if isinstance(condition, list):
+        clause = col.in_([v for v in condition if v is not None])
+        return or_(clause, col.is_(None)) if None in condition else clause
+    if not isinstance(condition, dict):
+        return col == condition
+    if "contains" in condition:
+        return col.icontains(condition["contains"], autoescape=True)
+    limits = []
+    if "gte" in condition:
+        limits.append(col >= condition["gte"])
+    if "lte" in condition:
+        limits.append(col <= condition["lte"])
+    return and_(*limits)
+
+
+def filter_clause(filter_, fields, *, table=False):
+    # A saved condition can outlive its field or the field's type. A new
+    # table request must instead report the invalid condition to its caller.
+    try:
+        validate_filter(filter_, fields, table=table)
+    except ApiError:
+        if table:
+            raise
+        return false()
+    return and_(
+        *(value_clause(column(key, fields[key]), cond) for key, cond in filter_.items())
+    )
+
+
+def document_stats(db, where):
+    """Use the same word count as statistics, or None until every document is counted."""
     docs, sentences, counted, words = db.execute(
         select(
             func.count(),
@@ -120,3 +173,11 @@ def subcorpus_stats(db, sub):
         "sentences": int(sentences),
         "tokens": int(words) if counted == docs else None,
     }
+
+
+def subcorpus_stats(db, sub):
+    fields = field_types(db, sub.corpus_id)
+    where = [Document.corpus_id == sub.corpus_id]
+    if sub.filter:
+        where.append(filter_clause(sub.filter, fields))
+    return document_stats(db, where)

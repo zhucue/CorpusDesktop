@@ -7,7 +7,7 @@ import uuid
 import pytest
 from sqlalchemy import select, text
 
-from tests.api.conftest import drain, upload
+from tests.api.conftest import drain, due_indexes, upload
 from tests.api.test_annotations import label_set
 from tests.api.test_p13_antconc_api import (
     add_job,
@@ -73,7 +73,13 @@ def test_a_document_not_counted_yet_shows_no_number(owner, project):
         items = owner.get(f"/api/corpora/{c['id']}/documents").json()["items"]
         [d] = [d["id"] for d in items if d["title"] == name]
         url = f"/api/corpora/{c['id']}/documents/{d}"
-        assert owner.patch(url, json={"metadata": {"part": name}}).status_code == 200
+        assert (
+            owner.patch(
+                url, json={"set": {"part": name}, "base": {"part": None}}
+            ).status_code
+            == 200
+        )
+    due_indexes()
     drain()
     subcorpus = {"name": "甲", "corpus_id": c["id"], "filter": {"part": "a"}}
     r = owner.post(f"/api/projects/{project['id']}/subcorpora", json=subcorpus)

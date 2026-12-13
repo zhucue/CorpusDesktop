@@ -4,7 +4,7 @@ POST /projects/{id}/samples draws n hits (equal probability, without replacement
 hits of a query and creates a single-mode span layer with one uncoded span per hit (label "", status
 suggested), in sampling order (span ids ascend in that order). Coding is review: the coder sets a label
 (modified / confirmed) or rejects the hit (not counted). Spans with label "" are left out of statistics,
-agreement and exports. GET /layers/{id}/sample-summary gives the coded proportions with 95% Wilson intervals
+agreement and effective annotations. GET /layers/{id}/sample-summary gives the coded proportions with 95% Wilson intervals
 and the estimated hit counts.
 """
 
@@ -166,9 +166,10 @@ def _spans(db, layer):
     ).all()
 
 
-def summary(db, layer, sample) -> dict:
+def summary(db, layer, sample, spans=None) -> dict:
     """An outdated sample was drawn from hits counted by earlier rules: it estimates nothing."""
-    spans = _spans(db, layer)
+    if spans is None:
+        spans = _spans(db, layer)
     counts = Counter(s.label for s in spans if s.status in effective.HUMAN and s.label)
     rejected = sum(s.status == "rejected" for s in spans)
     return proportions(
@@ -242,7 +243,13 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
     """The sampled spans in sampling order, each with the sentences its hit runs through as one text and, in parallel
     corpora, the sentences aligned to them (as in search hits)."""
     layer, sample = _sample_layer(db, layer_id, user)
-    spans = _spans(db, layer)
+    return {
+        "items": coding_rows(db, _spans(db, layer)),
+        "search": (sample.get("search") or {}).get("definition"),
+    }
+
+
+def coding_rows(db, spans):
     contexts = search_api.hit_sentences(
         db,
         [(s.document_id, s.sentence_index, s.start_cp, s.end_cp) for s in spans],
@@ -259,7 +266,7 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
     texts = doc_texts(db, across)
     items = []
     for i, (s, (found, details)) in enumerate(zip(spans, contexts)):
-        view = span_view(s)
+        view = span_view(s) | {"note": s.note}
         stretch = None
         if found:
             a, b, text = found[0].start_cp, found[-1].end_cp, found[0].text
@@ -276,4 +283,4 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
                 **details,
             }
         )
-    return {"items": items, "search": (sample.get("search") or {}).get("definition")}
+    return items

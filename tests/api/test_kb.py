@@ -451,7 +451,12 @@ def test_terms_crud(owner, project, member):
 
     annotator = member("annotator")
     r = annotator.patch(
-        f"/api/kb/terms/{t['id']}", json={"status": "confirmed", "definition": None}
+        f"/api/kb/terms/{t['id']}",
+        json={
+            "status": "confirmed",
+            "definition": None,
+            "base": {"definition": t["definition"], "status": "draft"},
+        },
     )
     assert r.status_code == 200, r.text
     assert (
@@ -465,7 +470,12 @@ def test_terms_crud(owner, project, member):
     )
     assert (
         owner.patch(
-            f"/api/kb/terms/{en['id']}", json={"term": "语料库", "language": "zh"}
+            f"/api/kb/terms/{en['id']}",
+            json={
+                "term": "语料库",
+                "language": "zh",
+                "base": {"term": en["term"], "language": en["language"]},
+            },
         ).status_code
         == 409
     )
@@ -908,7 +918,8 @@ def test_bearer_token(owner, project, fake_llm):
     )
     assert (
         agent.patch(
-            f"/api/kb/terms/{term['id']}", json={"status": "confirmed"}
+            f"/api/kb/terms/{term['id']}",
+            json={"status": "confirmed", "base": {"status": "draft"}},
         ).status_code
         == 403
     )

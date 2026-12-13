@@ -116,13 +116,15 @@ const fieldLabels: Record<string, string> = {
 export function filterText(filters: Record<string, unknown> = {}): string {
   return Object.entries(filters).map(([key, value]) => {
     const label = Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : key;
-    if (Array.isArray(value)) return `${label} = ${value.join('、')}`;
+    if (Array.isArray(value)) return `${label} ${value.join('、')}`;
     if (value && typeof value === 'object') {
       const range = value as { gte?: unknown; lte?: unknown };
-      return `${label} ${range.gte ?? ''}–${range.lte ?? ''}`;
+      if (range.lte == null) return `${label} ${range.gte} 起`;
+      if (range.gte == null) return `${label} ${range.lte} 止`;
+      return `${label} ${range.gte}–${range.lte}`;
     }
-    return `${label} = ${String(value)}`;
-  }).join('；');
+    return `${label} ${String(value)}`;
+  }).join(' · ');
 }
 
 type ParseToken = { kind: string; text: string };

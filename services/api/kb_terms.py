@@ -11,7 +11,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Text, cast, or_, select
+from sqlalchemy import exists, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 
 from engine.kb.terms import lang_code
@@ -20,6 +21,12 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.kb import EDIT, cookie_only, is_bearer
+from services.api.metadata import (
+    check_base,
+    parse_filter,
+    validate_filter,
+    value_clause,
+)
 from services.api.models import Document, KbDocument, KbTerm, Subcorpus
 from services.api.search import Scope, reject_cross_sentence, resolve_scope
 from services.api.usage import check_quota
@@ -71,8 +78,34 @@ class TermInput(TermFields):
 
 
 class TermPatch(TermFields):
+    base: dict
     term: str | None = Field(default=None, min_length=1, max_length=200)
     language: str | None = Field(default=None, min_length=1, max_length=20)
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    term_ids: list[UUID] | None = Field(default=None, min_length=1)
+    filter: dict | None = None
+    q: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def selector(self):
+        if (self.term_ids is None) == (self.filter is None) or (
+            self.q is not None and self.term_ids is not None
+        ):
+            raise ValueError("请选择术语或筛选条件")
+        return self
+
+
+class TermChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["confirmed", "draft"] | None = None
+    domain: str | None = Field(default=None, max_length=200)
+
+
+class Batch(Selection):
+    set: TermChanges
 
 
 class ExtractInput(BaseModel):
@@ -102,8 +135,8 @@ class ExportInput(BaseModel):
     status: Literal["draft", "confirmed"] | None = None
 
 
-def _load(db, term_id, user, roles) -> tuple[KbTerm, str]:
-    term = db.get(KbTerm, term_id)
+def _load(db, term_id, user, roles, *, lock=False) -> tuple[KbTerm, str]:
+    term = db.get(KbTerm, term_id, with_for_update=lock)
     if not term:
         raise not_found("术语")
     return term, require_project(db, term.project_id, user, roles)
@@ -152,6 +185,37 @@ def _commit(db):
         raise ApiError(409, "TERM_EXISTS", "该语言下已有同名术语") from None
 
 
+def _translations(key, condition):
+    row = func.jsonb_array_elements(KbTerm.translations, type_=JSONB).column_valued(
+        "translation"
+    )
+    return exists(select(1).where(value_clause(row[key].astext, condition)))
+
+
+def _term_where(project_id, filters, q, *, exclude_status=False):
+    fields = ("status", "language", "translation_language", "domain", "definition")
+    validate_filter(filters, dict.fromkeys(fields, "string"), table=True)
+    where = [KbTerm.project_id == project_id]
+    if q:
+        where.append(
+            or_(
+                KbTerm.term.icontains(q, autoescape=True),
+                _translations("text", {"contains": q}),
+            )
+        )
+    for key, cond in filters.items():
+        if key == "status" and exclude_status:
+            continue
+        if key == "translation_language":
+            clause = _translations("language", cond)
+            if isinstance(cond, list) and None in cond:
+                clause = or_(clause, KbTerm.translations == [])
+            where.append(clause)
+        else:
+            where.append(value_clause(getattr(KbTerm, key), cond))
+    return where
+
+
 @router.get("/projects/{project_id}/kb/terms")
 def list_terms(
     project_id: UUID,
@@ -161,26 +225,88 @@ def list_terms(
     q: str | None = Query(default=None, max_length=200),
     status: Literal["draft", "confirmed"] | None = None,
     language: str | None = Query(default=None, max_length=20),
+    filter: str | None = None,
+    sort: str | None = None,
 ):
     require_project(db, project_id, user)
-    stmt = select(KbTerm).where(KbTerm.project_id == project_id)
-    if q:
-        pattern = (
-            "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        )
-        stmt = stmt.where(
-            or_(
-                KbTerm.term.ilike(pattern),
-                cast(KbTerm.translations, Text).ilike(pattern),
-            )
-        )
-    if status:
-        stmt = stmt.where(KbTerm.status == status)
+    filters = parse_filter(filter)
+    where = _term_where(project_id, filters, q, exclude_status=True)
     if language:
-        stmt = stmt.where(KbTerm.language == lang_code(language))
-    # newest first; one extraction job writes its drafts with created_at decreasing by rank
-    stmt = stmt.order_by(KbTerm.created_at.desc(), KbTerm.term, KbTerm.id)
-    return paging.run(db, stmt, term_view)
+        where.append(KbTerm.language == lang_code(language))
+    counts = {"draft": 0, "confirmed": 0}
+    counts.update(
+        db.execute(
+            select(KbTerm.status, func.count()).where(*where).group_by(KbTerm.status)
+        ).all()
+    )
+    if status:
+        where.append(KbTerm.status == status)
+    if "status" in filters:
+        where.append(value_clause(KbTerm.status, filters["status"]))
+    order = [KbTerm.created_at.desc(), KbTerm.term]
+    if sort is not None:
+        key = sort.removeprefix("-")
+        if key not in ("term", "domain", "updated_at"):
+            raise ApiError(422, "VALIDATION_ERROR", "排序字段无效")
+        col = getattr(KbTerm, key)
+        order = [(col.desc() if sort.startswith("-") else col.asc()).nulls_last()]
+    stmt = select(KbTerm).where(*where).order_by(*order, KbTerm.id)
+    domains = db.scalars(
+        select(KbTerm.domain)
+        .where(
+            KbTerm.project_id == project_id,
+            KbTerm.domain.is_not(None),
+            KbTerm.domain != "",
+        )
+        .distinct()
+        .order_by(KbTerm.domain)
+    ).all()
+    return {**paging.run(db, stmt, term_view), "counts": counts, "domains": domains}
+
+
+def _selected(db, project_id, body):
+    where = _term_where(project_id, body.filter or {}, body.q)
+    if body.term_ids:
+        where.append(KbTerm.id.in_(body.term_ids))
+    rows = db.scalars(
+        select(KbTerm).where(*where).order_by(KbTerm.id).with_for_update()
+    ).all()
+    if body.term_ids and len(rows) != len(set(body.term_ids)):
+        raise not_found("术语")
+    return rows
+
+
+@router.patch("/projects/{project_id}/kb/terms")
+def patch_terms(project_id: UUID, body: Batch, user: CurrentUser, db: Db):
+    require_project(db, project_id, user, EDIT)
+    cookie_only(user)
+    changes = body.set.model_dump(exclude_unset=True)
+    if not changes or ("status" in changes and body.set.status is None):
+        raise ApiError(422, "VALIDATION_ERROR", "请填写要修改的状态或领域")
+    updated = 0
+    for row in _selected(db, project_id, body):
+        fields = [k for k, v in changes.items() if getattr(row, k) != v]
+        if fields:
+            _apply(row, body.set, user, fields)
+            row.updated_at = now()
+            updated += 1
+    db.commit()
+    return {"updated": updated}
+
+
+@router.post("/projects/{project_id}/kb/terms/delete")
+def delete_terms(project_id: UUID, body: Selection, user: CurrentUser, db: Db):
+    role = require_project(db, project_id, user, EDIT)
+    cookie_only(user)
+    rows = _selected(db, project_id, body)
+    if role not in WRITE:
+        others = sum(t.created_by != user.id for t in rows)
+        if others:
+            raise ApiError(403, "FORBIDDEN", f"其中 {others} 条是别人建的，不能删除")
+    for t in rows:
+        db.delete(t)
+    db.commit()
+    return {"deleted": len(rows)}
 
 
 @router.get("/kb/terms/{term_id}")
@@ -219,12 +345,16 @@ def create_term(project_id: UUID, body: TermInput, user: CurrentUser, db: Db):
 
 @router.patch("/kb/terms/{term_id}")
 def patch_term(term_id: UUID, body: TermPatch, user: CurrentUser, db: Db):
-    term, _ = _load(db, term_id, user, EDIT)
+    term, _ = _load(db, term_id, user, EDIT, lock=True)
     cookie_only(user)
+    current = term_view(term)
+    check_base(
+        body.base, {k: current[k] for k in body.model_fields_set - {"base"}}, current
+    )
     _check_examples(db, user, body.examples, term.examples or [])
     fields = [
         k
-        for k in body.model_fields_set
+        for k in body.model_fields_set - {"base"}
         if getattr(body, k) is not None or k in ("definition", "domain")
     ]
     if "language" in fields:
@@ -247,7 +377,7 @@ def delete_term(term_id: UUID, user: CurrentUser, db: Db):
 
 @router.post("/kb/terms/{term_id}/examples")
 def add_example(term_id: UUID, body: Example, user: CurrentUser, db: Db):
-    term, _ = _load(db, term_id, user, EDIT)
+    term, _ = _load(db, term_id, user, EDIT, lock=True)
     cookie_only(user)
     _check_examples(db, user, [body])
     if len(term.examples) >= MAX_EXAMPLES:

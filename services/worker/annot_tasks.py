@@ -1020,10 +1020,98 @@ def _xlsx_sheet(wb, title, header, rows, notice=()):
         ws.append([excel_safe(v) for v in r])
 
 
+def _sample_workbook(db, layer, sample, run):
+    from services.api import samples
+
+    spans = samples._spans(db, layer)
+    selected = run.params.get("document_ids")
+    if selected:
+        # A selection of documents cannot estimate the full search.
+        ids = set(map(str, selected))
+        spans = [s for s in spans if str(s.document_id) in ids]
+        sample = {**sample, "search": None}
+    info = samples.summary(db, layer, sample, spans)
+    labels = {r["label"]: r["name"] for r in info["labels"]}
+    columns = {"name": "编码", "count": "条数", "pct": "占有效例句"}
+    if info["estimate_valid"] is not None:
+        if info["exhaustive"]:
+            columns["estimate"] = "全库条数"
+        else:
+            columns.update(
+                ci_low="占比 95% 区间下限",
+                ci_high="占比 95% 区间上限",
+                estimate="估计全库条数",
+                estimate_low="条数 95% 区间下限",
+                estimate_high="条数 95% 区间上限",
+            )
+    rows = [[r[k] for k in columns] for r in info["labels"]]
+    valid = {"name": "有效", "count": info["valid"], "estimate": info["estimate_valid"]}
+    rows.extend(
+        [
+            [valid.get(k) for k in columns],
+            ["排除", info["rejected"]],
+            ["已审阅", info["reviewed"]],
+            ["抽样", info["sampled"]],
+        ]
+    )
+    if info["total_hits"] is not None:
+        rows.append(["全部命中", info["total_hits"]])
+    wb = Workbook(write_only=True)
+    _xlsx_sheet(wb, "汇总", columns.values(), rows, _notice(db, layer.corpus_id))
+    coding = []
+    for item in samples.coding_rows(db, spans):
+        s = item["span"]
+        context = item["sentence"]
+        text = context["text"] if context else ""
+        left = s["start_cp"] - context["start_cp"] if context else 0
+        right = left + s["end_cp"] - s["start_cp"]
+        code = ""
+        if s["status"] == "rejected":
+            code = "排除"
+        elif s["status"] in eff.HUMAN:
+            code = labels.get(s["label"], s["label"])
+        first = s["sentence_index"]
+        last = item["sentence_end_index"]
+        number = first + 1 if first is not None else None
+        if last is not None and first is not None and last > first:
+            number = f"{first + 1}–{last + 1}"
+        coding.append(
+            [
+                item["n"],
+                text[:left],
+                text[left:right],
+                text[right:],
+                "\n".join(a["text"] for a in item["aligned"]),
+                code,
+                s["note"],
+                item["document_title"],
+                number,
+            ]
+        )
+    _xlsx_sheet(
+        wb,
+        "编码表",
+        ["序号", "左语境", "命中", "右语境", "译文", "编码", "备注", "文档", "句号"],
+        coding,
+    )
+    path = export_path(run.id, "xlsx")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    _finish(
+        run,
+        f"{_safe(layer.name)}-抽样-{_stamp()}.xlsx",
+        {"rows": len(coding), "spans": info["valid"]},
+    )
+
+
 def run_export_xlsx(run, layer_id):
     """Label × document counts of effective spans (plus a 合计 column and row) and the span list."""
     with session() as db:
         layer = db.get(AnnotationLayer, layer_id)
+        sample = (layer.meta or {}).get("sample")
+        if sample and layer.kind == "span":
+            run.check()
+            return _sample_workbook(db, layer, sample, run)
         span_layer, _ = _span_and_relation_layers(db, layer)
         docs = _export_docs(db, span_layer, run.params)
         spans = eff.effective_spans(db, eff.eff_layer(span_layer), [d.id for d in docs])
@@ -1106,6 +1194,16 @@ def _layer_entry(db, x, doc_ids):
     id_set = set(doc_ids)
     if x.kind == "span":
         entry["spans"] = [_str_ids(s) for s in eff.effective_spans(db, e, doc_ids)]
+        if (x.meta or {}).get("sample"):
+            notes = dict(
+                db.execute(
+                    select(SpanAnnotation.id, SpanAnnotation.note).where(
+                        SpanAnnotation.layer_id == x.id
+                    )
+                ).all()
+            )
+            for span in entry["spans"]:
+                span["note"] = notes[span["id"]]
     elif x.kind == "relation":
         base = db.get(AnnotationLayer, x.base_layer_id)
         spans = eff.effective_spans(db, eff.eff_layer(base), doc_ids) if base else []
