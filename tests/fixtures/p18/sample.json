@@ -1,0 +1,195 @@
+{
+  "name": "双语作文",
+  "user_id": "d5965e52-40dc-4fb7-9768-0c22512af0e1",
+  "user_name": "查询测试",
+  "description": "自编例句。范围为全部文档。仅含片段编码和文档变量。",
+  "documents": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "title": "作文 &<>\"?:",
+      "language": "zh",
+      "text": "  昨天我去学校。\n\t花开了😀𠀀。天气好。\n\n最后一句有错字。",
+      "metadata": {
+        "year": 2026,
+        "score": 87.5,
+        "genre": "作文",
+        "level": null,
+        "行号": 9
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "title": "作文 &<>\"?:",
+      "language": "en",
+      "text": "  I goed home.\n\tShe had left.\nWe sees it.",
+      "metadata": {
+        "year": 2026,
+        "score": 88.5,
+        "genre": "作文",
+        "level": null,
+        "行号": 9
+      }
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer1",
+      "name": "偏误",
+      "labels": [
+        {
+          "id": "root",
+          "name": "语言偏误",
+          "color": "#f90",
+          "description": "语言使用中的偏误"
+        },
+        {
+          "id": "grammar",
+          "name": "语法",
+          "parent": "root",
+          "color": "#ABCF23"
+        },
+        {
+          "id": "tense",
+          "name": "时态",
+          "parent": "grammar",
+          "description": "时间与动词形式不一致"
+        },
+        {
+          "id": "word",
+          "name": "用词 &<>\"",
+          "color": "red"
+        },
+        {
+          "id": "free",
+          "name": "未使用"
+        }
+      ]
+    },
+    {
+      "id": "layer2",
+      "name": "翻译策略",
+      "labels": [
+        {
+          "id": "word",
+          "name": "用词 &<>\"",
+          "color": "#0033ac",
+          "description": "选词策略"
+        }
+      ]
+    }
+  ],
+  "spans": {
+    "00000000-0000-0000-0000-000000000001": [
+      {
+        "id": "0",
+        "document_id": "00000000-0000-0000-0000-000000000001",
+        "layer_id": "layer1",
+        "label": "tense",
+        "start_cp": 2,
+        "end_cp": 4,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "昨天"
+      },
+      {
+        "id": "1",
+        "document_id": "00000000-0000-0000-0000-000000000001",
+        "layer_id": "layer1",
+        "label": "word",
+        "start_cp": 2,
+        "end_cp": 4,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "昨天"
+      },
+      {
+        "id": "2",
+        "document_id": "00000000-0000-0000-0000-000000000001",
+        "layer_id": "layer1",
+        "label": "word",
+        "start_cp": 12,
+        "end_cp": 16,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "开了😀𠀀"
+      },
+      {
+        "id": "3",
+        "document_id": "00000000-0000-0000-0000-000000000001",
+        "layer_id": "layer1",
+        "label": "grammar",
+        "start_cp": 15,
+        "end_cp": 19,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "𠀀。天气"
+      },
+      {
+        "id": "4",
+        "document_id": "00000000-0000-0000-0000-000000000001",
+        "layer_id": "layer1",
+        "label": "word",
+        "start_cp": 28,
+        "end_cp": 30,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "错字"
+      }
+    ],
+    "00000000-0000-0000-0000-000000000002": [
+      {
+        "id": "0",
+        "document_id": "00000000-0000-0000-0000-000000000002",
+        "layer_id": "layer1",
+        "label": "tense",
+        "start_cp": 4,
+        "end_cp": 8,
+        "attrs": {
+          "更正": "went"
+        },
+        "text": "goed"
+      },
+      {
+        "id": "1",
+        "document_id": "00000000-0000-0000-0000-000000000002",
+        "layer_id": "layer1",
+        "label": "grammar",
+        "start_cp": 24,
+        "end_cp": 32,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "left.\nWe"
+      },
+      {
+        "id": "2",
+        "document_id": "00000000-0000-0000-0000-000000000002",
+        "layer_id": "layer1",
+        "label": "tense",
+        "start_cp": 33,
+        "end_cp": 37,
+        "attrs": {
+          "严重程度": "高"
+        },
+        "text": "sees"
+      },
+      {
+        "id": "4",
+        "label": "word",
+        "layer_id": "layer2",
+        "document_id": "00000000-0000-0000-0000-000000000002",
+        "start_cp": 4,
+        "end_cp": 8,
+        "attrs": {
+          "释义": "去"
+        },
+        "text": "goed"
+      }
+    ]
+  }
+}
