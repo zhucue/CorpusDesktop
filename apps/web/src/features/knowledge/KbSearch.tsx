@@ -43,7 +43,7 @@ export function termLabel(t: Pick<Term, "term" | "translations">): string {
   return tr ? `${t.term} / ${tr}` : t.term;
 }
 
-/** One chunk found: where it is from, the passage with the words marked, its relevance, 打开文档位置 and 钉住. */
+/** One chunk found: where it is from, the passage with the words marked, its relevance, 打开文档位置 and 插入. */
 function Hit({ projectId, h, i, words }: { projectId: string; h: KbSearchHit; i: number; words: string[] }) {
   const navigate = useNavigate();
   const loc = locatorText(h.chunk.locator);

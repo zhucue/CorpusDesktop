@@ -53,11 +53,18 @@ export function distRows(stat: StatResult): DistRow[] {
 }
 
 /** Label shown for a row: the first string column, falling back to the row key. */
-export function rowLabel(stat: Pick<StatResult, "columns">, row: StatRow): string {
+export function rowLabel(stat: Pick<StatResult, "columns">, row: Pick<StatRow, "key" | "values">): string {
   const c = stat.columns.find((x) => x.type === "string");
   const v = c ? row.values[c.key] : null;
   return v != null && v !== "" ? String(v) : row.key;
 }
+
+/** One row for each collocate of a relation. */
+export const SKETCHES: StatMethod[] = ["word_sketch", "sketch_diff"];
+
+/** What a row is about: its label, in 词汇画像 and 近义词对比 the collocate. */
+export const rowName = (stat: Pick<StatResult, "method" | "columns">, row: Pick<StatRow, "key" | "values">): string =>
+  SKETCHES.includes(stat.method) ? String(row.values.collocate ?? row.key) : rowLabel(stat, row);
 
 /** One-line formula shown when hovering a column header; the effect size of a result is in EFFECT_TIPS. */
 export const COLUMN_TIPS: Record<string, string> = {

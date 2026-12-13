@@ -44,10 +44,10 @@ textarea.ex-title { max-width: 720px; }
 .three .lead { width: 30px; padding-right: 0; }
 .ex-fig .ex-more { margin-top: 4px; }
 
-.ex-src { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
-.ex-src > span:first-child { min-width: 0; }
+.ex-from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.ex-from > span:first-child { min-width: 0; }
 .ex-state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; white-space: nowrap; }
-.ex-src .tag { margin-left: auto; }
+.ex-from .tag { margin-left: auto; }
 .ex-state.ok { color: var(--success); }
 .ex-state.warn { color: var(--warning); }
 .ex-state.off { color: var(--text-3); }

@@ -2,22 +2,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Corpus, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, Tip } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { corpusBlock } from "../../lib/corpusReady";
 import { fmt } from "../../lib/format";
-import ContextInspector, { hitEvidence } from "./ContextInspector";
+import ContextInspector, { hitExcerpt } from "./ContextInspector";
 import { sentenceExample } from "./examples";
 import { SemanticIndexPanel } from "./SemanticIndexPanel";
 import { SEMANTIC_MAX_TEXT, useSemanticIndex, type SemanticHit, type SemanticRequest, type SemanticResult } from "./semantic";
 
 const TOP = 50;
 
-/** Evidence of a semantic hit: the whole sentence; no search to go back to (the text is not a query). */
-const semanticEvidence = (hit: SemanticHit, corpusName: string) => hitEvidence(hit, null, corpusName);
-
-/** One similar sentence: similarity (number and bar), the whole sentence, its source, then 上下文 and 钉住. */
-function SemanticRow({ hit, i, selected, onSelect, evidence }: { hit: SemanticHit; i: number; selected: boolean; onSelect: () => void; evidence: ReturnType<typeof semanticEvidence> }) {
+/** One similar sentence: similarity (number and bar), the whole sentence, its source, then 上下文 and 插入. */
+function SemanticRow({ hit, i, selected, onSelect }: { hit: SemanticHit; i: number; selected: boolean; onSelect: () => void }) {
   const score = fmt(hit.score, 2);
   const source = `${hit.document_title} · 句 ${hit.sentence_index + 1}`;
   return (
@@ -64,7 +61,8 @@ function SemanticRow({ hit, i, selected, onSelect, evidence }: { hit: SemanticHi
           <Icon name="textquote" size={14} />
           <span className="act-l">上下文</span>
         </button>
-        <PinButton input={evidence} label />
+        {/* no search to go back to: the sentence typed is not a query */}
+        <InsertButton input={hitExcerpt(hit, null)} label />
       </div>
     </li>
   );
@@ -73,7 +71,7 @@ function SemanticRow({ hit, i, selected, onSelect, evidence }: { hit: SemanticHi
 /**
  * 语义检索 (contracts/p10.md §六): one sentence in, the most similar sentences of the scope out, with their cosine
  * similarity. The results are a list of whole sentences (no keyword to centre on), with the context inspector and
- * evidence pins of the KWIC results.
+ * 插入 of the KWIC results.
  */
 export default function SemanticSearch({ projectId, scope, corpus }: { projectId: string; scope: SearchScope | null; corpus: Corpus | null | undefined }) {
   const [text, setText] = useState("");
@@ -97,7 +95,6 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
   });
   const ready = !!index.data?.searchable;
   const block = corpusBlock(corpus);
-  const corpusName = corpus?.name ?? "";
   const items = result.data?.items ?? [];
   const selectedHit = items.find((h) => h.hit_id === selected) ?? null;
   const t = text.trim();
@@ -184,7 +181,6 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
                       i={i}
                       selected={selected === h.hit_id}
                       onSelect={() => setSelected(h.hit_id)}
-                      evidence={semanticEvidence(h, corpusName)}
                     />
                   ))}
                 </ol>
@@ -194,7 +190,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
           <ContextInspector
             hit={selectedHit}
             terms={[]}
-            evidence={selectedHit && req ? semanticEvidence(selectedHit, corpusName) : null}
+            excerpt={selectedHit && req ? hitExcerpt(selectedHit, null) : null}
             projectId={projectId}
             parallel={!!corpus?.parallel}
             onClose={() => setSelected(null)}

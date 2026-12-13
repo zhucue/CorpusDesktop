@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import type { StatResult, StatRow } from "../api";
 import { Empty, OUTDATED_TEXT } from "../components/common";
-import { Card, CardChartExport, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
+import { Card, CardChartTools, rowButton, type RowKey, useOpenRow, useRowInsert } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
 import { num } from "../features/stats/columns";
 import { sketchExamples } from "../features/stats/measures";
@@ -28,6 +28,7 @@ export interface WordSketchProps {
 /** One column per dependency relation: collocate, co-occurrence count, logDice; a row opens its examples. */
 export function WordSketchCard(p: WordSketchProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id, true);
   const stat = useStatResult(p.stat_id || null).data;
   const relations = (p.relations ?? []).filter((r) => r.rows?.length);
   return (
@@ -57,6 +58,7 @@ export function WordSketchCard(p: WordSketchProps) {
                         <td className="w">{r.collocate}</td>
                         <td className="r">{fmt(r.freq)}</td>
                         <td className="r">{fmtFixed(r.logdice, 2)}</td>
+                        <td className="ins">{insert(r, r.collocate)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -125,6 +127,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
   const stored = stat.data?.method === "sketch_diff" && !stat.data.outdated ? stat.data : null;
   const sides: Sides = stored ? diffSides(stored) : { a: p.a ?? [], common: p.common ?? [], b: p.b ?? [] };
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id, true);
   const columns: [string, DiffRow[]][] = [
     [`偏 ${p.lemma_a}`, sides.a],
     ["共同", sides.common],
@@ -174,6 +177,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
                             <SideFreq stat={stored} row={r} side="search_b" open={open} />
                           </td>
                           <td className="r">{fmtFixed(r.diff, 2)}</td>
+                          <td className="ins">{insert(r, r.collocate)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -241,7 +245,7 @@ export function CompareChartCard(p: CompareChartProps) {
       foot={
         <>
           <StatFoot statId={p.stat_id} />
-          <CardChartExport statId={p.stat_id} />
+          <CardChartTools statId={p.stat_id} />
         </>
       }
     >

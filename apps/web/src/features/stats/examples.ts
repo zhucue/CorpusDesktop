@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type SearchDefinition, type SearchRequest, type StatResult, type StatRow } from "../../api";
 import { type SearchPage, useCountPoll } from "../search/countPoll";
 import { isExpired } from "../search/SearchTools";
-import { num, rowLabel } from "./columns";
+import { num, rowName } from "./columns";
 
 /** One search of a row: most rows have one, a row of 对比 or 近义词对比 one for each item or word. */
 export interface RowSearch {
@@ -20,8 +20,7 @@ export interface RowExamples {
 }
 
 export function rowExamples(stat: StatResult, row: StatRow): RowExamples {
-  const sketch = stat.method === "word_sketch" || stat.method === "sketch_diff";
-  const label = sketch ? String(row.values.collocate ?? row.key) : rowLabel(stat, row);
+  const label = rowName(stat, row);
   const p = stat.params as { lemma_a?: string; lemma_b?: string };
   const searches =
     stat.method === "sketch_diff"

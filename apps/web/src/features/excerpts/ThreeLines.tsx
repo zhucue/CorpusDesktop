@@ -20,9 +20,9 @@ export function ThreeLines({ content, source, rows, lead }: { content: TableCont
           {content.rows.slice(0, rows).map((r, i) => (
             <tr key={i}>
               {lead && <td className="lead">{lead(i)}</td>}
-              {columns.map(({ key }, j) => (
-                <td key={key} className={key === "match" ? "mid" : key === "left" || typeof r[j] === "number" ? "end" : undefined}>
-                  {cellText(key, r[j], source)}
+              {columns.map((c, j) => (
+                <td key={c.key} className={c.key === "match" ? "mid" : c.key === "left" || c.type === "number" ? "end" : undefined}>
+                  {cellText(c, r[j], source)}
                 </td>
               ))}
             </tr>

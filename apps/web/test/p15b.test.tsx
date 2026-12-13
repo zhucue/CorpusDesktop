@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "antd";
 import { useSyncExternalStore } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { type InitialEntry, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SavedQuery, Scope, SearchDefinition, StatResult } from "../src/api";
 
@@ -124,7 +124,7 @@ function signedIn() {
   client.setQueryData(["me"], OWNER);
   return client;
 }
-const page = (at: string, more?: React.ReactNode) =>
+const page = (at: InitialEntry, more?: React.ReactNode) =>
   render(
     <QueryClientProvider client={signedIn()}>
       <App>
@@ -375,6 +375,55 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
     await waitFor(() => expect(posts(calls, method)).toHaveLength(1), WAIT);
     const [sent] = posts(calls, method);
     expect((sent.items ?? [sent]).map((x: { search: unknown }) => x.search)).toEqual((sent.items ?? [sent]).map(() => ({ definition })));
+  }, SLOW);
+
+  const settled = { id: "old", project_id: "p1", scope: { corpus_id: "en", subcorpus_id: null, name: "大小写样例" }, index_version: "v1", created_at: AT, row_count: 1, totals: { tokens: 9 }, columns: [{ key: "item", label: "词", type: "string" }], rows: [{ key: "a", values: { item: "a" } }] };
+  const other = { definition: ran({ query: "a", scope: { corpus_id: "zh" } }).definition };
+  // contracts/p17.md 2.6: the corpora 摘录 judges the tables of a result by
+  it.each([
+    ["the reference", "keywords", { target: { corpus_id: "en" }, reference: { corpus_id: "zh", name: "语言样例" }, sort: "likelihood", snapshot: { reference: { corpus_id: "zh", index_version: "v0" } } }],
+    ["the second item", "compare", { test: "chi2", items: [{ label: "甲", search: other }, { label: "乙", search: other }], item_scopes: ["大小写样例", "语言样例"], snapshot: { items: [{ corpus_id: "en", index_version: "v1" }, { corpus_id: "zh", index_version: "v0" }] } }],
+  ])("重算 is there when %s alone has changed, and not when nothing has", async (_, method, params) => {
+    const now = JSON.parse(JSON.stringify(params).replaceAll("v0", "v1"));
+    const served = { ...settled, method, params: now };
+    const calls = mockApi((path, body) => (path === "/stats/old" ? served : path.startsWith("/stats/") && body ? json({ error: { code: "STOP", message: "已记录请求" } }, 422) : undefined));
+    const shown = page("/p/p1/stats?stat=old");
+    await waitFor(() => expect(document.querySelector(".res-head")).toBeTruthy(), WAIT);
+    expect(screen.queryByText("重算", { selector: "button" })).toBeNull();
+    shown.unmount();
+
+    served.params = params;
+    page("/p/p1/stats?stat=old");
+    fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
+    await waitFor(() => expect(posts(calls, method)).toHaveLength(1), WAIT);
+    expect(posts(calls, method)[0]).not.toHaveProperty("snapshot");
+  }, SLOW);
+
+  it("a deleted result opened from 摘录 is calculated again from what 摘录 has of it; by itself it only says it is gone", async () => {
+    const gone = (path: string, body: unknown) =>
+      path === "/stats/old" ? json({ error: { code: "NOT_FOUND", message: "没有" } }, 404) : path === "/stats/frequency" && body ? json({ error: { code: "STOP", message: "已记录请求" } }, 422) : undefined;
+    mockApi(gone);
+    const shown = page("/p/p1/stats?stat=old");
+    expect(await screen.findByText("统计结果不存在或已删除", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByText("重算", { selector: "button" })).toBeNull();
+    shown.unmount();
+
+    const calls = mockApi(gone);
+    page({ pathname: "/p/p1/stats", search: "?stat=old", state: { method: "frequency", params: { scope: { corpus_id: "en", filter: { 年份: 2021 } }, unit: "lemma", min_freq: 3, min_range: 1, snapshot: { tokens: 9 } } } });
+    fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
+    await waitFor(() => expect(posts(calls, "frequency")).toHaveLength(1), WAIT);
+    expect(posts(calls, "frequency")[0]).toEqual({ project_id: "p1", scope: { corpus_id: "en", filter: { 年份: 2021 } }, unit: "lemma", min_freq: 3, min_range: 1 });
+  }, SLOW);
+
+  it("the search page has 插入表格 left of 导出, the result page 插入表格 left of 导出 and 插入图 in the chart's head", async () => {
+    mockApi((path) => (path === "/stats/old" ? { ...settled, method: "frequency", params: { unit: "word", scope: { corpus_id: "en" } }, columns: [...settled.columns, { key: "freq", label: "频次", type: "number" }], rows: [{ key: "a", values: { item: "a", freq: 3 } }] } : undefined));
+    const order = () => [...document.querySelectorAll("button")].map((b) => b.textContent!.trim()).filter((t) => /^(插入表格|导出|插入图)$/.test(t));
+    const shown = page(searchHref("p1", ran({ query: "a", scope: { corpus_id: "en" } }).definition));
+    await counted();
+    await waitFor(() => expect(order()).toEqual(["插入表格", "导出"]), WAIT);
+    shown.unmount();
+    page("/p/p1/stats?stat=old");
+    await waitFor(() => expect(order()).toEqual(["插入表格", "导出", "插入图"]), WAIT);
   }, SLOW);
 
   it("a new statistic has no conditions", async () => {

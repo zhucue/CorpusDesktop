@@ -225,7 +225,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
       'root = KeywordTable("stat-kw", "EEB 英文", "BE06", "dice", rows)',
       'rows = [{word: "waste", target_freq: 300, reference_freq: 2, score: 0.0167, key: "waste"}]',
     ].join("\n");
-    mockRows({ waste: { query: "waste", scope: { corpus_id: "c1" } } }, { id: "stat-kw", method: "keywords", params: { sort: "likelihood" }, rows: [] });
+    mockRows({ waste: { query: "waste", scope: { corpus_id: "c1" } } }, { id: "stat-kw", method: "keywords", scope: { name: "EEB 英文" }, params: { sort: "likelihood" }, totals: {}, columns: [], rows: [] });
     wrap(<UiBlock lang={lang} />);
     await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe("EEB 英文 对 BE06 · 按 LL 排序"));
     const row = screen.getByText("waste").closest("tr")!;

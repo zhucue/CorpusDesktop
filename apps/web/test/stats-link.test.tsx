@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -14,12 +15,14 @@ const DEFAULTS = { match: "word", script_variants: false, case_sensitive: false 
 
 function renderTable(stat: StatResult) {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/stats"]}>
-      <Routes>
-        <Route path="/p/:projectId/stats" element={<StatTable stat={stat} projectId="p1" />} />
-        <Route path="/p/:projectId/search" element={<SearchProbe />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/p/p1/stats"]}>
+        <Routes>
+          <Route path="/p/:projectId/stats" element={<StatTable stat={stat} projectId="p1" />} />
+          <Route path="/p/:projectId/search" element={<SearchProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -127,7 +130,7 @@ describe("stats → search", () => {
       ...base,
       id: "s6",
       method: "compare",
-      params: { by: "genre" },
+      params: { by: "genre", items: [{ label: "偏误" }, { label: "时态" }] },
       columns: [
         { key: "value", label: "genre", type: "string" },
         { key: "hits_1", label: "偏误 命中", type: "number" },

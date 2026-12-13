@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { Empty } from "../components/common";
-import { Card, ResultContext, type RowKey, RowLink, useOpenRow } from "../components/results/cards";
+import { Card, ResultContext, type RowKey, RowLink, useOpenRow, useRowInsert } from "../components/results/cards";
 import { Icon } from "../components/Icon";
 import type { StatResult, StoplistSnapshot } from "../api";
 import { useConditionText } from "../features/search/definition";
@@ -45,6 +45,7 @@ function Conditions({ stat }: { stat: StatResult | undefined }) {
 
 export function BreakdownTableCard(p: BreakdownTableProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id);
   const rows = p.rows ?? [];
   const stat = useStatResult(p.stat_id).data;
   return (
@@ -82,8 +83,9 @@ export function BreakdownTableCard(p: BreakdownTableProps) {
                   <td className="r num">{fmt(r.hits)}</td>
                   <td className="r num">{fmtFixed(r.pct, 3)}</td>
                   <td className="r num">{fmtFixed(r.per_million, 3)}</td>
-                  <td className="r">
+                  <td className="r acts">
                     <RowLink row={r} open={open} />
+                    {insert(r, r.item)}
                   </td>
                 </tr>
               ))}
@@ -105,6 +107,7 @@ export interface TranslationTableProps {
 
 export function TranslationTableCard(p: TranslationTableProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id);
   const rows = p.rows ?? [];
   const measure = p.measure === "ll" ? "LL" : "Dice";
   const stat = useStatResult(p.stat_id).data;
@@ -148,8 +151,9 @@ export function TranslationTableCard(p: TranslationTableProps) {
                   <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
                     {fmtFixed(r.score, 3)}
                   </td>
-                  <td className="r">
+                  <td className="r acts">
                     <RowLink row={r} open={open} />
+                    {insert(r, r.item)}
                   </td>
                 </tr>
               ))}

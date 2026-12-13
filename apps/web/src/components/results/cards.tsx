@@ -1,9 +1,10 @@
 import { App } from "antd";
 import { createContext, useContext } from "react";
 import { Link } from "react-router";
-import { api, errorText, type EvidenceInput, type JobKind, type JobState, type Scope, type SearchDefinition, type StatRow } from "../../api";
+import { api, errorText, type ExcerptInput, type JobKind, type JobState, type Scope, type SearchDefinition, type StatRow } from "../../api";
 import { useSearchText } from "../../features/search/definition";
 import { searchTo, useOpenSearch } from "../../features/search/links";
+import { rowLabel } from "../../features/stats/columns";
 import { COOC_TIP, distributionBy, KEYWORD_ORDER, measureDigits, measureLabel, NO_DOCUMENT_CHART, NO_SEARCH } from "../../features/stats/measures";
 import { useAllRows, useStatResult } from "../../features/stats/useStatJob";
 import { useJob } from "../../lib/data";
@@ -12,7 +13,9 @@ import { JobWait } from "../../lib/jobWait";
 import { barColors } from "../../theme/chartColors";
 import { useChartColors } from "../../theme/theme";
 import { Empty, JobStateTag, OUTDATED_TEXT, Progress, Tip } from "../common";
-import { PinButton } from "../global/evidence";
+import { InsertButton } from "../global/excerpts";
+import { InsertFigure } from "../global/InsertFigure";
+import { rowInput, useTableTitle } from "../global/tableTitle";
 import { jobKindLabels } from "../global/TaskTray";
 import { Icon, type IconName } from "../Icon";
 import { jobKindIcon } from "../iconSets";
@@ -63,6 +66,20 @@ export function RowLink({ row, open }: { row: RowKey; open: (r: RowKey) => void 
   );
 }
 
+/** 插入 of the rows of a card: a table of that row, with the columns of the result's page. `narrow`: the icon alone. */
+export function useRowInsert(statId: string, narrow?: boolean): (r: RowKey, label: string) => React.ReactNode {
+  const { projectId } = useContext(ResultContext);
+  const { data } = useStatResult(statId || null);
+  const stat = data?.outdated ? undefined : data;
+  const title = useTableTitle(projectId, stat);
+  return (r, label) =>
+    stat && r.key ? (
+      <InsertButton label={!narrow} input={rowInput(stat, { key: r.key, values: {} }, { title, label })} />
+    ) : (
+      (data?.outdated || !r.key) && <InsertButton label={!narrow} off={OUTDATED_TEXT} input={{ kind: "text", ref: {}, text: label, source: "" }} />
+    );
+}
+
 /** Props of a row or bar that opens its examples as a whole. */
 export function rowButton(r: RowKey, open: (r: RowKey) => void) {
   if (!r.key) return { title: OUTDATED_TEXT };
@@ -73,7 +90,7 @@ export function rowButton(r: RowKey, open: (r: RowKey) => void) {
     style: { cursor: "pointer" },
     onClick: () => open(r),
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
+      if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget) return;
       e.preventDefault();
       open(r);
     },
@@ -85,7 +102,7 @@ export function Card({
   title,
   meta,
   right,
-  pin,
+  insert,
   children,
   foot,
   component,
@@ -94,7 +111,8 @@ export function Card({
   title: string;
   meta?: React.ReactNode;
   right?: React.ReactNode;
-  pin?: EvidenceInput;
+  /** 插入 of a card that shows one sentence. */
+  insert?: ExcerptInput;
   children: React.ReactNode;
   foot?: React.ReactNode;
   component: string;
@@ -105,10 +123,10 @@ export function Card({
         <span className="ou-ic">
           <Icon name={icon} />
         </span>
-        {(right || pin) && (
+        {(right || insert) && (
           <span className="ou-end">
             {right && <span className="ou-count">{right}</span>}
-            {pin && <PinButton input={pin} />}
+            {insert && <InsertButton label input={insert} />}
           </span>
         )}
         <span className="ou-title">{title}</span>
@@ -130,9 +148,9 @@ function StatLink({ statId, label = "在统计中打开" }: { statId: string; la
   );
 }
 
-/** 导出图表 ▾ of a card with a chart: drawn from the result itself, not from the numbers written on the card. `rows`: the
- * ones it shows of them, where it does not show all. */
-export function CardChartExport({ statId, rows }: { statId: string; rows?: RowKey[] }) {
+/** 插入图 and 导出图表 ▾ of a card with a chart: drawn from the result itself, not from the numbers written on the card.
+ * `rows`: the ones it shows of them, where it does not show all. */
+export function CardChartTools({ statId, rows }: { statId: string; rows?: RowKey[] }) {
   const { projectId } = useContext(ResultContext);
   const first = useStatResult(statId || null);
   const { data: stat, error } = useAllRows(first.data);
@@ -149,12 +167,13 @@ export function CardChartExport({ statId, rows }: { statId: string; rows?: RowKe
             : rows?.some((r) => !stat.rows.some((x) => x.key === r.key))
               ? `卡中有的行不在结果的前 ${fmt(stat.rows.length)} 项里`
               : null;
-  return <ChartExport stat={stat} projectId={projectId} off={off} small rows={rows?.map((r) => r.key ?? "")} />;
-}
-
-/** What a card pins as a whole; `card`: its name as the reader knows it. */
-function cardPin(card: string, text: string): EvidenceInput {
-  return { kind: "text", ref: {}, text, source: `助手 · ${card}` };
+  const shown = rows?.map((r) => r.key ?? "");
+  return (
+    <>
+      <InsertFigure stat={stat} off={off} small rows={shown} />
+      <ChartExport stat={stat} projectId={projectId} off={off} small rows={shown} />
+    </>
+  );
 }
 
 /* ---------- KwicTable ---------- */
@@ -172,7 +191,7 @@ export interface KwicTableProps {
   index_version?: string;
 }
 
-/** Hits of a search of the assistant: opening all of them and pinning one go back to that very search. */
+/** Hits of a search of the assistant: opening all of them and inserting one go back to that very search. */
 export function KwicTableCard(p: KwicTableProps) {
   const { projectId } = useContext(ResultContext);
   const semantic = p.mode === "semantic";
@@ -225,12 +244,7 @@ export function KwicTableCard(p: KwicTableProps) {
           locator: r.score != null ? `相似度 ${fmtValue(r.score, 3)}` : undefined,
           aligned: r.aligned ? [{ language: "", text: r.aligned }] : undefined,
           actionsOff: off,
-          evidence: {
-            kind: "hit",
-            ref: { hit_id: r.hit_id, ...(search ? { search } : {}) },
-            text: `${r.left}${r.match}${r.right}`,
-            source: `${r.source} · ${p.scope_name}`,
-          },
+          excerpt: { kind: "example", ref: { hit_id: r.hit_id, ...(search ? { search } : {}) }, text: `${r.left}${r.match}${r.right}` },
         }))}
       />
       {rows.length === 0 && <Empty icon="searchx" text={semantic ? "没有相近的句子" : "没有命中"} />}
@@ -251,6 +265,7 @@ export interface FreqChartProps {
 
 export function FreqChartCard(p: FreqChartProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id);
   // bar length is the value: longest first, whatever order the rows came in
   const rows = [...(p.rows ?? [])].sort((a, b) => b.value - a.value).slice(0, p.top || 10);
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -262,11 +277,10 @@ export function FreqChartCard(p: FreqChartProps) {
       title={p.title || "频次"}
       meta={p.unit}
       right={p.total == null ? `前 ${fmt(rows.length)} 项` : rowsShown(rows.length, p.total)}
-      pin={cardPin("频次", `${p.title} · ${rows.map((r) => r.label).slice(0, 3).join("、")}`)}
       foot={
         <>
           <StatLink statId={p.stat_id} />
-          <CardChartExport statId={p.stat_id} rows={rows} />
+          <CardChartTools statId={p.stat_id} rows={rows} />
         </>
       }
     >
@@ -287,6 +301,7 @@ export function FreqChartCard(p: FreqChartProps) {
                     {fmtValue(r.value)}
                     {r.per_million != null ? ` · ${fmtFixed(r.per_million, 3)}` : ""}
                   </span>
+                  <span className="ins">{insert(r, r.label)}</span>
                 </div>
               );
             })}
@@ -312,6 +327,7 @@ export interface CollocationTableProps {
 
 export function CollocationTableCard(p: CollocationTableProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id);
   return (
     <Card
       component="CollocationTable"
@@ -323,7 +339,6 @@ export function CollocationTableCard(p: CollocationTableProps) {
         </>
       }
       right={rowsShown(p.rows?.length ?? 0, p.total)}
-      pin={cardPin("搭配", `${p.node} 搭配 · ${(p.rows ?? []).slice(0, 3).map((r) => r.collocate).join("、")}`)}
       foot={<StatLink statId={p.stat_id} />}
     >
       <div className="ou-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
@@ -348,8 +363,9 @@ export function CollocationTableCard(p: CollocationTableProps) {
                 <td className="r num" style={{ color: "var(--accent)", fontWeight: 600 }}>
                   {fmtFixed(r.score, measureDigits(p.measure))}
                 </td>
-                <td className="r">
+                <td className="r acts">
                   <RowLink row={r} open={open} />
+                  {insert(r, r.collocate)}
                 </td>
               </tr>
             ))}
@@ -374,6 +390,7 @@ export interface KeywordTableProps {
 
 export function KeywordTableCard(p: KeywordTableProps) {
   const open = useOpenRow(p.stat_id);
+  const insert = useRowInsert(p.stat_id);
   const order = KEYWORD_ORDER[String(useStatResult(p.stat_id).data?.params.sort)];
   return (
     <Card
@@ -392,7 +409,6 @@ export function KeywordTableCard(p: KeywordTableProps) {
         </>
       }
       right={rowsShown(p.rows?.length ?? 0, p.total)}
-      pin={cardPin("关键词", `关键词 · ${(p.rows ?? []).slice(0, 3).map((r) => r.word).join("、")}`)}
       foot={<StatLink statId={p.stat_id} />}
     >
       <div className="ou-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
@@ -403,6 +419,7 @@ export function KeywordTableCard(p: KeywordTableProps) {
               <th className="r">目标</th>
               <th className="r">参照</th>
               <th className="r">{measureLabel(p.measure)}</th>
+              <th />
             </tr>
           </thead>
           <tbody className="stagger">
@@ -414,6 +431,7 @@ export function KeywordTableCard(p: KeywordTableProps) {
                   <td className="r num">{fmt(r.target_freq)}</td>
                   <td className="r num">{fmt(r.reference_freq)}</td>
                   <td className="r num">{fmtFixed(r.score, measureDigits(p.measure))}</td>
+                  <td className="r acts">{insert(r, r.word)}</td>
                 </tr>
               );
             })}
@@ -433,6 +451,10 @@ export interface DistributionChartProps {
 
 export function DistributionChartCard(p: DistributionChartProps) {
   const rows = p.rows ?? [];
+  const insert = useRowInsert(p.stat_id);
+  // the bars are written without their keys: found by their names in the result
+  const stat = useAllRows(useStatResult(p.stat_id || null).data).data;
+  const keys = new Map(stat?.rows.map((r) => [rowLabel(stat, r), r.key]));
   const max = Math.max(...rows.map((r) => r.per_million ?? 0), 1e-9);
   const colors = barColors(useChartColors(), rows.map((r) => r.per_million ?? 0));
   return (
@@ -444,7 +466,7 @@ export function DistributionChartCard(p: DistributionChartProps) {
       foot={
         <>
           <StatLink statId={p.stat_id} />
-          <CardChartExport statId={p.stat_id} />
+          <CardChartTools statId={p.stat_id} />
         </>
       }
     >
@@ -457,6 +479,7 @@ export function DistributionChartCard(p: DistributionChartProps) {
                 <i style={{ ["--v" as string]: `${(((r.per_million ?? 0) / max) * 100).toFixed(1)}%`, background: colors[i] }} />
               </span>
               <span className="val">{fmtFixed(r.per_million ?? 0, 1)}</span>
+              <span className="ins">{keys.has(r.bin) && insert({ key: keys.get(r.bin) }, r.bin)}</span>
             </div>
           ))}
         </div>
@@ -465,15 +488,14 @@ export function DistributionChartCard(p: DistributionChartProps) {
   );
 }
 
-/* ---------- EvidenceCard ---------- */
-export interface EvidenceCardProps {
-  evidence_id: string;
+/* ---------- ExcerptCard ---------- */
+export interface ExcerptCardProps {
   text: string;
   source: string;
 }
 
-/** Evidence text as stored: the match wrapped in **…**, aligned translations on their own lines. */
-function evidenceText(text: string) {
+/** The text of an item as stored: the match wrapped in **…**, aligned translations on their own lines. */
+function excerptText(text: string) {
   return String(text ?? "")
     .split("\n")
     .map((line, i) => (
@@ -481,12 +503,13 @@ function evidenceText(text: string) {
     ));
 }
 
-export function EvidenceCardView(p: EvidenceCardProps) {
+/** An item the assistant has put into 摘录; in conversations of before it is an EvidenceCard. */
+export function ExcerptCardView(p: ExcerptCardProps) {
   return (
-    <Card component="EvidenceCard" icon="basket" title="证据" right="已钉住">
+    <Card component="ExcerptCard" icon="filetext" title="摘录" right="已加入">
       <div className="ou-body col" style={{ gap: 4 }}>
         <div className="sm" style={{ lineHeight: 1.7 }}>
-          {evidenceText(p.text)}
+          {excerptText(p.text)}
         </div>
         <span className="mono small muted">{p.source}</span>
       </div>

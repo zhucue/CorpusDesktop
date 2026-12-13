@@ -354,7 +354,8 @@ describe("助手的工具名称表", () => {
     const listed = [...fs.readFileSync("../../services/agent/src/tools.ts", "utf8").matchAll(/^ {6}name: '([a-z_]+\.[a-z_]+)'/gm)].map((m) => m[1]);
     expect(listed.length).toBeGreaterThan(40);
     expect(listed.filter((t) => !TOOL_VIEW[t])).toEqual([]);
-    expect(Object.keys(TOOL_VIEW).filter((t) => !listed.includes(t))).toEqual([]);
+    // 摘录 was 证据篮: conversations of before show its tools by their old names (contracts/p17.md 五)
+    expect(Object.keys(TOOL_VIEW).filter((t) => !listed.includes(t))).toEqual(["evidence.add", "evidence.list"]);
     for (const t of ["queries.save", "stats.save"]) expect(TOOL_INVALIDATES[t]).toContainEqual(["saved"]);
   });
 });

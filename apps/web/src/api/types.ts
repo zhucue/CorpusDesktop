@@ -908,7 +908,8 @@ export interface ExampleContent {
 }
 
 export interface TableContent {
-  columns: { key: string; label: string }[];
+  /** `type`: missing on tables of before, whose cells are words. */
+  columns: { key: string; label: string; type?: StatColumn["type"] }[];
   /** The values as computed, in the order of the columns. */
   rows: (string | number | boolean | null)[][];
 }
@@ -951,14 +952,6 @@ export type ExcerptInput = { text: string } & (
   | { kind: "table"; ref: { stat_id: string; row_key: string }; columns?: string[]; title: string }
   | { kind: "text"; ref: Pick<ExcerptRef, "document_id" | "start_cp" | "end_cp" | "sentence_index" | "layer_id" | "chunk_id" | "kb_document_id">; source: string }
 );
-
-/** The inputs of 钉住, until the pages that still make them are changed (P17 package 3). */
-export interface EvidenceInput {
-  kind: "hit" | "stat_row" | "text";
-  ref: Pick<ExcerptRef, "hit_id" | "document_id" | "start_cp" | "end_cp" | "sentence_index" | "stat_id" | "row_key"> & { search?: SearchRef };
-  text: string;
-  source: string;
-}
 
 // ---------- P2: agent ----------
 

@@ -5,7 +5,7 @@ import {
   CalloutView,
   CollocationTableCard,
   DistributionChartCard,
-  EvidenceCardView,
+  ExcerptCardView,
   FreqChartCard,
   JobStatusCard,
   KeywordTableCard,
@@ -117,11 +117,19 @@ export const DistributionChart = defineComponent({
   component: ({ props }) => <DistributionChartCard {...props} />,
 });
 
-export const EvidenceCard = defineComponent({
+export const ExcerptCard = defineComponent({
+  name: "ExcerptCard",
+  description: "已加入摘录的内容。",
+  props: z.object({ excerpt_id: z.string(), text: z.string(), source: z.string() }),
+  component: ({ props }) => <ExcerptCardView {...props} />,
+});
+
+/** The card of 摘录 in conversations of before; the assistant writes it no more. */
+const EvidenceCard = defineComponent({
   name: "EvidenceCard",
-  description: "已钉入证据篮的一条证据。",
+  description: "已加入摘录的内容。",
   props: z.object({ evidence_id: z.string(), text: z.string(), source: z.string() }),
-  component: ({ props }) => <EvidenceCardView {...props} />,
+  component: ({ props }) => <ExcerptCardView {...props} />,
 });
 
 export const JobStatus = defineComponent({
@@ -317,6 +325,7 @@ export const COMPONENTS = [
   CollocationTable,
   KeywordTable,
   DistributionChart,
+  ExcerptCard,
   EvidenceCard,
   JobStatus,
   Callout,
@@ -388,7 +397,8 @@ export const RENDERERS: Record<string, React.FC<never>> = {
   CollocationTable: CollocationTableCard,
   KeywordTable: KeywordTableCard,
   DistributionChart: DistributionChartCard,
-  EvidenceCard: EvidenceCardView,
+  ExcerptCard: ExcerptCardView,
+  EvidenceCard: ExcerptCardView,
   JobStatus: JobStatusCard,
   Callout: CalloutView,
   DependencyTree: DependencyTreeCard,

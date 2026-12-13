@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router";
 import type { AnnotStatus, LabelDef, Layer } from "../../api";
 import { DepCanvas } from "../../components/annot/DepCanvas";
 import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { fmt } from "../../lib/format";
 import { posCat } from "../../lib/pos";
@@ -347,7 +347,7 @@ export default function Workspace({
           </Tip>
           <span className="small muted">词性着色</span>
         </span>
-        {s && <PinButton input={{ kind: "text", ref: { document_id: s.document_id }, text: s.text, source: `${layer.name} · ${doc?.title ?? s.document_id} · 句 ${s.sentence_index + 1}` }} />}
+        {s && <InsertButton label input={{ kind: "text", ref: { layer_id: layer.id, document_id: s.document_id, sentence_index: s.sentence_index }, text: s.text, source: `${layer.name} · ${doc?.title ?? s.document_id} · 句 ${s.sentence_index + 1}` }} />}
       </div>
       <div className="card-pad">
         <ErrorAlert error={sent.error} />

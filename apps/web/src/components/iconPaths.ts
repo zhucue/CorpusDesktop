@@ -66,7 +66,6 @@ export const paths = {
   palette: "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"8\" cy=\"10\" r=\"1.2\"/><circle cx=\"12\" cy=\"7.5\" r=\"1.2\"/><circle cx=\"16\" cy=\"10\" r=\"1.2\"/><path d=\"M12 21a3 3 0 0 1 0-6h2\"/>",
   diff: "<path d=\"M6 3v12M18 9v12M3 6h6M15 18h6\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>",
   columns: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M12 4v16\"/>",
-  basket: "<path d=\"M3 9h18l-2 11H5z\"/><path d=\"m8 9 4-6 4 6\"/>",
   insert: "<path d=\"M3 12h12\"/><path d=\"m11 7 5 5-5 5\"/><path d=\"M20 5v14\"/>",
   box: "<path d=\"M21 8 12 3 3 8v8l9 5 9-5z\"/><path d=\"m3 8 9 5 9-5M12 13v8\"/>",
 } as const;

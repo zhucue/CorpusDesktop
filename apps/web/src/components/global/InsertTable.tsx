@@ -1,16 +1,15 @@
 import { useMutation } from "@tanstack/react-query";
 import { Checkbox, Input, Modal, Pagination } from "antd";
 import { useState } from "react";
-import { api, type Excerpt, type SearchRequest, type SearchResult, type StatMethod, type StatResult, type StatRow, type TableContent } from "../../api";
+import { api, type Excerpt, type SearchRequest, type SearchResult, type SearchScope, type StatResult, type StatRow, type StatSearch, type TableContent } from "../../api";
 import { useLayers } from "../../features/annotate/data";
 import type { SampleSummary } from "../../features/annotate/spanData";
 import { DemoGuard } from "../../features/demo/demo";
 import { headText, type CellSource } from "../../features/excerpts/cell";
 import { ThreeLines } from "../../features/excerpts/ThreeLines";
-import { searchRef, useDocumentTitles } from "../../features/search/definition";
+import { scopeText, searchRef, useDocumentTitles } from "../../features/search/definition";
 import { effectLabel, statEffect } from "../../features/stats/measures";
 import { methodLabels } from "../../features/stats/methodLabels";
-import { shownColumns } from "../../features/stats/StatTable";
 import { STAT_PAGE_SIZE, useStatPage } from "../../features/stats/useStatJob";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
@@ -18,7 +17,7 @@ import { ErrorAlert, Skeleton, Tip } from "../common";
 import { Icon } from "../Icon";
 import { BarLabel } from "../shell/barLabel";
 import { useExcerpts } from "./excerpts";
-import { searchTableTitle, useTableTitle } from "./tableTitle";
+import { insertedColumns, searchTableTitle, useTableTitle } from "./tableTitle";
 import "./insert.css";
 
 /** What 插入表格 takes its rows from: the result as the page shows it. */
@@ -26,8 +25,7 @@ export type TableSource =
   | {
       /** Any page of the result. */
       stat: StatResult;
-      /** Keys of the columns on the page, in its order; left out: those of the general table (shownColumns), and all of
-       * 词汇画像 and 近义词对比. */
+      /** Keys of the columns on the page, in its order; left out: insertedColumns. */
       columns?: string[];
       /** Every row in the order of the page, where the page puts them in order itself (每篇文档, 词汇画像, 近义词对比). */
       rows?: StatRow[];
@@ -49,16 +47,12 @@ export type TableSource =
 
 /** The most rows of one table. */
 const MOST = 50;
-const SKETCHES: StatMethod[] = ["word_sketch", "sketch_diff"];
 
 interface Row {
   key: string;
   values: Record<string, unknown>;
 }
-interface Column {
-  key: string;
-  label: string;
-}
+type Column = TableContent["columns"][number];
 
 const contentOf = (columns: Column[], rows: Row[]): TableContent => ({ columns, rows: rows.map((r) => columns.map((c) => (r.values[c.key] ?? null) as TableContent["rows"][number][number])) });
 
@@ -223,14 +217,36 @@ function TableDialog({
   );
 }
 
-/** The source line of a statistic, as the server writes it (services/api/excerpts.py stat_source). */
-export function statLine(stat: StatResult): string {
-  const p = stat.params as { window_left?: number; window_right?: number; item_scopes?: string[] };
+/** The source line of a statistic, as the server writes it (services/api/excerpts.py stat_source, stat_scope_text). */
+function useStatLine(projectId: string, stat: StatResult): string {
+  const p = stat.params as {
+    window_left?: number;
+    window_right?: number;
+    scope?: SearchScope;
+    search?: StatSearch;
+    target?: SearchScope;
+    reference?: { name: string; wordlist?: string } & SearchScope;
+    items?: { search: StatSearch }[];
+    item_scopes?: string[];
+  };
+  const { method, totals } = stat;
+  const keywords = method === "keywords" && p.reference;
+  const ranges: [SearchScope | undefined, string][] =
+    method === "compare"
+      ? p.items!.map((x, i) => [x.search.definition.scope, p.item_scopes![i]])
+      : keywords
+        ? [
+            [p.target, stat.scope.name],
+            [keywords.wordlist ? undefined : keywords, keywords.name],
+          ]
+        : [[p.search?.definition.scope ?? p.scope, stat.scope.name]];
+  const documents = useDocumentTitles(projectId, ranges.map(([scope]) => scope));
+  const names = ranges.map(([scope, name]) => scopeText(scope, name, documents));
   return [
-    methodLabels[stat.method],
-    ...(stat.method === "collocations" ? [`左 ${p.window_left} 右 ${p.window_right}`, `LL、${effectLabel(statEffect(stat))}`] : []),
-    stat.method === "compare" && p.item_scopes?.length ? [...new Set(p.item_scopes)].join("、") : stat.scope.name,
-    ...(stat.totals.tokens != null ? [`总词数 ${fmt(stat.totals.tokens)}`] : []),
+    methodLabels[method],
+    ...(method === "collocations" ? [`左 ${p.window_left} 右 ${p.window_right}`, `LL、${effectLabel(statEffect(stat))}`] : []),
+    keywords ? `${names[0]}（${fmt(totals.target_tokens ?? 0)} 词）；参照：${names[1]}（${fmt(totals.ref_tokens ?? 0)} 词）` : [...new Set(names)].join("、"),
+    ...(totals.tokens != null ? [`总词数 ${fmt(totals.tokens)}`] : []),
   ].join(" · ");
 }
 
@@ -246,13 +262,17 @@ function StatDialog({ source, onClose }: { source: Extract<TableSource, { stat: 
   const from = (page - 1) * STAT_PAGE_SIZE;
   const total = paged ? (first.data?.paging?.total ?? stat.paging!.total) : all.length;
   const name = useTableTitle(projectId, stat);
+  const line = useStatLine(projectId, stat);
+  // in the order of the page, what it does not show after it
+  const shown = source.columns ?? insertedColumns(stat);
+  const place = (key: string) => (shown.includes(key) ? shown.indexOf(key) : shown.length);
   return (
     <TableDialog
       name={name}
-      line={statLine(stat)}
+      line={line}
       cells={stat}
-      columns={stat.columns}
-      shown={source.columns ?? (SKETCHES.includes(stat.method) ? stat.columns : shownColumns(stat)).map((c) => c.key)}
+      columns={[...stat.columns].sort((a, b) => place(a.key) - place(b.key))}
+      shown={shown}
       fixed={stat.columns.find((c) => c.key !== "rank")?.key}
       rows={{
         top: paged ? first.data?.rows : all,
@@ -269,12 +289,12 @@ function StatDialog({ source, onClose }: { source: Extract<TableSource, { stat: 
 }
 
 const HIT_COLUMNS: Column[] = [
-  { key: "n", label: "序号" },
-  { key: "left", label: "左文" },
-  { key: "match", label: "命中" },
-  { key: "right", label: "右文" },
-  { key: "source", label: "出处" },
-  { key: "aligned", label: "译文" },
+  { key: "n", label: "序号", type: "number" },
+  { key: "left", label: "左文", type: "string" },
+  { key: "match", label: "命中", type: "string" },
+  { key: "right", label: "右文", type: "string" },
+  { key: "source", label: "出处", type: "string" },
+  { key: "aligned", label: "译文", type: "string" },
 ];
 
 function HitsDialog({ source: { result, request }, onClose }: { source: Extract<TableSource, { result: SearchResult }>; onClose: () => void }) {
@@ -284,6 +304,7 @@ function HitsDialog({ source: { result, request }, onClose }: { source: Extract<
   const documents = useDocumentTitles(projectId, [d.scope]);
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subcorpora = useSubcorpora(projectId).data?.items ?? [];
+  const range = describeScope(d.scope, corpora, subcorpora);
   const columns = HIT_COLUMNS.filter((c) => c.key !== "aligned" || result.items.some((h) => h.aligned.length));
   const rows = result.items.map((h, i) => ({
     key: h.hit_id,
@@ -299,7 +320,7 @@ function HitsDialog({ source: { result, request }, onClose }: { source: Extract<
   return (
     <TableDialog
       name={searchTableTitle(result, { layers, documents })}
-      line={["检索", describeScope(d.scope, corpora, subcorpora).corpus?.name].filter(Boolean).join(" · ")}
+      line={`检索 · ${scopeText(d.scope, (range.subcorpus ?? range.corpus)?.name ?? "", documents)}`}
       cells={{}}
       columns={columns}
       shown={columns.map((c) => c.key)}
@@ -328,20 +349,21 @@ function HitsDialog({ source: { result, request }, onClose }: { source: Extract<
 function SampleDialog({ source: { layer, summary }, onClose }: { source: Extract<TableSource, { summary: SampleSummary }>; onClose: () => void }) {
   const done = summary.sampled > 0 && summary.sampled === summary.reviewed;
   // as the server writes them (services/api/excerpts.py sample_table)
+  const number = (key: string, label: string): Column => ({ key, label, type: "number" });
   const columns: Column[] = [
-    { key: "name", label: "标签" },
-    { key: "count", label: "条数" },
-    { key: "sample_pct", label: "占有效例句" },
+    { key: "name", label: "标签", type: "string" },
+    number("count", "条数"),
+    number("sample_pct", "占有效例句"),
     ...(!done
       ? []
       : summary.exhaustive
-        ? [{ key: "estimate", label: "全库条数" }]
+        ? [number("estimate", "全库条数")]
         : [
-            { key: "ci_low", label: "占比 95% 区间下限" },
-            { key: "ci_high", label: "占比 95% 区间上限" },
-            { key: "estimate", label: "估计全库条数" },
-            { key: "estimate_low", label: "条数 95% 区间下限" },
-            { key: "estimate_high", label: "条数 95% 区间上限" },
+            number("ci_low", "占比 95% 区间下限"),
+            number("ci_high", "占比 95% 区间上限"),
+            number("estimate", "估计全库条数"),
+            number("estimate_low", "条数 95% 区间下限"),
+            number("estimate_high", "条数 95% 区间上限"),
           ]),
   ];
   return (

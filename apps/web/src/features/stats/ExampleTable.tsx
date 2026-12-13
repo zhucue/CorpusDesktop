@@ -1,12 +1,15 @@
-import type { Hit } from "../../api";
+import type { Hit, SearchResult } from "../../api";
+import { InsertButton } from "../../components/global/excerpts";
 import { lineText, markTerms, splitHit } from "../../components/results/Kwic";
-import { sentenceNumbers } from "../search/ContextInspector";
+import { CROSS_SENTENCE_OFF, hitExcerpt, sentenceNumbers } from "../search/ContextInspector";
+import { searchRef } from "../search/definition";
 
 /**
  * The examples of a statistics row (contracts/p16.md 4.4): number, left context, hit, right context, source, and the
- * translation on a line below in a parallel corpus. Only to read: a row opens nothing, its text can be copied.
+ * translation on a line below in a parallel corpus. A row opens nothing: its text can be copied, or the sentence inserted.
  */
-export function ExampleTable({ hits, terms, parallel }: { hits: Hit[]; terms: string[]; parallel: boolean }) {
+export function ExampleTable({ page, terms, parallel }: { page: SearchResult; terms: string[]; parallel: boolean }) {
+  const hits = page.items;
   return (
     <table className="tbl kwic ex-tbl">
       <colgroup>
@@ -15,6 +18,7 @@ export function ExampleTable({ hits, terms, parallel }: { hits: Hit[]; terms: st
         <col style={{ width: hitWidth(hits) }} />
         <col />
         <col className="ex-src" />
+        <col className="ex-ins" />
       </colgroup>
       <thead>
         <tr>
@@ -23,6 +27,7 @@ export function ExampleTable({ hits, terms, parallel }: { hits: Hit[]; terms: st
           <th className="c">命中</th>
           <th>右语境</th>
           <th>出处</th>
+          <th />
         </tr>
       </thead>
       {hits.map((h, i) => {
@@ -47,11 +52,14 @@ export function ExampleTable({ hits, terms, parallel }: { hits: Hit[]; terms: st
                   <span className="loc">{place}</span>
                 </span>
               </td>
+              <td className="ins">
+                <InsertButton input={hitExcerpt(h, searchRef(page))} off={h.cross_sentence ? CROSS_SENTENCE_OFF : null} />
+              </td>
             </tr>
             {parallel && (
               <tr className="ex-al">
                 <td />
-                <td colSpan={4} title={h.aligned.map((a) => a.text).join(" ") || undefined}>
+                <td colSpan={5} title={h.aligned.map((a) => a.text).join(" ") || undefined}>
                   {h.aligned.length ? h.aligned.map((a) => a.text).join(" ") : "无对齐译文"}
                 </td>
               </tr>

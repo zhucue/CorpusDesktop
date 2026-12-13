@@ -45,7 +45,7 @@ export function SpanViewCard(p: SpanViewProps) {
       icon="squaredashed"
       title="片段标注"
       meta={`句 ${n} · ${shown.length} 个片段`}
-      pin={{ kind: "text", ref: { document_id: p.document_id }, text, source: `助手 · 片段标注 · 句 ${n}` }}
+      insert={{ kind: "text", ref: { document_id: p.document_id, sentence_index: p.sentence_index }, text, source: `助手 · 片段标注 · 句 ${n}` }}
       foot={
         <Link className="btn xs" to={annotateUrl(projectId, { doc: p.document_id, s: p.sentence_index, kind: "span" })}>
           <Icon name="external" size={14} />
@@ -93,7 +93,7 @@ export function AlignmentGraphCard(p: AlignmentGraphProps) {
       title="词对齐"
       meta={`${links.length} 组`}
       right={sugg > 0 ? <span className="tag t-run">{sugg} 组建议</span> : undefined}
-      pin={{ kind: "text", ref: p.src_document_id ? { document_id: p.src_document_id } : {}, text: `${src.join(" ")} ↔ ${tgt.join(" ")}`, source: `助手 · 词对齐${p.src_sentence_index != null ? ` · 句 ${p.src_sentence_index + 1}` : ""}` }}
+      insert={{ kind: "text", ref: { ...(p.layer_id ? { layer_id: p.layer_id } : {}), ...(p.src_document_id ? { document_id: p.src_document_id, sentence_index: p.src_sentence_index } : {}) }, text: `${src.join(" ")} ↔ ${tgt.join(" ")}`, source: `助手 · 词对齐${p.src_sentence_index != null ? ` · 句 ${p.src_sentence_index + 1}` : ""}` }}
       foot={
         <Link className="btn xs" to={alignmentGraphHref(projectId, p)}>
           <Icon name="external" size={14} />

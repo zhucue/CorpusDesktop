@@ -1,12 +1,11 @@
-import type { EvidenceInput, SearchDefinition, StatColumn, StatResult, StatRow } from "../../api";
+import type { SearchDefinition, StatColumn, StatResult, StatRow } from "../../api";
 import { ClipText, Tip } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
+import { rowInput, useTableTitle } from "../../components/global/tableTitle";
 import { fmtValue } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
-import { columnTip, fmtStat, num, rowLabel } from "./columns";
-import { scopeNames } from "./conditions";
+import { columnTip, fmtStat, num } from "./columns";
 import { effectLabel, statEffect } from "./measures";
-import { methodLabels } from "./methodLabels";
 import { fieldLabel } from "../search/fields";
 
 /** Column whose number links to the examples (frequency-like). */
@@ -15,17 +14,6 @@ function linkColumn(stat: StatResult): string | undefined {
   if (stat.method === "translations") return stat.columns.find((c) => c.key === "cooc")?.key;
   const keys = ["freq", "target_freq", "hits"];
   return stat.columns.find((c) => keys.includes(c.key))?.key ?? stat.columns.find((c) => c.type === "number")?.key;
-}
-
-export function rowEvidence(stat: StatResult, row: StatRow): EvidenceInput {
-  const lk = linkColumn(stat);
-  const v = lk ? row.values[lk] : null;
-  return {
-    kind: "stat_row",
-    ref: { stat_id: stat.id, row_key: row.key },
-    text: `${rowLabel(stat, row)}${v != null ? ` · ${fmtValue(v)}` : ""}`,
-    source: `${methodLabels[stat.method]} · ${scopeNames(stat)}`,
-  };
 }
 
 /** Columns kept for export & check only (frontend-design.md 4.16.5, 4.16.6). */
@@ -69,7 +57,7 @@ function Cell({ col, value, stat }: { col: StatColumn; value: unknown; stat: Sta
   return <>{String(value)}</>;
 }
 
-/** A row that shows its examples beside the table: a click on it, its numbers and 钉住 aside, or Enter on the row. */
+/** A row that shows its examples beside the table: a click on it, its numbers and 插入 aside, or Enter on the row. */
 export function rowProps(row: StatRow, selectedKey: string | null | undefined, onSelect: ((row: StatRow) => void) | undefined) {
   if (!onSelect) return {};
   return {
@@ -107,6 +95,7 @@ export function StatTable({
   const cellSearch = (key: string, row: StatRow): SearchDefinition | null | undefined =>
     row.searches ? row.searches[Number(/^hits_(\d+)$/.exec(key)?.[1]) - 1]?.search : key === link ? row.search : undefined;
   const columns = shownColumns(stat);
+  const inserted = { title: useTableTitle(projectId, stat), columns: columns.map((c) => c.key) };
   // what a row is about (word, document, value): it stays at the left edge while the numbers scroll
   const firstStr = stat.columns.find((x) => x.type === "string");
   // a rank column (名次) numbers the rows already
@@ -181,7 +170,7 @@ export function StatTable({
                 );
               })}
               <td className="r stat-acts">
-                <PinButton input={rowEvidence(stat, row)} />
+                <InsertButton input={rowInput(stat, row, inserted)} />
               </td>
             </tr>
           );

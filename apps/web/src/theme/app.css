@@ -477,14 +477,15 @@ table.tbl { border-collapse: collapse; width: 100%; }
 
 /* horizontal / vertical bars — solid fill */
 /* one grid per chart: every row takes the widest value's column, so all tracks share one width and one scale */
-.hbars { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(96px, max-content); gap: 9px 10px; }
+.hbars { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(96px, max-content) max-content; gap: 9px 10px; }
 .hbar { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; font-size: 13px; }
 .hbar .lab { color: var(--text-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hbar .track { height: 18px; border-radius: 4px; background: var(--surface-2); position: relative; }
 .hbar .track i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--v); border-radius: 4px; transform-origin: left; animation: grow-x 700ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
 .hbar .val { font-family: var(--mono); font-size: 12px; color: var(--text-2); text-align: right; white-space: nowrap; }
+.hbar .ins { margin: -4px 0; }
 /* 分布: a file name or a year is read whole */
-.hbars.dist { grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content; }
+.hbars.dist { grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content max-content; }
 .hbars.dist .lab { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .cell-bar { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--fill); margin-top: 5px; }
 .cell-bar i { position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: 2px; background: var(--accent-line); transform-origin: left; animation: grow-x 600ms var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 20) * 40ms + 150ms); }
@@ -598,6 +599,7 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .ou-body { padding: 12px 14px; }
 .ou-caveat { margin: 10px 14px 0; font-size: 13px; color: var(--text-2); }
 .ou .tbl td, .ou .tbl th { padding: 7px 8px; font-size: 13px; }
+.ou .tbl td.acts { white-space: nowrap; }
 .ou-foot { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line-soft); background: var(--surface-2); }
 .callout { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); font-size: 13.5px; line-height: 1.7; animation: ou-in 460ms var(--ease-out) both; }
 .callout > .ic { margin-top: 4px; }
@@ -607,18 +609,21 @@ table.tbl { border-collapse: collapse; width: 100%; }
 /* 插入 and the other small buttons of a row */
 /* --text-3 at rest, --accent-text when hovered or in 摘录: ≥ 4.5:1 on cards, hovered and selected rows, light and dark */
 .pin-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; vertical-align: middle; padding: 0; transition: background var(--t-fast), color var(--t-fast); }
-tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--text-2); }
+:is(tr, .ou):hover .pin-btn:not(.on), .pin-btn:not(.on):focus-visible { color: var(--text-2); }
 .pin-btn:hover { background: var(--fill-hover); color: var(--accent-text); }
 .pin-btn.on { color: var(--accent-text); }
 .pin-btn.on svg path { fill: currentColor; }
 .pin-btn.on .ic { animation: pop 300ms var(--ease-spring); }
 .pin-btn .ic { width: 14px; height: 14px; }
+.pin-btn:has(.act-l) { display: inline-flex; width: auto; min-width: 26px; padding: 0 6px; gap: 3px; font: inherit; font-size: 12px; }
+.pin-btn .act-l { font-size: 12px; line-height: 1; }
 .pin-btn[disabled] { background: none; color: var(--text-3); opacity: .5; cursor: not-allowed; }
 /* in a row 插入 shows on hover and focus, and where the item is in; a card of an answer shows it always */
 @media (hover: hover) {
-  tr .ins-btn:not(.on) { opacity: 0; }
-  :is(tr:hover, tr:focus-within, .ou tr) .ins-btn:not([disabled]) { opacity: 1; }
-  :is(tr:hover, tr:focus-within, .ou tr) .ins-btn[disabled] { opacity: .5; }
+  :is(tr, .sem-row) .ins-btn:not(.on) { opacity: 0; }
+  /* the translation below a hit is part of its row */
+  :is(tr, .sem-row):is(:hover, :focus-within, :has(+ :is(.kwic-al, .ex-al):hover), .ou *) .ins-btn:not([disabled]) { opacity: 1; }
+  :is(tr, .sem-row):is(:hover, :focus-within, :has(+ :is(.kwic-al, .ex-al):hover), .ou *) .ins-btn[disabled] { opacity: .5; }
 }
 .ins-done { display: inline-flex; align-items: center; gap: 12px; }
 .ins-undo { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
@@ -697,7 +702,7 @@ body:has(.asst-drawer) .ant-notification-bottomRight { margin-inline-end: calc(v
 body:has(.asst-page) .ant-notification-bottomRight { margin-bottom: 116px; }
 
 /* result cards in the drawer (contracts/p12.md §3.4); KWIC, word sketch and alignment rules sit in their own sheets */
-.asst-drawer .ou[data-component="FreqChart"] .hbars { grid-template-columns: 64px minmax(0, 1fr) minmax(44px, max-content); column-gap: 8px; }
+.asst-drawer .ou[data-component="FreqChart"] .hbars { grid-template-columns: 64px minmax(0, 1fr) minmax(44px, max-content) max-content; column-gap: 8px; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) > .ou-body { overflow-x: auto; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) .tbl td { white-space: nowrap; }
 /* 命中分解 fits the 360 px drawer, 例句 included: a long word wraps */

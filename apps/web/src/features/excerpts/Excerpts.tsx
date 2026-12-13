@@ -220,7 +220,7 @@ function ExcerptsOf({ projectId }: { projectId: string }) {
               </button>
             )}
           </div>
-          <ContextInspector hit={context?.hit ?? null} terms={[]} evidence={null} projectId={projectId} parallel={!!context?.hit.aligned.length} onClose={() => setContext(null)} />
+          <ContextInspector hit={context?.hit ?? null} terms={[]} excerpt={null} projectId={projectId} parallel={!!context?.hit.aligned.length} onClose={() => setContext(null)} />
         </div>
       </div>
       {appendix && <MethodAppendix projectId={projectId} excerpts onClose={() => setAppendix(false)} />}

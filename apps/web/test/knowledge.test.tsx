@@ -364,6 +364,8 @@ describe("P4 OpenUI components", () => {
         ["big / large", "| 偏 big | deal | 修饰 | 4 | 0 | 3.20 |"],
       ],
       CompareChart: [{ stat_id: "s", title: "逐年", unit: "每百万词", categories: ["2019", "2020"], series: [{ name: "甲", values: [1.5, null] }], chart: "line" }, ["**逐年**（每百万词）", "| 2019 | 1.5 |", "| 2020 |  |"]],
+      ExcerptCard: [{ excerpt_id: "e", text: "原句", source: "a.txt" }, ["> 原句"]],
+      // conversations of before (contracts/p17.md 五)
       EvidenceCard: [{ evidence_id: "e", text: "原句", source: "a.txt" }, ["> 原句"]],
       JobStatus: [{ job_id: "12345678-x", kind: "import", state: "succeeded", progress: { done: 1, total: 1, message: "" } }, ["导入任务 #12345678：已完成"]],
       Callout: [{ tone: "info", text: "提示" }, ["> 提示"]],

@@ -7,7 +7,8 @@ import { DiffKey, DiffRows, diffCounts, type DiffKind } from "../../components/a
 import { SpanText, type FlowPiece } from "../../components/annot/SpanText";
 import { cpLength, cpSlice } from "../../components/annot/spans";
 import { Empty, ErrorAlert, OutdatedNote, Skeleton, Tip } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
+import { InsertTable } from "../../components/global/InsertTable";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtFixed } from "../../lib/format";
 import { useSearchText } from "../search/definition";
@@ -414,7 +415,7 @@ function SpanEditor({
             段
           </button>
         </div>
-        {s && <PinButton input={{ kind: "text", ref: { document_id: s.document_id, start_cp: s.start_cp, end_cp: s.end_cp }, text: s.text, source: `${layer.name} · ${doc?.title ?? s.document_id} · 句 ${s.sentence_index + 1}` }} />}
+        {s && <InsertButton label input={{ kind: "text", ref: { layer_id: layer.id, document_id: s.document_id, sentence_index: s.sentence_index, start_cp: s.start_cp, end_cp: s.end_cp }, text: s.text, source: `${layer.name} · ${doc?.title ?? s.document_id} · 句 ${s.sentence_index + 1}` }} />}
       </div>
       <div className="card-pad">
         <ErrorAlert error={one.error ?? win.error} />
@@ -1178,7 +1179,7 @@ function SampleWorkspace({ layer, projectId, canAnnotate, readOnlyNote = "查看
       </div>
       <div className="col gap-16 ws-center" style={{ minWidth: 0 }}>
         {editor}
-        <SampleSummaryCard data={summary.data} error={summary.error} pending={summary.isPending} onMethod={() => setMethod(true)} />
+        <SampleSummaryCard layer={layer} data={summary.data} error={summary.error} pending={summary.isPending} onMethod={() => setMethod(true)} />
       </div>
       <aside className="col gap-16" aria-label="标签">
         <LabelPanel
@@ -1220,7 +1221,7 @@ export function summaryLine(s: SampleSummary): string {
 
 /** The labels of a sample, first as a share of its valid hits; with all drawn hits reviewed also as hits of the whole
  * search: estimated with an interval, or counted when nothing was left out of the sample. */
-function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSummary | undefined; error: unknown; pending: boolean; onMethod: () => void }) {
+function SampleSummaryCard({ layer, data, error, pending, onMethod }: { layer: Layer; data: SampleSummary | undefined; error: unknown; pending: boolean; onMethod: () => void }) {
   const done = !!data && data.reviewed > 0 && data.reviewed === data.sampled;
   const whole = done && !data.outdated;
   const interval = whole && !data.exhaustive;
@@ -1230,6 +1231,7 @@ function SampleSummaryCard({ data, error, pending, onMethod }: { data: SampleSum
       <div className="card-head">
         <h2>汇总</h2>
         <div className="grow" />
+        <InsertTable source={data ? { layer, summary: data } : null} />
         <DemoGuard action="methods">
           <button className="btn s" type="button" onClick={onMethod}>
             <Icon name="info" size={14} />

@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { api, type ContextResult, type EvidenceInput, type Hit, type Layer, type SearchRef } from "../../api";
+import { api, type ContextResult, type ExcerptInput, type Hit, type Layer, type SearchRef } from "../../api";
 import { AlignGraph } from "../../components/annot/AlignGraph";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { markTerms } from "../../components/results/Kwic";
 import { useAlignPair } from "../annotate/spanData";
@@ -34,17 +34,18 @@ function readableUrl(u: string): string {
   }
 }
 
-/** The server stores a pinned hit as its own sentence with the aligned translation (services/api/evidence.py);
- * text and source here are what the basket shows until it answers. `search`: the search it was found by, as returned;
- * null for a hit of the semantic search, which no query finds. */
-export function hitEvidence(hit: Hit, search: SearchRef | null, corpusName: string): EvidenceInput {
+/** A hit for 插入. `search`: the search it was found by, as returned; null for a hit of the semantic search, which no
+ * query finds. */
+export function hitExcerpt(hit: Hit, search: SearchRef | null): ExcerptInput {
   return {
-    kind: "hit",
+    kind: "example",
     ref: { hit_id: hit.hit_id, document_id: hit.document_id, start_cp: hit.start_cp, end_cp: hit.end_cp, sentence_index: hit.sentence_index, ...(search ? { search } : {}) },
     text: `${hit.left}${hit.match}${hit.right}`.replace(/\s+/g, " ").trim(),
-    source: `${hit.document_title} · 句 ${hit.sentence_index + 1} · ${corpusName}`,
   };
 }
+
+/** Why a hit that runs across a sentence end (the server says so per hit) cannot be kept as an example. */
+export const CROSS_SENTENCE_OFF = "命中跨句，术语例句和摘录只收单句";
 
 /** 句 17, or 句 17–18 of a hit that runs on. */
 export const sentenceNumbers = ({ sentence_index: first, sentence_end_index: last = first }: Hit) => (last > first ? `${first + 1}–${last + 1}` : `${first + 1}`);
@@ -88,11 +89,12 @@ function Bilingual({ hit, layer, projectId }: { hit: Hit; layer: Layer | null; p
   );
 }
 
-/** 360 px context inspector: neighbouring sentences, aligned text, document metadata, index version, pin. */
+/** 360 px context inspector: neighbouring sentences, aligned text, document metadata, index version, 插入. */
 export default function ContextInspector({
   hit,
   terms,
-  evidence,
+  excerpt,
+  off,
   alignLayer = null,
   projectId,
   parallel = false,
@@ -100,7 +102,10 @@ export default function ContextInspector({
 }: {
   hit: Hit | null;
   terms: string[];
-  evidence: EvidenceInput | null;
+  /** What 插入 inserts; null: no button. */
+  excerpt: ExcerptInput | null;
+  /** Why it cannot be inserted now. */
+  off?: string | null;
   /** Ready word alignment layer whose source is the hit's corpus. */
   alignLayer?: Layer | null;
   projectId?: string;
@@ -203,9 +208,9 @@ export default function ContextInspector({
             </dl>
           </div>
           </div>
-          {evidence && (
+          {excerpt && (
             <div className="insp-foot">
-              <PinButton input={evidence} label className="insp-pin" />
+              <InsertButton input={excerpt} label off={off} className="insp-ins" />
             </div>
           )}
         </>
@@ -216,7 +221,7 @@ export default function ContextInspector({
 
 /**
  * Keeps the inspector inside the window: its height is what is left below its top (it sticks under the topbar once
- * the page scrolls), so the head and the 钉住 bar stay visible and the body scrolls.
+ * the page scrolls), so the head and the 插入 bar stay visible and the body scrolls.
  */
 function useFitViewport(on: boolean) {
   const [el, setEl] = useState<HTMLElement | null>(null);

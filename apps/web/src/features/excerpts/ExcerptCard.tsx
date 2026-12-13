@@ -199,7 +199,7 @@ export function ExcerptCard({
             <figcaption>{title("ex-title fig")}</figcaption>
           </figure>
         )}
-        <div className="ex-src">
+        <div className="ex-from">
           <span>{x.source}</span>
           {x.detail.length > 0 && (
             <button className="ex-more" type="button" aria-expanded={detail} onClick={() => setDetail(!detail)}>

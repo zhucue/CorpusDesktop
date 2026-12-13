@@ -32,7 +32,8 @@ import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
 import { conditionTerms, hasPos, KwicTable, shownAt, type KwicMark, type KwicRow } from "../../components/results/Kwic";
 import { labelColor } from "../../components/annot/spans";
-import { useEvidence } from "../../components/global/evidence";
+import { useExcerpts } from "../../components/global/excerpts";
+import { InsertTable } from "../../components/global/InsertTable";
 import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
 import { HelpButton } from "../help/HelpButton";
@@ -51,7 +52,7 @@ import { type Scrolled, usePageScroll } from "../stats/ScrollBox";
 import { ToolTabs } from "../stats/ToolTabs";
 import { useAllRows, useStatJob } from "../stats/useStatJob";
 import { defaultLayer, useLabelSets, useLayers } from "../annotate/data";
-import ContextInspector, { hitEvidence, sentenceNumbers } from "./ContextInspector";
+import ContextInspector, { CROSS_SENTENCE_OFF, hitExcerpt, sentenceNumbers } from "./ContextInspector";
 import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
@@ -125,7 +126,6 @@ const PENDING_OFF = "检索完成后可用";
 const COUNT_FAILED = "计数失败，请缩小范围或加条件";
 const CASE_TIP = "查询式、搭配词和“译文含”区分；+、- 条件和“译文不含”不区分";
 const CHANGED_OFF = "范围或查询式已改，请重新检索";
-const CROSS_SENTENCE_OFF = "命中跨句，术语例句和证据篮只收单句";
 
 const DOCUMENT_OFF = "语义检索不能只查一篇文档，请先清除临时筛选";
 const LINK_BROKEN = "这个链接的条件不完整，请核对后检索";
@@ -1323,7 +1323,7 @@ export default function Search() {
 
   // Demo visitors land on the project's latest saved query; without one the page stays empty (contracts/p12.md §7.3).
   const isDemo = useIsDemo();
-  // 术语 on a hit row follows 钉住 (EvidenceProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
+  // 术语 on a hit row follows 插入 (ExcerptsProvider): hidden from viewers; demo visitors meet DemoGuard on 加入
   const allowTerm = isDemo || !project.data?.role || canWriteTerms(project.data);
   // 保存 and 抽样编码 write to the project
   const editorsOnly = isDemo || !project.data?.role || canEdit(project.data) ? null : EDITORS_ONLY;
@@ -1426,11 +1426,11 @@ export default function Search() {
     if (sid && liveSearchId.current === sid) setExpired(e);
     else message.error(errorText(e));
   }
-  // the basket shows why a hit was not pinned itself
-  const pinExpired = useEvidence()?.expired;
+  // 插入 says itself why a hit was refused
+  const insertExpired = useExcerpts()?.expired;
   useEffect(() => {
-    if (pinExpired && liveSearchId.current === pinExpired.searchId) setExpired(pinExpired.error);
-  }, [pinExpired]);
+    if (insertExpired && liveSearchId.current === insertExpired.searchId) setExpired(insertExpired.error);
+  }, [insertExpired]);
   // The export is bound to the search on screen (its search_id and seed, contracts/p13.md §4.7).
   const exportAs = (format: "csv" | "xlsx") => {
     if (!req || !result || !resultFresh) return;
@@ -1575,7 +1575,7 @@ export default function Search() {
       tokens: h.tokens,
       textMap: h.text_map,
       span: [h.start_cp, h.end_cp],
-      evidence: result ? hitEvidence(h, searchRef(result), corpusName) : undefined,
+      excerpt: result ? hitExcerpt(h, searchRef(result)) : undefined,
       // a phrase may run across a sentence end; the server says so per hit
       actionsOff: rowsOff ?? (h.cross_sentence ? CROSS_SENTENCE_OFF : null),
       hit: h,
@@ -2056,28 +2056,31 @@ export default function Search() {
                     {sortNote(result, counts)}
                   </span>
                 )}
-                <DemoGuard action="analyze">
-                  <AnalyzeMenu
-                    off={resultsOff}
-                    projectId={projectId}
-                    search={resultFresh ? searchRef(result) : null}
-                    fields={distFields}
-                    translations={parallel || !!req?.aligned}
-                    sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
-                    onSample={() => setSampling(true)}
-                    onExpired={expire}
-                  />
-                </DemoGuard>
-                <DemoGuard action="export">
-                  <ExportMenu
-                    busy={exporter.busy}
-                    off={!req}
-                    offTip={resultsOff}
-                    itemsOff={exportOff}
-                    onHits={exportAs}
-                    onTidy={tidyExport}
-                  />
-                </DemoGuard>
+                <div className="kwic-acts">
+                  <DemoGuard action="analyze">
+                    <AnalyzeMenu
+                      off={resultsOff}
+                      projectId={projectId}
+                      search={resultFresh ? searchRef(result) : null}
+                      fields={distFields}
+                      translations={parallel || !!req?.aligned}
+                      sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
+                      onSample={() => setSampling(true)}
+                      onExpired={expire}
+                    />
+                  </DemoGuard>
+                  <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
+                  <DemoGuard action="export">
+                    <ExportMenu
+                      busy={exporter.busy}
+                      off={!req}
+                      offTip={resultsOff}
+                      itemsOff={exportOff}
+                      onHits={exportAs}
+                      onTidy={tidyExport}
+                    />
+                  </DemoGuard>
+                </div>
               </div>
               {posShown && result && result.items.length > 0 && (
                 <div className="pos-legend-row legend-list" aria-label="词性颜色">
@@ -2170,7 +2173,7 @@ export default function Search() {
                                       </span>
                                     </Tip>
                                   ) : (
-                                    <TermExampleButton projectId={projectId} hit={hit} source={r.evidence?.source ?? hit.document_title} />
+                                    <TermExampleButton projectId={projectId} hit={hit} source={`${hit.document_title} · 句 ${hit.sentence_index + 1} · ${corpusName}`} />
                                   )}
                                 </span>
                               );
@@ -2204,7 +2207,8 @@ export default function Search() {
             <ContextInspector
               hit={selectedHit}
               terms={terms}
-              evidence={selectedRow?.evidence && !selectedRow.actionsOff ? selectedRow.evidence : null}
+              excerpt={selectedRow?.excerpt ?? null}
+              off={selectedRow?.actionsOff}
               alignLayer={alignLayer}
               projectId={projectId}
               parallel={parallel}

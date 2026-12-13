@@ -2,7 +2,7 @@ import type { ExcerptInput, Layer, SearchDefinition, SearchResult, StatResult, S
 import { useLayers } from "../../features/annotate/data";
 import { conditionsOf, useDocumentTitles, type DocumentTitles } from "../../features/search/definition";
 import { fieldLabel } from "../../features/search/fields";
-import { rowLabel } from "../../features/stats/columns";
+import { rowName, SKETCHES } from "../../features/stats/columns";
 import { itemText, statSearch } from "../../features/stats/conditions";
 import { KEYWORD_ORDER } from "../../features/stats/measures";
 import { shownColumns } from "../../features/stats/StatTable";
@@ -83,22 +83,24 @@ export function searchTableTitle(result: Pick<SearchResult, "definition">, names
   return title(say(result.definition.query, "的索引行"), conditionsOf(result.definition, names).map((c) => c.text));
 }
 
-/** tableTitle with the names of the layers and documents its searches name. */
-export function useTableTitle(projectId: string, stat: StatResult): string {
-  const search: SearchDefinition | undefined = statSearch(stat);
+/** tableTitle with the names of the layers and documents its searches name; "" without a result. */
+export function useTableTitle(projectId: string, stat: StatResult | undefined): string {
+  const search: SearchDefinition | undefined = stat && statSearch(stat);
   const layers = useLayers(search?.layers ? projectId : undefined).data;
   const documents = useDocumentTitles(projectId, [search?.scope]);
-  return tableTitle(stat, { layers, documents });
+  return stat ? tableTitle(stat, { layers, documents }) : "";
 }
 
+/** Keys of the columns a table starts with: those on the page; 词汇画像 and 近义词对比 have all, as in their XLSX. */
+export const insertedColumns = (stat: StatResult) => (SKETCHES.includes(stat.method) ? stat.columns : shownColumns(stat)).map((c) => c.key);
+
 /** What 插入 of one row inserts: a table of that row. `title`: that of the whole table (useTableTitle); `columns`: the
- * keys on the page, left out those of the general table. */
-export function rowInput(stat: StatResult, row: StatRow, { title, columns }: { title: string; columns?: string[] }): ExcerptInput {
-  const label = rowLabel(stat, row);
+ * keys on the page, left out insertedColumns; `label`: the row's name, where the row itself is not at hand. */
+export function rowInput(stat: StatResult, row: Pick<StatRow, "key" | "values">, { title, columns, label = rowName(stat, row) }: { title: string; columns?: string[]; label?: string }): ExcerptInput {
   return {
     kind: "table",
     ref: { stat_id: stat.id, row_key: row.key },
-    columns: columns ?? shownColumns(stat).map((c) => c.key),
+    columns: columns ?? insertedColumns(stat),
     title: `${title.slice(0, Math.max(0, MAX_TITLE - label.length - 1))}：${label}`.slice(0, MAX_TITLE),
     text: label,
   };

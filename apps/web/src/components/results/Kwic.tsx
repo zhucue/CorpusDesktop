@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode } from "react";
-import type { CollocateCondition, EvidenceInput, HitToken } from "../../api";
+import type { CollocateCondition, ExcerptInput, HitToken } from "../../api";
 import { isPunctPos, posCat } from "../../lib/pos";
 import { cpLength, cpSlice } from "../annot/spans";
 import { Tip } from "../common";
-import { PinButton } from "../global/evidence";
+import { InsertButton } from "../global/excerpts";
 import { Icon } from "../Icon";
 import "./kwic.css";
 
@@ -23,8 +23,8 @@ export interface KwicRow {
   textMap?: [number, number][];
   /** The hit in its document, start_cp to end_cp; without it the whole `match` is the hit. */
   span?: [number, number];
-  evidence?: EvidenceInput;
-  /** why 钉住 (and the row's own actions such as 术语) are off for this row, else null */
+  excerpt?: ExcerptInput;
+  /** why 插入 (and the row's own actions such as 术语) are off for this row, else null */
   actionsOff?: string | null;
 }
 
@@ -228,7 +228,7 @@ function Hit({ full, children }: { full: string | null; children: ReactNode }) {
   return full ? <Tip title={full}>{hit}</Tip> : hit;
 }
 
-/** KWIC table: right-aligned left context, centred match, right context with aligned sentence, source, pin. */
+/** KWIC table: right-aligned left context, centred match, right context with aligned sentence, source, 插入. */
 export function KwicTable({
   rows,
   terms = [],
@@ -261,7 +261,7 @@ export function KwicTable({
   onExpand?: (id: string | null) => void;
   renderExpanded?: (row: KwicRow) => ReactNode;
   expandLabel?: string;
-  /** More row buttons before the pin (e.g. 加入术语例句). */
+  /** More row buttons before 插入 (e.g. 加入术语例句). */
   extraActions?: (row: KwicRow) => ReactNode;
   /** Span highlights per row (P5 片段层); ignored while POS colouring is on. */
   marks?: (row: KwicRow) => KwicMark[] | undefined;
@@ -271,9 +271,8 @@ export function KwicTable({
   breaks?: boolean;
 }) {
   const cols = (offset != null ? 1 : 0) + 5;
-  // labelled buttons (QA Q27): 依存 / 术语 / 钉住 ≈ 52 px each
-  const actionCount = 1 + (renderExpanded ? 1 : 0) + (extraActions ? 1 : 0);
-  const actionWidth = (compact ? 6 : 12) + (icons ? 28 : 54) * actionCount;
+  // labelled buttons (QA Q27): 依存 and 术语 ≈ 54 px, 插入 up to 66 px once it reads 已加入
+  const actionWidth = (compact ? 6 : 12) + (icons ? 28 : 66) + (icons ? 28 : 54) * ((renderExpanded ? 1 : 0) + (extraActions ? 1 : 0));
   // wide enough for the longest hit on the page with its span label, within limits that leave room for the contexts
   const [hitMin, hitMax] = compact ? [56, 120] : [icons ? 84 : 110, 200];
   const widthOf = (text: string, wide: number, narrow: number) => [...text].reduce((w, ch) => w + (ch > "\u2e7f" ? wide : narrow), 0);
@@ -391,7 +390,7 @@ export function KwicTable({
                   </button>
                 )}
                 {extraActions?.(r)}
-                {r.evidence && <PinButton input={r.evidence} label={!icons} off={r.actionsOff} />}
+                {r.excerpt && <InsertButton input={r.excerpt} label={!icons} off={r.actionsOff} />}
               </td>
             </tr>
             {subRow && (

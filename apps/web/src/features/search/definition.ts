@@ -64,6 +64,20 @@ export function conditionsOf(
   return list.flatMap(([key, text]) => (text ? [{ key, text }] : []));
 }
 
+/** A range by its name and what narrows it, as the server writes the source of a table (services/api/search.py scope_text). */
+export function scopeText(scope: SearchScope | undefined, name: string, documents: DocumentTitles = {}): string {
+  const filter = filterParts(scope && "filter" in scope ? scope.filter : undefined).map(([, text]) => text);
+  const title = scope?.document_id ? documents[scope.document_id] : undefined;
+  return [
+    name,
+    filter.length > 0 && `（临时筛选：${filter.join("；")}）`,
+    scope?.document_id && `（文档 = ${title === null ? "（文档已删除）" : (title ?? "…")}）`,
+    scope?.position && `（${positionText(scope.position)}）`,
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
 /** The conditions in one line. */
 export const conditionText = (d: SearchDefinition, layers?: Pick<Layer, "id" | "name">[], documents?: DocumentTitles) =>
   conditionsOf(d, { layers, documents })

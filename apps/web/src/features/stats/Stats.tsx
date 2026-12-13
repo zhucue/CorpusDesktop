@@ -30,6 +30,8 @@ import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
+import { InsertFigure } from "../../components/global/InsertFigure";
+import { InsertTable, type TableSource } from "../../components/global/InsertTable";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
 import { statIcon } from "../../components/iconSets";
 import { ChartExport } from "../../components/results/paper/ChartExport";
@@ -45,7 +47,7 @@ import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../..
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
 import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, NO_DOCUMENT_CHART, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
-import { num, PAGED_METHODS, RANGE_METHODS } from "./columns";
+import { num, PAGED_METHODS, RANGE_METHODS, SKETCHES } from "./columns";
 import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import {
@@ -68,12 +70,12 @@ import { queryExample, wordExample } from "../search/examples";
 import { baseOf, useConditions } from "../search/definition";
 import { filterParts, rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
-import { CompareChart, compareTitle, notesOf, SketchBody, TestCard, TextMetricsView, VocabView } from "./P10Results";
+import { CompareChart, compareTitle, notesOf, SketchBody, sketchRows, TestCard, TextMetricsView, VocabView } from "./P10Results";
 import { StoplistSelect, useStoplists } from "./stoplists";
 import { TidyExportDialog } from "./TidyExport";
 import { MEASURE_LABELS, StatChart } from "./StatChart";
 import { methodLabels } from "./methodLabels";
-import { type DocumentSort, DocumentTable } from "./DocumentTable";
+import { documentRows, type DocumentSort, DocumentTable } from "./DocumentTable";
 import { type RowExamples, rowExamples } from "./examples";
 import { type Side, SideCard } from "./SideCard";
 import { keepView, keptView } from "./kept";
@@ -111,7 +113,7 @@ const CASE_METHODS = PAGED_METHODS;
 /** Methods whose rows have no search: only a table and a chart. */
 const NO_EXAMPLES: StatMethod[] = ["text_metrics", "vocab_profile"];
 /** Methods whose form has 最低频次. */
-const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, "word_sketch", "sketch_diff"];
+const CUTOFF_METHODS: StatMethod[] = [...PAGED_METHODS, ...SKETCHES];
 /** Methods whose form offers the corpus's metadata fields. */
 const FIELD_METHODS: StatMethod[] = ["frequency", "distribution", "breakdown", "translations"];
 /** Methods whose parameter card offers a stoplist (frontend-design.md 4.16.4). */
@@ -200,10 +202,10 @@ const REQUEST_FIELDS: Record<StatMethod, string[]> = {
   sketch_diff: ["scope", "lemma_a", "lemma_b", "pos", "layers", "min_freq", "top"],
 };
 
-/** 重算 of a result on an older index: its request exactly as stored (parameters, annotation layers and other fields
- * the card does not show, range with its filter, reference), not the parameter card. Its searches are run again: the
- * index they were counted on is gone. */
-function storedRequest(stat: StatResult, projectId: string): Body {
+/** 重算 of a result whose data has changed, or of a deleted one that 摘录 has a table or figure of: its request exactly as
+ * stored (parameters, annotation layers and other fields the card does not show, range with its filter, reference), not
+ * the parameter card. Its searches are run again: the index they were counted on is gone. */
+function storedRequest(stat: Pick<StatResult, "method" | "params">, projectId: string): Body {
   const p = stat.params as Body;
   const body: Body = { project_id: projectId };
   for (const k of REQUEST_FIELDS[stat.method]) if (p[k] != null) body[k] = p[k];
@@ -215,6 +217,17 @@ function storedRequest(stat: StatResult, projectId: string): Body {
   // a stored reference carries its name (and both ids for a subcorpus)
   if (p.reference) body.reference = toKeywordRef(p.reference);
   return body;
+}
+
+/** Whether the data of a result is another by now, as 摘录 judges its tables (contracts/p17.md 2.6): the corpus it counted,
+ * the one of 参照, or that of any item of 对比 has been indexed again since. */
+function dataChanged(stat: StatResult, corpora: Corpus[]): boolean {
+  type Counted = { corpus_id?: string; index_version?: string | number | null };
+  const snapshot = stat.params.snapshot as { reference?: Counted; items?: Counted[] } | undefined;
+  return [{ corpus_id: stat.scope.corpus_id, index_version: stat.index_version }, snapshot?.reference, ...(snapshot?.items ?? [])].some((one) => {
+    const now = one?.index_version != null ? corpora.find((c) => c.id === one.corpus_id)?.index_version : null;
+    return now != null && String(now) !== String(one!.index_version);
+  });
 }
 
 /** The effect size a result of an older version ranked by, under its present name. */
@@ -1046,7 +1059,7 @@ function ResultView({
   const n = (v: number) => <b className="num">{fmt(v)}</b>;
   /** The total of a range, as every number per million words is based on it. */
   const words = (v: number | null | undefined) => <>{n(v ?? 0)} 词（不含标点和数字）</>;
-  const oldIndex = !!corpus && corpus.index_version != null && stat.index_version != null && String(corpus.index_version) !== String(stat.index_version);
+  const oldIndex = dataChanged(stat, corpora.data?.items ?? []);
   const hasItems = stat.method === "keywords" && Array.isArray(p.items) && p.items.length > 0;
   const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
 
@@ -1202,7 +1215,18 @@ function ResultView({
     qc.setQueryData<StatResult>(["stat", stat.id], (old) => old && { ...old, ...saved });
     refreshSaved(qc, projectId);
   };
-  // head: the result's name, its rows, 保存, then 方法说明 and 导出 ▾; under it the line of what it counted
+  const sketch = SKETCHES.includes(stat.method);
+  // the rows as the table below shows them: those it puts in order itself, or the pages of the server, which the dialog
+  // asks for itself
+  const insertTable: TableSource | null =
+    (isDefaultSlice && sliceLoading) || sliceError
+      ? null
+      : byDocument
+        ? { stat, columns: stat.columns.map((c) => c.key), rows: documentRows(tableStat, ui.sort), page }
+        : sketch
+          ? { stat, rows: sketchRows(stat) }
+          : { stat: tableStat, page, showHidden };
+  // head: the result's name, its rows, 保存, then 方法说明, 插入表格 and 导出 ▾; under it the line of what it counted
   const head = (
     <>
       <div className="card-head res-head">
@@ -1221,6 +1245,7 @@ function ResultView({
               方法说明
             </button>
           </DemoGuard>
+          <InsertTable small source={insertTable} />
           <DemoGuard action="export">
             <Dropdown
               trigger={["click"]}
@@ -1310,7 +1335,7 @@ function ResultView({
           </button>
         </Empty>
       );
-    } else if (stat.method === "word_sketch" || stat.method === "sketch_diff") {
+    } else if (sketch) {
       emptyNode = <Empty icon="columns" text="当前参数下无搭配" />;
     } else if ((stat.method === "frequency" || stat.method === "ngrams") && (t.tokens ?? 0) === 0) {
       emptyNode = <Empty icon="barchart" text="范围内没有可计数的词" />;
@@ -1361,7 +1386,6 @@ function ResultView({
       </div>
     ) : null;
 
-  const sketch = stat.method === "word_sketch" || stat.method === "sketch_diff";
   const rowPick = NO_EXAMPLES.includes(stat.method) ? undefined : choose;
   const table = (
     <div className="card res-main" key="table">
@@ -1449,8 +1473,9 @@ function ResultView({
   }, [drawnStat, view, drawnMeasure, localChartOff, onChart]);
 
   if (noRows) return <div className="res">{table}</div>;
-  if (stat.method === "text_metrics") return <TextMetricsView stat={stat} table={table} metric={metric} onMetric={(m) => change({ metric: m })} />;
-  if (stat.method === "vocab_profile") return <VocabView stat={stat} projectId={projectId} table={table} />;
+  const insertFigure = <InsertFigure small stat={drawnStat} view={view} measure={drawnMeasure} off={localChartOff} />;
+  if (stat.method === "text_metrics") return <TextMetricsView stat={stat} table={table} metric={metric} onMetric={(m) => change({ metric: m })} insert={insertFigure} />;
+  if (stat.method === "vocab_profile") return <VocabView stat={stat} projectId={projectId} table={table} insert={insertFigure} />;
 
   const effectTitle = effectLabel(statEffect(stat));
   const chartTitle =
@@ -1476,15 +1501,20 @@ function ResultView({
             {stat.method === "collocations" && view === "network" && !chartWait && <span className="beside-note">距离 · 线宽 · 圆点大小 = {effectTitle}</span>}
           </ClipText>
         ),
-        extra: stat.method === "collocations" && (
-          <div className="seg-mini" role="tablist" aria-label="图表">
-            <button type="button" role="tab" aria-selected={view === "network"} onClick={() => change({ view: "network" })}>
-              网络
-            </button>
-            <button type="button" role="tab" aria-selected={view === "bar"} onClick={() => change({ view: "bar" })}>
-              条形
-            </button>
-          </div>
+        extra: (
+          <>
+            {stat.method === "collocations" && (
+              <div className="seg-mini" role="tablist" aria-label="图表">
+                <button type="button" role="tab" aria-selected={view === "network"} onClick={() => change({ view: "network" })}>
+                  网络
+                </button>
+                <button type="button" role="tab" aria-selected={view === "bar"} onClick={() => change({ view: "bar" })}>
+                  条形
+                </button>
+              </div>
+            )}
+            {insertFigure}
+          </>
         ),
         body:
           chartWait === "计算中" ? (
@@ -1925,6 +1955,9 @@ export default function Stats() {
   const error = queryError ? null : rawError;
   const loading = linkPending ? linked.isPending : (!!view.shownStatId && shown.isPending) || landing;
   const linkGone = !!linkPending && linked.error instanceof ApiError && linked.error.status === 404;
+  // 回到结果 in 摘录 says what the deleted result was calculated with
+  const kept = location.state as Partial<Pick<StatResult, "method" | "params">> | null;
+  const rerunGone = linkGone && kept?.method && kept.params ? { method: kept.method, params: kept.params } : null;
 
   const rangeKey = JSON.stringify(projectScope);
   useEffect(() => {
@@ -2033,9 +2066,25 @@ export default function Stats() {
           )}
           {linkGone ? (
             <Empty icon="searchx" text="统计结果不存在或已删除">
-              <Link className="btn s" to={routes.results(projectId)}>
-                最近结果
-              </Link>
+              <div className="row">
+                {rerunGone && (
+                  <DemoGuard action="statsCompute">
+                    <button
+                      className="btn s p"
+                      type="button"
+                      onClick={() => {
+                        setTab(rerunGone.method);
+                        run(storedRequest(rerunGone, projectId), rerunGone.method);
+                      }}
+                    >
+                      重算
+                    </button>
+                  </DemoGuard>
+                )}
+                <Link className="btn s" to={routes.results(projectId)}>
+                  最近结果
+                </Link>
+              </div>
             </Empty>
           ) : error && !deleted ? (
             <ErrorAlert error={error}>

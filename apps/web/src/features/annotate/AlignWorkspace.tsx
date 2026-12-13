@@ -6,7 +6,7 @@ import { api, type Alignment, type Layer, type SentencePair } from "../../api";
 import { toggleLink, type LinkGroup } from "../../components/annot/align";
 import { AlignGraph } from "../../components/annot/AlignGraph";
 import { Empty, Skeleton } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { useCorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
@@ -306,8 +306,9 @@ export default function AlignWorkspace({
           剩余 <b className="num">{fmt(remaining)}</b> 句
         </span>
         {pairs[0] && (
-          <PinButton
-            input={{ kind: "text", ref: { document_id: pairs[0].src.document_id }, text: `${pairs[0].src.text} ↔ ${pairs.map((p) => p.tgt?.text ?? "").join(" ")}`, source: `${layer.name} · 句 ${pairs[0].src.sentence_index + 1}` }}
+          <InsertButton
+            label
+            input={{ kind: "text", ref: { layer_id: layer.id, document_id: pairs[0].src.document_id, sentence_index: pairs[0].src.sentence_index }, text: [pairs[0].src.text, pairs.map((p) => p.tgt?.text ?? "").join(" ").trim()].filter(Boolean).join(" ↔ "), source: `${layer.name} · ${doc?.title ?? docId} · 句 ${pairs[0].src.sentence_index + 1}` }}
           />
         )}
       </div>

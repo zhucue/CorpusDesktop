@@ -57,7 +57,6 @@ import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { CollocationTableCard, FreqChartCard, KeywordTableCard, KwicTableCard, ResultContext } from "../src/components/results/cards";
 import { AlignmentGraphCard, SpanViewCard } from "../src/components/results/annot2Cards";
 import { DependencyTreeCard } from "../src/components/results/annotCards";
-import { TermCardView } from "../src/components/results/kbCards";
 import { markSpans } from "../src/components/results/Kwic";
 import { conditionText } from "../src/features/search/definition";
 import { readSearch, searchHref } from "../src/features/search/links";
@@ -713,7 +712,7 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
     expect(head(<CollocationTableCard stat_id="" node={node} window_left={4} window_right={4} measure="ll4" rows={words} total={99} />)).toEqual([`${node} · 左 4 — 右 4 · 按 LL 排序`, "前 1 项，共 99 项"]);
     // keywords come by LL, or in the order of the words asked for: the result says which
     for (const [sort, order] of [["likelihood", " · 按 LL 排序"], ["items", " · 按指定次序"], [undefined, ""]] as const) {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: "kw", method: "keywords", params: { sort }, rows: [] }));
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: "kw", method: "keywords", scope: { name: "甲" }, params: { sort }, totals: {}, columns: [], rows: [] }));
       const { container, unmount } = card(<KeywordTableCard stat_id="kw" target="甲" reference="乙" measure="ll4" rows={words} total={30} />);
       await waitFor(() => expect(container.querySelector(".ou-meta")!.textContent).toBe(`甲 对 乙${order}`), WAIT);
       expect(container.querySelector(".ou-count")!.textContent).toBe("前 1 项，共 30 项");
@@ -721,17 +720,13 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
     }
   });
 
-  it("what is pinned from a card names it as the reader knows it (B95)", async () => {
-    const words = [{ collocate: "c", word: "w", freq: 9, target_freq: 9, reference_freq: 1, score: 5 }];
+  // the rows of 频次, 搭配 and 关键词 are tables since contracts/p17.md 2.2 (test/insert-places.test.tsx); a term has none (section 10)
+  it("the sentence inserted from a card names it as the reader knows it (B95)", async () => {
     const tokens = [1, 2].map((index) => ({ index, form: `t${index}`, pos: "NOUN" }));
     const CARDS: [string, React.ReactNode][] = [
-      ["助手 · 频次", <FreqChartCard stat_id="" title="词频" unit="频次" rows={[{ label: "the", value: 2 }]} top={20} />],
-      ["助手 · 搭配", <CollocationTableCard stat_id="" node="the" window_left={5} window_right={5} measure="ll4" rows={words} />],
-      ["助手 · 关键词", <KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll4" rows={words} />],
       ["助手 · 片段标注 · 句 1", <SpanViewCard document_id="d1" sentence_index={0} text="t1 t2" spans={[]} relations={[]} />],
       ["助手 · 词对齐", <AlignmentGraphCard src_tokens={["a"]} tgt_tokens={["甲"]} links={[]} />],
       ["助手 · 依存树 · 句 1", <DependencyTreeCard document_id="d1" sentence_index={0} tokens={tokens} arcs={[]} />],
-      ["助手 · 术语", <TermCardView term_id="" term="market" translations={[]} definition="市场" domain="" examples={[]} status="confirmed" />],
     ];
     for (const [name, node] of CARDS) {
       const calls = mockApi(false, 1);

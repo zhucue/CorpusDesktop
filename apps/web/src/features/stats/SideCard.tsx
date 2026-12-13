@@ -131,7 +131,7 @@ export function SideCard({
             <Empty icon="searchx" text="没有命中" />
           ) : (
             <ScrollBox key={`${row.key}-${choice}`} className="ex-scroll" name="examples" scrolled={scrolled}>
-              <ExampleTable hits={page.items} terms={terms} parallel={parallel} />
+              <ExampleTable page={page} terms={terms} parallel={parallel} />
             </ScrollBox>
           ))}
       </div>

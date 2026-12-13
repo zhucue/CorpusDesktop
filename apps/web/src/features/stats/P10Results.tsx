@@ -2,6 +2,8 @@ import { Select } from "antd";
 import { useCallback, useMemo } from "react";
 import type { CompareTestResult, SearchDefinition, StatColumn, StatResult, StatRow, TextMetricGroup } from "../../api";
 import { ClipText, Tip } from "../../components/common";
+import { InsertButton } from "../../components/global/excerpts";
+import { rowInput, useTableTitle } from "../../components/global/tableTitle";
 import { EChart, type ChartSize, type ChartTokens } from "../../components/results/EChart";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { levelColors } from "../../theme/chartColors";
@@ -92,11 +94,14 @@ export function TextMetricsView({
   table,
   metric: chosen,
   onMetric,
+  insert,
 }: {
   stat: StatResult;
   table: React.ReactNode;
   metric: string | undefined;
   onMetric: (key: string) => void;
+  /** 插入图 */
+  insert: React.ReactNode;
 }) {
   const groups = metricGroups(stat);
   const field = (stat.params as { group_by?: string | null }).group_by ?? null;
@@ -119,7 +124,12 @@ export function TextMetricsView({
   const chart = metricCols.length > 0 && (
     <ChartCard
       title={`箱线图 · ${metricLabel(stat, metric)}`}
-      extra={<Select size="small" value={metric} onChange={onMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />}
+      extra={
+        <div className="row" style={{ gap: 8 }}>
+          <Select size="small" value={metric} onChange={onMetric} style={{ width: 170 }} aria-label="图表指标" options={metricCols.map((c) => ({ value: c.key, label: c.label }))} />
+          {insert}
+        </div>
+      }
     >
       <EChart build={build} height={260} label="文本指标箱线图" />
     </ChartCard>
@@ -243,7 +253,7 @@ function OffListWords({ stat, projectId }: { stat: StatResult; projectId: string
   );
 }
 
-export function VocabView({ stat, projectId, table }: { stat: StatResult; projectId: string; table: React.ReactNode }) {
+export function VocabView({ stat, projectId, table, insert }: { stat: StatResult; projectId: string; table: React.ReactNode; /** 插入图 */ insert: React.ReactNode }) {
   const { categories, series } = useMemo(() => vocabSeries(stat), [stat]);
   const build = useCallback(
     (t: ChartTokens, size?: ChartSize) => {
@@ -258,6 +268,8 @@ export function VocabView({ stat, projectId, table }: { stat: StatResult; projec
       <section className="card beside-card" aria-label="图">
         <div className="card-head beside-head">
           <span className="beside-title">等级覆盖率 · 词次 %</span>
+          <div className="grow" />
+          {insert}
         </div>
         <div className="beside-body vocab-side">
           <EChart build={build} height={Math.max(120, categories.length * 28 + 70)} label="词汇等级堆叠柱图" />
@@ -450,8 +462,16 @@ interface SketchProps {
   onSelect: (row: StatRow) => void;
 }
 
+/** The last cell of a collocate: 插入. */
+const InsertCell = ({ stat, row, title }: { stat: StatResult; row: StatRow; title: string }) => (
+  <td className="stat-acts">
+    <InsertButton input={rowInput(stat, row, { title })} />
+  </td>
+);
+
 function SketchView({ stat, projectId, selectedKey, onSelect }: SketchProps) {
   const open = useOpenSearch(projectId);
+  const title = useTableTitle(projectId, stat);
   const rels = relationsOf(stat);
   return (
     <div className="sketch-grid">
@@ -483,6 +503,7 @@ function SketchView({ stat, projectId, selectedKey, onSelect }: SketchProps) {
                   <th className="r">
                     <HeadLabel k="logdice" label="logDice" />
                   </th>
+                  <th className="stat-acts" />
                 </tr>
               </thead>
               <tbody>
@@ -493,6 +514,7 @@ function SketchView({ stat, projectId, selectedKey, onSelect }: SketchProps) {
                       <SketchCount stat={stat} count={r.values.freq} text={colText("freq", r.values.freq)} onOpen={r.search ? () => open(r.search!) : null} />
                     </td>
                     <td className="r num">{colText("logdice", r.values.logdice)}</td>
+                    <InsertCell stat={stat} row={r} title={title} />
                   </tr>
                 ))}
               </tbody>
@@ -507,6 +529,7 @@ function SketchView({ stat, projectId, selectedKey, onSelect }: SketchProps) {
 }
 
 type Side = "a" | "common" | "b";
+const SIDES: Side[] = ["a", "common", "b"];
 
 /** Side of a sketch-diff row: the API's `side`, else exclusive collocates by zero frequency. */
 export function sideOf(r: StatRow): Side {
@@ -521,15 +544,25 @@ export function sideOf(r: StatRow): Side {
   return "common";
 }
 
+/** The rows of one side, the most distinctive first. */
+function sideRows(rows: StatRow[], side: Side): StatRow[] {
+  const diff = (r: StatRow) => num(r.values.diff) ?? 0;
+  return rows.filter((r) => sideOf(r) === side).sort((x, y) => (side === "b" ? diff(x) - diff(y) : diff(y) - diff(x)));
+}
+
+/** The rows of 词汇画像 and 近义词对比 as they stand on the page, from the top down. */
+export const sketchRows = (stat: StatResult): StatRow[] =>
+  relationsOf(stat).flatMap(({ rows }) => (stat.method === "sketch_diff" ? SIDES.flatMap((side) => sideRows(rows, side)) : rows));
+
 function SketchDiffView({ stat, projectId, selectedKey, onSelect }: SketchProps) {
   const open = useOpenSearch(projectId);
+  const title = useTableTitle(projectId, stat);
   const p = stat.params as { lemma_a?: string; lemma_b?: string };
   const a = p.lemma_a ?? "A";
   const b = p.lemma_b ?? "B";
   const rels = relationsOf(stat);
-  const diff = (r: StatRow) => num(r.values.diff) ?? 0;
   const list = (rows: StatRow[], side: Side) => {
-    const sorted = [...rows].sort((x, y) => (side === "b" ? diff(x) - diff(y) : diff(y) - diff(x)));
+    const sorted = sideRows(rows, side);
     // each count opens the examples of its own word
     const freq = (key: "freq_a" | "freq_b", r: StatRow, search: SearchDefinition | null | undefined) => (
       <SketchCount stat={stat} count={r.values[key]} text={colText(key, r.values[key])} onOpen={search ? () => open(search) : null} />
@@ -544,13 +577,14 @@ function SketchDiffView({ stat, projectId, selectedKey, onSelect }: SketchProps)
             <th className="r">
               <HeadLabel k="diff" label="diff" />
             </th>
+            <th className="stat-acts" />
           </tr>
         </thead>
         <tbody>
           {/* an empty column keeps its header, so the three columns stay aligned */}
           {!sorted.length && (
             <tr className="diff-empty">
-              <td colSpan={4}>{side === "common" ? "无共同搭配" : "无搭配"}</td>
+              <td colSpan={5}>{side === "common" ? "无共同搭配" : "无搭配"}</td>
             </tr>
           )}
           {sorted.map((r) => (
@@ -559,6 +593,7 @@ function SketchDiffView({ stat, projectId, selectedKey, onSelect }: SketchProps)
               <td className="r num">{freq("freq_a", r, r.search)}</td>
               <td className="r num">{freq("freq_b", r, r.search_b)}</td>
               <td className="r num">{colText("diff", r.values.diff)}</td>
+              <InsertCell stat={stat} row={r} title={title} />
             </tr>
           ))}
         </tbody>
@@ -583,21 +618,15 @@ function SketchDiffView({ stat, projectId, selectedKey, onSelect }: SketchProps)
             </h3>
           </div>
           <div className="diff-cols">
-            {(
-              [
-                ["a", `偏 ${a}`],
-                ["common", "共同"],
-                ["b", `偏 ${b}`],
-              ] as [Side, string][]
-            ).map(([side, title]) => (
-              <div key={side} className="diff-col" aria-label={title}>
-                <h4>{title}</h4>
-                {list(
-                  rel.rows.filter((r) => sideOf(r) === side),
-                  side,
-                )}
-              </div>
-            ))}
+            {SIDES.map((side) => {
+              const name = { a: `偏 ${a}`, common: "共同", b: `偏 ${b}` }[side];
+              return (
+                <div key={side} className="diff-col" aria-label={name}>
+                  <h4>{name}</h4>
+                  {list(rel.rows, side)}
+                </div>
+              );
+            })}
           </div>
         </section>
         );

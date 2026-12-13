@@ -137,6 +137,27 @@ describe("插入表格", () => {
     await waitFor(() => expect(posted[0]?.body.row_keys).toEqual(["w3", "w102"]), WAIT);
   }, SLOW);
 
+  it("starts with the columns of the page in its order, then those only the export has", async () => {
+    const columns = ["rank", "word", "target_freq", "target_range", "target_norm_range", "likelihood"].map((key) => ({ key, label: key, type: key === "word" ? "string" : "number" }));
+    const rows = [{ key: "w", values: { rank: 1, word: "w", target_freq: 3, target_range: 2, target_norm_range: 0.5, likelihood: 9 } }];
+    const posted = show(<InsertTable source={{ stat: frequency(1, { method: "keywords", params: { reference: { name: "乙" } }, columns, rows }) }} />);
+    const dialog = await open("插入表格");
+    const boxes = within(dialog.getByRole("group", { name: "列" })).getAllByRole<HTMLInputElement>("checkbox");
+    expect(boxes.filter((b) => !b.checked)).toEqual([boxes.at(-1)]);
+    submit();
+    await waitFor(() => expect(posted[0]?.body.columns).toEqual(["rank", "word", "target_freq", "likelihood", "target_range"]), WAIT);
+  }, SLOW);
+
+  it.each([
+    ["临时筛选", {}, { scope: { corpus_id: "c1", filter: { year: 2021 } } }, "频次 · 作文（临时筛选：年份 = 2021） · 总词数 5,000"],
+    ["关键词", { method: "keywords", totals: { target_tokens: 280, ref_tokens: 3931 } }, { target: { corpus_id: "c1" }, reference: { corpus_id: "c2", name: "乙" } }, "关键词 · 作文（280 词）；参照：乙（3,931 词）"],
+    ["对比", { method: "compare", totals: {} }, { items: [1, 2, 3].map((i) => ({ label: `${i}`, search: { definition: { query: "a", scope: { corpus_id: `c${i}` } } } })), item_scopes: ["作文", "作文", "新闻"] }, "对比 · 作文、新闻"],
+  ])("the line under the table names the whole range: %s", async (_, over, params, line) => {
+    show(<InsertTable source={{ stat: frequency(5, { ...over, params }) }} />);
+    await open("插入表格");
+    expect(document.querySelector(".ins-line")!.textContent).toBe(line);
+  }, SLOW);
+
   it("自选 stops at 50 rows, and nothing chosen cannot be inserted", async () => {
     show(<InsertTable source={{ stat: frequency(60) }} />);
     const dialog = await open("插入表格");

@@ -2,13 +2,14 @@ import { Pagination } from "antd";
 import { useMemo } from "react";
 import type { StatResult, StatRow } from "../../api";
 import { ClipText, Tip } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
+import { rowInput, useTableTitle } from "../../components/global/tableTitle";
 import { Icon } from "../../components/Icon";
 import { fmt, fmtFixed } from "../../lib/format";
 import { useOpenSearch } from "../search/links";
 import { columnTip, num, rowLabel } from "./columns";
 import { ScrollBox, type Scrolled } from "./ScrollBox";
-import { rowEvidence, rowProps } from "./StatTable";
+import { rowProps } from "./StatTable";
 import { STAT_PAGE_SIZE } from "./useStatJob";
 
 /** Cells of the strip a hit can fall into. */
@@ -30,6 +31,16 @@ function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
 export interface DocumentSort {
   key: string;
   desc: boolean;
+}
+
+/** The rows of 每篇文档 in the order of one of its columns. */
+export function documentRows(stat: StatResult, sort: DocumentSort): StatRow[] {
+  const sign = sort.desc ? -1 : 1;
+  const value = (v: unknown) => num(v) ?? 0;
+  return [...stat.rows].sort((a, b) => {
+    const [x, y] = [a.values[sort.key], b.values[sort.key]];
+    return sign * (sort.key === "document" ? String(x).localeCompare(String(y), "zh", { numeric: true }) : value(x) - value(y));
+  });
 }
 
 /**
@@ -56,14 +67,8 @@ export function DocumentTable({
   scrolled: Scrolled;
 }) {
   const open = useOpenSearch(projectId);
-  const rows = useMemo(() => {
-    const sign = sort.desc ? -1 : 1;
-    const value = (v: unknown) => num(v) ?? 0;
-    return [...stat.rows].sort((a, b) => {
-      const [x, y] = [a.values[sort.key], b.values[sort.key]];
-      return sign * (sort.key === "document" ? String(x).localeCompare(String(y), "zh", { numeric: true }) : value(x) - value(y));
-    });
-  }, [stat, sort]);
+  const rows = useMemo(() => documentRows(stat, sort), [stat, sort]);
+  const inserted = { title: useTableTitle(projectId, stat), columns: stat.columns.map((c) => c.key) };
   return (
     <>
       <ScrollBox key={`${page} ${sort.key} ${sort.desc}`} className="stat-scroll" name="table" scrolled={scrolled}>
@@ -113,7 +118,7 @@ export function DocumentTable({
                   <Plot cells={row.plot ?? []} segments={row.values.segments} />
                 </td>
                 <td className="r stat-acts">
-                  <PinButton input={rowEvidence(stat, row)} />
+                  <InsertButton input={rowInput(stat, row, inserted)} />
                 </td>
               </tr>
             ))}

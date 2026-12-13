@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { knowledgeHref, locatorText } from "../../features/knowledge/data";
-import { PinButton } from "../global/evidence";
+import { InsertButton } from "../global/excerpts";
 import { Icon } from "../Icon";
 import { Card, ResultContext } from "./cards";
 import { Empty } from "../common";
@@ -28,7 +28,6 @@ export function TermCardView(p: TermCardProps) {
       title="术语"
       meta={p.domain || undefined}
       right={p.status === "confirmed" ? <span className="tag t-ok">已确认</span> : <span className="tag t-gray">草稿</span>}
-      pin={{ kind: "text", ref: {}, text: `${p.term}${tr[0] ? ` / ${tr[0].text}` : ""}：${p.definition ?? ""}`, source: "助手 · 术语" }}
       foot={
         p.term_id ? (
           <Link className="btn xs" to={knowledgeHref(projectId, { tab: "terms", term: p.term_id, tq: p.term })}>
@@ -86,7 +85,7 @@ export function KbCitationCard(p: KbCitationProps) {
                   <Icon name="external" size={14} />
                   打开文档位置
                 </Link>
-                <PinButton input={{ kind: "text", ref: {}, text: x.text ?? "", source: [x.title, loc].filter(Boolean).join(" · ") }} />
+                <InsertButton label input={{ kind: "text", ref: { kb_document_id: x.document_id, ...(x.chunk_id ? { chunk_id: Number(x.chunk_id) } : {}) }, text: x.text ?? "", source: [x.title, loc].filter(Boolean).join(" · ") }} />
               </span>
               {x.text && <div className="kbc-text">{x.text}</div>}
             </div>
