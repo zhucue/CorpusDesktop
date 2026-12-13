@@ -385,10 +385,18 @@ def world():
             "layer": {"name": "抽样", "label_set_id": ids["ls_span"]},
         },
     )["layer_id"]
-    ids["evidence"] = o.ok(
+    definition = {"scope": scope, "query": "language"}
+    ids["hit_id"] = o.ok("POST", "/api/search", json=definition)["items"][0]["hit_id"]
+    ids["excerpt"] = o.ok(
         "POST",
-        f"/api/projects/{p}/evidence",
-        json={"kind": "text", "text": "Language shapes thought.", "source": "样本"},
+        f"/api/projects/{p}/excerpts",
+        json={
+            "kind": "example",
+            "ref": {"hit_id": ids["hit_id"], "search": {"definition": definition}},
+        },
+    )["id"]
+    ids["figure"] = o.ok(
+        "POST", f"/api/projects/{p}/excerpts/figure", **chart(ids["stat"])
     )["id"]
     export = o.ok(
         "POST",
@@ -432,6 +440,15 @@ def world():
             admin.delete(f"/api/corpora/{c['id']}")
 
 
+def chart(stat_id):
+    return {
+        "data": {"width": "half", "stat_id": stat_id, "title": "词频图"},
+        "files": {
+            "file": ("chart.png", (FIX / "p17/half.png").read_bytes(), "image/png")
+        },
+    }
+
+
 def run_stat(client, scope):
     job = client.ok("POST", "/api/stats/frequency", json={"scope": scope})
     job = wait_job(client, job["id"])
@@ -466,6 +483,7 @@ def build_cases(w: World):
         "aligned": {"op": "+", "query": "语言"},
     }
     ref = {"definition": definition}
+    qdpx = {**scope, "documents": "all", "layer_ids": [i["layer_span"]]}
     pair = {
         "source": {"file": 0, "language": "en"},
         "target": {"file": 1, "language": "zh"},
@@ -585,10 +603,10 @@ def build_cases(w: World):
                     f"/api/projects/{p}/subcorpora",
                     json={"name": role, "corpus_id": i["corpus"], "filter": {}},
                 )
-            if kind == "evidence":
+            if kind == "excerpt":
                 return o.ok(
                     "POST",
-                    f"/api/projects/{p}/evidence",
+                    f"/api/projects/{p}/excerpts",
                     json={"kind": "text", "text": "x", "source": role},
                 )
             if kind == "label_set":
@@ -1006,12 +1024,15 @@ def build_cases(w: World):
             ),
         ),
         C(
-            "检索",
-            "POST /projects/{id}/evidence/lookup",
+            "摘录",
+            "POST /projects/{id}/excerpts/lookup",
             READ,
             lambda c, x, r: c.post(
-                f"/api/projects/{p}/evidence/lookup",
-                json={"stat_rows": [{"stat_id": i["stat"], "row_key": i["row_key"]}]},
+                f"/api/projects/{p}/excerpts/lookup",
+                json={
+                    "hit_ids": [i["hit_id"]],
+                    "stat_rows": [{"stat_id": i["stat"], "row_key": i["row_key"]}],
+                },
             ),
         ),
         C(
@@ -1379,39 +1400,76 @@ def build_cases(w: World):
                     "stat_ids": [i["stat"]],
                     "layer_ids": [i["layer_sample"]],
                     "searches": [ref],
-                    "evidence": True,
+                    "excerpts": True,
                 },
             ),
         ),
-        # evidence
+        # excerpt
         C(
-            "证据",
-            "GET evidence",
+            "摘录",
+            "GET /projects/{id}/excerpts",
             READ,
-            lambda c, x, r: c.get(f"/api/projects/{p}/evidence"),
+            lambda c, x, r: c.get(f"/api/projects/{p}/excerpts"),
         ),
         C(
-            "证据",
-            "POST evidence",
+            "摘录",
+            "POST /projects/{id}/excerpts",
             ANNOT,
             lambda c, x, r: c.post(
-                f"/api/projects/{p}/evidence",
+                f"/api/projects/{p}/excerpts",
                 json={"kind": "text", "text": "t", "source": r},
             ),
         ),
         C(
-            "证据",
-            "DELETE /evidence/{id}",
+            "摘录",
+            "DELETE /excerpts/{id}",
             WRITE_H,
-            lambda c, x, r: c.delete(f"/api/evidence/{x['id']}"),
-            fresh("evidence"),
+            lambda c, x, r: c.delete(f"/api/excerpts/{x['id']}"),
+            fresh("excerpt"),
         ),
         C(
-            "证据",
-            "POST evidence/export",
+            "摘录",
+            "POST /projects/{id}/excerpts/export",
             READ,
             lambda c, x, r: c.post(
-                f"/api/projects/{p}/evidence/export", json={"format": "csv"}
+                f"/api/projects/{p}/excerpts/export",
+                json={"format": "csv", "excerpt_ids": [i["excerpt"]]},
+            ),
+        ),
+        C(
+            "摘录",
+            "POST /projects/{id}/excerpts/figure",
+            ANNOT_H,
+            lambda c, x, r: c.post(
+                f"/api/projects/{p}/excerpts/figure", **chart(i["stat"])
+            ),
+        ),
+        C(
+            "摘录",
+            "GET /excerpts/{id}/image",
+            READ,
+            lambda c, x, r: c.get(f"/api/excerpts/{i['figure']}/image"),
+        ),
+        C(
+            "摘录",
+            "PATCH /excerpts/{id}",
+            CREATOR_H,
+            lambda c, x, r: c.patch(
+                f"/api/excerpts/{i['figure']}", json={"title": "词频", "note": r}
+            ),
+        ),
+        C(
+            "标注",
+            "POST /projects/{id}/qdpx/preview",
+            READ,
+            lambda c, x, r: c.post(f"/api/projects/{p}/qdpx/preview", json=qdpx),
+        ),
+        C(
+            "标注",
+            "POST /projects/{id}/qdpx",
+            READ,
+            lambda c, x, r: c.post(
+                f"/api/projects/{p}/qdpx", json={**qdpx, "software": "qualcoder"}
             ),
         ),
         # jobs
@@ -1875,7 +1933,7 @@ def build_cases(w: World):
             EDIT,
             lambda c, x, r: c.post(
                 f"/api/kb/documents/{i['note']}/refs",
-                json={"kind": "evidence", "ref": {"evidence_id": i["evidence"]}},
+                json={"kind": "excerpt", "ref": {"excerpt_id": i["excerpt"]}},
             ),
         ),
         C(
@@ -2095,13 +2153,13 @@ def build_cases(w: World):
             lambda c, x, r: c.post(f"/api/projects/{x['id']}/restore"),
             lambda _w, role: fresh_project(_w, role, deleted=True),
         ),
-        # last: it removes each caller's own evidence, which earlier cases reference
+        # last: it removes each caller's own excerpt, which earlier cases reference
         C(
-            "证据",
-            "DELETE /projects/{id}/evidence?mine=true",
+            "摘录",
+            "DELETE /projects/{id}/excerpts?mine=true",
             exp(OK, OK, OK, OK, 404, 404, 403),
             lambda c, x, r: c.delete(
-                f"/api/projects/{p}/evidence", params={"mine": "true"}
+                f"/api/projects/{p}/excerpts", params={"mine": "true"}
             ),
         ),
     ]
@@ -2161,6 +2219,72 @@ def test_permission_matrix(world):
     assert not failures, failures
 
 
+def test_excerpt_image(world):
+    """A known image id grants no access. Only its author can edit it."""
+    w, i = world, world.ids
+    author = w.u["annotator"]
+    item = author.ok(
+        "POST", f"/api/projects/{i['project']}/excerpts/figure", **chart(i["stat"])
+    )
+    path = f"/api/excerpts/{item['id']}"
+    image = path + "/image"
+    assert w.u["viewer"].get(image).content == (FIX / "p17/half.png").read_bytes()
+    for client, status in (
+        (w.u["outsider"], 404),
+        (w.u["admin"], 404),
+        (w.bearer_q, 403),
+    ):
+        response = client.get(image)
+        assert response.status_code == status
+        assert response.headers["content-type"] != "image/png"
+    assert w.u["owner"].patch(path, json={"note": "x"}).status_code == 403
+    assert author.patch(path, json={"note": "x"}).status_code == 200
+    assert author.delete(path).status_code == 204
+
+
+def test_demo_excerpts_and_qdpx(world):
+    admin = world.u["admin"]
+    # Never replace an existing demo or its conversations.
+    assert not admin.ok("GET", "/api/demo")["open"]
+    p = admin.ok("POST", "/api/projects", json={"name": f"P17 示例 {TAG}"})["id"]
+    project = f"/api/projects/{p}"
+    items = project + "/excerpts"
+    try:
+        corpus = make_corpus(admin, p, "示例", txt(1))["id"]
+        wait_corpus(admin, corpus)
+        stat = run_stat(admin, {"corpus_id": corpus})
+        figure = admin.ok("POST", items + "/figure", **chart(stat))["id"]
+        item = f"/api/excerpts/{figure}"
+        qdpx = {"corpus_id": corpus, "documents": "all", "layer_ids": []}
+        admin.ok("PUT", "/api/admin/demo", json={"project_id": p})
+        try:
+            guest = Client("demo")
+            guest.ok("POST", "/api/demo/session")
+            assert guest.ok("GET", items)["items"][0]["id"] == figure
+            assert (
+                guest.get(item + "/image").content
+                == (FIX / "p17/half.png").read_bytes()
+            )
+            guest.ok("POST", items + "/lookup", json={"hit_ids": []})
+            for response in (
+                guest.post(items, json={"kind": "text", "text": "x", "source": "y"}),
+                guest.post(items + "/figure", **chart(stat)),
+                guest.patch(item, json={"note": "x"}),
+                guest.delete(item),
+                guest.delete(items, params={"mine": "true"}),
+                guest.post(items + "/export", json={"format": "docx"}),
+                guest.post(project + "/method-appendix", json={"excerpts": True}),
+                guest.post(project + "/qdpx/preview", json=qdpx),
+                guest.post(project + "/qdpx", json={**qdpx, "software": "other"}),
+            ):
+                assert response.status_code == 403, response.request.url
+                assert response.json()["error"]["code"] == "DEMO_READ_ONLY"
+        finally:
+            admin.ok("DELETE", "/api/admin/demo")
+    finally:
+        admin.ok("DELETE", project)
+
+
 def test_bearer_other_project(world):
     """A token of project Q cannot touch project P (403), but works inside Q."""
     w, i = world, world.ids
@@ -2177,9 +2301,20 @@ def test_bearer_other_project(world):
         ("GET", f"/api/layers/{i['layer_span']}", None),
         ("GET", f"/api/kb/documents/{i['note']}", None),
         ("GET", f"/api/jobs/{i['export_job']}", None),
+        ("GET", f"/api/projects/{i['project']}/saved", None),
         (
             "POST",
-            f"/api/projects/{i['project']}/evidence",
+            f"/api/projects/{i['project']}/qdpx",
+            {
+                "corpus_id": i["corpus"],
+                "documents": "all",
+                "layer_ids": [],
+                "software": "other",
+            },
+        ),
+        (
+            "POST",
+            f"/api/projects/{i['project']}/excerpts",
             {"kind": "text", "text": "x", "source": "y"},
         ),
     ]:
@@ -2343,11 +2478,9 @@ def test_corpus_deletion(world):
     ][0]
     ev = o.ok(
         "POST",
-        f"/api/projects/{p}/evidence",
+        f"/api/projects/{p}/excerpts",
         json={
-            "kind": "hit",
-            "text": hit["match"],
-            "source": "doomed",
+            "kind": "example",
             "ref": {
                 "search": {"definition": {"query": "language", "scope": scope}},
                 "hit_id": hit["hit_id"],
@@ -2365,7 +2498,7 @@ def test_corpus_deletion(world):
     o.ok(
         "POST",
         f"/api/kb/documents/{note}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": ev}},
+        json={"kind": "excerpt", "ref": {"excerpt_id": ev}},
     )
     o.ok(
         "POST",
@@ -2429,11 +2562,11 @@ def test_corpus_deletion(world):
         ("GET layer", "GET", f"/api/layers/{layer}", None, (404,)),
         ("layer spans", "GET", f"/api/layers/{layer}/spans", None, (404,)),
         ("project layers", "GET", f"/api/projects/{p}/layers", None, (200,)),
-        ("evidence list", "GET", f"/api/projects/{p}/evidence", None, (200,)),
+        ("excerpt list", "GET", f"/api/projects/{p}/excerpts", None, (200,)),
         (
-            "evidence export",
+            "excerpt export",
             "POST",
-            f"/api/projects/{p}/evidence/export",
+            f"/api/projects/{p}/excerpts/export",
             {"format": "csv"},
             (200,),
         ),
@@ -2446,10 +2579,10 @@ def test_corpus_deletion(world):
             (200,),
         ),
         (
-            "note ref evidence",
+            "note ref excerpt",
             "POST",
             f"/api/kb/documents/{note}/refs",
-            {"kind": "evidence", "ref": {"evidence_id": ev}},
+            {"kind": "excerpt", "ref": {"excerpt_id": ev}},
             (200,),
         ),
         ("GET term", "GET", f"/api/kb/terms/{term}", None, (200,)),
@@ -2491,7 +2624,7 @@ def test_project_cascade(world):
     wait_corpus(o, c["id"])
     o.ok(
         "POST",
-        f"/api/projects/{pid}/evidence",
+        f"/api/projects/{pid}/excerpts",
         json={"kind": "text", "text": "x", "source": "y"},
     )
     o.ok(
@@ -2511,7 +2644,7 @@ def test_project_cascade(world):
     DELETE FROM projects WHERE id = '{pid}';
     SELECT 'corpora', count(*) FROM corpora WHERE project_id = '{pid}'
     UNION ALL SELECT 'jobs', count(*) FROM jobs WHERE project_id = '{pid}'
-    UNION ALL SELECT 'evidence', count(*) FROM evidence WHERE project_id = '{pid}'
+    UNION ALL SELECT 'excerpts', count(*) FROM excerpts WHERE project_id = '{pid}'
     UNION ALL SELECT 'kb_documents', count(*) FROM kb_documents WHERE project_id = '{pid}'
     UNION ALL SELECT 'kb_terms', count(*) FROM kb_terms WHERE project_id = '{pid}'
     UNION ALL SELECT 'agent_sessions', count(*) FROM agent_sessions WHERE project_id = '{pid}'
