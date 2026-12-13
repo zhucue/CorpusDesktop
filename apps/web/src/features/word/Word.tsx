@@ -76,7 +76,11 @@ export default function Word() {
     if (!isOneWord(query)) return setText(query);
     if (!scope) return; // chosen once the corpora are read
     const base = baseOf(scope);
-    if (!(view?.word === query && sameScope(view.scope, base))) start(query, base);
+    if (!(view?.word === query && sameScope(view.scope, base))) {
+      start(query, base);
+      // a link brings its range with it, as one to 检索 does
+      if (!sameScope(range, base)) setScope(base);
+    }
     goTo(query, base, true);
   }, [asked, !range]); // eslint-disable-line react-hooks/exhaustive-deps
 

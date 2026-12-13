@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../../../tests/fixtures/p21/api.json";
-import { resetScopeStore } from "../src/lib/scope";
+import { getProjectScope, resetScopeStore, setProjectScope } from "../src/lib/scope";
 import { methodDefaults } from "../src/features/stats/Stats";
 import { ran } from "./searchMock";
 import { at, corpus, mockShellApi, P, renderApp } from "./shellMock";
@@ -353,6 +353,10 @@ describe("一词概览", () => {
     renderApp(word());
     await settled();
     const basis = () => text(document.querySelector(".wd-basis"));
+    // the range of the link is the current one from then on
+    expect(getProjectScope(P)).toEqual({ corpus_id: EN });
+    expect(basis()).not.toContain("不同");
+    act(() => setProjectScope(P, { corpus_id: "c2" }));
     expect(basis()).toContain("与当前范围「新闻中文」不同");
     fireEvent.click(button("按此范围继续"));
     await waitFor(() => expect(basis()).not.toContain("不同"), WAIT);
