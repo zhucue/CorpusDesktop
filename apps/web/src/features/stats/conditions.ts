@@ -16,7 +16,7 @@ export function scopeNames(stat: Pick<StatResult, "method" | "params" | "scope">
 }
 
 /** The name an item of 对比 had until the user gave it one, in results of before. */
-const defaultLabel = (i: number) => String.fromCharCode(65 + i);
+export const defaultLabel = (i: number) => String.fromCharCode(65 + i);
 
 /** An item of 对比: its label, or its query while it has none of its own. */
 export function itemText(item: Body, i: number): string {

@@ -23,7 +23,9 @@ function compared(items: Item[], scopes: string[]): string[] {
   const queries = [...new Set(items.map((i) => plainQuery(text(i.search?.definition.query ?? i.query))).filter(Boolean))];
   if (queries.length !== 1) return [queries.join(" / ")];
   const label = (i: Item, n: number) => (text(i.label) && text(i.label) !== defaultLabel(n) ? text(i.label) : (scopes[n] ?? ""));
-  return [queries[0], [...new Set(items.map(label).filter((l) => l !== queries[0]))].join(" / ")];
+  // Its own labels start with the query (itemNames of the form): 甲 / 乙, not energy · 甲 / energy · 乙.
+  const own = items.map((i, n) => label(i, n).replace(`${queries[0]} · `, ""));
+  return [queries[0], [...new Set(own.filter((l) => l !== queries[0]))].join(" / ")];
 }
 
 /** What tells a result from the others of its method: the word or query, the window, what it is split by. */

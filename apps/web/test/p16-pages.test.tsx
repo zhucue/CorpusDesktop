@@ -37,6 +37,7 @@ describe("最近结果", () => {
     const compare = (...items: unknown[]) => resultName(stat({ method: "compare", params: { items } }) as never);
     expect(compare(item("waste"), item("recycling"))).toBe("对比 · waste / recycling");
     expect(compare(item("waste", "英式"), item("waste", "美式"))).toBe("对比 · waste · 英式 / 美式");
+    expect(compare(item("waste", "waste · 甲"), item("waste", "waste · 乙"))).toBe("对比 · waste · 甲 / 乙");
   });
 
   it("列出全部成员的结果；保存时先填好名字，改成“改名”；删除先确认", async () => {
