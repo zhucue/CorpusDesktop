@@ -254,14 +254,13 @@ def _layer_counts(db, conditions):
 def _impact(db, docs, layers, counts, *, corpus_id=None):
     """docs: select of the affected document ids; layers: the affected AnnotationLayer rows."""
     doc_ids = select(cast(Document.id, Text)).where(Document.id.in_(docs))
+    # the documents an excerpt lists, looked up among these: not every document in every excerpt
+    listed = func.jsonb_array_elements_text(Excerpt.ref["document_ids"]).table_valued(
+        "value"
+    )
     linked = or_(
         Excerpt.ref["document_id"].astext.in_(doc_ids),
-        select(Document.id)
-        .where(
-            Document.id.in_(docs),
-            Excerpt.ref["document_ids"].has_key(cast(Document.id, Text)),
-        )
-        .exists(),
+        select(listed.c.value).where(listed.c.value.in_(doc_ids)).exists(),
     )
     if corpus_id:
         linked = or_(

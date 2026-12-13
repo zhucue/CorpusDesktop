@@ -51,6 +51,8 @@ def upgrade():
             THEN (ref-'evidence_id') || jsonb_build_object('excerpt_id',ref->'evidence_id') ELSE ref END
             WHERE kind='evidence';
         ALTER TABLE note_refs ADD CONSTRAINT ck_note_ref_kind CHECK(kind IN ('search','stat','excerpt','chunk','term'));
+        UPDATE jobs SET params=jsonb_set(params,'{source}','"excerpts"')
+            WHERE kind='export' AND params->>'source'='evidence';
     """)
 
 

@@ -171,7 +171,7 @@ describe("摘录页", () => {
     await waitFor(() => expect(document.querySelector("output")!.textContent).toBe(`/p/${P}/excerpts?mine=1`), WAIT);
   }, SLOW);
 
-  it("notes and titles: Enter and leaving save, Esc does not, an empty title stays, a refused one comes back", async () => {
+  it("notes and titles: Enter and leaving save, Esc does not, an empty title stays, a refused one stays in its field", async () => {
     let refuse = false;
     const calls = show({ items: [TABLE], answer: (c) => (refuse && c.method === "PATCH" ? json({ error: { code: "FORBIDDEN", message: "权限不足" } }, 403) : undefined) });
     const table = await card("表：词频");
@@ -195,10 +195,14 @@ describe("摘录页", () => {
     await waitFor(() => expect(within(table).getByRole<HTMLButtonElement>("button", { name: "表 1" }).disabled).toBe(false), WAIT);
 
     refuse = true;
-    fireEvent.keyDown(write("第三章用", "改备注", ""), { key: "Enter" });
+    fireEvent.keyDown(write("第三章用", "改备注", "第四章用"), { key: "Enter" });
     expect(await screen.findByText("权限不足", {}, WAIT)).toBeTruthy();
-    expect(bodies()[2]).toEqual({ note: null });
-    expect(await within(table).findByRole("button", { name: "第三章用" }, WAIT)).toBeTruthy();
+    const kept = await within(table).findByRole<HTMLTextAreaElement>("textbox", { name: "改备注" }, WAIT);
+    expect([kept.value, bodies()[2]]).toEqual(["第四章用", { note: "第四章用" }]);
+    refuse = false;
+    fireEvent.blur(kept);
+    await waitFor(() => expect(bodies()[3]).toEqual({ note: "第四章用" }), WAIT);
+    await waitFor(() => expect(within(table).queryByRole("textbox", { name: "改备注" })).toBeNull(), WAIT);
   }, SLOW);
 
   it("deletes an example at once, and asks for tables, notes and other people's items", async () => {

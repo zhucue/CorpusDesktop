@@ -277,9 +277,19 @@ def test_the_upgrade_queues_one_build_for_every_corpus(owner, project, database)
                 )
             )
             db.execute(text("UPDATE projects SET stat_profile = 'platform'"))
+            db.execute(
+                text(
+                    "INSERT INTO jobs (id, kind, params, state) VALUES (gen_random_uuid(), 'export',"
+                    " '{\"source\": \"evidence\", \"format\": \"docx\"}', 'failed')"
+                )
+            )
     finally:
         upgrade(command.upgrade, "head")
     with session() as db:
+        # an export of the former evidence basket can be tried again (0019)
+        assert [
+            j.params for j in db.scalars(select(Job).where(Job.kind == "export"))
+        ] == [{"source": "excerpts", "format": "docx"}]
         new = [
             j
             for j in db.scalars(

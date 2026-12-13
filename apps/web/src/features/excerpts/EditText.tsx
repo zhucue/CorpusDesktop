@@ -4,7 +4,8 @@ import { DemoGuard } from "../demo/demo";
 
 /**
  * A text that is changed where it stands: a click opens the field; Enter or leaving it saves, Esc puts the text back.
- * `save` says whether the server took it, else the text stays as it was. Without `editable` it is plain text.
+ * `save` says whether the server took it, else the field stays open with what was written. Without `editable` it is
+ * plain text.
  */
 export function EditText({
   value,
@@ -29,6 +30,7 @@ export function EditText({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   // the field loses the focus as it closes: its text is dealt with once
   const open = useRef(false);
 
@@ -39,14 +41,20 @@ export function EditText({
     setDraft(null);
     if (!keep || text === value || (required && !text)) return;
     setSaving(text);
-    await save(text);
+    const saved = await save(text);
     setSaving(null);
+    setFailed(!saved);
+    if (saved) return;
+    open.current = true;
+    setDraft(text);
   };
 
   if (draft !== null)
     return (
       <Input.TextArea
-        autoFocus
+        // after a failure the user may be writing somewhere else
+        autoFocus={!failed}
+        status={failed ? "error" : undefined}
         autoSize
         size="small"
         className={className}
@@ -79,6 +87,7 @@ export function EditText({
         disabled={saving !== null}
         onClick={() => {
           open.current = true;
+          setFailed(false);
           setDraft(value);
         }}
       >
