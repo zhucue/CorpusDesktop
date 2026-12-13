@@ -10,7 +10,6 @@
     "LancsBox",
     "brat",
     "pandas",
-    "OpenUI",
     "Pi SDK",
     "PostgreSQL",
     "Docker",
@@ -40,6 +39,9 @@
       "services/agent/src/prompt.ts",
       "services/worker/stats_tasks.py",
       "engine/methods.py"
+    ],
+    "OpenUI": [
+      "services/agent/src/prompt.ts"
     ],
     "WordSmith": [],
     "CCL": [
