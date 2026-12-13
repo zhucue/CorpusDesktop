@@ -323,9 +323,10 @@ def _aligned_pairs(reader, corpus, filt, fields):
     ).all()
     needed = sorted({i for pair in ids for i in pair})
     info, places, sentences = {}, {}, {}
+    line_ids = set()
     for k in range(0, len(needed), ALIGN_BATCH):
         batch = needed[k : k + ALIGN_BATCH]
-        for sid, idx, text, doc_id, a, b, lang, title in db.execute(
+        for sid, idx, text, doc_id, a, b, lang, title, fmt in db.execute(
             select(
                 Sentence.id,
                 Sentence.idx,
@@ -335,10 +336,13 @@ def _aligned_pairs(reader, corpus, filt, fields):
                 Sentence.end_cp,
                 Document.language,
                 Document.title,
+                Document.import_settings["format"].astext,
             )
             .join(Document, Document.id == Sentence.document_id)
             .where(Sentence.id.in_(batch))
         ):
+            if fmt == "lines":
+                line_ids.add(sid)
             info[sid] = (text, doc_id, a, b, lang, title)
             places[sid] = str(doc_id), idx
             sentences.setdefault(str(doc_id), set()).add(idx)
@@ -351,8 +355,35 @@ def _aligned_pairs(reader, corpus, filt, fields):
     def indexed(sid):
         return sid in places and places[sid][0] in words
 
-    pairs = ((side(s), side(t)) for s, t in ids if indexed(s) and indexed(t))
-    return pairs, info
+    def merged(group):
+        ordered = sorted(group, key=lambda sid: places[sid][1])
+        first = ordered[0]
+        text, doc_id, start, end, lang, title = info[first]
+        for sid in ordered[1:]:
+            part, _, a, b, _, _ = info[sid]
+            text += " " * (a - end) + part
+            end = b
+        info[first] = text, doc_id, start, end, lang, title
+        return lang, [word for sid in ordered for word in side(sid)[1]], first
+
+    def pairs():
+        # For line imports each target sentence belongs to exactly one line.
+        first_target = {}
+        groups = {}
+        for s, t in sorted(ids) if line_ids else ids:
+            if not indexed(s) or not indexed(t):
+                continue
+            if s not in line_ids:
+                yield side(s), side(t)
+                continue
+            key = first_target.setdefault(s, t)
+            left, right = groups.setdefault(key, (set(), set()))
+            left.add(s)
+            right.add(t)
+        for left, right in groups.values():
+            yield merged(left), merged(right)
+
+    return pairs(), info
 
 
 def _clean_drafts(items, source):

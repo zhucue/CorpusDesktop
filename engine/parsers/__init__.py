@@ -23,10 +23,14 @@ class ParseError(ValueError):
     pass
 
 
-def content_hash(text: str) -> str:
+def content_hash(text: str, *, preserve_lines: bool = False) -> str:
     """Import dedup key (contracts/p10.md §七): the text stripped, whitespace runs collapsed to one space,
     NFKC-normalized, as sha256 hex. Migration 0011 inlines the same rule to backfill stored documents."""
-    norm = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", text.strip()))
+    # Positions of line breaks are part of an alignment.
+    spaces = r"[^\S\n]+" if preserve_lines else r"\s+"
+    norm = unicodedata.normalize(
+        "NFKC", re.sub(spaces, " ", text if preserve_lines else text.strip())
+    )
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
@@ -103,6 +107,10 @@ def detect_encoding(data: bytes, *, partial: bool = False) -> str:
 
 def decode(data: bytes, name: str, *, partial: bool = False) -> str:
     """Bytes → str with "\n" line endings; ParseError names the file."""
+    return decode_with_encoding(data, name, partial=partial)[0]
+
+
+def decode_with_encoding(data: bytes, name: str, *, partial=False) -> tuple[str, str]:
     try:
         enc = detect_encoding(data, partial=partial)
         s = codecs.getincrementaldecoder(enc)(errors="strict").decode(
@@ -113,7 +121,9 @@ def decode(data: bytes, name: str, *, partial: bool = False) -> str:
     except UnicodeDecodeError as e:
         raise ParseError(f"{name} 编码错误：{e}") from e
     s = s.removeprefix(chr(0xFEFF))
-    return s.replace("\r\n", "\n").replace("\r", "\n")
+    if enc == "utf-16":
+        enc = "utf-16-be" if data.startswith(codecs.BOM_UTF16_BE) else "utf-16-le"
+    return s.replace("\r\n", "\n").replace("\r", "\n"), enc.removesuffix("-sig")
 
 
 def read_text(path: Path) -> str:

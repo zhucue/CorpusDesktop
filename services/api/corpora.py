@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Text, and_, cast, func, or_, select, update
 
 from engine.nlp import (
@@ -337,6 +337,96 @@ def delete_corpus(corpus_id: UUID, request: Request, user: CurrentUser, db: Db):
     shutil.rmtree(corpus_dir(corpus_id), ignore_errors=True)
 
 
+class PairSide(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    file: int = Field(ge=0)
+    column: int | None = Field(default=None, ge=0)
+    language: str | None = Field(default=None, max_length=20)
+
+
+class FilePair(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source: PairSide
+    target: PairSide
+    skip_blank: bool = False
+    header: bool | None = None
+    sheet: str | None = Field(default=None, max_length=200)
+
+
+def _pairs(raw, files, *, preview=False):
+    try:
+        pairs = (
+            [FilePair.model_validate_json(raw)]
+            if preview
+            else TypeAdapter(list[FilePair]).validate_json(raw)
+        )
+    except ValidationError as e:
+        raise ApiError(422, "INVALID_PAIRS", "请选择配对的原文和译文") from e
+    used = set()
+    for pair in pairs:
+        a, b = pair.source, pair.target
+        indexes = {a.file, b.file}
+        if used & indexes or max(indexes) >= len(files):
+            raise ApiError(422, "INVALID_PAIRS", "每个文件只能用在一对里")
+        used.update(indexes)
+        for side in (a, b):
+            ext = PurePath(files[side.file].filename).suffix.lower()
+            if ext == ".tmx":
+                raise ApiError(422, "INVALID_PAIRS", "TMX 自带对齐，请改为逐个文件")
+            if ext not in {".txt", ".csv", ".xlsx", ".tsv"}:
+                raise ApiError(
+                    422, "INVALID_PAIRS", "按行对齐只支持 TXT、TSV、CSV、XLSX"
+                )
+            if len(indexes) == 2 and (
+                ext != ".txt"
+                or side.column is not None
+                or pair.header is not None
+                or pair.sheet
+            ):
+                raise ApiError(422, "INVALID_PAIRS", "两份文件配对时，请选择两份 TXT")
+            if len(indexes) == 1 and not preview and side.column is None:
+                raise ApiError(422, "INVALID_PAIRS", "请选择原文列和译文列")
+            if side.language:
+                side.language = lang_code(side.language)
+                if side.language not in SUPPORTED:
+                    raise ApiError(
+                        422,
+                        "LANGUAGE_UNSUPPORTED",
+                        unsupported_message([side.language]),
+                    )
+            elif not preview:
+                raise ApiError(422, "INVALID_PAIRS", "请选择语言")
+        if len(indexes) == 1 and a.column is not None and a.column == b.column:
+            raise ApiError(422, "INVALID_PAIRS", "请选择不同的原文列和译文列")
+    for i, f in enumerate(files):
+        if i not in used:
+            raise ApiError(422, "INVALID_PAIRS", f"未配对：{f.filename}")
+    return [p.model_dump(exclude_none=True, exclude_unset=True) for p in pairs]
+
+
+@router.post("/imports/align-check")
+def align_check(
+    user: CurrentUser,
+    files: Annotated[list[UploadFile], File()],
+    pair: Annotated[str, Form()],
+):
+    from engine.parsers import ParseError, lines
+
+    human_only(user)
+    [item] = _pairs(pair, files, preview=True)
+    remaining = lines.PAIR_BYTES + 1
+    data = {}
+    for i, f in enumerate(files):
+        name = PurePath(f.filename.replace("\\", "/")).name
+        data[i] = name, f.file.read(remaining)
+        remaining -= len(data[i][1])
+    try:
+        report, _ = lines.check(item, data)
+    except ParseError as e:
+        raise ApiError(422, "PARSE_ERROR", str(e)) from e
+    return report
+
+
 def _save_upload(
     db,
     corpus,
@@ -347,6 +437,7 @@ def _save_upload(
     mapping,
     segmentation="auto",
     zh_script="auto",
+    pairs=None,
 ):
     job_id = uuid.uuid4()
     target = upload_dir(job_id)
@@ -354,7 +445,13 @@ def _save_upload(
     names, size = [], 0
     for i, f in enumerate(files):
         name = PurePath(f.filename.replace("\\", "/")).name
-        if name in names:
+        if pairs:
+            # Keep the original basename on both sides, even for en/ch1.txt and zh/ch1.txt.
+            if name in ("", ".", ".."):
+                raise ApiError(422, "INVALID_PAIRS", "请选择文件")
+            (target / str(i)).mkdir()
+            name = f"{i}/{name}"
+        elif name in names:
             name = f"{i}_{name}"
         with open(target / name, "wb") as out:
             shutil.copyfileobj(f.file, out)
@@ -369,7 +466,11 @@ def _save_upload(
             "dir": str(target),
             "files": names,
             # None: detect per document (engine.nlp.detect_language)
-            "language": None if language == AUTO else language,
+            **(
+                {"pairs": pairs}
+                if pairs
+                else {"language": None if language == AUTO else language}
+            ),
             "metadata": metadata,
             "bytes": size,  # short-lane rule, services.api.jobs.small_heavy
             "segmentation": segmentation,
@@ -397,6 +498,7 @@ def upload_documents(
     language: Annotated[str | None, Form(max_length=20)] = None,
     metadata: Annotated[str | None, Form()] = None,
     mapping: Annotated[str | None, Form()] = None,
+    pairs: Annotated[str | None, Form()] = None,
     source: Annotated[str | None, Form(max_length=4000)] = None,
     segmentation: Annotated[str | None, Form(max_length=20)] = None,
     zh_script: Annotated[str | None, Form(max_length=20)] = None,
@@ -417,27 +519,43 @@ def upload_documents(
     files = [f for f in files if f.filename]
     if not files:
         raise ApiError(422, "NO_FILES", "请选择文件")
-    for f in files:
-        name = f.filename.lower()
-        if not (PurePath(name).suffix in FORMATS or name.endswith(".tsv.bz2")):
-            raise ApiError(422, "UNSUPPORTED_FORMAT", f"不支持的文件格式：{f.filename}")
-    given = (language or "").strip() or corpus.language
-    if (
-        given != AUTO
-        and lang_code(given) not in SUPPORTED
-        and not all(f.filename.lower().endswith(".conllu") for f in files)
-    ):  # CoNLL-U brings its own tokens and tags: no NLP runs on it
-        raise ApiError(422, "LANGUAGE_UNSUPPORTED", unsupported_message([given]))
-    if (seg == "whitespace" or script != "auto") and (
-        (given != AUTO and lang_code(given) != "zh")
-        or any(
-            PurePath(f.filename.lower()).suffix not in WHITESPACE_FORMATS
-            or f.filename.lower().endswith(".tsv.bz2")
-            or "links" in PurePath(f.filename.lower()).name
-            for f in files
-        )
-    ):
-        raise ApiError(422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG)
+    file_pairs = None
+    if pairs is not None:
+        if language is not None or mapping is not None:
+            raise ApiError(422, "INVALID_PAIRS", "按行对齐时，请在配对表中选择语言和列")
+        file_pairs = _pairs(pairs, files)
+        if (segmentation is not None or zh_script is not None) and not any(
+            p[k]["language"] == "zh" for p in file_pairs for k in ("source", "target")
+        ):
+            raise ApiError(
+                422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
+            )
+    else:
+        for f in files:
+            name = f.filename.lower()
+            if not (PurePath(name).suffix in FORMATS or name.endswith(".tsv.bz2")):
+                raise ApiError(
+                    422, "UNSUPPORTED_FORMAT", f"不支持的文件格式：{f.filename}"
+                )
+        given = (language or "").strip() or corpus.language
+        if (
+            given != AUTO
+            and lang_code(given) not in SUPPORTED
+            and not all(f.filename.lower().endswith(".conllu") for f in files)
+        ):  # CoNLL-U brings its own tokens and tags: no NLP runs on it
+            raise ApiError(422, "LANGUAGE_UNSUPPORTED", unsupported_message([given]))
+        if (seg == "whitespace" or script != "auto") and (
+            (given != AUTO and lang_code(given) != "zh")
+            or any(
+                PurePath(f.filename.lower()).suffix not in WHITESPACE_FORMATS
+                or f.filename.lower().endswith(".tsv.bz2")
+                or "links" in PurePath(f.filename.lower()).name
+                for f in files
+            )
+        ):
+            raise ApiError(
+                422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
+            )
     try:
         meta = json.loads(metadata or "{}")
     except json.JSONDecodeError:
@@ -482,6 +600,7 @@ def upload_documents(
         table_mapping,
         seg,
         script,
+        file_pairs,
     )
 
 

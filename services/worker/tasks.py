@@ -26,6 +26,7 @@ from engine import antconc, cwb, nlp, parsers
 from engine import model as em
 from engine.conllu import write_conllu
 from engine.methods import local_time
+from engine.parsers import lines
 from engine.words import project
 from services.api import effective, semantic
 from services.api.annotations import (
@@ -109,10 +110,41 @@ SEGMENTED_RATIO_MIN = 0.3  # §3.3: share of Han pairs separated by whitespace a
 _INLINE_SPACE = re.compile(r"[^\S\r\n]")  # a space or tab, full-width spaces included
 
 
+def _parse_pairs(run):
+    params = run.params
+    docs = []
+    for i, pair in enumerate(params["pairs"]):
+        indexes = {pair[key]["file"] for key in ("source", "target")}
+        paths = {j: Path(params["dir"]) / params["files"][j] for j in sorted(indexes)}
+        names = "、".join(p.name for p in paths.values())
+        run.progress(i, len(params["pairs"]), f"解析 {names}", "对文件")
+        try:
+            remaining = lines.PAIR_BYTES + 1
+            files = {}
+            for j, path in paths.items():
+                with path.open("rb") as f:
+                    data = f.read(remaining)
+                remaining -= len(data)
+                files[j] = path.name, data
+            report, both = lines.check(pair, files, params["metadata"])
+        except parsers.ParseError as e:
+            raise JobFailed("PARSE_ERROR", str(e)) from e
+        except OSError as e:
+            raise JobFailed(*system_failure(e, run.kind)) from e
+        if report["problems"]:
+            message = report["problems"][0]["message"]
+            raise JobFailed("PAIR_INVALID", f"{names}：{message}")
+        both[0].line_warnings = [f"{names}：{w['message']}" for w in report["warnings"]]
+        docs.extend(both)
+    return docs, []
+
+
 def _parse_batch(run):
     from engine.parsers import tatoeba as tatoeba_parser
 
     params = run.params
+    if params.get("pairs"):
+        return _parse_pairs(run)
     folder = Path(params["dir"])
     names = params["files"]
     seg = params.get("segmentation") or "auto"
@@ -227,6 +259,9 @@ def _stored_hashes(db, corpus_id, hashes) -> set:
 def _aligned_groups(documents, alignments) -> list[list[int]]:
     """Document indexes grouped by sentence alignment (TMX, Tatoeba): linked documents form one group,
     every other document is a group of its own; groups in document order."""
+    if documents and hasattr(documents[0], "line_spans"):
+        # Line pairs are consecutive, but have no sentence ids until annotation.
+        return [[i, i + 1] for i in range(0, len(documents), 2)]
     parent = list(range(len(documents)))
 
     def root(i):
@@ -250,12 +285,16 @@ def _aligned_groups(documents, alignments) -> list[list[int]]:
     return sorted(groups.values())
 
 
+def _document_hash(doc):
+    return getattr(doc, "line_hash", None) or parsers.content_hash(doc.text)
+
+
 def _skip_duplicates(db, corpus_id, documents, alignments):
     """Leave out documents whose normalized text (engine.parsers.content_hash) is already in the corpus or
     earlier in this batch. Aligned documents (the sides of a TMX or Tatoeba import) are skipped only when
     every side is a duplicate; otherwise all sides are imported, so no alignment is lost. Returns (kept
     documents, sources of the skipped ones: file or "file #row", count skipped because already in corpus)."""
-    hashes = [parsers.content_hash(d.text) for d in documents]
+    hashes = [_document_hash(d) for d in documents]
     stored = _stored_hashes(db, corpus_id, hashes)
     seen = set(stored)
     keep = [False] * len(documents)
@@ -268,6 +307,9 @@ def _skip_duplicates(db, corpus_id, documents, alignments):
         else:
             for i in group:
                 keep[i] = True
+                doc = documents[i]
+                if hasattr(doc, "line_hash") and hashes[i] in seen:
+                    doc.duplicate_warning = f"{parsers.source_of(doc)} 的正文已在语料中，检索会重复计数；要替换，请先删除旧的两篇"
         seen.update(hashes[i] for i in group)
     kept = [d for d, k in zip(documents, keep) if k]
     skipped = [parsers.source_of(d) for d, k in zip(documents, keep) if not k]
@@ -300,7 +342,7 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
                 "meta": doc.metadata,
                 "external_id": doc.external_id,
                 "text_path": str(path),
-                "content_hash": parsers.content_hash(doc.text),
+                "content_hash": _document_hash(doc),
                 "import_settings": settings,
                 "char_count": len(doc.text),
                 "sentence_count": len(doc.sentences),
@@ -378,7 +420,8 @@ def run_import(run):
     zh_script = run.params.get("zh_script") or "auto"
     _check_upload_language(run.params)
     documents, alignments = _parse_batch(run)
-    if segmentation == "whitespace" or zh_script != "auto":
+    line_import = bool(run.params.get("pairs"))
+    if not line_import and (segmentation == "whitespace" or zh_script != "auto"):
         for d in documents:
             lang = d.language or nlp.detect_language(d.text)
             if _tokenized(d) or nlp.lang_code(lang) != "zh":
@@ -417,6 +460,7 @@ def run_import(run):
     for d in todo:
         if nlp.lang_code(d.language) == "zh":
             d.import_settings = {
+                **getattr(d, "import_settings", {}),
                 "segmentation": segmentation,
                 "zh_script": zh_script,
                 "zh_dict": nlp.zh_dict_for(d.text, zh_script),
@@ -444,8 +488,9 @@ def run_import(run):
                 db, corpus_id, documents, alignments
             )
             # §3.6: only texts still to be written are checked, so a stored duplicate is skipped (§3.5), not failed
+            chinese = [d for d in documents if nlp.lang_code(d.language) == "zh"]
             if segmentation == "whitespace":
-                for d in documents:
+                for d in chinese:
                     if nlp.zh_overlong_token(d.text):
                         raise JobFailed(
                             "TOKEN_TOO_LONG", f"{_upload_name(d)}：{TOKEN_TOO_LONG_MSG}"
@@ -453,6 +498,8 @@ def run_import(run):
             skipped += late
             stored_skipped = stored_early + stored_late
             total = len(documents)
+            if line_import:
+                alignments, aligned_lines = lines.align(documents)
             by_external, words = _write_documents(
                 db, corpus_id, documents, written, conllu
             )
@@ -466,6 +513,7 @@ def run_import(run):
                     insert(SentenceAlignment),
                     [{"src_sentence_id": s, "tgt_sentence_id": t} for s, t in pairs],
                 )
+            if pairs or (line_import and documents):
                 corpus.parallel = True
             if corpus.language in ("auto", "") and documents:
                 shares = Counter()
@@ -497,9 +545,7 @@ def run_import(run):
                 corpus.status = "indexing"
             corpus.error = None
             warnings = (
-                _segmentation_warnings(documents)
-                if segmentation == "whitespace"
-                else []
+                _segmentation_warnings(chinese) if segmentation == "whitespace" else []
             )
             result = {
                 "documents": total,
@@ -509,6 +555,12 @@ def run_import(run):
                 "skipped_duplicates": len(skipped),
                 "duplicates": skipped[:DUPLICATES_LISTED],
             }
+            if line_import:
+                result["aligned_lines"] = aligned_lines
+                for d in documents:
+                    warnings.extend(getattr(d, "line_warnings", []))
+                    if hasattr(d, "duplicate_warning"):
+                        warnings.append(d.duplicate_warning)
             if stored_skipped:
                 result["duplicate_message"] = DUPLICATE_SKIPPED_MSG
             if warnings:
@@ -710,13 +762,31 @@ def _drop_word_index(corpus_id):
 
 
 def _pair_count(db, corpus_id):
-    """Sentence pairs whose source sentence is in the corpus (parallel corpora)."""
-    return db.scalar(
-        select(func.count())
-        .select_from(SentenceAlignment)
-        .join(Sentence, Sentence.id == SentenceAlignment.src_sentence_id)
+    """Count each aligned line once, other formats once per link."""
+    src, tgt = SentenceAlignment.src_sentence_id, SentenceAlignment.tgt_sentence_id
+    is_line = Document.import_settings["format"].astext == "lines"
+    per_source = (
+        select(
+            is_line.label("line"),
+            func.min(tgt).label("first"),
+            func.count().label("links"),
+        )
+        .join_from(SentenceAlignment, Sentence, Sentence.id == src)
         .join(Document, Document.id == Sentence.document_id)
         .where(Document.corpus_id == corpus_id)
+        .group_by(src, is_line)
+    ).subquery()
+    # All source sentences of a line have exactly the same target sentences.
+    return int(
+        db.scalar(
+            select(
+                func.count(per_source.c.first.distinct()).filter(per_source.c.line)
+                + func.coalesce(
+                    func.sum(per_source.c.links).filter(per_source.c.line.is_not(True)),
+                    0,
+                )
+            )
+        )
     )
 
 
