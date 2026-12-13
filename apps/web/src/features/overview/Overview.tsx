@@ -79,8 +79,8 @@ function SavedTable({ projectId, items }: { projectId: string; items: SavedItem[
     <table className="ov-tbl">
       <colgroup>
         <col />
-        <col style={{ width: "30%" }} />
-        <col style={{ width: 128 }} />
+        <col style={{ width: "26%" }} />
+        <col className="res" />
       </colgroup>
       <thead>
         <tr>
