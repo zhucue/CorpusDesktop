@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { after, test } from 'node:test';
+import { Value } from 'typebox/value';
 import { createParser } from '@openuidev/lang-core';
 import { COMPONENTS, componentCatalog, library } from '../src/components.ts';
 import type { Config } from '../src/config.ts';
@@ -10,7 +11,8 @@ import { createModel } from '../src/model.ts';
 import { systemPrompt } from '../src/prompt.ts';
 import { Runner } from '../src/runner.ts';
 import { findSkill, readSkill, researchSkills } from '../src/skills.ts';
-import { CONFIRM_TOOLS, piName, toolSpecs } from '../src/tools.ts';
+import { ApiClient } from '../src/api.ts';
+import { CONFIRM_TOOLS, piName, runConfirmed, toolSpecs } from '../src/tools.ts';
 import { createApp } from '../src/server.ts';
 import {
   AGENT_TOKEN, AGREEMENT, SEMANTIC_HITS, VOCAB_LISTS, ALIGN_LAYER, APPENDIX, SAMPLE_LAYER, SAMPLE_SUMMARY, BUILTIN_CORPUS, CORPUS, COOKIE, DEP_LAYER, KB_SEARCH, SPAN_LAYER, LONG_CHUNK, MemoryStore, SKETCH_DIFF_STAT, ORIGIN, PROJECT, USER, fakeApi, fakeModel, parseSse, testConfig, type Reply,
@@ -71,13 +73,13 @@ const KWIC = [
   'counts = {hits: 2, sentences: 2, documents: 2}',
   'rows = [{hit_id: "doc1:10-12", left: "他们决定", match: "翻译", right: "这本书。", source: "新闻 01"}, {hit_id: "doc2:4-6", left: "请", match: "翻译", right: "成英文。", source: "小说 07", aligned: "Please translate it."}]',
 ].join('\n');
-const COLLOCATIONS = 'root = CollocationTable("stat-1", "翻译", 5, "logdice", [{collocate: "w0", freq: 60, score: 10}, {collocate: "w1", freq: 59, score: 9.9}])';
+const COLLOCATIONS = 'root = CollocationTable("stat-1", "翻译", 5, 5, "logdice", [{collocate: "w0", freq: 60, score: 10}, {collocate: "w1", freq: 59, score: 9.9}])';
 const ANSWER = `“翻译”在 UD 中文中有 2 条命中（hit_id doc1:10-12、doc2:4-6）。\n\n\`\`\`openui-lang\n${KWIC}\n\`\`\`\n\n搭配结果见 stat-1：\n\`\`\`openui-lang\n${COLLOCATIONS}\n\`\`\`\n`;
 
 test('full run: search and collocation tools, prose and OpenUI streamed, message persisted', async () => {
   const { api, model, store, call, createSession } = await setup([
     { tool: 'corpus_search', args: { query: '翻译/v' } },
-    { tool: 'stats_collocations', args: { node: '翻译/v', measures: ['logdice'] } },
+    { tool: 'stats_collocations', args: { node: '翻译/v', effect: 'logdice' } },
     { text: ANSWER },
   ]);
   const session = await createSession();
@@ -127,7 +129,9 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   assert.equal(search.headers.cookie, undefined);
   assert.deepEqual(search.body.scope, { corpus_id: CORPUS });
   const collocations = api.requests.find(r => r.path === '/stats/collocations')!;
-  assert.deepEqual(collocations.body.measures, ['logdice']);
+  assert.deepEqual(collocations.body, { scope: { corpus_id: CORPUS }, node: '翻译/v', effect: 'logdice' });
+  assert.deepEqual(search.body, { scope: { corpus_id: CORPUS }, query: '翻译/v', page_size: 20 });
+  assert.ok(api.requests.some(r => r.path === '/stats/stat-1?page=1&page_size=50'));
   assert.ok(api.requests.filter(r => r.path.startsWith('/jobs/')).length >= 2);
   const tokenRequest = api.requests.find(r => r.path === '/auth/agent-token')!;
   assert.equal(tokenRequest.headers.cookie, COOKIE);
@@ -137,6 +141,10 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   const toolResult = JSON.parse(model.requests[2].body.messages.filter((m: any) => m.role === 'tool').at(-1).content);
   assert.equal(toolResult.rows.length, 50);
   assert.equal(toolResult.row_count, 60);
+  assert.deepEqual(toolResult.rows[0].search_scope, { corpus_id: CORPUS });
+  assert.deepEqual(toolResult.rows[0].search_collocate, { word: 'w0', window_left: 5, window_right: 5 });
+  assert.equal(toolResult.rows[0].search_query, '翻译/v');
+  assert.equal(toolResult.rows[1].search_query, null);
   const system = model.requests[0].body.messages[0].content;
   assert.match(system, /KwicTable\(search_id: string/);
   assert.match(system, /UD 中文/);
@@ -1310,10 +1318,10 @@ test('stats.translations and stats.breakdown: request bodies, first 50 rows with
   const tr = api.requests.find(r => r.path === '/stats/translations')!;
   assert.equal(tr.headers.authorization, `Bearer ${AGENT_TOKEN}`);
   assert.deepEqual(tr.body, {
-    scope: { corpus_id: CORPUS }, query: '"翻译"', unit: 'word', target_language: 'en', measure: 'dice', top: 100, min_freq: 2, exclude_punct: true,
+    scope: { corpus_id: CORPUS }, query: '"翻译"', target_language: 'en',
   });
   const bd = api.requests.find(r => r.path === '/stats/breakdown')!;
-  assert.deepEqual(bd.body, { scope: { corpus_id: CORPUS }, query: '翻译', by: 'meta:year', top: 200, min_freq: 1 });
+  assert.deepEqual(bd.body, { scope: { corpus_id: CORPUS }, query: '翻译', by: 'meta:year' });
 
   const [trResult, bdResult] = toolResults(model, 2);
   assert.equal(trResult.stat_id, 'stat-tr');
@@ -1340,8 +1348,8 @@ test('stats.translations and stats.breakdown: request bodies, first 50 rows with
 test('new stats parameters and corpus.search aligned map onto the api bodies', async () => {
   const { api, call, createSession } = await setup([
     { tool: 'stats_frequency', args: { parts: 'field:year', dispersion: true } },
-    { tool: 'stats_keywords', args: { reference: { corpus_id: 'ref-corpus' }, measure: 'pct_diff', direction: 'negative', items: ['翻译', '译者'] } },
-    { tool: 'stats_collocations', args: { node: '翻译', measures: ['mi3', 'delta_p', 'z'] } },
+    { tool: 'stats_keywords', args: { reference: { corpus_id: 'ref-corpus' }, effect: 'pct_diff', show_negative: true, items: ['翻译', '译者'] } },
+    { tool: 'stats_collocations', args: { node: '翻译', effect: 'delta_p_coll', likelihood: 'll2', threshold: 'p01', window_left: 0, window_right: 4, min_range: 2 } },
     { tool: 'corpus_search', args: { query: '"翻译"', aligned: { op: '-', query: '"translate"' } } },
     { tool: 'stats_distribution', args: { query: '"翻译"', field: 'year', aligned: { op: '+', query: '{lemma=translate}' } } },
     { text: '完成。' },
@@ -1353,12 +1361,15 @@ test('new stats parameters and corpus.search aligned map onto the api bodies', a
   assert.match(results[3].result_summary, /含译文条件/);
 
   const body = (path: string) => api.requests.find(r => r.path === path)!.body;
-  assert.deepEqual(body('/stats/frequency'), { scope: { corpus_id: CORPUS }, unit: 'word', top: 200, min_freq: 1, parts: 'field:year', dispersion: true });
+  assert.deepEqual(body('/stats/frequency'), { scope: { corpus_id: CORPUS }, parts: 'field:year', dispersion: true });
   assert.deepEqual(body('/stats/keywords'), {
-    target: { corpus_id: CORPUS }, reference: { corpus_id: 'ref-corpus' }, unit: 'word', measure: 'pct_diff', min_freq: 3, top: 200,
-    direction: 'negative', items: ['翻译', '译者'],
+    target: { corpus_id: CORPUS }, reference: { corpus_id: 'ref-corpus' }, effect: 'pct_diff',
+    show_negative: true, items: ['翻译', '译者'],
   });
-  assert.deepEqual(body('/stats/collocations').measures, ['mi3', 'delta_p', 'z']);
+  assert.deepEqual(body('/stats/collocations'), {
+    scope: { corpus_id: CORPUS }, node: '翻译', effect: 'delta_p_coll', likelihood: 'll2', threshold: 'p01',
+    window_left: 0, window_right: 4, min_range: 2,
+  });
   assert.deepEqual(body('/search').aligned, { op: '-', query: '"translate"' });
   assert.equal(body('/search').query, '"翻译"');
   assert.deepEqual(body('/stats/distribution').aligned, { op: '+', query: '{lemma=translate}' });
@@ -1377,7 +1388,7 @@ test('methods.appendix posts the sources and returns the markdown without a conf
   assert.equal(request.method, 'POST');
   assert.deepEqual(request.body, {
     stat_ids: ['stat-1'], searches: [{ query: '"翻译"', scope: { corpus_id: CORPUS }, aligned: { op: '+', query: '"translate"' } }],
-    layer_ids: [SAMPLE_LAYER], style: 'gbt7714',
+    layer_ids: [SAMPLE_LAYER],
   });
   const [data] = toolResults(model, 1);
   assert.equal(data.markdown, APPENDIX.markdown);
@@ -1573,13 +1584,13 @@ test('P10 stats tools and search.semantic map their parameters onto the api bodi
   assert.equal(results[4].result_summary, '语义相近 25 句');
 
   const body = (path: string) => api.requests.find(r => r.path === path)!.body;
-  assert.deepEqual(body('/stats/text_metrics'), { scope: { corpus_id: CORPUS }, group_by: 'level', sttr_window: 1000 });
+  assert.deepEqual(body('/stats/text_metrics'), { scope: { corpus_id: CORPUS }, group_by: 'level' });
   assert.deepEqual(body('/stats/vocab_profile'), { scope: { corpus_id: CORPUS }, list_id: 'vl-ngsl', by: 'document' });
   assert.deepEqual(body('/stats/compare'), {
     items: [{ label: 'big', scope: { corpus_id: CORPUS }, query: '{lemma=big}' }, { label: 'large', scope: { subcorpus_id: 'sub-1' }, query: '{lemma=large}' }],
     by: 'year', test: 'spearman',
   });
-  assert.deepEqual(body('/search/semantic'), { scope: { corpus_id: CORPUS }, text: '我喜欢读书', top: 50 });
+  assert.deepEqual(body('/search/semantic'), { scope: { corpus_id: CORPUS }, text: '我喜欢读书' });
   assert.equal(api.requests.find(r => r.path === '/search/semantic')!.headers.authorization, `Bearer ${AGENT_TOKEN}`);
 
   const [, lists, , compare, semantic] = toolResults(model, 5);
@@ -1649,8 +1660,8 @@ test('word_sketch groups rows by relation; sketch_diff splits the sides; WordSke
   assert.equal(results[0].result_summary, 'Word Sketch：14 行');
 
   const body = (path: string) => api.requests.find(r => r.path === path)!.body;
-  assert.deepEqual(body('/stats/word_sketch'), { scope: { corpus_id: CORPUS }, lemma: 'make', pos: 'VERB', min_freq: 2, top: 25 });
-  assert.deepEqual(body('/stats/sketch_diff'), { scope: { corpus_id: CORPUS }, lemma_a: 'big', lemma_b: 'large', pos: 'ADJ', min_freq: 2, top: 25 });
+  assert.deepEqual(body('/stats/word_sketch'), { scope: { corpus_id: CORPUS }, lemma: 'make', pos: 'VERB' });
+  assert.deepEqual(body('/stats/sketch_diff'), { scope: { corpus_id: CORPUS }, lemma_a: 'big', lemma_b: 'large', pos: 'ADJ' });
 
   const [ws, sd] = toolResults(model, 2);
   assert.equal(ws.rows, undefined);
@@ -1708,7 +1719,7 @@ test('research skills: five Pi skills load from services/agent/skills; every too
     assert.equal(skill.disableModelInvocation, false);
     const { title, content } = readSkill(skill);
     assert.ok(title.length > 0);
-    for (const heading of ['## 适用问题', '## 步骤', '## 工具与参数', '## 呈现', '## 口径与局限']) assert.ok(content.includes(heading), `${skill.name} ${heading}`);
+    for (const heading of ['## 适用问题', '## 步骤', '## 工具与参数', '## 呈现', '## 局限']) assert.ok(content.includes(heading), `${skill.name} ${heading}`);
     const named = content.match(/\b(?:corpora|corpus|subcorpora|stats|methods|sample|evidence|queries|export|jobs|annot|align|kb|vocab)_[a-z_]+\b/g) ?? [];
     assert.ok(named.length > 0, skill.name);
     for (const name of named) assert.ok(piNames.has(name), `${skill.name}: ${name}`);
@@ -1792,4 +1803,66 @@ test('corpus.parse sends the session scope, or the scope given', async () => {
   parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '检查' })).text());
   const bodies = api.requests.filter(r => r.path === '/search/parse').map(r => r.body);
   assert.deepEqual(bodies, [{ query: '翻译/v', scope: { corpus_id: CORPUS } }, { query: '翻译/v', scope: { subcorpus_id: 'sub-1' } }]);
+});
+
+test('search defaults, query rewrites and the export request use the current API', async () => {
+  const api = await fakeApi();
+  closers.push(api.close);
+  const scope = { corpus_id: CORPUS };
+  const ctx = { api: new ApiClient(api.url + '/api', { bearer: AGENT_TOKEN }), scope, projectId: PROJECT, jobWaitMs: 1000, jobPollMs: 1 };
+  const run = async (name: string, args: unknown) => (await runConfirmed(ctx, name, args)).data as any;
+  const specs = toolSpecs(ctx);
+  const accepts = (name: string, args: unknown) => Value.Check(specs.find(t => t.name === name)!.parameters, args);
+  assert.equal(accepts('corpus.search', { query: 'energy', sort: 'right' }), false);
+  assert.equal(accepts('corpus.search', { query: 'energy', sort: 'right3', no_cross: null }), true);
+  assert.equal(accepts('stats.frequency', { top: 100 }), false);
+  assert.equal(accepts('stats.ngrams', { n: 3, contains: 'policy', pos_pattern: [null, 'NOUN', null] }), true);
+  assert.equal(accepts('stats.keywords', { reference: { wordlist: 'be06' } }), true);
+  assert.equal(accepts('stats.collocations', { node: 'energy', layers: {} }), false);
+  assert.equal(accepts('export.create', { target: 'search', query: 'energy', format: 'csv', context: {} }), false);
+  const bad = { query: 'well-known' };
+  const parse = await run('corpus.parse', bad);
+  assert.match(parse.error.message, /（建议改写：well known）/);
+  await assert.rejects(run('corpus.search', bad), /QUERY_NOT_WORD: 请分开写（建议改写：well known）/);
+  const rewritten = { query: parse.error.suggestion };
+  assert.equal((await run('corpus.parse', rewritten)).no_cross_default, true);
+  const result = await run('corpus.search', rewritten);
+  assert.deepEqual([result.match, result.no_cross, result.script_variants, result.other_script, result.substring_hits],
+    ['word', true, false, null, null]);
+  const args = { query: '能源', match: 'substring', sort: 'left3', no_cross: false, script_variants: true };
+  const custom = await run('corpus.search', args);
+  assert.deepEqual([custom.match, custom.no_cross, custom.script_variants], ['substring', false, true]);
+  assert.deepEqual(api.requests.filter(r => r.path === '/search').map(r => r.body), [
+    { scope, ...bad, page_size: 20 }, { scope, ...rewritten, page_size: 20 }, { scope, ...args, page_size: 20 },
+  ]);
+  await run('export.create', { target: 'search', format: 'csv', ...rewritten });
+  assert.deepEqual(api.requests.find(r => r.path === '/search/export')!.body,
+    { scope, ...rewritten, format: 'csv', project_id: PROJECT });
+  for (const [method, args] of Object.entries({
+    frequency: {}, ngrams: {}, collocations: { node: '能源' }, breakdown: { query: '能源' },
+    translations: { query: '能源' }, keywords: { reference: { corpus_id: 'ref' } },
+  })) {
+    await run('stats.' + method, args);
+    const expected = method === 'keywords' ? { target: scope, ...args } : { scope, ...args };
+    assert.deepEqual(api.requests.find(r => r.path === '/stats/' + method)!.body, expected);
+  }
+  const prompt = systemPrompt('UD 中文');
+  assert.match(prompt, /建议式替换.*再查.*正文写明/);
+  assert.match(prompt, /默认不跨句、不跨标点/);
+  assert.match(prompt, /CORPUS_NOT_READY/);
+});
+
+test('research cards keep the search conditions and asymmetric collocation windows in argument order', () => {
+  const parser = createParser(library.toJSONSchema());
+  const search = parser.parse('root = KwicTable("id", "能源", "中文", {hits: 2, sentences: 2, documents: 1}, [], 2, "query", "substring", false, true)').root as any;
+  assert.deepEqual([search.props.mode, search.props.match, search.props.no_cross, search.props.script_variants],
+    ['query', 'substring', false, true]);
+  const table = parser.parse('root = CollocationTable("id", "energy", 0, 4, "mi", [{collocate: "policy", freq: 2, score: 3, search_query: "energy", search_collocate: {word: "policy", window_left: 0, window_right: 4}, search_scope: {corpus_id: "en"}}])').root as any;
+  assert.deepEqual([table.props.window_left, table.props.window_right, table.props.measure], [0, 4, 'mi']);
+  assert.deepEqual(table.props.rows[0].search_collocate, { word: 'policy', window_left: 0, window_right: 4 });
+  assert.deepEqual(table.props.rows[0].search_scope, { corpus_id: 'en' });
+  const chart = parser.parse('root = FreqChart("id", "词频", "次", [{label: "Energy", value: 2, search_query: null}], 1)').root as any;
+  assert.equal(chart.props.rows[0].search_query, null);
+  const keywords = parser.parse('root = KeywordTable("id", "A", "B", "ll4", [{word: "energy", target_freq: 3, reference_freq: 1, score: 5, search_query: "energy", search_scope: {corpus_id: "en"}}])').root as any;
+  assert.deepEqual(keywords.props.rows[0].search_scope, { corpus_id: 'en' });
 });

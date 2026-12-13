@@ -54,7 +54,8 @@ export class ApiClient {
     if (!response.ok) {
       const code = data?.error?.code ?? `HTTP_${response.status}`;
       const message = data?.error?.message ?? (text.slice(0, 200) || response.statusText);
-      throw new ApiError(response.status, code, message);
+      const suggestion = data?.error?.details?.suggestion;
+      throw new ApiError(response.status, code, suggestion ? `${message}（建议改写：${suggestion}）` : message);
     }
     return data as T;
   }

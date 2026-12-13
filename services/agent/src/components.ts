@@ -7,9 +7,12 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core';
 import { z } from 'zod';
 
 
+const searchQuery = z.string().nullable().optional();
+const searchScope = z.record(z.string(), z.unknown()).optional();
+
 export const KwicTable = defineComponent({
   name: 'KwicTable',
-  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），mode 写 "semantic"。',
+  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，mode 写 "query"，之后依次复制 match、no_cross、script_variants。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），mode 写 "semantic"。',
   props: z.object({
     search_id: z.string(),
     query: z.string(),
@@ -21,18 +24,24 @@ export const KwicTable = defineComponent({
     })),
     total: z.number(),
     mode: z.enum(['query', 'semantic']).optional(),
+    match: z.enum(['word', 'substring']).optional(),
+    no_cross: z.boolean().optional(),
+    script_variants: z.boolean().optional(),
   }),
   component: null,
 });
 
 export const FreqChart = defineComponent({
   name: 'FreqChart',
-  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；只放前若干行。',
+  description: '频次或 n-gram 结果的柱状图。stats_frequency / stats_ngrams 之后使用；label 取 values.item 或 values.ngram，value 取 values.freq，照抄 search_query 和 search_scope。',
   props: z.object({
     stat_id: z.string(),
     title: z.string(),
     unit: z.string(),
-    rows: z.array(z.object({ label: z.string(), value: z.number(), per_million: z.number().optional() })),
+    rows: z.array(z.object({
+      label: z.string(), value: z.number(), per_million: z.number().optional(),
+      search_query: searchQuery, search_scope: searchScope,
+    })),
     top: z.number(),
   }),
   component: null,
@@ -40,33 +49,40 @@ export const FreqChart = defineComponent({
 
 export const CollocationTable = defineComponent({
   name: 'CollocationTable',
-  description: '搭配词表。stats_collocations 之后使用；measure 为排序所用指标（mi、logdice、t、ll、mi3、delta_p_node、delta_p_coll、z），score 为该指标值。',
+  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。measure 取 params.effect 或 params.likelihood，score 对应取 values.effect 或 values.likelihood。照抄 search_query、search_collocate 和 search_scope。',
   props: z.object({
     stat_id: z.string(),
     node: z.string(),
-    window: z.number(),
+    window_left: z.number(),
+    window_right: z.number(),
     measure: z.string(),
-    rows: z.array(z.object({ collocate: z.string(), freq: z.number(), score: z.number() })),
+    rows: z.array(z.object({
+      collocate: z.string(), freq: z.number(), score: z.number(),
+      search_query: searchQuery, search_collocate: z.record(z.string(), z.unknown()).optional(), search_scope: searchScope,
+    })),
   }),
   component: null,
 });
 
 export const KeywordTable = defineComponent({
   name: 'KeywordTable',
-  description: '关键词表。stats_keywords 之后使用；measure 为排序所用指标（ll、log_ratio、pct_diff、odds_ratio），score 为该指标值。',
+  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。measure 取 params.effect 或 params.likelihood，score 对应取 values.effect 或 values.likelihood。照抄 search_query 和 search_scope。',
   props: z.object({
     stat_id: z.string(),
     target: z.string(),
     reference: z.string(),
     measure: z.string(),
-    rows: z.array(z.object({ word: z.string(), target_freq: z.number(), reference_freq: z.number(), score: z.number() })),
+    rows: z.array(z.object({
+      word: z.string(), target_freq: z.number(), reference_freq: z.number(), score: z.number(),
+      search_query: searchQuery, search_scope: searchScope,
+    })),
   }),
   component: null,
 });
 
 export const BreakdownTable = defineComponent({
   name: 'BreakdownTable',
-  description: '命中频次分解表。stats_breakdown 之后使用：by 原样复制工具参数；rows 每行 item（项）、hits（命中数）、pct（占比 %）、per_million（每百万词）取自 values 同名键；search_query 与 search_scope 从该行复制（没有就省略），用于打开例句。',
+  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；search_query 与 search_scope 从该行复制（没有就省略），用于打开例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),

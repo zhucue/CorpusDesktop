@@ -360,9 +360,19 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
         ],
       });
     }
+    if (path === '/search/export') return json(response, 200, { id: 'job-export', kind: 'export', state: 'queued' });
+    if (path === '/search/parse' || path === '/search') {
+      const error = { code: 'QUERY_NOT_WORD', message: '请分开写', position: 0, suggestion: 'well known' };
+      if (path === '/search/parse') return json(response, 200, body.query === 'well-known'
+        ? { ok: false, error } : { ok: true, no_cross_default: true });
+      if (body.query === 'well-known') return json(response, 422, {
+        error: { code: error.code, message: error.message, details: { field: 'query', position: 0, suggestion: error.suggestion } },
+      });
+    }
     if (path === '/search' && request.method === 'POST') {
       return json(response, 200, {
-        search_id: 'search-1', parse: { ok: true }, counts: { hits: 2, sentences: 2, documents: 2, complete: true },
+        search_id: 'search-1', parse: { ok: true }, counts: { hits: 2, sentences: 2, documents: 2, complete: true, substring_hits: null },
+        no_cross: body.no_cross ?? true, script_variants: body.script_variants ?? false, other_script: null,
         items: HITS, page: 1, page_size: 20,
       });
     }
@@ -416,10 +426,12 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     if (path === '/stats/stat-1') {
       return json(response, 200, {
-        id: 'stat-1', project_id: PROJECT, method: 'collocations', params: {}, scope: { corpus_id: CORPUS, subcorpus_id: null, name: 'UD 中文' },
+        id: 'stat-1', project_id: PROJECT, method: 'collocations', params: { window_left: 5, window_right: 5, effect: 'logdice', likelihood: 'll4' }, scope: { corpus_id: CORPUS, subcorpus_id: null, name: 'UD 中文' },
         index_version: 'v1', totals: { tokens: 1000, sentences: 80, documents: 5 }, created_at: new Date().toISOString(),
-        columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'cooc', label: '共现频次', type: 'number' }, { key: 'logdice', label: 'logDice', type: 'number' }],
-        rows: Array.from({ length: 60 }, (_, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, cooc: 60 - i, logdice: 10 - i / 10 }, search_query: null, search_scope: { corpus_id: CORPUS } })),
+        columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'freq', label: '共现频次', type: 'number' }, { key: 'effect', label: 'logDice', type: 'number' }],
+        rows: Array.from({ length: 60 }, (_, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 60 - i, effect: 10 - i / 10 },
+          search_query: i === 0 ? '翻译/v' : null, search_scope: { corpus_id: CORPUS },
+          ...(i === 0 ? { search_collocate: { word: 'w0', window_left: 5, window_right: 5 } } : {}) })),
         row_count: 60,
       });
     }
