@@ -1828,6 +1828,7 @@ test('P10 components: catalog signatures, semantic KwicTable block, prompt rules
   assert.equal(card?.typeName, 'KwicTable');
   assert.equal(card.props.search_id, '');
   assert.equal(card.props.mode, 'semantic');
+  assert.equal(KwicTable.props.parse(card.props).order, undefined);
   assert.equal(card.props.rows[0].score, 0.9);
   const chart = parser.parse('root = CompareChart("stat-cmp", "big / large", "每百万词", ["2001", "2002"], [{name: "big", values: [120.5, 98]}, {name: "large", values: [80, null]}], "line")').root as any;
   assert.equal(chart?.typeName, 'CompareChart');
@@ -1916,6 +1917,21 @@ test('search defaults, query rewrites and the export request use the current API
   assert.match(prompt, /CORPUS_NOT_READY/);
   assert.match(prompt, /照抄.*params.sort.*params.threshold/);
   assert.match(prompt, /CollocationTable.*默认.*params.likelihood.*values.likelihood/);
+});
+
+test('P21: KwicTable prompt keeps the sort and sample seeds after query mode', () => {
+  const example = systemPrompt('英文').match(/root = KwicTable\("[^\n]+/);
+  assert.ok(example);
+  const { root, meta } = createParser(library.toJSONSchema()).parse(example[0]);
+  assert.deepEqual(meta.errors, []);
+  const card = KwicTable.props.parse(root?.props);
+  assert.equal(card.mode, 'query');
+  assert.equal(card.index_version, 'v1');
+  assert.deepEqual(card.order, { sort: 'random', sort_mode: 'freq', seed: 7, sample: { size: 1, seed: 42 } });
+  assert.equal(card.total, card.counts.hits);
+  assert.equal(card.rows.length, card.order.sample.size);
+  assert.equal(KwicTable.props.safeParse({ ...card, order: { sort: 'left3', sort_mode: 'alpha' } }).success, true);
+  assert.equal(KwicTable.props.safeParse({ ...card, order: { sort: 'position', sample: { size: 5 } } }).success, false);
 });
 
 test('research cards keep the search conditions and asymmetric collocation windows in argument order', () => {

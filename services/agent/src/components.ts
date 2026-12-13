@@ -11,7 +11,7 @@ const rowKey = { key: z.string().optional() };
 
 export const KwicTable = defineComponent({
   name: 'KwicTable',
-  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，依次原样复制该次检索的 definition、index_version，末尾的 mode 默认 "query"，保留实际范围和全部条件。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），total 之后依次写 {}、""、"semantic"。',
+  description: '检索命中的 KWIC 列表。corpus_search 之后使用；rows 取工具返回的 hits，保留 hit_id，total 取 counts.hits，total 后依次写 definition、index_version、mode、order。照抄同次 corpus_search 的完整条件和索引版本，order 照抄 sort、sort_mode、非空 seed 和非空 sample（含 size、seed）。默认排序且未抽样可省略 order 和 mode；写 order 时在它前面填 "query"。search_semantic 之后也用它：search_id 写 ""，query 为输入句，counts 取工具结果，rows 每条带 score（相似度），total 之后依次写 {}、""、"semantic"，不写 order。',
   props: z.object({
     search_id: z.string(),
     query: z.string(),
@@ -25,6 +25,12 @@ export const KwicTable = defineComponent({
     definition: z.record(z.string(), z.unknown()).optional(),
     index_version: z.string().optional(),
     mode: z.enum(['query', 'semantic']).default('query').optional(),
+    order: z.object({
+      sort: z.enum(['right3', 'left3', 'position', 'random']),
+      sort_mode: z.enum(['freq', 'alpha']).optional(),
+      seed: z.int().optional(),
+      sample: z.object({ size: z.int().min(1).max(500), seed: z.int().min(0).max(2147483647) }).optional(),
+    }).optional(),
   }),
   component: null,
 });
