@@ -841,8 +841,9 @@ export type StatListItem = Omit<StatResult, "rows" | "paging">;
 /** GET /admin/jobs: what a platform admin sees of a project's jobs (no name, parameters, result or error). */
 export interface AdminJob {
   id: string;
-  project_id: string;
-  project_name: string;
+  /** Null for a job of a built-in corpus. */
+  project_id: string | null;
+  project_name: string | null;
   kind: JobKind;
   state: JobState;
   owner_email: string | null;

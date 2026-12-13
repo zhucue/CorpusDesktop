@@ -23,15 +23,15 @@ export type DemoAction =
 
 /** Popover title and line per intercepted action (contracts/p12.md §1.2). */
 export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
-  saveQuery: { title: "登录后可保存查询", body: "保存后可在命令面板里再次打开。" },
+  saveQuery: { title: "登录后可保存", body: "保存检索和统计结果。" },
   export: { title: "登录后可导出", body: "导出检索、统计结果和证据。" },
-  analyze: { title: "登录后可分析检索结果", body: "分解命中、统计译法、抽样编码。" },
+  analyze: { title: "登录后可分析检索结果", body: "分解命中、候选译法、抽样编码。" },
   evidence: { title: "登录后可使用证据篮", body: "钉住例句和统计数字，加入笔记或生成方法附录。" },
-  upload: { title: "登录后可上传语料", body: "在自己的项目中上传 TXT、DOCX、PDF、CSV、TMX 等语料。" },
+  upload: { title: "登录后可上传语料", body: "在自己的课题中上传 TXT、DOCX、PDF、CSV、TMX 等语料。" },
   statsCompute: { title: "登录后可重新计算", body: "修改参数并计算新的统计结果。" },
   annotate: { title: "登录后可标注", body: "新建标注层并保存校对结果。" },
-  knowledge: { title: "登录后可编辑知识库", body: "写研究笔记、上传文献。" },
-  switchProject: { title: "登录后可使用自己的项目", body: "新建和切换自己的研究项目。" },
+  knowledge: { title: "登录后可编辑资料", body: "写研究笔记、上传文献。" },
+  switchProject: { title: "登录后可使用自己的课题", body: "新建和切换自己的研究课题。" },
   methods: { title: "登录后可生成方法说明", body: "按当前结果生成方法说明和参考文献。" },
 };
 

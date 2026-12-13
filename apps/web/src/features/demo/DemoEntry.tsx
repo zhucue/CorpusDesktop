@@ -4,12 +4,13 @@ import { Link, Navigate } from "react-router";
 import { ApiError, api, errorCode, type DemoInfo, type User } from "../../api";
 import { ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
+import { routes } from "../../components/shell/routes";
 import { useMe } from "../../lib/data";
 import "../auth/login.css";
 import { useDemoInfo, useEndDemo } from "./demo";
 
 /**
- * Route /demo (contracts/p12.md §1.2). Signed out: POST /demo/session, then the demo project's search page.
+ * Route /demo (contracts/p12.md §1.2). Signed out: POST /demo/session, then the demo project's 概览.
  * A member's own session is kept (their last project); a closed demo shows a full-page empty state.
  */
 export default function DemoEntry() {
@@ -43,7 +44,7 @@ export default function DemoEntry() {
   const startCode = errorCode(start.error);
   if (me.data && !me.data.is_demo) return <Navigate to="/" replace />;
   if (startCode === "ALREADY_SIGNED_IN") return <Navigate to="/" replace />;
-  if (me.data?.is_demo && open && info.data?.project_id) return <Navigate to={`/p/${info.data.project_id}/search`} replace />;
+  if (me.data?.is_demo && open && info.data?.project_id) return <Navigate to={routes.overview(info.data.project_id)} replace />;
 
   const closed = (info.data && !open) || startCode === "DEMO_CLOSED";
   const failure = (me.error && !signedOut ? me.error : null) ?? info.error ?? (startCode !== "DEMO_CLOSED" ? start.error : null);
@@ -60,13 +61,13 @@ export default function DemoEntry() {
 
   return (
     <div className="login-page demo-page dotgrid">
-      {!closed && !failure && <div className="demo-prog" role="progressbar" aria-label="正在进入示例项目" />}
+      {!closed && !failure && <div className="demo-prog" role="progressbar" aria-label="正在进入示例课题" />}
       {closed ? (
         <main className="card demo-card">
           <span className="empty-ic" aria-hidden>
             <Icon name="lock" size={20} />
           </span>
-          <h1>示例项目暂未开放</h1>
+          <h1>示例课题暂未开放</h1>
           {me.data?.is_demo ? (
             <button className="btn p" type="button" onClick={() => void endDemo()}>
               去登录

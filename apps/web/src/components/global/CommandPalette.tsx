@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Modal } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { MAX_PAGE_SIZE, api, type KbDocument, type Page, type StatMethod, type Term } from "../../api";
 import { useIsDemo } from "../../features/demo/demo";
 import { knowledgeHref } from "../../features/knowledge/data";
@@ -32,6 +32,7 @@ interface Item {
 /** The command palette (contracts/p16.md 3.4): every section, project, range, saved result and action by name. */
 export default function CommandPalette({ open, initial, onClose }: { open: boolean; initial: string; onClose: () => void }) {
   const navigate = useNavigate();
+  const loc = useLocation();
   const { projectId, scope, scopeInfo, pickScope, openKeys } = useShell();
   const { mode, toggle: toggleTheme } = useTheme();
   const logout = useLogout();
@@ -58,6 +59,8 @@ export default function CommandPalette({ open, initial, onClose }: { open: boole
   }, [open, initial]);
 
   const go = (to: string, ask?: OpenRequest) => () => navigate(to, ask && { state: { open: ask } });
+  /** 账号 and 管理后台 lead back to this page. */
+  const leave = (to: string) => () => navigate(to, { state: { back: loc.pathname + loc.search } });
   const editable = canEdit(project.data) && !isDemo;
   const methods = (Object.keys(methodLabels) as StatMethod[]).filter((m) => m !== "translations" || scopeInfo.corpus?.parallel);
   const current = (m: string, on: boolean) => (on ? `当前 · ${m}` : m);
@@ -95,14 +98,14 @@ export default function CommandPalette({ open, initial, onClose }: { open: boole
           action("新建课题", "plus", () => setDialog("project")),
           action("课题设置", pageIcon.settings, go(routes.settings(projectId))),
           action("成员", "users", go(routes.settings(projectId, "members"))),
-          action("账号", "key", go(routes.account)),
-          action("数据与隐私", "shield", go(routes.privacy)),
+          action("账号", "key", leave(routes.account)),
+          action("数据与隐私", "shield", leave(routes.privacy)),
         ]),
     action("切换深色模式", mode === "dark" ? "moon" : "sun", toggleTheme),
     action("快捷键", "keyboard", openKeys),
     action("帮助", "bookopen", go(routes.help(projectId))),
     ...(isDemo ? [] : [action("反馈问题", "feedback", () => setDialog("feedback"))]),
-    ...(me.data?.is_admin ? [action("管理后台", "server", go(routes.admin()))] : []),
+    ...(me.data?.is_admin ? [action("管理后台", "server", leave(routes.admin()))] : []),
     ...(isDemo ? [] : [action("退出", "logout", () => void logout())]),
   ];
 

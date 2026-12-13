@@ -200,7 +200,7 @@ export default function Users() {
               width: 110,
               render: (_, u) => (u.last_login_at ? <RelTime at={u.last_login_at} /> : <span className="muted small">从未</span>),
             },
-            { title: "项目", width: 64, align: "right", render: (_, u) => <span className="num">{fmt(u.projects)}</span> },
+            { title: "课题", width: 64, align: "right", render: (_, u) => <span className="num">{fmt(u.projects)}</span> },
             {
               title: "",
               width: 250,

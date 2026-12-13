@@ -1,22 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, Modal, Popconfirm, Select, Spin, Table } from "antd";
+import { App, Input, Modal, Spin } from "antd";
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { MAX_PAGE_SIZE, api, errorText, roleLabels, type AuditEntry, type DeletedProject, type Member, type Page, type Project, type Role, type User } from "../../api";
-import { Avatar, Empty, ErrorAlert, RelTime, Skeleton } from "../../components/common";
-import { Icon, type IconName } from "../../components/Icon";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { api, errorText, type AuditEntry, type Page, type Project } from "../../api";
+import { Empty, ErrorAlert, RelTime, Skeleton } from "../../components/common";
+import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
-import { canEdit, listOf, useMe, useProject, useProjectId } from "../../lib/data";
-import { fmt, normalizeEmail } from "../../lib/format";
-import { LlmUsageCard, PasswordCard, PrivacyCard } from "./AccountPanels";
-import { AdminAudit, AdminFeedback, AdminJobs, AdminProjects, AdminSystemPanel, AdminUsage } from "./AdminPanels";
-import { AuditTable } from "./audit";
+import { adminSection, routes, type SettingsTab } from "../../components/shell/routes";
+import { canEdit, useProject, useProjectId } from "../../lib/data";
+import { fmt } from "../../lib/format";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
+import "../stats/stats.css";
 import { StoplistEditDialog, StoplistManageDialog, useStoplists } from "../stats/stoplists";
+import { VocabListsPanel } from "../stats/VocabLists";
 import { demoStateReady, useFreshOnOpen } from "./AdminDemo";
+import { AuditTable } from "./audit";
+import { Members } from "./Members";
 import { MAX_PROJECT_NAME } from "./project";
-import Users from "./Users";
 import "./settings.css";
+
+/** 账号, 数据与隐私 and 管理 were tabs here: where their addresses are now, null for a tab that stayed. */
+function movedTo(params: URLSearchParams): string | null {
+  const tab = params.get("tab");
+  if (tab === "account") return routes.account;
+  if (tab === "privacy") return routes.privacy;
+  if (tab === "users") return routes.admin();
+  if (tab === "admin") return routes.admin(adminSection(params.get("admin")));
+  return null;
+}
 
 /** GET /projects/{id}/usage: what deleting the project removes. */
 interface ProjectUsage {
@@ -28,19 +39,6 @@ interface ProjectUsage {
   members: number;
 }
 
-const roleOptions = (Object.keys(roleLabels) as Role[]).map((r) => ({ value: r, label: roleLabels[r] }));
-
-// What each role may do, per the API permission rules (contracts p1–p5: READ / ANNOTATE / WRITE / owner).
-const MATRIX: [string, boolean[]][] = [
-  ["检索、统计、导出", [true, true, true, true]],
-  ["钉住证据", [true, true, true, false]],
-  ["标注校对", [true, true, true, false]],
-  ["编辑知识库", [true, true, true, false]],
-  ["上传语料、建子库", [true, true, false, false]],
-  ["建标注层、仲裁", [true, true, false, false]],
-  ["管理成员", [true, false, false, false]],
-];
-
 const USAGE_LABELS: [keyof ProjectUsage, string, string][] = [
   ["corpora", "语料库", "个"],
   ["layers", "标注层", "个"],
@@ -50,7 +48,7 @@ const USAGE_LABELS: [keyof ProjectUsage, string, string][] = [
   ["members", "成员", "人"],
 ];
 
-/** Name (owner renames), 新建项目, and delete with the counts of what goes with the project. */
+/** Name (owner renames) and delete with the counts of what goes with the project. */
 function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -84,19 +82,15 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
         /* storage unavailable */
       }
       qc.clear();
-      message.success(`已删除项目「${project.name}」`);
+      message.success(`已删除课题「${project.name}」`);
       navigate("/", { replace: true });
     },
   });
   const changed = name.trim() !== project.name && name.trim().length > 0;
   return (
-    <section className="card" aria-label="项目">
+    <section className="card" aria-label="课题">
       <div className="card-head">
-        <h2 className="grow">项目</h2>
-        <Link className="btn s" to="/onboarding">
-          <Icon name="plus" size={14} />
-          新建项目
-        </Link>
+        <h2>课题</h2>
       </div>
       <form
         className="proj-form"
@@ -107,7 +101,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
       >
         <div className="field">
           <label htmlFor="proj-name" className="row between">
-            项目名称
+            课题名称
             {isOwner && (
               <span className="small muted num">
                 {Array.from(name).length} / {MAX_PROJECT_NAME}
@@ -129,12 +123,12 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
           <div className="grow" />
           <button className="btn s danger quiet" type="button" onClick={() => setDeleting(true)}>
             <Icon name="trash" size={14} />
-            删除项目
+            删除课题
           </button>
         </div>
       )}
       <Modal
-        title={`删除项目「${project.name}」？`}
+        title={`删除课题「${project.name}」？`}
         open={deleting}
         onCancel={() => setDeleting(false)}
         okText="删除"
@@ -165,7 +159,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
               </table>
             )
           )}
-          {isDemoProject && <span className="sm">该项目是示例项目，操作后将不再公开。</span>}
+          {isDemoProject && <span className="sm">该课题是示例课题，操作后将不再公开。</span>}
           <ErrorAlert error={demo.error}>
             <button className="btn xs" type="button" disabled={demo.isFetching} onClick={() => void demo.refetch()}>
               重试
@@ -178,7 +172,7 @@ function ProjectCard({ project, isOwner }: { project: Project; isOwner: boolean 
   );
 }
 
-/** 设置 › 项目：停用词表卡（frontend-design.md 4.16.4），打开同一个管理对话框。 */
+/** 停用词表卡（frontend-design.md 4.16.4），打开统计页的同一个管理对话框。 */
 function StoplistCard({ projectId, editable }: { projectId: string; editable: boolean }) {
   const list = useStoplists(projectId);
   const [managing, setManaging] = useState(false);
@@ -245,55 +239,6 @@ function StoplistCard({ projectId, editable }: { projectId: string; editable: bo
   );
 }
 
-/** GET /me/deleted-projects: own projects deleted in the last 7 days, with 恢复. Hidden when there are none. */
-function DeletedProjects() {
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const deleted = useQuery({
-    queryKey: ["deleted-projects"],
-    queryFn: () => api.get<Page<DeletedProject> | DeletedProject[]>("/me/deleted-projects"),
-  });
-  const restore = useMutation({
-    mutationFn: (p: DeletedProject) => api.post<Project>(`/projects/${p.id}/restore`),
-    onSuccess: (_, p) => {
-      void qc.invalidateQueries({ queryKey: ["deleted-projects"] });
-      void qc.invalidateQueries({ queryKey: ["projects"] });
-      message.success(`已恢复项目「${p.name}」`);
-    },
-    onError: (e) => message.error(errorText(e)),
-  });
-  const items = listOf(deleted.data);
-  if (!deleted.error && items.length === 0) return null;
-  return (
-    <section className="card" aria-label="最近删除">
-      <div className="card-head">
-        <h2 className="grow">最近删除</h2>
-      </div>
-      <ErrorAlert error={deleted.error} style={{ margin: 16 }} />
-      {items.length > 0 && (
-        <table className="tbl mid">
-          <tbody>
-            {items.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td>
-                <td>
-                  <RelTime at={p.deleted_at} />
-                </td>
-                <td className="r">
-                  <button className="btn xs" type="button" disabled={restore.isPending} onClick={() => restore.mutate(p)}>
-                    <Icon name="restore" size={14} />
-                    恢复
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
-}
-
 const AUDIT_PAGE = 20;
 
 /** GET /projects/{id}/audit: the project's own entries, for its owners. */
@@ -304,7 +249,7 @@ function ProjectAudit({ projectId }: { projectId: string }) {
     queryFn: () => api.get<Page<AuditEntry>>(`/projects/${projectId}/audit`, { page, page_size: AUDIT_PAGE }),
   });
   return (
-    <section className="card span-2" aria-label="项目审计">
+    <section className="card" aria-label="审计">
       <div className="card-head">
         <h2>审计</h2>
         <span className="small muted num">{fmt(audit.data?.total ?? 0)} <span className="unit">条</span></span>
@@ -316,253 +261,52 @@ function ProjectAudit({ projectId }: { projectId: string }) {
   );
 }
 
-function ProjectSettings() {
-  const projectId = useProjectId();
-  const project = useProject();
-  const me = useMe();
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  const [form] = Form.useForm<{ email: string; role: Role }>();
-  const [added, setAdded] = useState<string | null>(null);
-  const isDemo = useIsDemo();
-  const isOwner = project.data?.role === "owner";
-  const editable = canEdit(project.data) && !isDemo;
-
-  const members = useQuery({
-    queryKey: ["members", projectId],
-    queryFn: () => api.get<Page<Member>>(`/projects/${projectId}/members`, { page_size: MAX_PAGE_SIZE }),
-  });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["members", projectId] });
-
-  const setRole = useMutation({
-    mutationFn: ({ user_id, role }: { user_id: string; role: Role }) => api.put<Member>(`/projects/${projectId}/members/${encodeURIComponent(user_id)}`, { role }),
-    onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
-  });
-  const addMember = useMutation({
-    mutationFn: async ({ email, role }: { email: string; role: Role }) => {
-      const found = await api.get<{ items: Pick<User, "id" | "email" | "display_name">[] }>("/users", { email: normalizeEmail(email), project_id: projectId });
-      const user = found.items[0];
-      if (!user) throw new Error("邮箱不存在");
-      return api.put<Member>(`/projects/${projectId}/members/${encodeURIComponent(user.id)}`, { role });
-    },
-    onSuccess: (m) => {
-      form.resetFields();
-      setAdded(m.user_id);
-      refresh();
-    },
-  });
-  const remove = useMutation({
-    mutationFn: (userId: string) => api.del(`/projects/${projectId}/members/${userId}`),
-    onSuccess: refresh,
-    onError: (e) => message.error(errorText(e)),
-  });
-
-  return (
-    // two columns: 项目 and 成员 on the left, 角色权限 and 最近删除 on the right; 审计 across both
-    <div className="settings-grid">
-      <div className="settings-col">
-      {project.data && <ProjectCard key={project.data.id} project={project.data} isOwner={isOwner} />}
-      <section className="card">
-        <div className="card-head">
-          <h2>成员</h2>
-          <span className="small muted num">{members.data?.total ?? 0} <span className="unit">人</span></span>
-          <div className="grow" />
-        </div>
-        {isOwner && (
-          <div className="add-member">
-            <Form form={form} layout="inline" onFinish={addMember.mutate} initialValues={{ role: "viewer" }}>
-              <Form.Item name="email" rules={[{ required: true, whitespace: true, message: "请输入邮箱" }, { type: "email", transform: normalizeEmail, message: "邮箱格式不正确" }]}>
-                <Input placeholder="邮箱" style={{ width: 280 }} prefix={<Icon name="mail" size={14} />} />
-              </Form.Item>
-              <Form.Item name="role">
-                <Select options={roleOptions} style={{ width: 110 }} />
-              </Form.Item>
-              <button className="btn p" type="submit" disabled={addMember.isPending}>
-                <Icon name="plus" size={14} />
-                添加
-              </button>
-            </Form>
-            <ErrorAlert error={addMember.error} style={{ marginTop: 10 }} />
-          </div>
-        )}
-        <ErrorAlert error={members.error} style={{ margin: 16 }} />
-        <Table<Member>
-          rowKey="user_id"
-          loading={members.isPending}
-          dataSource={members.data?.items}
-          pagination={false}
-          rowClassName={(m) => (m.user_id === added ? "row-new" : "")}
-          locale={{ emptyText: "暂无成员" }}
-          columns={[
-            {
-              title: "成员",
-              render: (_, m) => (
-                <span className="row">
-                  <Avatar name={m.email} />
-                  <span>{m.email}</span>
-                  {m.user_id === me.data?.id && <span className="tag t-gray">我</span>}
-                </span>
-              ),
-            },
-            {
-              title: "角色",
-              width: 150,
-              render: (_, m) =>
-                isOwner && m.user_id !== me.data?.id ? (
-                  <Select size="small" value={m.role} options={roleOptions} style={{ width: 110 }} onChange={(role) => setRole.mutate({ user_id: m.user_id, role })} />
-                ) : (
-                  (roleLabels[m.role] ?? m.role)
-                ),
-            },
-            {
-              title: "",
-              width: 80,
-              render: (_, m) =>
-                isOwner &&
-                m.user_id !== me.data?.id && (
-                  <Popconfirm title={`移除 ${m.email}？`} okText="移除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => remove.mutate(m.user_id)}>
-                    <button className="btn xs ghost danger" type="button">
-                      移除
-                    </button>
-                  </Popconfirm>
-                ),
-            },
-          ]}
-        />
-      </section>
-      </div>
-      <div className="settings-col">
-      <section className="card" aria-label="角色权限">
-        <div className="card-head">
-          <h2>角色权限</h2>
-        </div>
-        <table className="tbl mid">
-          <thead>
-            <tr>
-              <th />
-              {(Object.keys(roleLabels) as Role[]).map((r) => (
-                <th key={r} style={{ textAlign: "center" }}>
-                  {roleLabels[r]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {MATRIX.map(([label, flags]) => (
-              <tr key={label}>
-                <td className="sm">{label}</td>
-                {flags.map((f, i) => (
-                  <td key={i} style={{ textAlign: "center", color: f ? "var(--success)" : "var(--text-4)" }}>
-                    {f ? <Icon name="check" size={14} label="可" /> : "—"}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      <StoplistCard projectId={projectId} editable={editable} />
-      <DeletedProjects />
-      </div>
-      {isOwner && <ProjectAudit projectId={projectId} />}
-    </div>
-  );
-}
-
-type Tab = "project" | "account" | "privacy" | "admin";
-type AdminTab = "users" | "projects" | "jobs" | "usage" | "audit" | "feedback" | "system";
-
-const ADMIN_TABS: [AdminTab, string, IconName][] = [
-  ["users", "用户", "users"],
-  ["projects", "项目", "folder"],
-  ["jobs", "任务", "listchecks"],
-  ["usage", "用量", "coins"],
-  ["audit", "审计", "scrolltext"],
-  ["feedback", "反馈", "feedback"],
-  ["system", "系统", "server"],
+const TABS: [SettingsTab, string][] = [
+  ["project", "课题"],
+  ["members", "成员"],
+  ["stoplists", "停用词表"],
+  ["wordlists", "词表"],
+  ["audit", "审计"],
 ];
 
-/** 管理 (platform admins): users and the cross-project views; the sub tab is kept in `?admin=`. */
-function Admin({ sub, onSub }: { sub: AdminTab; onSub: (t: AdminTab) => void }) {
-  return (
-    <>
-      <div className="set-tabs sub" role="tablist" aria-label="管理">
-        {ADMIN_TABS.map(([k, label, icon]) => (
-          <button key={k} type="button" role="tab" aria-selected={sub === k} onClick={() => onSub(k)}>
-            <Icon name={icon} size={14} /> {label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
-        {sub === "users" && <Users />}
-        {sub === "projects" && <AdminProjects />}
-        {sub === "jobs" && <AdminJobs />}
-        {sub === "usage" && <AdminUsage />}
-        {sub === "audit" && <AdminAudit />}
-        {sub === "feedback" && <AdminFeedback />}
-        {sub === "system" && <AdminSystemPanel />}
-      </div>
-    </>
-  );
-}
-
+/** 课题设置 (contracts/p16.md 4.8): every member opens it; what each may change is up to the role. 审计 is the owners'. */
 export default function Settings() {
-  const me = useMe();
+  const projectId = useProjectId();
+  const project = useProject();
+  const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
-  const tabs: [Tab, string, IconName][] = [
-    ["project", "项目", "folder"],
-    ["account", "账号", "key"],
-    ["privacy", "数据与隐私", "shield"],
-    ...(me.data?.is_admin ? ([["admin", "管理", "shield"]] as [Tab, string, IconName][]) : []),
-  ];
-  // ?tab=users (P7 links) opens 管理 · 用户
-  const raw = params.get("tab");
-  const asked = (raw === "users" ? "admin" : raw) as Tab | null;
-  const tab = tabs.some(([k]) => k === asked) ? (asked as Tab) : "project";
-  const askedSub = (raw === "users" ? "users" : params.get("admin")) as AdminTab | null;
-  const sub = ADMIN_TABS.some(([k]) => k === askedSub) ? (askedSub as AdminTab) : "users";
-  const go = (t: Tab, admin?: AdminTab) =>
-    setParams(
-      (p) => {
-        p.set("tab", t);
-        if (admin) p.set("admin", admin);
-        else p.delete("admin");
-        return p;
-      },
-      { replace: true },
-    );
+  const isOwner = project.data?.role === "owner";
+  const editable = canEdit(project.data) && !isDemo;
+  const moved = movedTo(params);
+  if (moved) return <Navigate to={moved} replace />;
+  const tabs = TABS.filter(([k]) => k !== "audit" || isOwner);
+  const tab = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "project";
   return (
     <>
       <PageHeader title="课题设置" />
       <div className="content">
-        <div className="set-tabs" role="tablist" aria-label="设置">
-          {tabs.map(([k, label, icon]) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => go(k)}
-            >
-              <Icon name={icon} size={14} /> {label}
+        <div className="set-tabs" role="tablist" aria-label="课题设置">
+          {tabs.map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams({ tab: k }, { replace: true })}>
+              {label}
             </button>
           ))}
         </div>
-        <div role="tabpanel">
-          {tab === "project" && <ProjectSettings />}
-          {tab === "account" && (
-            <div className="settings-pair">
-              <PasswordCard />
-              <LlmUsageCard />
-            </div>
+        <div className="set-panel" role="tabpanel">
+          {tab === "project" && project.data && <ProjectCard key={project.data.id} project={project.data} isOwner={isOwner} />}
+          {tab === "members" && <Members projectId={projectId} isOwner={isOwner} />}
+          {tab === "stoplists" && <StoplistCard projectId={projectId} editable={editable} />}
+          {tab === "wordlists" && (
+            <section className="card" aria-label="词表">
+              <div className="card-head">
+                <h2>词汇等级词表</h2>
+              </div>
+              <div className="set-body">
+                <VocabListsPanel projectId={projectId} editable={editable} />
+              </div>
+            </section>
           )}
-          {tab === "privacy" && (
-            <div className="settings-narrow">
-              <PrivacyCard />
-            </div>
-          )}
-          {tab === "admin" && <Admin sub={sub} onSub={(t) => go("admin", t)} />}
+          {tab === "audit" && <ProjectAudit projectId={projectId} />}
         </div>
       </div>
     </>

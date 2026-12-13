@@ -2,12 +2,12 @@ import type { IconName } from "../Icon";
 
 /** Agent tools (contracts/p2–p5, same names as services/agent/src/tools.ts), grouped by capability as on the assistant page. */
 export const AGENT_TOOLS: { group: string; tools: string[] }[] = [
-  { group: "语料与检索", tools: ["corpora.list", "corpora.get", "corpora.documents", "subcorpora.list", "subcorpora.create", "corpus.parse", "corpus.search", "corpus.context", "corpus.sentence", "search.semantic"] },
-  { group: "统计", tools: ["stats.frequency", "stats.ngrams", "stats.collocations", "stats.keywords", "stats.distribution", "stats.breakdown", "stats.translations"] },
+  { group: "语料与检索", tools: ["corpora.list", "corpora.get", "corpora.documents", "subcorpora.list", "subcorpora.create", "corpus.parse", "corpus.search", "corpus.context", "corpus.sentence", "search.semantic", "stoplists.list"] },
+  { group: "统计", tools: ["stats.frequency", "stats.ngrams", "stats.collocations", "stats.keywords", "stats.distribution", "stats.breakdown", "stats.translations", "stats.list", "stats.save"] },
   { group: "研究统计", tools: ["stats.text_metrics", "vocab.lists", "stats.vocab_profile", "stats.compare", "stats.word_sketch", "stats.sketch_diff"] },
   { group: "词性与依存标注", tools: ["annot.layers", "annot.create_layer", "annot.sentence", "annot.diff", "annot.stats", "annot.suggest", "annot.export"] },
   { group: "片段与对齐", tools: ["annot.spans", "annot.suggest_spans", "align.pairs", "align.suggest", "annot.agreement", "sample.create", "sample.summary"] },
-  { group: "知识库", tools: ["kb.search", "kb.terms", "kb.documents", "kb.save", "kb.extract_terms", "kb.summarize"] },
+  { group: "资料", tools: ["kb.search", "kb.terms", "kb.documents", "kb.save", "kb.extract_terms", "kb.summarize"] },
   { group: "证据与导出", tools: ["evidence.add", "evidence.list", "queries.save", "queries.list", "export.create", "export.tidy", "methods.appendix"] },
   { group: "研究流程", tools: ["skills.read"] },
   { group: "任务", tools: ["jobs.get", "jobs.cancel"] },
@@ -15,7 +15,7 @@ export const AGENT_TOOLS: { group: string; tools: string[] }[] = [
 
 /** Write tools: the assistant proposes them and runs them only after 执行 on the confirm card. */
 export const CONFIRM_TOOLS = new Set([
-  "subcorpora.create", "evidence.add", "queries.save", "export.create", "jobs.cancel", "annot.create_layer", "annot.suggest",
+  "subcorpora.create", "evidence.add", "queries.save", "stats.save", "export.create", "jobs.cancel", "annot.create_layer", "annot.suggest",
   "annot.export", "annot.suggest_spans", "align.suggest", "kb.save", "kb.extract_terms", "kb.summarize", "sample.create", "export.tidy",
 ]);
 
@@ -38,11 +38,14 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "stats.keywords": { title: "关键词比较", label: "正在比较关键词…", icon: "chartscatter" },
   "stats.distribution": { title: "计算分布", label: "正在计算分布…", icon: "barchart" },
   "stats.breakdown": { title: "分解命中频次", label: "正在分解命中…", icon: "listordered" },
-  "stats.translations": { title: "统计译法", label: "正在统计译法…", icon: "languages" },
+  "stats.translations": { title: "统计候选译法", label: "正在统计候选译法…", icon: "languages" },
+  "stats.list": { title: "读取最近结果", label: "正在读取最近结果…", icon: "history" },
+  "stats.save": { title: "保存统计结果", label: "正在保存统计结果…", icon: "bookmark" },
+  "stoplists.list": { title: "列出停用词表", label: "正在读取停用词表…", icon: "filter" },
   "stats.text_metrics": { title: "计算文本指标", label: "正在计算文本指标…", icon: "pilcrow" },
   "vocab.lists": { title: "列出词表", label: "正在读取词表…", icon: "booka" },
-  "stats.vocab_profile": { title: "词汇等级画像", label: "正在统计词汇等级…", icon: "chartpie" },
-  "stats.compare": { title: "多项对比", label: "正在对比…", icon: "chartline" },
+  "stats.vocab_profile": { title: "词汇等级", label: "正在统计词汇等级…", icon: "chartpie" },
+  "stats.compare": { title: "对比", label: "正在对比…", icon: "chartline" },
   "stats.word_sketch": { title: "词汇画像", label: "正在生成词汇画像…", icon: "columns" },
   "stats.sketch_diff": { title: "近义词对比", label: "正在对比搭配…", icon: "arrowleftright" },
   "search.semantic": { title: "语义检索", label: "正在检索相近句子…", icon: "brain" },
@@ -53,8 +56,8 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "sample.summary": { title: "读取抽样汇总", label: "正在汇总抽样编码…", icon: "sigma" },
   "evidence.add": { title: "加入证据篮", label: "正在保存证据…", icon: "pin" },
   "evidence.list": { title: "读取证据篮", label: "正在读取证据…", icon: "basket" },
-  "queries.save": { title: "保存查询", label: "正在保存查询…", icon: "bookmark" },
-  "queries.list": { title: "读取保存的查询", label: "正在读取查询…", icon: "bookmark" },
+  "queries.save": { title: "保存检索", label: "正在保存检索…", icon: "bookmark" },
+  "queries.list": { title: "读取保存的检索与统计", label: "正在读取保存的检索与统计…", icon: "bookmark" },
   "export.create": { title: "创建导出", label: "正在创建导出…", icon: "filedown" },
   "jobs.get": { title: "查看任务", label: "正在查看任务…", icon: "listchecks" },
   "jobs.cancel": { title: "取消任务", label: "正在取消任务…", icon: "ban" },
@@ -70,19 +73,20 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "align.pairs": { title: "读取句对与对齐", label: "正在读取对齐…", icon: "languages" },
   "align.suggest": { title: "提出对齐建议", label: "正在写入对齐建议…", icon: "wand" },
   "annot.agreement": { title: "读取一致性", label: "正在计算一致性…", icon: "users" },
-  "kb.search": { title: "检索知识库", label: "正在检索知识库…", icon: "bookopen" },
+  "kb.search": { title: "检索资料", label: "正在检索资料…", icon: "bookopen" },
   "kb.save": { title: "保存笔记", label: "正在保存笔记…", icon: "notebookpen" },
   "kb.extract_terms": { title: "抽取术语", label: "正在抽取术语…", icon: "booka" },
   "kb.summarize": { title: "生成摘要", label: "正在生成摘要…", icon: "sparkles" },
   "kb.terms": { title: "查术语", label: "正在查术语…", icon: "booka" },
-  "kb.documents": { title: "列出知识库文档", label: "正在读取知识库文档…", icon: "bookopentext" },
+  "kb.documents": { title: "列出资料文档", label: "正在读取资料文档…", icon: "bookopentext" },
 };
 
 /** Query-key prefixes a succeeded write tool makes stale (manual pin and assistant share the same caches). */
 export const TOOL_INVALIDATES: Record<string, string[][]> = {
   "evidence.add": [["evidence"]],
   "subcorpora.create": [["subcorpora"], ["corpora"]],
-  "queries.save": [["queries"]],
+  "queries.save": [["saved"], ["queries"]],
+  "stats.save": [["saved"], ["stats-list"], ["stat"]],
   "export.create": [["jobs"]],
   "export.tidy": [["jobs"]],
   "annot.export": [["jobs"]],

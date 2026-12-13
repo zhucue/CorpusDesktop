@@ -65,7 +65,9 @@ export function Menu({
       if (!el || !at) return;
       const edge = 8;
       const top = side === "below" ? at.bottom + 4 : side === "above" ? at.top - 4 - el.offsetHeight : at.top - 4;
-      el.style.left = `${side === "right" ? at.right + 8 : at.left}px`;
+      // at the right end of the window the menu ends where its button does
+      const fits = at.left + el.offsetWidth <= window.innerWidth - edge;
+      el.style.left = `${side === "right" ? at.right + 8 : fits ? at.left : Math.max(edge, at.right - el.offsetWidth)}px`;
       el.style.top = `${Math.max(edge, Math.min(top, window.innerHeight - el.offsetHeight - edge))}px`;
     };
     place();
@@ -122,6 +124,7 @@ export function MenuItem({
   label,
   extra,
   to,
+  state,
   checked,
   on,
   keep,
@@ -134,6 +137,8 @@ export function MenuItem({
   label: React.ReactNode;
   extra?: React.ReactNode;
   to?: string;
+  /** Goes with the link into the history entry. */
+  state?: unknown;
   /** A row that is chosen or switched on. */
   checked?: boolean;
   /** The page on screen. */
@@ -156,7 +161,7 @@ export function MenuItem({
   };
   const a11y = checked === undefined ? { role: "menuitem" as const } : { role: "menuitemcheckbox" as const, "aria-checked": checked };
   return to ? (
-    <Link className={`mi ${on ? "on" : ""}`} to={to} title={title} aria-current={on ? "page" : undefined} onClick={pick} {...a11y}>
+    <Link className={`mi ${on ? "on" : ""}`} to={to} state={state} title={title} aria-current={on ? "page" : undefined} onClick={pick} {...a11y}>
       {body}
     </Link>
   ) : (

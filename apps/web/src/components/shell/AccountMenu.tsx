@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import { useCallback, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { api, roleLabels, type Role } from "../../api";
 import { useMe } from "../../lib/data";
 import { useTheme } from "../../theme/theme";
@@ -9,7 +9,7 @@ import { Avatar } from "../common";
 import { Icon } from "../Icon";
 import { FeedbackDialog } from "./Feedback";
 import { Menu, MenuItem, MenuLine } from "./Menu";
-import { routes } from "./routes";
+import { backTo, routes } from "./routes";
 import { clearWorkspace } from "./workspace";
 
 /** 退出: nothing of the session stays in this tab, its searches and statistics included. */
@@ -41,6 +41,8 @@ function ThemeItem() {
 export function AccountButton({ role, rail = false, side = "above", onKeys }: { role?: Role; rail?: boolean; side?: "above" | "below"; onKeys?: () => void }) {
   const me = useMe();
   const { projectId } = useParams();
+  const loc = useLocation();
+  const back = { back: backTo(loc) ?? loc.pathname + loc.search };
   const logout = useLogout();
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<null | "mouse" | "keys">(null);
@@ -76,8 +78,8 @@ export function AccountButton({ role, rail = false, side = "above", onKeys }: { 
       </Tooltip>
       {open && (
         <Menu anchor={ref} side={rail ? "right" : side} label="账号" byKeyboard={open === "keys"} onClose={() => setOpen(null)}>
-          <MenuItem icon="key" label="账号" to={routes.account} />
-          <MenuItem icon="shield" label="数据与隐私" to={routes.privacy} />
+          <MenuItem icon="key" label="账号" to={routes.account} state={back} />
+          <MenuItem icon="shield" label="数据与隐私" to={routes.privacy} state={back} />
           <ThemeItem />
           {onKeys && <MenuItem icon="keyboard" label="快捷键" extra={<kbd>?</kbd>} onPick={onKeys} />}
           <MenuItem icon="bookopen" label="帮助" to={projectId ? routes.help(projectId) : "/help"} />
@@ -85,7 +87,7 @@ export function AccountButton({ role, rail = false, side = "above", onKeys }: { 
           {me.data?.is_admin && (
             <>
               <MenuLine />
-              <MenuItem icon="server" label="管理后台" to={routes.admin()} />
+              <MenuItem icon="server" label="管理后台" to={routes.admin()} state={back} />
               <MenuLine />
             </>
           )}

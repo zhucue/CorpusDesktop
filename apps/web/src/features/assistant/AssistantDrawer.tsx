@@ -164,6 +164,7 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
         scope={scope}
         scopeLabel={session ? nameOf(session.scope) : label}
         context={context}
+        prefill={shell.assistantPrefill ?? undefined}
       />
     </aside>
   );

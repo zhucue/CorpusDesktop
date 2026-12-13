@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, codeLabel } from "../src/api";
 import { IndexPendingNote, INDEX_PENDING_TEXT } from "../src/components/common";
 import { FeedbackDialog } from "../src/components/shell/Feedback";
+import Account from "../src/features/settings/Account";
+import Admin from "../src/features/settings/Admin";
 import Settings from "../src/features/settings/Settings";
 import { splitWorkers } from "../src/features/settings/AdminPanels";
+import { ThemeProvider } from "../src/theme/theme";
 
 // antd tables and modals render slowly under a loaded full run
 configure({ asyncUtilTimeout: 8000 });
@@ -43,17 +46,25 @@ function mockFetch(handle: (c: Call) => unknown) {
   return calls;
 }
 
+// 管理 and 账号 left the settings page: /admin/{section} and /account (contracts/p16.md 4.8)
 function renderAt(path: string, el: React.ReactNode = <Settings />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <App>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="/p/:projectId/*" element={el} />
-          </Routes>
-        </MemoryRouter>
-      </App>
+      <ThemeProvider>
+        {() => (
+          <App>
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>
+                <Route path="/" element="首页" />
+                <Route path="/admin/:section" element={<Admin />} />
+                <Route path="/account" element={<Account />} />
+                <Route path="/p/:projectId/*" element={el} />
+              </Routes>
+            </MemoryRouter>
+          </App>
+        )}
+      </ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -88,7 +99,7 @@ const job = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-describe("settings · 管理", () => {
+describe("管理后台", () => {
   it("projects: lists, filters deleted, reassigns the owner and restores", async () => {
     const calls = mockFetch(({ method, path, query }) => {
       if (path === "/api/auth/me") return admin;
@@ -101,10 +112,10 @@ describe("settings · 管理", () => {
       if (method === "POST") return {};
       throw new Error(`${method} ${path}`);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=projects");
+    renderAt("/admin/projects");
     await screen.findByText("译介研究");
     expect(screen.getByText("5.0 MB")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /用户/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "用户" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "改派负责人" }));
     const dialog = await screen.findByRole("dialog");
@@ -128,7 +139,7 @@ describe("settings · 管理", () => {
       if (method === "POST") return {};
       throw new Error(`${method} ${path}`);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=jobs");
+    renderAt("/admin/jobs");
     const row = (await screen.findByText("a1b2c3d4")).closest("tr")!;
     expect([...row.querySelectorAll("td")].map((d) => d.textContent).filter((_, i) => i !== 5)).toEqual(["a1b2c3d4", "译介研究", "统计", "li@x.edu", "运行中", "42 秒", "1 / 10", "取消"]);
 
@@ -151,11 +162,11 @@ describe("settings · 管理", () => {
         };
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=usage");
+    renderAt("/admin/usage");
     await screen.findByText("li@x.edu");
     expect(screen.getByText("12,345")).toBeTruthy();
     expect(screen.getByText("10,000 / 2,345")).toBeTruthy();
-    fireEvent.click(screen.getByText("按项目"));
+    fireEvent.click(screen.getByText("按课题"));
     fireEvent.change(screen.getByLabelText("月份"), { target: { value: "2026-10" } });
     await screen.findByText("译介研究");
     await waitFor(() => expect(calls.some((c) => c.path === "/api/admin/llm-usage" && c.query.group === "project" && c.query.month === "2026-10")).toBe(true));
@@ -175,7 +186,7 @@ describe("settings · 管理", () => {
         };
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=audit");
+    renderAt("/admin/audit");
     await screen.findByText("删除语料库");
     expect(screen.getByText("语料库 · 新闻")).toBeTruthy();
     expect(screen.getByText("登录失败")).toBeTruthy();
@@ -197,7 +208,7 @@ describe("settings · 管理", () => {
       if (method === "PATCH") return {};
       throw new Error(`${method} ${path}`);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=feedback");
+    renderAt("/admin/feedback");
     await screen.findByText("检索结果翻页卡住");
     expect(calls[calls.length - 1].query.status).toBe("open");
     fireEvent.click(screen.getByRole("button", { name: "处理" }));
@@ -228,7 +239,7 @@ describe("settings · 管理", () => {
         };
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=admin&admin=system");
+    renderAt("/admin/system");
     await screen.findByText("1.2.0");
     expect(screen.getByText("api.example.com · qwen-plus")).toBeTruthy();
     expect(screen.getByText("worker-light-1")).toBeTruthy();
@@ -257,19 +268,15 @@ describe("settings · 管理", () => {
   it("is hidden from non-admins", async () => {
     mockFetch(({ path }) => {
       if (path === "/api/auth/me") return owner;
-      if (path === "/api/projects/p1") return { id: "p1", name: "P", role: "viewer", created_at: "" };
-      if (path === "/api/projects/p1/members") return { items: [], total: 0 };
-      if (path === "/api/me/deleted-projects") return { items: [], total: 0 };
-      throw new Error(path);
+      return {};
     });
-    renderAt("/p/p1/settings?tab=admin&admin=system");
-    await screen.findByRole("tab", { name: /项目/ });
-    await waitFor(() => expect(screen.queryByRole("tab", { name: /管理/ })).toBeNull());
-    expect(screen.getByRole("tab", { name: /项目/ }).getAttribute("aria-selected")).toBe("true");
+    renderAt("/admin/system");
+    await screen.findByText("首页");
+    expect(screen.queryByRole("navigation", { name: "管理后台" })).toBeNull();
   });
 });
 
-describe("settings · 账号 model usage", () => {
+describe("账号 model usage", () => {
   it.each([
     [{ month: "2026-11", total_tokens: 1234, limit: null, by_source: [] }, "1,234 token / 上限 不限"],
     [{ month: "2026-11", total_tokens: 1234, limit: 100000, by_source: [] }, "1,234 token / 上限 100,000 token"],
@@ -279,44 +286,43 @@ describe("settings · 账号 model usage", () => {
       if (path === "/api/me/llm-usage") return usage;
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=account");
+    renderAt("/account");
     const el = await screen.findByTestId("llm-usage");
     expect(el.textContent?.replace(/\s+/g, " ").trim()).toBe(text);
   });
 });
 
-describe("settings · 项目 soft delete", () => {
-  const routes = (role: string, deleted: unknown[]) => (c: Call) => {
+// 最近删除 is in the project menu now (test/p16-shell.test.tsx)
+describe("课题设置", () => {
+  const routes = (role: string) => (c: Call) => {
     if (c.path === "/api/auth/me") return owner;
     if (c.path === "/api/projects/p1") return { id: "p1", name: "P", role, created_at: "" };
     if (c.path === "/api/projects/p1/members") return { items: [], total: 0 };
     if (c.path === "/api/projects/p1/usage") return { corpora: 1, layers: 0, notes: 0, kb_documents: 0, terms: 0, members: 1 };
-    if (c.path === "/api/me/deleted-projects") return { items: deleted, total: deleted.length };
     if (c.path === "/api/projects/p1/audit")
       return { items: [{ id: 3, at: "2026-11-06T00:00:00Z", actor_id: "u2", actor_email: "li@x.edu", action: "member_add", target_type: "user", target_id: "u5", target_name: "zhao@x.edu", project_id: "p1", detail: {}, ip: "1.1.1.1" }], total: 1 };
     if (c.method === "POST") return {};
     throw new Error(`${c.method} ${c.path}`);
   };
 
-  it("restores a recently deleted project and shows the project audit to owners", async () => {
-    const calls = mockFetch(routes("owner", [{ id: "p7", name: "旧课题", deleted_at: "2026-11-05T00:00:00Z" }]));
+  it("says what deleting takes along, and shows the project audit to owners", async () => {
+    mockFetch(routes("owner"));
     renderAt("/p/p1/settings");
-    await screen.findByText("旧课题");
+    fireEvent.click(await screen.findByRole("tab", { name: "审计" }));
     await screen.findByText("添加成员");
     expect(screen.getByText("账号 · zhao@x.edu")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /恢复/ }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/p7/restore")).toBe(true));
 
-    fireEvent.click(screen.getByRole("button", { name: /删除项目/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "课题" }));
+    fireEvent.click(await screen.findByRole("button", { name: /删除课题/ }));
     await screen.findByText("以下内容会一并删除，7 天内可由负责人或管理员恢复：");
   });
 
-  it("hides 最近删除 when empty and the audit from non-owners", async () => {
-    const calls = mockFetch(routes("editor", []));
-    renderAt("/p/p1/settings");
-    await screen.findByRole("region", { name: "角色权限" });
-    await waitFor(() => expect(calls.some((c) => c.path === "/api/me/deleted-projects")).toBe(true));
-    expect(screen.queryByText("最近删除")).toBeNull();
+  it("hides the audit from non-owners, by its address too", async () => {
+    const calls = mockFetch(routes("editor"));
+    renderAt("/p/p1/settings?tab=audit");
+    await screen.findByRole("tab", { name: "成员" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "课题" }).getAttribute("aria-selected")).toBe("true"));
+    expect(screen.queryByRole("tab", { name: "审计" })).toBeNull();
     expect(calls.some((c) => c.path === "/api/projects/p1/audit")).toBe(false);
   });
 });
@@ -348,7 +354,7 @@ describe("index pending and P9 error codes", () => {
   it("keeps the backend message for quota, run and language errors", () => {
     expect(new ApiError(429, "LLM_QUOTA_EXCEEDED", "本月模型用量已达上限（100000 token），请联系管理员").message).toBe("本月模型用量已达上限（100000 token），请联系管理员");
     expect(new ApiError(429, "TOO_MANY_RUNS", "已有 2 个对话在运行，请等待完成或停止后再试").message).toBe("已有 2 个对话在运行，请等待完成或停止后再试");
-    expect(codeLabel("PURGED", "")).toBe("项目已超过恢复期限，无法恢复");
+    expect(codeLabel("PURGED", "")).toBe("课题已超过恢复期限，无法恢复");
     expect(codeLabel("LANGUAGE_UNSUPPORTED", "暂只支持中文与英文语料")).toBe("暂只支持中文与英文语料");
     expect(codeLabel("EXPORT_EXPIRED", "")).toBe("导出文件已过期，请重新导出");
   });

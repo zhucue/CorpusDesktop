@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Segmented, Switch, Table } from "antd";
+import { App, Segmented, Table } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, codeBeside, errorText, type Job, type JobPage } from "../../api";
@@ -117,7 +117,6 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
                 </span>
                 {jobKindLabels[j.kind] ?? j.kind}
               </span>
-              {j.project_id === null && <span className="tag t-gray">内置</span>}
               <div className="grow" />
               <JobStateTag state={j.state} />
             </div>
@@ -229,18 +228,12 @@ export default function Jobs() {
   const [params, setParams] = useSearchParams();
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<JobFilter>("all");
-  const [builtinOn, setBuiltinOn] = useState(false);
-  const isAdmin = !!me.data?.is_admin;
-  const builtin = isAdmin && builtinOn;
   const editable = canEdit(project.data);
   const manage = (j: Job) => canManageJob(j, me.data, editable);
   const selected = params.get("job");
   const listQuery = (view: JobFilter, n: number) => ({
-    queryKey: builtin ? ["jobs", "builtin", view, "page", n] : ["jobs", projectId, view, "page", n],
-    queryFn: () =>
-      builtin
-        ? api.get<JobPage>("/jobs", { builtin: 1, page: n, page_size: PAGE_SIZE, ...FILTER_PARAMS[view] })
-        : api.get<JobPage>(`/projects/${projectId}/jobs`, { page: n, page_size: PAGE_SIZE, ...FILTER_PARAMS[view] }),
+    queryKey: ["jobs", projectId, view, "page", n],
+    queryFn: () => api.get<JobPage>(`/projects/${projectId}/jobs`, { page: n, page_size: PAGE_SIZE, ...FILTER_PARAMS[view] }),
     placeholderData: keepPreviousData,
     refetchInterval: (q: { state: { data?: JobPage } }) => {
       const d = q.state.data;
@@ -277,35 +270,20 @@ export default function Jobs() {
         title="全部任务"
         busy={!!counts && counts.running + counts.queued > 0}
         actions={
-          <>
-            {isAdmin && (
-              <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-                <Switch
-                  size="small"
-                  checked={builtinOn}
-                  onChange={(v) => {
-                    setBuiltinOn(v);
-                    setPage(1);
-                  }}
-                />
-                内置语料任务
-              </label>
-            )}
-            <Segmented<JobFilter>
-              size="small"
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                setPage(1);
-              }}
-              options={[
-                { value: "all", label: "全部" },
-                { value: "running", label: "运行中" },
-                { value: "failed", label: "失败" },
-                { value: "mine", label: "我发起的" },
-              ]}
-            />
-          </>
+          <Segmented<JobFilter>
+            size="small"
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              setPage(1);
+            }}
+            options={[
+              { value: "all", label: "全部" },
+              { value: "running", label: "运行中" },
+              { value: "failed", label: "失败" },
+              { value: "mine", label: "我发起的" },
+            ]}
+          />
         }
       />
       <div className="content">
@@ -333,7 +311,7 @@ export default function Jobs() {
               scroll={{ x: 940 }}
               loading={jobs.isPending}
               dataSource={shown}
-              locale={{ emptyText: <Empty icon="inbox" text={builtin ? "暂无内置语料任务" : "暂无任务"} /> }}
+              locale={{ emptyText: <Empty icon="inbox" text="暂无任务" /> }}
               rowClassName={(j) => (j.id === selected ? "ant-table-row-selected" : "")}
               onRow={(j) => ({ onClick: () => setParams({ job: j.id }), style: { cursor: "pointer" } })}
               expandable={{

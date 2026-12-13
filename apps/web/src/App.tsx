@@ -18,7 +18,10 @@ const Annotate = lazy(() => import("./features/annotate/Annotate"));
 const Knowledge = lazy(() => import("./features/knowledge/Knowledge"));
 const Assistant = lazy(() => import("./features/assistant/AssistantPage"));
 const Jobs = lazy(() => import("./features/jobs/Jobs"));
+const Results = lazy(() => import("./features/results/Results"));
 const Settings = lazy(() => import("./features/settings/Settings"));
+const Account = lazy(() => import("./features/settings/Account"));
+const Admin = lazy(() => import("./features/settings/Admin"));
 const Onboarding = lazy(() => import("./features/onboarding/Onboarding"));
 const Help = lazy(() => import("./features/help/Help"));
 const HelpStandalone = lazy(() => import("./features/help/Help").then((m) => ({ default: m.HelpStandalone })));
@@ -56,8 +59,8 @@ function RequireAuth({ children, password }: { children: React.ReactNode; passwo
 const Fallback = <Spin style={{ display: "block", marginTop: 120 }} />;
 
 /**
- * Pages the demo visitor does not get (contracts/p12.md §1.2, §7.1): onboarding, settings, password. By default
- * /demo, which takes them to the demo project's search page (or says the demo closed).
+ * Pages the demo visitor does not get (contracts/p12.md §1.2, §7.1): onboarding, settings, account, password. By
+ * default /demo, which takes them to the demo project's 概览 (or says the demo closed).
  */
 function NoDemo({ children, to = "/demo" }: { children: React.ReactNode; to?: string }) {
   const me = useMe();
@@ -67,11 +70,22 @@ function NoDemo({ children, to = "/demo" }: { children: React.ReactNode; to?: st
 
 export default function App() {
   const { pathname } = useLocation();
-  // Login, project list and onboarding reset per path; pages in the shell have their own boundary around the Outlet.
+  // Pages in the shell have their own boundary around the Outlet; the sections of 账号 and 管理后台 stay one page.
   return (
-    <ErrorBoundary key={pathname.startsWith("/p/") ? "shell" : pathname}>
+    <ErrorBoundary key={pathname.split("/")[1]} resetKey={pathname}>
       <AppRoutes />
     </ErrorBoundary>
+  );
+}
+
+/** A page outside the projects, for members only. */
+function Member({ children }: { children: React.ReactNode }) {
+  return (
+    <RequireAuth>
+      <NoDemo>
+        <Suspense fallback={Fallback}>{children}</Suspense>
+      </NoDemo>
+    </RequireAuth>
   );
 }
 
@@ -116,13 +130,33 @@ function AppRoutes() {
       <Route
         path="/onboarding"
         element={
-          <RequireAuth>
-            <NoDemo>
-              <Suspense fallback={Fallback}>
-                <Onboarding />
-              </Suspense>
-            </NoDemo>
-          </RequireAuth>
+          <Member>
+            <Onboarding />
+          </Member>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          <Member>
+            <Account />
+          </Member>
+        }
+      />
+      <Route
+        path="/account/privacy"
+        element={
+          <Member>
+            <Account privacy />
+          </Member>
+        }
+      />
+      <Route
+        path="/admin/:section?"
+        element={
+          <Member>
+            <Admin />
+          </Member>
         }
       />
       <Route
@@ -151,6 +185,7 @@ function AppRoutes() {
         <Route path="corpora/:corpusId" element={<Corpora />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
+        <Route path="results" element={<Results />} />
         <Route path="annotate" element={<Annotate />} />
         <Route path="knowledge" element={<Knowledge />} />
         <Route path="assistant" element={<Assistant />} />
@@ -159,7 +194,7 @@ function AppRoutes() {
         <Route
           path="settings"
           element={
-            <NoDemo to="../search">
+            <NoDemo to="../overview">
               <Settings />
             </NoDemo>
           }

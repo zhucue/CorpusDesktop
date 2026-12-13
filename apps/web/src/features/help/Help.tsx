@@ -6,6 +6,7 @@ import { api, type Corpus } from "../../api";
 import { ErrorAlert, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
+import { routes } from "../../components/shell/routes";
 import { corpusUsable } from "../../lib/corpusReady";
 import { useCorpora } from "../../lib/data";
 import { searchHref } from "../search/links";
@@ -429,9 +430,9 @@ function HelpBody({ projectId }: { projectId?: string }) {
       <>
         <KvTable rows={PRIVACY_ROWS} />
         {projectId && !isDemo && (
-          <Link className="btn s" to={`/p/${projectId}/settings?tab=privacy`}>
+          <Link className="btn s" to={routes.privacy} state={{ back: routes.help(projectId) }}>
             <Icon name="shield" size={14} />
-            设置 · 数据与隐私
+            数据与隐私
           </Link>
         )}
       </>

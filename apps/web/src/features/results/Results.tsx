@@ -1,0 +1,382 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Pagination, Segmented, Select } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { MAX_PAGE_SIZE, api, errorText, type Page, type ResultAction, type SavedItem, type StatListItem, type StatOrigin } from "../../api";
+import { Empty, ErrorAlert, Skeleton, Tip } from "../../components/common";
+import { JobLine } from "../../components/global/TaskTray";
+import { Icon, type IconName } from "../../components/Icon";
+import { savedIcon, statIcon } from "../../components/iconSets";
+import { PageHeader } from "../../components/shell/AppShell";
+import { routes, savedHref } from "../../components/shell/routes";
+import { isActiveJob, useMe, useProjectId, useProjectJobs } from "../../lib/data";
+import { fmtDate, fmtShortTime, fmtTime } from "../../lib/format";
+import { useIsDemo } from "../demo/demo";
+import "../settings/settings.css";
+import { refreshSaved, useSaved } from "./data";
+import { resultName } from "./name";
+import { NameDialog } from "./NameDialog";
+import "./results.css";
+
+const PAGE_SIZE = 50;
+const DAY = 86_400_000;
+const ORIGINS: Record<StatOrigin, string> = { stats: "统计页", search: "检索页分析", agent: "助手" };
+
+/** One line of either list. */
+interface Row {
+  kind: SavedItem["kind"];
+  id: string;
+  icon: IconName;
+  name: string;
+  saved: boolean;
+  outdated?: boolean;
+  time: string;
+  scope: string;
+  summary: string;
+  /** The columns only one of the lists has: 发起人 and 来源, or 保存人. */
+  more: string[];
+  actions: ResultAction[];
+  to: string;
+}
+
+const statRow = (projectId: string, s: StatListItem): Row => ({
+  kind: "stat",
+  id: s.id,
+  icon: statIcon[s.method],
+  name: s.name ?? resultName(s),
+  saved: !!s.name,
+  outdated: s.outdated,
+  time: s.created_at,
+  scope: s.scope.name,
+  summary: s.summary ?? "",
+  more: [s.created_by_name ?? "", s.origin ? ORIGINS[s.origin] : "—"],
+  actions: s.actions ?? [],
+  to: routes.stat(projectId, s.id),
+});
+
+const savedRow = (projectId: string, s: SavedItem): Row => ({
+  kind: s.kind,
+  id: s.id,
+  icon: s.method ? statIcon[s.method] : savedIcon.query,
+  name: s.name,
+  saved: true,
+  time: s.saved_at,
+  scope: s.scope.name,
+  summary: s.summary,
+  more: [s.saved_by_name],
+  actions: s.actions,
+  to: savedHref(projectId, s),
+});
+
+/** 16:41 today, else the date. */
+const dayOrTime = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? fmtShortTime(at) : fmtDate(at));
+
+const path = (r: Row) => (r.kind === "query" ? `/queries/${r.id}` : `/stats/${r.id}`);
+
+function Table({ rows, more, onName, onDelete }: { rows: Row[]; more: [title: string, width: number][]; onName: (r: Row) => void; onDelete: (r: Row) => void }) {
+  return (
+    <div className="rs-scroll">
+      <table className="rs-tbl">
+        <colgroup>
+          <col style={{ width: 100 }} />
+          <col />
+          <col style={{ width: "19%" }} />
+          <col style={{ width: 184 }} />
+          {more.map(([title, width]) => (
+            <col key={title} style={{ width }} />
+          ))}
+          <col style={{ width: 108 }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>名称</th>
+            <th>范围</th>
+            <th>结果</th>
+            {more.map(([title]) => (
+              <th key={title}>{title}</th>
+            ))}
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td title={fmtTime(r.time)}>{dayOrTime(r.time)}</td>
+              <td>
+                <Link className="rs-name" to={r.to} title={r.name}>
+                  <Icon name={r.icon} size={14} />
+                  <span className="ellipsis">{r.name}</span>
+                  {r.outdated && <span className="tag t-gray">旧版本</span>}
+                </Link>
+              </td>
+              <td title={r.scope}>{r.scope}</td>
+              <td title={r.summary}>{r.summary}</td>
+              {r.more.map((v, i) => (
+                <td key={more[i][0]} title={v}>
+                  {v}
+                </td>
+              ))}
+              <td>
+                <span className="rs-act">
+                  {r.actions.includes("save") && (
+                    <button className="btn xs" type="button" onClick={() => onName(r)} aria-label={`${r.saved ? "改名" : "保存"}「${r.name}」`}>
+                      {r.saved ? "改名" : "保存"}
+                    </button>
+                  )}
+                  {r.actions.includes("delete") && (
+                    <Tip title="删除">
+                      <button className="btn ghost icon danger" type="button" aria-label={`删除「${r.name}」`} onClick={() => onDelete(r)}>
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </Tip>
+                  )}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The card both lists share: skeleton, the error of the whole table with 重试, or its rows and pages. */
+function List({
+  list,
+  rows,
+  more,
+  empty,
+  page,
+  onPage,
+}: {
+  list: { data?: Page<unknown>; error: unknown; isFetching: boolean; refetch: () => unknown };
+  rows: Row[];
+  more: [title: string, width: number][];
+  empty: string;
+  page: number;
+  onPage: (page: number) => void;
+}) {
+  const projectId = useProjectId();
+  const qc = useQueryClient();
+  const { modal, message } = App.useApp();
+  const [naming, setNaming] = useState<Row | null>(null);
+  const remove = useMutation({
+    mutationFn: (r: Row) => api.del(path(r)),
+    onSuccess: (_, r) => {
+      qc.removeQueries({ queryKey: ["stat", r.id] });
+      refreshSaved(qc, projectId);
+    },
+    onError: (e) => message.error(errorText(e)),
+  });
+  const total = list.data?.total ?? 0;
+  // the last row of the last page was deleted
+  const beyond = !!list.data && rows.length === 0 && page > 1;
+  useEffect(() => {
+    if (beyond) onPage(1);
+  }, [beyond]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (list.error)
+    return (
+      <section className="card">
+        <ErrorAlert error={list.error} style={{ margin: 16 }}>
+          <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
+            重试
+          </button>
+        </ErrorAlert>
+      </section>
+    );
+  return (
+    <section className="card">
+      {!list.data || beyond ? <Skeleton rows={8} /> : rows.length === 0 ? <Empty icon="clock" text={empty} /> : null}
+      {rows.length > 0 && (
+        <Table
+          rows={rows}
+          more={more}
+          onName={setNaming}
+          onDelete={(r) =>
+            modal.confirm({
+              title: `删除「${r.name}」？`,
+              content: "其他成员也将看不到它。",
+              okText: "删除",
+              cancelText: "取消",
+              okButtonProps: { danger: true },
+              onOk: () => remove.mutate(r),
+            })
+          }
+        />
+      )}
+      {total > PAGE_SIZE && (
+        <div className="rs-foot">
+          <Pagination size="small" current={page} pageSize={PAGE_SIZE} total={total} showSizeChanger={false} onChange={onPage} />
+        </div>
+      )}
+      {naming && (
+        <NameDialog
+          title={naming.saved ? "改名" : "保存"}
+          name={naming.name}
+          save={async (name) => {
+            await api.patch(path(naming), { name });
+            refreshSaved(qc, projectId);
+          }}
+          onClose={() => setNaming(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Statistics that are not in the list yet: running, waiting, or failed within a day. */
+function Unfinished({ mine }: { mine: boolean }) {
+  const projectId = useProjectId();
+  const me = useMe();
+  const qc = useQueryClient();
+  const jobs = useProjectJobs(projectId);
+  const stats = (jobs.data?.items ?? []).filter((j) => j.kind === "stats");
+  const active = stats.filter(isActiveJob).map((j) => j.id);
+
+  // one that has finished is a result now
+  const before = useRef<string[]>([]);
+  const key = active.join();
+  useEffect(() => {
+    if (before.current.some((id) => !active.includes(id))) refreshSaved(qc, projectId);
+    before.current = active;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = stats.filter((j) => (isActiveJob(j) || (j.state === "failed" && Date.now() - Date.parse(j.finished_at ?? j.created_at) < DAY)) && (!mine || j.owner_id === me.data?.id));
+  if (!shown.length) return null;
+  return (
+    <section className="card rs-open" aria-label="没完成的统计">
+      {shown.map((j) => (
+        <JobLine key={j.id} job={j} projectId={projectId} />
+      ))}
+    </section>
+  );
+}
+
+function Recent({ mine }: { mine: boolean }) {
+  const projectId = useProjectId();
+  const [page, setPage] = useState(1);
+  const list = useQuery({
+    queryKey: ["stats-list", projectId, { page, mine }],
+    queryFn: () => api.get<Page<StatListItem>>(`/projects/${projectId}/stats`, { page, page_size: PAGE_SIZE, ...(mine ? { mine: 1 } : {}) }),
+    placeholderData: keepPreviousData,
+    meta: { background: true },
+  });
+  return (
+    <>
+      {page === 1 && <Unfinished mine={mine} />}
+      <List
+        list={list}
+        rows={(list.data?.items ?? []).map((s) => statRow(projectId, s))}
+        more={[
+          ["发起人", 84],
+          ["来源", 96],
+        ]}
+        empty={mine ? "你还没有统计结果" : "还没有统计结果"}
+        page={page}
+        onPage={setPage}
+      />
+    </>
+  );
+}
+
+interface Filter {
+  kind?: SavedItem["kind"];
+  user?: string;
+}
+
+function Saved({ filter }: { filter: Filter }) {
+  const projectId = useProjectId();
+  const [page, setPage] = useState(1);
+  const list = useSaved(projectId, { page, page_size: PAGE_SIZE, ...filter });
+  return (
+    <List
+      list={list}
+      rows={(list.data?.items ?? []).map((s) => savedRow(projectId, s))}
+      more={[["保存人", 110]]}
+      empty={filter.kind || filter.user ? "没有符合条件的检索与统计" : "还没有保存的检索与统计"}
+      page={page}
+      onPage={setPage}
+    />
+  );
+}
+
+/** 全部类型 / 检索 / 统计, and who saved it: 我, then the others who saved something. */
+function SavedFilter({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
+  const me = useMe();
+  const all = useSaved(useProjectId(), { page_size: MAX_PAGE_SIZE });
+  const others = new Map((all.data?.items ?? []).filter((s) => s.saved_by !== me.data?.id).map((s) => [s.saved_by, s.saved_by_name]));
+  return (
+    <>
+      <Select
+        size="small"
+        aria-label="类型"
+        style={{ width: 108 }}
+        value={value.kind ?? ""}
+        options={[
+          { value: "", label: "全部类型" },
+          { value: "query", label: "检索" },
+          { value: "stat", label: "统计" },
+        ]}
+        onChange={(v) => onChange({ ...value, kind: (v || undefined) as Filter["kind"] })}
+      />
+      <Select
+        size="small"
+        aria-label="保存人"
+        style={{ width: 128 }}
+        popupMatchSelectWidth={false}
+        value={value.user ?? ""}
+        options={[{ value: "", label: "全部成员" }, ...(me.data ? [{ value: me.data.id, label: "我" }] : []), ...[...others].map(([id, name]) => ({ value: id, label: name }))]}
+        onChange={(v) => onChange({ ...value, user: v || undefined })}
+      />
+    </>
+  );
+}
+
+const TABS = [
+  ["recent", "最近结果"],
+  ["saved", "保存的"],
+] as const;
+
+/** 最近结果 and 保存的 (contracts/p16.md 4.5): every statistic of the project, and what its members saved. */
+export default function Results() {
+  const [params, setParams] = useSearchParams();
+  const isDemo = useIsDemo();
+  const tab = params.get("tab") === "saved" ? "saved" : "recent";
+  const [mine, setMine] = useState(false);
+  const [filter, setFilter] = useState<Filter>({});
+  return (
+    <>
+      <PageHeader title="最近结果" />
+      <div className="content">
+        <div className="rs-bar">
+          <div className="set-tabs" role="tablist" aria-label="最近结果">
+            {TABS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === "saved" ? { tab: k } : {}, { replace: true })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* demo visitors share one account and save nothing */}
+          {!isDemo &&
+            (tab === "saved" ? (
+              <SavedFilter value={filter} onChange={setFilter} />
+            ) : (
+              <Segmented
+                size="small"
+                value={mine ? "mine" : "all"}
+                onChange={(v) => setMine(v === "mine")}
+                options={[
+                  { value: "mine", label: "我的" },
+                  { value: "all", label: "全部" },
+                ]}
+              />
+            ))}
+        </div>
+        {/* another filter starts from the first page */}
+        {tab === "saved" ? <Saved key={`${filter.kind}:${filter.user}`} filter={filter} /> : <Recent key={String(mine)} mine={mine} />}
+      </div>
+    </>
+  );
+}

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { App } from "antd";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { vi } from "vitest";
+import Routed from "../src/App";
 import AppShell from "../src/components/shell/AppShell";
 import { ThemeProvider } from "../src/theme/theme";
 
@@ -62,30 +63,26 @@ export const failed = (message: string, status = 500) => () => new Response(JSON
 
 function Where() {
   const l = useLocation();
+  const navigate = useNavigate();
   return (
     <>
       <output data-testid="where">{l.pathname + l.search}</output>
       <output data-testid="state">{JSON.stringify(l.state)}</output>
+      <button type="button" data-testid="back" onClick={() => navigate(-1)} />
     </>
   );
 }
 
-/** The real shell around `page`, with the address and its state written out for the test. */
-export function renderShell(path: string, page: React.ReactNode = null) {
+function renderIn(path: string, routes: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ThemeProvider>
         {() => (
           <App>
-            <MemoryRouter initialEntries={[path]}>
+            <MemoryRouter initialEntries={["/password", path]}>
               <Where />
-              <Routes>
-                <Route path="/p/:projectId" element={<AppShell />}>
-                  <Route path="*" element={page} />
-                </Route>
-                <Route path="*" element={null} />
-              </Routes>
+              {routes}
             </MemoryRouter>
           </App>
         )}
@@ -93,3 +90,18 @@ export function renderShell(path: string, page: React.ReactNode = null) {
     </QueryClientProvider>,
   );
 }
+
+/** The real shell around `page`, with the address and its state written out for the test. */
+export const renderShell = (path: string, page: React.ReactNode = null) =>
+  renderIn(
+    path,
+    <Routes>
+      <Route path="/p/:projectId" element={<AppShell />}>
+        <Route path="*" element={page} />
+      </Route>
+      <Route path="*" element={null} />
+    </Routes>,
+  );
+
+/** All of the app's own routes. */
+export const renderApp = (path: string) => renderIn(path, <Routed />);

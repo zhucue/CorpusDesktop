@@ -6,7 +6,10 @@ import type { SavedItem, StatMethod } from "../../api";
  */
 
 export type SettingsTab = "project" | "members" | "stoplists" | "wordlists" | "audit";
-export type AdminSection = "users" | "projects" | "jobs" | "usage" | "audit" | "feedback" | "system" | "corpora";
+export const ADMIN_SECTIONS = ["users", "projects", "jobs", "usage", "audit", "feedback", "system", "corpora"] as const;
+export type AdminSection = (typeof ADMIN_SECTIONS)[number];
+/** The section an address names; 用户 without one. */
+export const adminSection = (name: string | null | undefined): AdminSection => ADMIN_SECTIONS.find((s) => s === name) ?? "users";
 export type KnowledgeTab = "lit" | "terms" | "guides" | "notes";
 
 const page = (projectId: string, name: string, params: Record<string, string | undefined> = {}) => {
@@ -39,6 +42,9 @@ export const routes = {
   help: (projectId: string) => page(projectId, "help"),
   settings: (projectId: string, tab?: SettingsTab) => page(projectId, "settings", { tab }),
 };
+
+/** The page 账号 or 管理后台 was opened from, kept in the history entry while going through their sections. */
+export const backTo = (loc: { state: unknown }): string | undefined => (loc.state as { back?: string } | null)?.back;
 
 /** Where a saved search or statistic opens (GET /projects/{id}/saved). */
 export const savedHref = (projectId: string, item: Pick<SavedItem, "kind" | "id">) =>

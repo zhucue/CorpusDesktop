@@ -88,7 +88,7 @@ export function LoginShowcase() {
           </span>
           <span className="btn s ss-save">
             <Icon name="plus" size={14} />
-            保存查询
+            保存
           </span>
         </div>
         <div className="ss-body">

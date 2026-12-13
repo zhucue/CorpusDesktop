@@ -1,8 +1,9 @@
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
-.settings-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .add-member { padding: 16px 18px; border-bottom: 1px solid var(--line-soft); }
 .row-new > td { animation: row-new 1.4s ease both; }
 @keyframes row-new { from { background: var(--accent-tint); } }
+.roles td:first-child { white-space: nowrap; }
+.roles :is(th, td):not(:first-child) { padding-inline: 6px; }
 .gone-page { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
 .gone { width: 420px; max-width: 100%; padding: 32px; display: flex; flex-direction: column; gap: 14px; border-radius: var(--radius-xl); box-shadow: var(--shadow-3); }
 .gone h1 { font-size: 20px; font-weight: 700; }
@@ -12,7 +13,7 @@
 .gone .btn.p { align-self: flex-start; }
 .proj-form { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .danger-zone { border-top: 1px solid var(--line-soft); padding: 14px 18px; display: flex; align-items: center; gap: 12px; }
-.set-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+.set-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .set-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-3); font: inherit; font-weight: 500; cursor: pointer; transition: color var(--t-fast); }
 .set-tabs button:hover { color: var(--text); }
 .set-tabs button[aria-selected="true"] { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
@@ -21,16 +22,16 @@
 .settings-pair { max-width: 960px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .usage-kpi { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .set-body { padding: 16px 18px; }
+.set-body h3 { font-size: 14px; font-weight: 600; }
+/* a table starts and ends where the title of its card does */
+.set-panel .card > :is(.tbl, .ant-table-wrapper:not(#_)) :is(th, td):first-child { padding-left: 18px; }
+.set-panel .card > :is(.tbl, .ant-table-wrapper:not(#_)) :is(th, td):last-child { padding-right: 18px; }
 .temp-pw { gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--fill); }
 .temp-pw code { font-size: 15px; letter-spacing: .04em; user-select: all; }
 .privacy { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px 16px; padding: 16px 18px; margin: 0; }
 .privacy dt { color: var(--text-3); }
 .privacy dd { margin: 0; }
 .privacy ul { margin: 0 0 6px; padding-left: 18px; }
-.settings-grid > .span-2 { grid-column: 1 / -1; }
-.set-tabs.sub { border-bottom: 0; margin-bottom: 16px; }
-.set-tabs.sub button { height: 32px; padding: 0 12px; border: 0; margin: 0; border-radius: var(--radius); }
-.set-tabs.sub button[aria-selected="true"] { background: var(--accent-tint); }
 .card-head.wrap { flex-wrap: wrap; row-gap: 8px; }
 .fb-text { white-space: pre-wrap; word-break: break-word; }
 .t-revoked { background: var(--fill); color: var(--error); }
@@ -46,3 +47,6 @@
 .demo-conv + .demo-conv { border-top: 1px solid var(--line-soft); }
 .demo-conv:hover { background: var(--surface-2); }
 .admin-proj-table .row-eligible > td { background: var(--accent-tint); }
+/* 账号 and 管理后台: ‹ 返回课题 in the place of the project button, then rows without icons */
+.side .side-back { flex: 1; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-radius: var(--radius); font-size: 13.5px; color: var(--text-2); }
+.side .side-back:hover { background: var(--fill-hover); color: var(--text); }

@@ -27,7 +27,7 @@ function useDemoRefresh() {
 }
 
 /**
- * The three confirm dialogs (删除项目, 改派负责人, 设为 / 更换示例) read the demo state again each time they open and
+ * The three confirm dialogs (删除课题, 改派负责人, 设为 / 更换示例) read the demo state again each time they open and
  * confirm only on that read (contracts/p12.md §7.2).
  */
 export function useFreshOnOpen(query: { refetch: () => unknown }, open: boolean) {
@@ -58,13 +58,13 @@ export function SetDemoDialog({ project, demo, onClose }: { project: AdminProjec
     mutationFn: (p: AdminProject) => api.put<AdminDemo>("/admin/demo", { project_id: p.id }),
     onSuccess: (_, p) => {
       refresh();
-      message.success(`已将「${p.name}」设为示例项目`);
+      message.success(`已将「${p.name}」设为示例课题`);
       onClose();
     },
   });
   return (
     <Modal
-      title={project ? `将「${project.name}」设为示例项目？` : ""}
+      title={project ? `将「${project.name}」设为示例课题？` : ""}
       open={!!project}
       onCancel={() => {
         set.reset();
@@ -79,8 +79,8 @@ export function SetDemoDialog({ project, demo, onClose }: { project: AdminProjec
     >
       <div className="col" style={{ gap: 12 }}>
         <span className="sm">
-          公开后，无需登录即可浏览该项目的全部语料、已保存的统计结果、标注层、知识库文献与笔记、选出的助手对话，以及成员的姓名与邮箱。
-          {current && `原示例项目「${current}」将不再公开。`}
+          公开后，无需登录即可浏览该课题的全部语料、统计结果、标注层、资料中的文献与笔记、选出的助手对话，以及成员的姓名与邮箱。
+          {current && `原示例课题「${current}」将不再公开。`}
         </span>
         <DemoStateError demo={demo} />
         <ErrorAlert error={set.error} />
@@ -100,7 +100,7 @@ function StopDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   });
   return (
     <Modal
-      title="停用示例项目？"
+      title="停用示例课题？"
       open={open}
       onCancel={() => {
         stop.reset();
@@ -114,7 +114,7 @@ function StopDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       width={440}
     >
       <div className="col" style={{ gap: 12 }}>
-        <span className="sm">停用后访客无法再浏览该项目，登录页不再显示示例入口。</span>
+        <span className="sm">停用后访客无法再浏览该课题，登录页不再显示示例入口。</span>
         <ErrorAlert error={stop.error} />
       </div>
     </Modal>
@@ -224,15 +224,15 @@ function DemoConfig({ demo }: { demo: AdminDemo & { project: NonNullable<AdminDe
   );
 }
 
-/** 管理 · 项目, above the project table (contracts/p12.md §1.3). */
+/** 管理 · 课题, above the project table (contracts/p12.md §1.3). */
 export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<typeof useAdminDemo>; replacing: boolean; onReplace: () => void }) {
   const [stopping, setStopping] = useState(false);
   const d = demo.data;
   const p = d?.project ?? null;
   return (
-    <section className="card" aria-label="示例项目">
+    <section className="card" aria-label="示例课题">
       <div className="card-head">
-        <h2>示例项目</h2>
+        <h2>示例课题</h2>
         {d && (p ? <span className="tag t-ok">已公开</span> : <span className="tag t-gray">未设置</span>)}
         <div className="grow" />
         {p && (
@@ -259,7 +259,7 @@ export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<type
           </button>
         </ErrorAlert>
       ) : !p ? (
-        <div className="set-body sm muted">在下方项目表中选择一个由你担任负责人的项目，设为示例。</div>
+        <div className="set-body sm muted">在下方课题表中选择一个由你担任负责人的课题，设为示例。</div>
       ) : (
         <div className="set-body col" style={{ gap: 16 }}>
           <div className="demo-proj">
@@ -273,7 +273,7 @@ export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<type
                 {fmt(p.corpora)} 个语料库 · {fmt(p.layers)} 个标注层 · {fmt(p.documents)} 篇文献与笔记 · {fmt(p.members)} 名成员 ·{" "}
                 {fmt(p.queries)} 条保存的检索
               </span>
-              {p.queries === 0 && <span className="small">还没有保存的检索，访客进入时检索框为空</span>}
+              {p.queries === 0 && <span className="small">还没有保存的检索，访客打开检索时检索框为空</span>}
             </div>
           </div>
           <DemoConfig key={p.id} demo={{ ...d!, project: p }} />

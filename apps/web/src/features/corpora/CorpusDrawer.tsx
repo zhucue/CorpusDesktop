@@ -378,7 +378,12 @@ function UploadTab({ corpusId }: { corpusId: string }) {
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
       message.success(
         <span>
-          已创建导入任务 #{job.id.slice(0, 8)}，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+          已创建导入任务 #{job.id.slice(0, 8)}
+          {projectId && (
+            <>
+              ，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+            </>
+          )}
         </span>,
       );
     },

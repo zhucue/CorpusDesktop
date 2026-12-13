@@ -138,7 +138,7 @@ export default function Login() {
             <div className="signin-demo">
               <div className="signin-or">或</div>
               <Link className="btn signin-second" to="/demo">
-                浏览示例项目
+                浏览示例课题
                 <Icon name="right" size={14} />
               </Link>
             </div>

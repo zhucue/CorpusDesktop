@@ -63,15 +63,18 @@
 .ov-layers .pc { text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
 .ov-jobs { padding: 2px 8px; }
 
-/* 语料 and 标注 show fewer rows so that their column fits the window: one less on a low one, one less while a job runs */
+/* The right column fits the window: fewer rows on a low one, fewer again while jobs run or after a failed import. */
 @media (max-height: 859px) {
   .ov-col:has(.ov-layers) .ov-corpora tr:nth-child(n + 5), .ov-col:has(.ov-corpora) .ly:nth-child(n + 6),
-  .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ly:nth-child(n + 5) { display: none; }
+  .ov-col:has(.ov-foot) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 3), .ov-col:has(.ov-jobs) .ly:nth-child(n + 4), .ov-jobs > :nth-child(n + 2) { display: none; }
+}
+@media (max-height: 919px) {
+  .ov-jobs > :nth-child(n + 3) { display: none; }
 }
 @media (min-height: 860px) {
   .overview { padding: 24px; gap: 16px; }
   .ov-grid, .ov-col { gap: 16px; }
   .ov-tbl td { height: 40px; }
   .ov-layers .ly { height: 50px; }
-  .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 5), .ov-col:has(.ov-jobs) .ly:nth-child(n + 6) { display: none; }
+  .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ly:nth-child(n + 5) { display: none; }
 }

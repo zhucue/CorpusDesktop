@@ -1,38 +1,284 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Select, Upload, type UploadFile } from "antd";
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { api, type Corpus, type Job, type ParseResult, type Project, type SavedQuery, type SearchResult } from "../../api";
-import { Empty, Count, CorpusStatusTag, ErrorAlert, Monogram, Progress, QueryChip } from "../../components/common";
+import { Spin, type InputRef } from "antd";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { api, type Corpus, type Job, type ParseResult, type Scope, type SearchRequest, type SearchResult, type SearchScope } from "../../api";
+import { CorpusStatusTag, Count, Empty, ErrorAlert, Progress, QueryChip, Skeleton, Tip } from "../../components/common";
 import { BrandMark } from "../../components/common/BrandMark";
-import { Icon, type IconName } from "../../components/Icon";
+import { jobErrorText } from "../../components/global/TaskTray";
+import { Icon } from "../../components/Icon";
 import { KwicTable } from "../../components/results/Kwic";
-import { isActiveJob, useCorpora, useCorpus, useJob, useProjectJobs, useProjects } from "../../lib/data";
-import { fmt, fmtCount, fmtRelative } from "../../lib/format";
+import { AccountButton } from "../../components/shell/AccountMenu";
+import { ProjectNameField, useCreateProject } from "../../components/shell/NewProjectDialog";
+import { ProjectSwitch } from "../../components/shell/ProjectMenu";
+import { routes } from "../../components/shell/routes";
+import { askOnOpen } from "../../components/shell/shell";
+import { corpusUsable } from "../../lib/corpusReady";
+import { isActiveJob, useCorpora, useProjectJobs, useProjects } from "../../lib/data";
+import { fmt, fmtCount } from "../../lib/format";
 import { queueLabel } from "../../lib/jobWait";
-import AssistantPanel from "../assistant/AssistantPanel";
+import { useProjectScope } from "../../lib/scope";
 import { useAgentHealth } from "../assistant/useAgentChat";
-import { TOOL_COUNT } from "../../components/global/tools";
 import { corpusLanguages } from "../corpora/CorpusMeta";
-import { ACCEPT, languageOptions, uploadFiles } from "../corpora/UploadDialog";
-import { searchHref } from "../search/links";
-import { MAX_PROJECT_NAME } from "../settings/project";
-import { pickQuery, queryCandidates } from "./pickQuery";
+import { useCountPoll, type SearchPage } from "../search/countPoll";
+import { queryExample, queryExamples } from "../search/examples";
+import { useOpenSearch } from "../search/links";
 import "./onboarding.css";
 
-const STEPS = ["创建项目", "导入语料", "第一次检索", "试试助手", "完成"];
-const UPLOAD = "__upload__";
-const DEFAULT_PROJECT = "我的研究项目";
+const UploadDialog = lazy(() => import("../corpora/UploadDialog"));
 
-/** " · 索引更新 3 天前" from meta.indexed_at; nothing when unknown (the index hash means nothing to users). */
-function indexedText(c: Corpus): string {
-  const at = c.meta?.indexed_at;
-  return at ? ` · 索引更新 ${fmtRelative(at)}` : "";
+const STEPS = ["建课题", "选语料", "第一次检索"];
+
+/**
+ * The guide of someone without a project (contracts/p16.md 4.2). The address holds the project and the step, so a
+ * reload stays; the corpus chosen is the project's scope, which 概览 and 检索 go on with.
+ */
+export default function Onboarding() {
+  const [params] = useSearchParams();
+  const projects = useProjects();
+  const projectId = params.get("project");
+  const step = Number(params.get("step"));
+  if (projectId) {
+    if (step === 2) return <PickCorpus projectId={projectId} />;
+    if (step === 3) return <FirstSearch projectId={projectId} />;
+    return <Navigate to={routes.overview(projectId)} replace />;
+  }
+  if (projects.isPending) return <Spin style={{ display: "block", marginTop: 120 }} />;
+  if (projects.data?.items.length) return <Navigate to={routes.home} replace />;
+  return <CreateProject />;
 }
 
-/** Search page link carrying the onboarding corpus and its last query. */
-export function searchLanding(projectId: string, corpusId: string | null, query: string | null): string {
-  return searchHref(projectId, { ...(query ? { query } : {}), ...(corpusId ? { scope: { corpus_id: corpusId } } : {}) });
+/** The page around a step: 跳过此步 at the lower left, the step's own buttons at the lower right. */
+function Frame({ step, projectId, onSkip, actions, children }: { step: 1 | 2 | 3; projectId?: string; onSkip: () => void; actions: React.ReactNode; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <div className="ob-page dotgrid">
+      <header className="ob-top">
+        <BrandMark />
+        <b>语料研究平台</b>
+        <div className="grow" />
+        <ProjectSwitch />
+        <AccountButton side="below" />
+      </header>
+      <main className="ob">
+        <ol className="stepper" aria-label="引导步骤" style={{ ["--p" as string]: (step - 1) / (STEPS.length - 1) }}>
+          <span className="fill" aria-hidden />
+          {STEPS.map((s, i) => {
+            const n = i + 1;
+            const done = n < step;
+            return (
+              <li key={s}>
+                {/* a project is made once; the corpus can be picked again */}
+                <button className={`st ${n === step ? "cur" : ""} ${done ? "done" : ""}`} type="button" aria-current={n === step ? "step" : undefined} disabled={!(done && n === 2)} onClick={() => navigate(routes.onboardingStep(projectId!, 2))}>
+                  <span className="dotn">{done ? <Icon name="check" size={14} label="已完成" /> : n}</span>
+                  {s}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <section className="card ob-card rise" key={step}>
+          <div className="pane">
+            <h2>{STEPS[step - 1]}</h2>
+            {children}
+          </div>
+          <div className="ob-foot">
+            <button className="btn ghost" type="button" onClick={onSkip}>
+              跳过此步
+            </button>
+            <div className="grow" />
+            {actions}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function CreateProject() {
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [skipped, setSkipped] = useState(false);
+  const field = useRef<InputRef>(null);
+  useEffect(() => field.current?.focus(), []);
+  const create = useCreateProject((p) => navigate(routes.onboardingStep(p.id, 2), { replace: true }));
+  const ready = !!name.trim() && !create.isPending;
+  return (
+    <Frame
+      step={1}
+      onSkip={() => setSkipped(true)}
+      actions={
+        <>
+          {skipped && <span role="status">没有课题不能使用其他功能</span>}
+          <button className="btn p" type="submit" form="ob-project" disabled={!ready}>
+            {create.isPending && <span className="spin" />}
+            新建
+          </button>
+        </>
+      }
+    >
+      <form
+        id="ob-project"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) create.mutate(name);
+        }}
+      >
+        <ProjectNameField
+          ref={field}
+          value={name}
+          error={create.error}
+          onChange={(v) => {
+            setName(v);
+            create.reset();
+          }}
+        />
+      </form>
+    </Frame>
+  );
+}
+
+const corpusOf = (scope: Scope | null, corpora: Corpus[]) => (scope && "corpus_id" in scope ? corpora.find((c) => c.id === scope.corpus_id) : undefined);
+
+function PickCorpus({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
+  const corpora = useCorpora(projectId);
+  const [scope, setScope] = useProjectScope(projectId);
+  const [uploading, setUploading] = useState(false);
+  const items = corpora.data?.items;
+  const own = (items ?? []).filter((c) => c.project_id !== null);
+  const builtin = (items ?? []).filter((c) => c.project_id === null && corpusUsable(c));
+  const picked = corpusOf(scope, items ?? []);
+
+  // a corpus uploaded here is the one to go on with
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!items) return;
+    const fresh = known.current && own.find((c) => !known.current!.has(c.id));
+    if (fresh) setScope({ corpus_id: fresh.id });
+    known.current = new Set(own.map((c) => c.id));
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const next = () => navigate(routes.onboardingStep(projectId, 3));
+  const reason = picked && corpusUsable(picked) ? null : "请选择语料，或等导入完成";
+  return (
+    <Frame
+      step={2}
+      projectId={projectId}
+      onSkip={next}
+      actions={
+        <Tip title={reason}>
+          <span className="tip-host">
+            <button className="btn p" type="button" disabled={!!reason} onClick={next}>
+              下一步
+              <Icon name="right" size={14} />
+            </button>
+          </span>
+        </Tip>
+      }
+    >
+      <ErrorAlert error={corpora.error}>
+        <button className="btn xs" type="button" disabled={corpora.isFetching} onClick={() => void corpora.refetch()}>
+          重试
+        </button>
+      </ErrorAlert>
+      {corpora.isPending ? (
+        <Skeleton rows={3} />
+      ) : (
+        <div className="opt-grid" role="radiogroup" aria-label="语料">
+          {[...own, ...builtin].map((c) => (
+            <button key={c.id} className="opt" type="button" role="radio" aria-checked={picked?.id === c.id} onClick={() => setScope({ corpus_id: c.id })}>
+              <b className="ellipsis" title={c.name}>
+                {c.name}
+              </b>
+              {c.project_id === null ? <span className="tag t-gray opt-tag">内置</span> : <CorpusStatusTag status={c.status} />}
+              {corpusUsable(c) && (
+                <span className="small sub tnum">
+                  {fmt(c.stats.sentences)} 句 · {fmtCount(c.stats.tokens)} 词 · {corpusLanguages(c)}
+                  {c.parallel ? " · 平行" : ""}
+                </span>
+              )}
+            </button>
+          ))}
+          <button className="opt opt-up" type="button" onClick={() => setUploading(true)}>
+            <Icon name="upload" size={18} />
+            <b>上传文件</b>
+          </button>
+        </div>
+      )}
+      {own
+        .filter((c) => !corpusUsable(c))
+        .map((c) => (
+          <ImportProgress key={c.id} projectId={projectId} corpus={c} />
+        ))}
+      {uploading && (
+        <Suspense fallback={null}>
+          <UploadDialog open projectId={projectId} corpora={items ?? []} onClose={() => setUploading(false)} />
+        </Suspense>
+      )}
+    </Frame>
+  );
+}
+
+/** A corpus on its way: how far its import and its index are, or why one of them failed, with 重试. */
+function ImportProgress({ projectId, corpus }: { projectId: string; corpus: Corpus }) {
+  const qc = useQueryClient();
+  const jobs = useProjectJobs(projectId);
+  const retry = useMutation({
+    mutationFn: (j: Job) => api.post<Job>(`/jobs/${j.id}/retry`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["jobs", projectId] });
+      void qc.invalidateQueries({ queryKey: ["corpora", projectId] });
+    },
+  });
+  const latest = (kind: Job["kind"]) => jobs.data?.items.find((j) => j.corpus_id === corpus.id && j.kind === kind);
+  const load = latest("import");
+  const found = latest("index");
+  const index = found && load && found.created_at >= load.created_at ? found : undefined;
+  return (
+    <div className="ob-import" role="group" aria-label={`导入「${corpus.name}」`}>
+      <b className="ellipsis">{corpus.name}</b>
+      <StageRow label="导入" job={load} retrying={retry.isPending} onRetry={retry.mutate} />
+      <StageRow label="建索引" job={index} retrying={retry.isPending} onRetry={retry.mutate} />
+      <ErrorAlert error={retry.error} />
+    </div>
+  );
+}
+
+function StageRow({ label, job, retrying, onRetry }: { label: string; job: Job | undefined; retrying: boolean; onRetry: (j: Job) => void }) {
+  const total = job?.progress.total ?? null;
+  // no bar before the stage has started (no job yet, or queued): the place in the queue takes the row
+  const started = !!job && job.state !== "queued";
+  return (
+    <div className="stage-row">
+      <span>{label}</span>
+      {started && <Progress done={job.progress.done} total={total} state={job.state} />}
+      <span className="tnum" style={started ? undefined : { gridColumn: "2 / -1" }}>
+        {!job
+          ? "等待"
+          : job.state === "queued"
+            ? queueLabel(job)
+            : job.state === "failed"
+              ? "失败"
+              : job.state === "succeeded"
+                ? "完成"
+                : job.state === "cancelled"
+                  ? "已取消"
+                  : total
+                    ? `${fmt(job.progress.done)} / ${fmt(total)}`
+                    : `已处理 ${fmt(job.progress.done)}`}
+      </span>
+      {job && !isActiveJob(job) && job.state !== "succeeded" && (
+        <div className="alert err" style={{ gridColumn: "1 / -1" }}>
+          <Icon name="alert" size={14} />
+          <span className="grow">{job.state === "failed" ? jobErrorText(job.error) : "任务已取消"}</span>
+          <button className="btn xs" type="button" disabled={retrying} onClick={() => onRetry(job)}>
+            重试
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const POS_NAMES: Record<string, string> = { v: "动词", n: "名词", a: "形容词", d: "副词", VERB: "动词", NOUN: "名词", ADJ: "形容词", ADV: "副词" };
@@ -69,456 +315,131 @@ function QueryExplain({ query }: { query: string }) {
   );
 }
 
-export default function Onboarding() {
+/**
+ * The first example with a hit in the corpus, so the first search is never empty; "" when none has one (a very short
+ * text). An example the corpus rejects (no POS tags) is passed over; when every request failed, the first one.
+ */
+async function firstQuery(corpus: Corpus): Promise<string> {
+  let answered = false;
+  for (const query of queryExamples(corpus)) {
+    try {
+      const r = await api.post<SearchResult>("/search", { scope: { corpus_id: corpus.id }, query, context: { unit: "char", size: 10 }, sort: "position", page: 1, page_size: 1 });
+      answered = true;
+      if (r.items.length > 0 || r.counts.hits > 0) return query;
+    } catch {
+      /* the next one */
+    }
+  }
+  return answered ? "" : queryExample(corpus);
+}
+
+/** The first page of the search page's own defaults, so 在检索中打开 shows the same hits first. */
+const firstRows = (query: string, scope: SearchScope): SearchRequest => ({ query, scope, context: { unit: "char", size: 30 }, sort: "right3", sort_mode: "freq", page: 1, page_size: 5 });
+const post = (body: SearchRequest) => api.post<SearchPage>("/search", body);
+
+function FirstSearch({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
-  const qc = useQueryClient();
-  const [params] = useSearchParams();
-  const projects = useProjects();
+  const openSearch = useOpenSearch(projectId);
   const health = useAgentHealth();
-  const [step, setStep] = useState(0);
-  const [projectId, setProjectId] = useState<string | null>(params.get("project"));
-  const [name, setName] = useState("");
-  const project = projects.data?.items.find((p) => p.id === projectId);
-
-  useEffect(() => {
-    if (params.get("project")) setStep(1);
-  }, [params]);
-
-  const createProject = useMutation({
-    mutationFn: (n?: string) => api.post<Project>("/projects", { name: (n ?? name).trim() }),
-    onSuccess: (p) => {
-      setProjectId(p.id);
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      setStep(1);
-    },
-  });
-
-  /* ---------- step 2: corpus ---------- */
-  const corpora = useCorpora(projectId ?? undefined);
-  const builtin = (corpora.data?.items ?? []).filter((c) => c.project_id === null && c.status === "ready");
-  const [source, setSource] = useState<string | null>(null);
-  const [files, setFiles] = useState<UploadFile[]>([]);
-  const [language, setLanguage] = useState("zh");
-  const [importJobId, setImportJobId] = useState<string | null>(null);
-  const [corpusId, setCorpusId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!source && corpora.data) setSource(builtin[0]?.id ?? UPLOAD);
-  }, [corpora.data]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const upload = useMutation({
-    mutationFn: async () => {
-      const c = await api.post<Corpus>(`/projects/${projectId}/corpora`, { name: files.length === 1 ? files[0].name.replace(/\.[^.]+$/, "") : "我的语料", language });
-      setCorpusId(c.id);
-      return uploadFiles(c.id, files.map((f) => f.originFileObj as File), language);
-    },
-    onSuccess: (job) => setImportJobId(job.id),
-  });
-  const activeCorpusId = source === UPLOAD ? corpusId : source;
-  const corpus = useCorpus(activeCorpusId ?? undefined);
-  const importJob = useJob(importJobId);
-  const projectJobs = useProjectJobs(projectId ?? undefined);
-  const indexJob = useMemo(() => {
-    if (!importJob.data) return null;
-    return (projectJobs.data?.items ?? []).find((j) => j.kind === "index" && j.corpus_id === corpusId && j.created_at >= importJob.data!.created_at) ?? null;
-  }, [projectJobs.data, importJob.data, corpusId]);
-  useEffect(() => {
-    if (importJob.data?.state === "succeeded") qc.invalidateQueries({ queryKey: ["jobs", projectId] });
-  }, [importJob.data?.state]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The corpus is first read while still "empty" (not polled); refresh it as its jobs advance.
-  useEffect(() => {
-    if (corpusId) qc.invalidateQueries({ queryKey: ["corpus", corpusId] });
-  }, [importJob.data?.state, indexJob?.state]); // eslint-disable-line react-hooks/exhaustive-deps
-  const retry = useMutation({
-    mutationFn: (job: Job) => api.post<Job>(`/jobs/${job.id}/retry`),
-    onSuccess: (j) => (j.kind === "import" ? setImportJobId(j.id) : qc.invalidateQueries({ queryKey: ["jobs", projectId] })),
-  });
-  const ready = corpus.data?.status === "ready" || corpus.data?.status === "stale";
-
-  /* ---------- step 3: search ---------- */
-  const [query, setQuery] = useState("");
-  const [edited, setEdited] = useState(false);
-  // Prefill a query that hits in the chosen corpus; follows a corpus change until the user types.
+  const corpora = useCorpora(projectId);
+  const [scope] = useProjectScope(projectId);
+  const corpus = corpusOf(scope, corpora.data?.items ?? []);
+  const usable = !!corpus && corpusUsable(corpus);
+  const [typed, setTyped] = useState<string | null>(null);
   const prefill = useQuery({
-    queryKey: ["onboarding-prefill", activeCorpusId],
-    // every request failed: the first candidate, to edit as usual (contracts/p12.md §7.2)
-    queryFn: () => pickQuery(activeCorpusId!, corpus.data?.language).catch(() => queryCandidates(corpus.data?.language)[0]),
-    enabled: !!activeCorpusId && ready,
+    queryKey: ["onboarding-prefill", corpus?.id],
+    queryFn: () => firstQuery(corpus!),
+    enabled: usable,
     staleTime: Infinity,
     meta: { background: true },
   });
-  useEffect(() => {
-    if (prefill.data && !edited) setQuery(prefill.data);
-  }, [prefill.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [lastQuery, setLastQuery] = useState<string | null>(null);
-  const search = useMutation({
-    mutationFn: (q: string) =>
-      api.post<SearchResult>("/search", { scope: { corpus_id: activeCorpusId }, query: q, context: { unit: "char", size: 30 }, sort: "position", page: 1, page_size: 3 }),
-    onSuccess: (_, q) => setLastQuery(q),
-  });
-  const saveQuery = useMutation({
-    mutationFn: () => api.post<SavedQuery>(`/projects/${projectId}/queries`, { name: query.trim(), definition: { query: query.trim(), scope: { corpus_id: activeCorpusId } } }),
-  });
+  const query = typed ?? prefill.data ?? "";
+  const [req, setReq] = useState<SearchRequest | null>(null);
+  const search = useQuery({ queryKey: ["onboarding-search", req], queryFn: () => post(req!), enabled: !!req, staleTime: Infinity, retry: false });
+  const polled = useCountPoll({ req, result: search.data, placeholder: false, post, refetch: setReq, expired: () => {}, isExpired: () => false });
+  const result = search.data;
+  const counts = polled.counts ?? result?.counts;
+  const pending = counts?.failed ? "计数失败" : counts?.complete ? undefined : "计算中";
+  const reason = !corpora.isPending && !usable ? "请先在上一步选择语料，或等导入完成" : null;
 
-  /* ---------- navigation ---------- */
-  const canNext = [!!projectId || name.trim().length > 0, ready, true, true, true][step];
-  // Leaving for search keeps the corpus chosen here and the last query searched (Q16).
-  const landing = projectId ? searchLanding(projectId, ready ? activeCorpusId : null, ready ? lastQuery : null) : "/";
-  function next() {
-    if (step === 0 && !projectId) return createProject.mutate(undefined);
-    if (step === STEPS.length - 1) return navigate(landing);
-    setStep((s) => Math.min(STEPS.length - 1, s + 1));
-  }
-  /** 跳过 in the header: out of the guide. Without a project yet, one is created (typed or default name). */
-  function skipAll() {
-    if (projectId) return navigate(landing);
-    if ((projects.data?.items.length ?? 0) > 0) return navigate("/");
-    createProject.mutate(name.trim() || DEFAULT_PROJECT, { onSuccess: (p) => navigate(`/p/${p.id}/corpora`) });
-  }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, .ant-select")) return;
-      if (e.key === "ArrowRight" && canNext && (step > 0 || projectId)) setStep((s) => Math.min(STEPS.length - 1, s + 1));
-      if (e.key === "ArrowLeft") setStep((s) => Math.max(projectId ? 1 : 0, s - 1));
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [canNext, step, projectId]);
-
-  const stage = corpus.data?.status;
-  const sums: { icon: IconName; title: React.ReactNode; sub: React.ReactNode; tag: string; cls: string }[] = [
-    { icon: "folder", title: project?.name ?? name, sub: "仅成员可见", tag: projectId ? "已创建" : "未创建", cls: projectId ? "t-ok" : "t-gray" },
-    {
-      icon: "library",
-      title: corpus.data?.name ?? "未选择语料",
-      sub: corpus.data ? `${fmt(corpus.data.stats.sentences)} 句${indexedText(corpus.data)}` : "",
-      tag: ready ? "可检索" : "未就绪",
-      cls: ready ? "t-ok" : "t-gray",
-    },
-    {
-      icon: "textsearch",
-      title: query ? <QueryChip q={query} /> : "未检索",
-      sub: search.data ? `${search.data.counts.complete ? fmt(search.data.counts.hits) : "计算中"} 次命中${saveQuery.isSuccess ? " · 已保存查询" : ""}` : "",
-      tag: saveQuery.isSuccess ? "已保存" : search.data ? "已检索" : "未检索",
-      cls: search.data ? "t-ok" : "t-gray",
-    },
-    {
-      icon: "sparkles",
-      title: "助手",
-      sub: health.data?.ok ? `${health.data.model_id ?? ""} · ${TOOL_COUNT} 个工具` : (health.data?.reason ?? "不可用"),
-      tag: health.data?.ok ? "可用" : "不可用",
-      cls: health.data?.ok ? "t-ok" : "t-warn",
-    },
-  ];
-
+  const open = () => req && openSearch({ query: req.query, scope: req.scope });
+  const ask = () => {
+    askOnOpen(corpus?.language === "en" ? "List the 10 most frequent verbs in this corpus." : "统计这个语料库里最常见的 10 个动词，并画频次图");
+    open();
+  };
   return (
-    <div className="ob-page dotgrid">
-      <header className="ob-top">
-        <span className="brand" style={{ padding: 0 }}>
-          <BrandMark />
-          语料研究平台
-        </span>
-        <div className="grow" />
-        <button className="skip linkish" type="button" disabled={createProject.isPending} onClick={skipAll}>
-          跳过引导
-        </button>
-      </header>
-      <main className="ob">
-        <nav className="stepper" aria-label="引导步骤" style={{ ["--p" as string]: step / (STEPS.length - 1) }}>
-          <span className="fill" aria-hidden />
-          {STEPS.map((s, k) => (
-            <button
-              key={s}
-              className={`st ${k === step ? "cur" : ""} ${k < step ? "done" : ""}`}
-              type="button"
-              aria-current={k === step ? "step" : undefined}
-              disabled={!projectId && k > 0}
-              onClick={() => setStep(k)}
-            >
-              <span className="dotn">{k < step ? <Icon name="check" size={14} /> : k + 1}</span>
-              {s}
-            </button>
-          ))}
-        </nav>
-        <section className="card ob-card" aria-live="polite">
-          <div className="track" style={{ transform: `translateX(${-100 * step}%)` }}>
-            {/* 1 */}
-            <div className="pane" aria-hidden={step !== 0}>
-              <h2>创建项目</h2>
-              {projectId ? (
-                <div className="row" style={{ gap: 14 }}>
-                  <Monogram name={project?.name ?? "项"} size="xl" />
-                  <b style={{ fontSize: 16 }}>{project?.name}</b>
-                  <span className="tag t-ok">已创建</span>
-                </div>
-              ) : (
-                <div className="row" style={{ gap: 14, alignItems: "flex-end" }}>
-                  <Monogram name={name.trim() || "项"} size="xl" />
-                  <div className="field grow">
-                    <label htmlFor="pname" className="row between">
-                      项目名称
-                      <span className="small muted num">
-                        {Array.from(name).length} / {MAX_PROJECT_NAME}
-                      </span>
-                    </label>
-                    <input
-                      className="input"
-                      id="pname"
-                      value={name}
-                      maxLength={MAX_PROJECT_NAME}
-                      autoFocus
-                      onChange={(e) => setName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && name.trim() && createProject.mutate(undefined)}
-                      style={{ height: 42, fontSize: 15 }}
-                    />
-                  </div>
-                </div>
-              )}
-              <ErrorAlert error={createProject.error} />
-            </div>
-            {/* 2 */}
-            <div className="pane" aria-hidden={step !== 1}>
-              <h2>导入语料</h2>
-              <div className="opt-grid" role="radiogroup" aria-label="语料来源">
-                {builtin.slice(0, 2).map((c) => (
-                  <button key={c.id} className="opt" type="button" role="radio" aria-checked={source === c.id} onClick={() => setSource(c.id)}>
-                    <b>{c.name}</b>
-                    <span className="small muted tnum">
-                      {fmt(c.stats.sentences)} 句 · {corpusLanguages(c)}
-                      {c.parallel ? " · 对齐" : ""}
-                    </span>
-                    <span className="tag t-gray opt-tag">内置</span>
-                  </button>
-                ))}
-                <button className="opt" type="button" role="radio" aria-checked={source === UPLOAD} onClick={() => setSource(UPLOAD)}>
-                  <b>上传文件</b>
-                  <span className="small muted">TXT · DOCX · CSV · CoNLL-U · TMX</span>
-                  <span className="tag t-gray opt-tag">本地</span>
-                </button>
-              </div>
-              {source === UPLOAD && !importJobId && (
-                <div className="col">
-                  <Upload.Dragger multiple fileList={files} beforeUpload={() => false} onChange={(i) => setFiles(i.fileList)} accept={ACCEPT}>
-                    <div className="col" style={{ alignItems: "center", gap: 6, padding: "4px 0" }}>
-                      <Icon name="upload" size={20} />
-                      <span>拖入文件或点击选择</span>
-                    </div>
-                  </Upload.Dragger>
-                  <div className="row">
-                    <Select value={language} onChange={setLanguage} options={languageOptions} style={{ width: 140 }} />
-                    <div className="grow" />
-                    <button className="btn p" type="button" disabled={!files.length || upload.isPending} onClick={() => upload.mutate()}>
-                      {upload.isPending ? <span className="spin" /> : <Icon name="upload" size={14} />}
-                      导入
-                    </button>
-                  </div>
-                  <ErrorAlert error={upload.error} />
-                </div>
-              )}
-              {corpus.data && (source !== UPLOAD || importJobId) && (
-                <div className="card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div className="row">
-                    <h2 className="sec-title grow">{corpus.data.name}</h2>
-                    {stage && <CorpusStatusTag status={stage} />}
-                  </div>
-                  {source === UPLOAD ? (
-                    <>
-                      <StageRow label="导入" job={importJob.data ?? null} onRetry={(j) => retry.mutate(j)} />
-                      <StageRow label="建索引" job={indexJob} done={ready} onRetry={(j) => retry.mutate(j)} />
-                    </>
-                  ) : (
-                    <div className="small muted tnum">
-                      {fmt(corpus.data.stats.documents)} 篇 · {fmt(corpus.data.stats.sentences)} 句 · {fmtCount(corpus.data.stats.tokens)} 词{indexedText(corpus.data)}
-                    </div>
-                  )}
-                  {corpus.data.status === "failed" && corpus.data.error && <div className="alert err">{corpus.data.error}</div>}
-                </div>
-              )}
-            </div>
-            {/* 3 */}
-            <div className="pane" aria-hidden={step !== 2}>
-              <h2>第一次检索</h2>
-              <form
-                className="row"
-                style={{ gap: 10 }}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (query.trim() && activeCorpusId) search.mutate(query.trim());
-                }}
-              >
-                <label htmlFor="oq" className="sr-only">
-                  查询式
-                </label>
-                <input
-                  className="query-input"
-                  id="oq"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setEdited(true);
-                  }}
-                  placeholder={prefill.isFetching ? "正在挑选示例查询" : undefined}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <button className="btn p lg" type="submit" disabled={!query.trim() || !activeCorpusId || !ready || search.isPending}>
-                  {search.isPending ? <span className="spin" /> : <Icon name="search" />}
-                  检索
-                </button>
-              </form>
-              <QueryExplain query={query.trim()} />
-              <ErrorAlert error={search.error} />
-              {search.data && (
-                <div className="col" style={{ gap: 12 }}>
-                  <div className="row" style={{ gap: 28 }}>
-                    <div>
-                      <div className="stat-label">命中</div>
-                      <Count value={search.data.counts.hits} unit="次" pending={search.data.counts.complete ? undefined : "计算中"} />
-                    </div>
-                    <div>
-                      <div className="stat-label">句</div>
-                      <Count value={search.data.counts.sentences} unit="句" pending={search.data.counts.complete ? undefined : "计算中"} />
-                    </div>
-                    <div className="grow" />
-                    <button className="btn s" type="button" disabled={saveQuery.isPending || saveQuery.isSuccess} onClick={() => saveQuery.mutate()}>
-                      <Icon name={saveQuery.isSuccess ? "check" : "plus"} size={14} />
-                      {saveQuery.isSuccess ? "已保存" : "保存查询"}
-                    </button>
-                  </div>
-                  {search.data.items.length ? (
-                    <div className="card" style={{ overflow: "hidden" }}>
-                      <KwicTable compact rows={search.data.items.map((h) => ({ id: h.hit_id, left: h.left, match: h.match, right: h.right, span: [h.start_cp, h.end_cp], textMap: h.text_map, source: h.document_title }))} />
-                    </div>
-                  ) : (
-                    <Empty icon="searchx" text="没有命中" />
-                  )}
-                </div>
-              )}
-            </div>
-            {/* 4 */}
-            <div className="pane" aria-hidden={step !== 3}>
-              <h2>试试助手</h2>
-              {health.data?.ok && projectId && step === 3 ? (
-                <div className="ob-chat">
-                  <AssistantPanel
-                    compact
-                    projectId={projectId}
-                    sessionId={null}
-                    scope={activeCorpusId ? { corpus_id: activeCorpusId } : null}
-                    scopeLabel={corpus.data?.name ?? ""}
-                    prefill={corpus.data?.language === "en" ? "List the 10 most frequent verbs in this corpus." : "统计这个语料库里最常见的 10 个动词，并画频次图"}
-                  />
-                </div>
-              ) : (
-                <div className="alert info">
-                  <Icon name="info" size={14} />
-                  <span>
-                    助手用对话调用检索、统计等工具，结果以表格和图表返回。当前不可用
-                    {health.data?.reason && <span className="err-code">{health.data.reason}</span>}
-                    {health.error ? <span className="err-code">服务不可达</span> : null}，配置模型后在“助手”页使用。
-                  </span>
-                </div>
-              )}
-            </div>
-            {/* 5 */}
-            <div className="pane" aria-hidden={step !== 4}>
-              <h2>完成</h2>
-              <div>
-                {sums.map((s, i) => (
-                  <div className="sum" key={i} style={{ ["--i" as string]: i }}>
-                    <span className="si">
-                      <Icon name={s.icon} />
-                    </span>
-                    <div>
-                      <b style={{ fontWeight: 600 }}>{s.title}</b>
-                      <div className="small muted tnum">{s.sub}</div>
-                    </div>
-                    <span className={`tag ${s.cls}`}>{s.tag}</span>
-                  </div>
-                ))}
-              </div>
-              {projectId && (
-                <div className="go-grid">
-                  {(
-                    [
-                      ["search", "检索", "search"],
-                      ["stats", "统计", "chart"],
-                      ["annotate", "标注", "pen"],
-                      ["knowledge", "知识库", "book"],
-                      ["assistant", "助手", "spark"],
-                    ] as [string, string, IconName][]
-                  ).map(([p, l, ic]) => (
-                    <Link key={p} className="go lift" to={p === "search" ? landing : `/p/${projectId}/${p}`}>
-                      <span className="gi">
-                        <Icon name={ic} />
-                      </span>
-                      <b style={{ fontWeight: 600 }}>{l}</b>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="ob-foot">
-            <span className="small muted num">
-              {step + 1} / {STEPS.length}
-            </span>
-            <div className="grow" />
-            {step >= 1 && step <= 3 && (
-              <button className="btn ghost" type="button" onClick={() => setStep((s) => s + 1)}>
-                跳过此步
+    <Frame
+      step={3}
+      projectId={projectId}
+      onSkip={() => navigate(routes.overview(projectId))}
+      actions={
+        result && (
+          <>
+            {health.data?.ok && (
+              <button className="btn" type="button" onClick={ask}>
+                <Icon name="spark" size={14} />
+                问助手
               </button>
             )}
-            <button className="btn" type="button" disabled={step === 0 || (step === 1 && !!projectId && !!params.get("project"))} onClick={() => setStep((s) => Math.max(0, s - 1))}>
-              上一步
+            <button className="btn" type="button" onClick={open}>
+              在检索中打开
             </button>
-            <button className="btn p" type="button" disabled={!canNext || createProject.isPending} onClick={next}>
-              {step === STEPS.length - 1 ? "进入检索" : step === 0 && !projectId ? "创建项目" : "下一步"}
-              <Icon name="right" size={14} />
+            <button className="btn p" type="button" onClick={() => navigate(routes.overview(projectId))}>
+              进入课题
             </button>
-          </div>
-        </section>
-      </main>
-    </div>
-  );
-}
-
-function StageRow({ label, job, done, onRetry }: { label: string; job: Job | null; done?: boolean; onRetry: (j: Job) => void }) {
-  const total = job?.progress.total ?? null;
-  // no bar before the stage has started (no job yet, or queued): the place in the queue takes the row
-  const started = job ? job.state !== "queued" : !!done;
-  return (
-    <div className="stage-row">
-      <span>{label}</span>
-      {started && (job ? <Progress done={job.progress.done} total={total} state={job.state} /> : <Progress done={1} total={1} state="succeeded" />)}
-      <span className="tnum" style={started ? undefined : { gridColumn: "2 / -1" }}>
-        {job
-          ? job.state === "queued"
-            ? queueLabel(job)
-            : job.state === "failed"
-            ? "失败"
-            : total
-              ? `${fmt(job.progress.done)} / ${fmt(total)}`
-              : isActiveJob(job)
-                ? `已处理 ${fmt(job.progress.done)}`
-                : job.state === "succeeded"
-                  ? "完成"
-                  : ""
-          : done
-            ? "完成"
-            : "等待"}
-      </span>
-      {job?.state === "failed" && (
-        <div className="alert err" style={{ gridColumn: "1 / -1" }}>
-          <Icon name="alert" size={14} />
-          <span className="grow">
-            {job.error?.message}
-            <span className="err-code">{job.error?.code}</span>
+          </>
+        )
+      }
+    >
+      <form
+        className="row"
+        style={{ gap: 10 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (query.trim() && corpus && usable) setReq(firstRows(query.trim(), { corpus_id: corpus.id }));
+        }}
+      >
+        <input
+          className="query-input"
+          aria-label="查询式"
+          value={query}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder={prefill.isFetching ? "正在挑选示例查询" : usable ? "输入语料里有的一个词" : undefined}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Tip title={reason}>
+          <span className="tip-host">
+            <button className="btn p lg" type="submit" disabled={!query.trim() || !usable || search.isFetching}>
+              {search.isFetching ? <span className="spin" /> : <Icon name="search" />}
+              检索
+            </button>
           </span>
-          <button className="btn xs" type="button" onClick={() => onRetry(job)}>
-            重试
-          </button>
-        </div>
+        </Tip>
+      </form>
+      <QueryExplain query={query.trim()} />
+      <ErrorAlert error={search.error ?? polled.error} />
+      {result && counts && (
+        <>
+          <div className="row" style={{ gap: 28 }}>
+            <div>
+              <div className="stat-label">命中</div>
+              <Count value={counts.hits} unit="次" pending={pending} />
+            </div>
+            <div>
+              <div className="stat-label">句</div>
+              <Count value={counts.sentences} unit="句" pending={pending} />
+            </div>
+          </div>
+          {result.items.length ? (
+            <div className="card" style={{ overflow: "hidden" }}>
+              <KwicTable compact rows={result.items.map((h) => ({ id: h.hit_id, left: h.left, match: h.match, right: h.right, span: [h.start_cp, h.end_cp], textMap: h.text_map, source: h.document_title }))} />
+            </div>
+          ) : (
+            <Empty icon="searchx" text="没有命中" />
+          )}
+        </>
       )}
-    </div>
+    </Frame>
   );
 }

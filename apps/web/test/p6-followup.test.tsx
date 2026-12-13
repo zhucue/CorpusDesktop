@@ -177,36 +177,18 @@ describe("jobs page", () => {
     expect(screen.getByText("语料 新闻 · 3 个文件")).toBeTruthy();
   });
 
-  it("lists built-in corpus jobs for platform admins", async () => {
-    const calls = mockFetch((path, q) => {
+  // built-in corpora and their jobs are in 管理后台 › 内置语料 (contracts/p16.md 4.7, 4.8; test/p16-pages.test.tsx)
+  it("has no built-in corpus jobs, for platform admins either", async () => {
+    const calls = mockFetch((path) => {
       if (path === "/api/auth/me") return { ...me, is_admin: true };
-      if (path === "/api/projects/p1")
-        return { id: "p1", name: "P", role: "owner", created_at: "" };
+      if (path === "/api/projects/p1") return { id: "p1", name: "P", role: "owner", created_at: "" };
       if (path === "/api/projects/p1/jobs") return { items: [], total: 0, counts: { running: 0, queued: 0, failed: 0, succeeded_today: 0 } };
-      if (path === "/api/jobs" && q.get("builtin") === "1")
-        return {
-          items: [
-            job({
-              id: "d4444444-x",
-              project_id: null,
-              summary: "内置语料 Tatoeba · 第 3 批",
-              owner_id: "u7",
-              owner_email: "admin@x.edu",
-              state: "running",
-            }),
-          ],
-          total: 1,
-          counts: { running: 1, queued: 0, failed: 0, succeeded_today: 0 },
-        };
       throw new Error(path);
     });
     renderAt("/p/p1/jobs", "/p/:projectId/jobs", <Jobs />);
-    fireEvent.click(await screen.findByRole("switch"));
-    await screen.findByText("内置语料 Tatoeba · 第 3 批");
-    expect(calls.some((c) => c.startsWith("GET /api/jobs?builtin=1"))).toBe(
-      true,
-    );
-    expect(screen.getByRole("button", { name: "取消" })).toBeTruthy();
+    expect(await screen.findByText("暂无任务")).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(calls.some((c) => c.includes("/api/jobs?"))).toBe(false);
   });
 });
 

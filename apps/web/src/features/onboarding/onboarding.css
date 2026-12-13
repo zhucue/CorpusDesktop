@@ -1,45 +1,40 @@
 .ob-page { min-height: 100vh; }
-.ob-top { height: 64px; display: flex; align-items: center; padding: 0 32px; gap: 12px; }
-.ob-top .skip { margin-right: 20px; font-size: 13px; color: var(--text-2); border: 0; background: none; padding: 0; cursor: pointer; font-family: inherit; }
-.ob-top .skip:hover { color: var(--text); }
-.ob { width: 760px; margin: 8px auto 48px; display: flex; flex-direction: column; gap: 22px; }
-.stepper { display: grid; grid-template-columns: repeat(5, 1fr); position: relative; }
-.stepper::before { content: ""; position: absolute; left: 10%; right: 10%; top: 15px; height: 2px; background: var(--line); border-radius: 2px; }
-.stepper .fill { position: absolute; left: 10%; top: 15px; height: 2px; width: calc(80% * var(--p, 0)); background: var(--accent); border-radius: 2px; transition: width 520ms var(--ease-out); }
+.ob-top { height: 56px; display: flex; align-items: center; padding: 0 24px; gap: 10px; }
+.ob-top b { font-size: 15px; font-weight: 600; }
+.ob-top :is(.proj, .me) { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
+.ob-top :is(.proj, .me):hover, .ob-top :is(.proj, .me)[aria-expanded="true"] { background: var(--fill-hover); }
+.ob-top :is(.proj, .me) > .ic { color: var(--text-3); }
+.ob-top .me .avatar { width: 26px; height: 26px; }
+.ob-top .me b { font-size: 13.5px; font-weight: 400; }
+.ob { width: 760px; margin: 12px auto 40px; display: flex; flex-direction: column; gap: 20px; }
+.stepper { display: grid; grid-template-columns: repeat(3, 1fr); position: relative; margin: 0; padding: 0; list-style: none; }
+.stepper::before { content: ""; position: absolute; left: 16.67%; right: 16.67%; top: 15px; height: 2px; background: var(--line); border-radius: 2px; }
+.stepper .fill { position: absolute; left: 16.67%; top: 15px; height: 2px; width: calc(66.66% * var(--p, 0)); background: var(--accent); border-radius: 2px; }
+.stepper li { display: grid; justify-items: center; }
 .st { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; background: none; cursor: pointer; padding: 0; color: var(--text-3); font: inherit; font-size: 13px; }
 .st[disabled] { cursor: default; }
-.st .dotn { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1.5px solid var(--line-strong); font-family: var(--mono); font-size: 13px; font-weight: 600; transition: background var(--t-base), border-color var(--t-base), color var(--t-base), transform 300ms var(--ease-spring); }
+.st .dotn { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1.5px solid var(--line-strong); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .st.cur { color: var(--text); font-weight: 600; }
-.st.cur .dotn { border-color: var(--accent); color: var(--accent-text); background: var(--accent-tint); transform: scale(1.1); box-shadow: 0 0 0 5px var(--accent-tint); }
+.st.cur .dotn { border-color: var(--accent); color: var(--accent-text); background: var(--accent-tint); box-shadow: 0 0 0 5px var(--accent-tint); }
 .st.done .dotn { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
 .st.done { color: var(--text-2); }
 .ob-card { overflow: hidden; box-shadow: var(--shadow-pop); border-radius: var(--radius-xl); }
-.ob-card .track { display: flex; transition: transform 560ms cubic-bezier(.34, 1.28, .64, 1); }
-/* each step as tall as its content: the card follows the current step (a step left behind folds once the slide ends) */
-.ob-card .track { align-items: flex-start; }
-.pane { flex: 0 0 100%; min-width: 0; padding: 28px 32px 24px; display: flex; flex-direction: column; gap: 18px; min-height: 240px; max-height: 2000px; }
-.pane[aria-hidden="true"] { visibility: hidden; max-height: 0; overflow: hidden; transition: visibility 0s linear 560ms, max-height 0s linear 560ms; }
+.pane { min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 16px; min-height: 200px; }
 .pane > h2 { font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: 0; }
 .ob-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line-soft); background: var(--surface-2); }
-/* antd 的 height:100% 在定高的 flex 链里会按父高解析，文件列表被挤出拖拽区并盖住导入按钮 */
-.ob-card .ant-upload-drag { height: auto; }
-.opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.opt { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; text-align: left; font: inherit; color: inherit; transition: border-color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
-.opt:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.ob-foot [role="status"] { font-size: 13px; color: var(--error); }
+.opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.opt { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 92px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; text-align: left; font: inherit; color: inherit; transition: border-color var(--t-fast), background var(--t-fast); }
+.opt:hover { border-color: var(--line-strong); }
 .opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-fill); }
 .opt[aria-checked="true"]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-solid); box-shadow: inset 0 0 0 4px var(--surface); }
-.opt b { font-weight: 600; }
-.opt .opt-tag { align-self: flex-start; margin-top: auto; }
-.stage-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) 150px; gap: 12px; align-items: center; font-size: 13px; }
+.opt b { max-width: calc(100% - 22px); font-weight: 600; }
+.opt-up { align-items: center; justify-content: center; border-style: dashed; text-align: center; }
+.opt-up .ic { color: var(--text-3); }
+.ob-import { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.ob-import > b { font-weight: 600; }
+.stage-row { display: grid; grid-template-columns: 60px minmax(0, 1fr) 150px; gap: 12px; align-items: center; font-size: 13px; }
 .stage-row .tnum { text-align: right; color: var(--text-2); }
 .hint { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
-.sum { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line-soft); animation: rise 360ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 80ms); }
-.sum:last-child { border-bottom: 0; }
-.sum .si { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--success-soft); color: var(--success); }
-.go-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-.go { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--text); background: var(--surface); }
-.go:hover { color: var(--text); }
-.go .gi { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-tint); color: var(--accent-text); }
-.ob-chat { height: clamp(260px, calc(100vh - 400px), 380px); display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
-.ob-chat .chat { min-height: 0; }
-@media (prefers-reduced-motion: reduce) { .ob-card .track { transition: none; } }
+.ob .kwic td.kw { padding-inline: 8px; }
+.ob .kwic tbody tr { cursor: default; }

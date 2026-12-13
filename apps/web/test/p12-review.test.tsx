@@ -275,7 +275,7 @@ describe("admin demo", () => {
     queries = 0;
     const none = renderIt(<Card />);
     await waitFor(() => expect(none.container.textContent).toContain("2 名成员 · 0 条保存的检索"), WAIT);
-    expect(screen.getByText("还没有保存的检索，访客进入时检索框为空")).toBeTruthy();
+    expect(screen.getByText("还没有保存的检索，访客打开检索时检索框为空")).toBeTruthy();
   }, SLOW);
 
   it("saving only the 获取账号 text keeps the chosen conversations", async () => {
@@ -363,7 +363,7 @@ describe("admin demo", () => {
     expect(ok.disabled).toBe(true);
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByText(/原示例项目「示例」将不再公开/, undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText(/原示例课题「示例」将不再公开/, undefined, WAIT)).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("button", { name: "确认公开" }) as HTMLButtonElement).disabled).toBe(false), WAIT);
     expect(calls.some((c) => c.method !== "GET")).toBe(false);
   }, SLOW);
@@ -371,6 +371,7 @@ describe("admin demo", () => {
 
 /* ---------- /demo 重试 ---------- */
 
+// the visitor lands on 概览 (contracts/p16.md 4.9)
 describe("demo entry", () => {
   it("重试 sends the session request again", async () => {
     let starts = 0;
@@ -383,13 +384,13 @@ describe("demo entry", () => {
     renderIt(
       <Routes>
         <Route path="/demo" element={<DemoEntry />} />
-        <Route path="/p/:projectId/search" element={<div>检索页</div>} />
+        <Route path="/p/:projectId/overview" element={<div>概览</div>} />
       </Routes>,
       { path: "/demo" },
     );
     expect(await screen.findByText("服务暂时不可用", undefined, WAIT)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByText("检索页", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("概览", undefined, WAIT)).toBeTruthy();
     expect(calls.filter((c) => c.path === "/api/demo/session")).toHaveLength(2);
   }, SLOW);
 
@@ -403,14 +404,14 @@ describe("demo entry", () => {
     renderIt(
       <Routes>
         <Route path="/demo" element={<DemoEntry />} />
-        <Route path="/p/:projectId/search" element={<ProjectId />} />
+        <Route path="/p/:projectId/overview" element={<ProjectId />} />
       </Routes>,
       {
         path: "/demo",
         seed: (c) => c.setQueryData(["demo-info"], { open: true, project_id: "p-old", project_name: "旧示例", signup_hint: "", conversations: [] }),
       },
     );
-    expect(await screen.findByText("检索页 p-new", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("概览 p-new", undefined, WAIT)).toBeTruthy();
   }, SLOW);
 
   it("a failed read after the session starts shows 重试 and does not go anywhere", async () => {
@@ -424,7 +425,7 @@ describe("demo entry", () => {
     renderIt(
       <Routes>
         <Route path="/demo" element={<DemoEntry />} />
-        <Route path="/p/:projectId/search" element={<ProjectId />} />
+        <Route path="/p/:projectId/overview" element={<ProjectId />} />
       </Routes>,
       {
         path: "/demo",
@@ -432,14 +433,14 @@ describe("demo entry", () => {
       },
     );
     expect(await screen.findByText("服务暂时不可用", undefined, WAIT)).toBeTruthy();
-    expect(screen.queryByText(/检索页/)).toBeNull();
+    expect(screen.queryByText(/概览/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByText("检索页 p-new", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("概览 p-new", undefined, WAIT)).toBeTruthy();
   }, SLOW);
 });
 
 function ProjectId() {
-  return <div>检索页 {useParams().projectId}</div>;
+  return <div>概览 {useParams().projectId}</div>;
 }
 
 /* ---------- 邀请页身份 ---------- */
@@ -544,7 +545,7 @@ describe("topbar page actions", () => {
     expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("导入");
     fireEvent.click(imp);
     expect(run).not.toHaveBeenCalled();
-    expect(await screen.findByText("登录后可编辑知识库", undefined, WAIT)).toBeTruthy();
+    expect(await screen.findByText("登录后可编辑资料", undefined, WAIT)).toBeTruthy();
   }, SLOW);
 });
 

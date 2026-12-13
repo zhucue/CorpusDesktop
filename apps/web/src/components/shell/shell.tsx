@@ -43,8 +43,7 @@ interface ShellState {
   scopeInfo: ScopeInfo;
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean) => void;
-  /** Opens the drawer with a question already in its box (the guide's 问助手). */
-  openAssistant: (prefill: string) => void;
+  /** The question the drawer opened with (askOnOpen). */
   assistantPrefill: string | null;
   assistantContext: AssistantContext | null;
   setAssistantContext: (c: AssistantContext | null) => void;
@@ -74,6 +73,15 @@ export function useOptionalShell(): ShellState | null {
  */
 export const pageKey = (pathname: string) => pathname.replace(/\/assistant\/[^/]+\/?$/, "/assistant");
 
+/**
+ * A question for the assistant from a page outside the shell (the guide's 问助手): the project opened next starts with
+ * the drawer open and the question in its box.
+ */
+let asked: string | null = null;
+export const askOnOpen = (question: string) => {
+  asked = question;
+};
+
 export function ShellProvider({
   projectId,
   openPalette,
@@ -97,15 +105,14 @@ export function ShellProvider({
     },
     [setScope, projectId],
   );
-  const [assistantOpen, setOpen] = useState(false);
-  const [assistantPrefill, setPrefill] = useState<string | null>(null);
+  const [assistantOpen, setOpen] = useState(asked !== null);
+  const [assistantPrefill, setPrefill] = useState(asked);
+  useEffect(() => {
+    asked = null;
+  }, []);
   const setAssistantOpen = useCallback((open: boolean) => {
     setOpen(open);
     setPrefill(null);
-  }, []);
-  const openAssistant = useCallback((prefill: string) => {
-    setOpen(true);
-    setPrefill(prefill);
   }, []);
   const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [assistantContext, setAssistantContext] = useState<AssistantContext | null>(null);
@@ -146,7 +153,6 @@ export function ShellProvider({
     scopeInfo,
     assistantOpen,
     setAssistantOpen,
-    openAssistant,
     assistantPrefill,
     assistantContext,
     setAssistantContext,

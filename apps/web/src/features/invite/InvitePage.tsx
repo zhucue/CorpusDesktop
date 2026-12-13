@@ -166,7 +166,7 @@ function Closed({ kind, info, demoOpen, signedIn }: { kind: InviteClosed; info: 
       )}
       {demoOpen && (
         <Link className="btn demo-entry" to="/demo">
-          浏览示例项目
+          浏览示例课题
           <Icon name="right" size={14} />
         </Link>
       )}
@@ -251,7 +251,7 @@ function RegisterForm({
             id="iv-name"
             autoComplete="name"
             maxLength={NAME_MAX}
-            placeholder="用于项目成员与标注署名"
+            placeholder="用于课题成员与标注署名"
             value={name}
             aria-invalid={problem === "请输入姓名"}
             onChange={(e) => setName(e.target.value)}

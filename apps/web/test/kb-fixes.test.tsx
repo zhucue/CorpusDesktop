@@ -7,7 +7,6 @@ import { KbHits } from "../src/features/knowledge/KbSearch";
 import type { KbSearchResult } from "../src/api";
 import { basketNoteText, evidenceMarkdown, writeEvidenceToNote } from "../src/features/knowledge/NotePicker";
 import { extractSummary } from "../src/features/knowledge/Terms";
-import { searchLanding } from "../src/features/onboarding/Onboarding";
 import { isGone } from "../src/features/settings/ProjectGate";
 import { ApiError } from "../src/api";
 
@@ -72,15 +71,6 @@ describe("small fixes", () => {
       "抽取完成：新增 0 条草稿；跳过 1 条（术语表中已有：文化差异）",
     );
     expect(extractSummary({ created: 0, skipped: 0, candidates: 0, skipped_existing: [], pool: 0, min_freq: 2 })).toContain("没有出现 2 次及以上");
-  });
-
-  it("lands on search with the onboarding corpus and last query (Q16)", () => {
-    const href = searchLanding("p1", "c1", "翻译");
-    const u = new URL(href, "http://x");
-    expect(u.pathname).toBe("/p/p1/search");
-    expect(u.searchParams.get("q")).toBe("翻译");
-    expect(u.searchParams.get("corpus")).toBe("c1");
-    expect(searchLanding("p1", null, null)).toBe("/p/p1/search");
   });
 
   it("treats a 404 project as no longer a member (Q72)", () => {

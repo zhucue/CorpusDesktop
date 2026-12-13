@@ -26,7 +26,7 @@ import { AuditTable, auditActionLabels } from "./audit";
 
 const PAGE_SIZE = 50;
 
-/* ---------- 项目 ---------- */
+/* ---------- 课题 ---------- */
 
 function OwnerDialog({ project, demo, onClose }: { project: AdminProject | null; demo: ReturnType<typeof useAdminDemo>; onClose: () => void }) {
   // reassigning the demo project stops the demo: the sentence needs the demo state as of now (contracts/p12.md §7.2)
@@ -79,7 +79,7 @@ function OwnerDialog({ project, demo, onClose }: { project: AdminProject | null;
       <div className="col" style={{ gap: 12 }}>
         <span className="sm">
           当前负责人：{project?.owner?.email ?? "无"}；改派后原负责人改为编辑者。
-          {isDemo && "该项目是示例项目，操作后将不再公开。"}
+          {isDemo && "该课题是示例课题，操作后将不再公开。"}
         </span>
         <Select
           aria-label="新负责人"
@@ -123,16 +123,16 @@ export function AdminProjects() {
     onSuccess: (_, p) => {
       void qc.invalidateQueries({ queryKey: ["admin-projects"] });
       void qc.invalidateQueries({ queryKey: ["projects"] });
-      message.success(`已恢复项目「${p.name}」`);
+      message.success(`已恢复课题「${p.name}」`);
     },
     onError: (e) => message.error(errorText(e)),
   });
   return (
     <div className="admin-stack">
       <DemoCard demo={demo} replacing={replacing} onReplace={() => setReplacing((r) => !r)} />
-      <section className="card" aria-label="全部项目">
+      <section className="card" aria-label="全部课题">
         <div className="card-head">
-          <h2>项目</h2>
+          <h2>课题</h2>
           <span className="small muted num">{fmt(projects.data?.total ?? 0)} <span className="unit">个</span></span>
           <div className="grow" />
           <Segmented
@@ -147,7 +147,7 @@ export function AdminProjects() {
           <Input
             allowClear
             size="small"
-            placeholder="项目名或负责人邮箱"
+            placeholder="课题名或负责人邮箱"
             prefix={<Icon name="search" size={14} />}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -162,13 +162,13 @@ export function AdminProjects() {
           dataSource={projects.data?.items}
           pagination={false}
           rowClassName={(p) => (replacing && eligible(p) ? "row-eligible" : "")}
-          locale={{ emptyText: query ? "没有匹配的项目" : deleted ? "没有已删除的项目" : "暂无项目" }}
+          locale={{ emptyText: query ? "没有匹配的课题" : deleted ? "没有已删除的课题" : "暂无课题" }}
           scroll={{ x: 900 }}
           columns={[
             {
-              title: "项目",
+              title: "课题",
               render: (_, p) => (
-                <span className="row" style={{ gap: 8 }}>
+                <span className="row" style={{ gap: 8, whiteSpace: "nowrap" }}>
                   {p.name}
                   {p.id === demoProject?.id && <span className="tag t-info">示例</span>}
                 </span>
@@ -188,7 +188,7 @@ export function AdminProjects() {
               width: 190,
               render: (_, p) =>
                 p.deleted_at ? (
-                  <Popconfirm title={`恢复项目「${p.name}」？`} okText="恢复" cancelText="取消" onConfirm={() => restore.mutate(p)}>
+                  <Popconfirm title={`恢复课题「${p.name}」？`} okText="恢复" cancelText="取消" onConfirm={() => restore.mutate(p)}>
                     <button className="btn xs" type="button" disabled={restore.isPending}>
                       <Icon name="restore" size={14} />
                       恢复
@@ -290,7 +290,7 @@ export function AdminJobs() {
         scroll={{ x: 960 }}
         columns={[
           { title: "编号", width: 96, render: (_, j) => <span className="mono small">{j.id.slice(0, 8)}</span> },
-          { title: "课题", ellipsis: true, render: (_, j) => j.project_name },
+          { title: "课题", ellipsis: true, render: (_, j) => j.project_name ?? "内置语料" },
           { title: "类型", width: 100, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
           { title: "发起人", width: 190, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
           { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
@@ -342,7 +342,7 @@ export function AdminUsage() {
           onChange={(v) => setGroup(v as "user" | "project")}
           options={[
             { value: "user", label: "按用户" },
-            { value: "project", label: "按项目" },
+            { value: "project", label: "按课题" },
           ]}
         />
         <Input size="small" type="month" aria-label="月份" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 150 }} />
@@ -355,7 +355,7 @@ export function AdminUsage() {
         pagination={false}
         locale={{ emptyText: "该月无用量" }}
         columns={[
-          { title: group === "user" ? "用户" : "项目", render: (_, r) => r.name || <span className="mono small">{r.key}</span> },
+          { title: group === "user" ? "用户" : "课题", render: (_, r) => r.name || <span className="mono small">{r.key}</span> },
           { title: "总 token", width: 140, align: "right", render: (_, r) => <span className="num">{fmt(r.total_tokens)}</span> },
           {
             title: "提示 / 生成",
@@ -414,11 +414,11 @@ export function AdminAudit() {
         <Select size="small" aria-label="操作" value={action} options={actionOptions} onChange={reset(setAction)} style={{ width: 140 }} />
         <Select
           size="small"
-          aria-label="项目"
+          aria-label="课题"
           showSearch
           optionFilterProp="label"
           value={projectId}
-          options={[{ value: "", label: "全部项目" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+          options={[{ value: "", label: "全部课题" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
           onChange={reset(setProjectId)}
           style={{ width: 150 }}
         />

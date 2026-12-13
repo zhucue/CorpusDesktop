@@ -40,10 +40,10 @@ export function PrivacyCard() {
       ) : (
         <dl className="privacy">
           <dt>数据存放</dt>
-          <dd>本机 PostgreSQL 数据库与 Docker 数据卷：语料、索引、标注、知识库、导出文件、助手会话。</dd>
+          <dd>本平台服务器的数据库和文件目录：语料、索引、标注、资料、导出文件、助手会话。</dd>
           <dt>管理员可见</dt>
-          <dd>全部账号及其项目数、项目名称与负责人、各项目磁盘占用、全局任务、模型用量、审计记录与反馈；不通过界面读取他人项目内的语料、标注与知识库内容。</dd>
-          <dt>发送到外部模型</dt>
+          <dd>全部账号及其课题数、课题名称与负责人、各课题磁盘占用、全局任务、模型用量、审计记录与反馈；不通过界面读取他人课题内的语料、标注与资料内容。</dd>
+          <dt>外发内容</dt>
           <dd>
             <ul>
               {MODEL_ACTIONS.map((a) => (
@@ -52,10 +52,14 @@ export function PrivacyCard() {
             </ul>
             <div>
               模型主机：<b>{modelHost}</b>
-              {d?.model.configured && d.model.model_id && <span className="muted"> · {d.model.model_id}</span>}
+              {d?.model.configured && d.model.model_id && (
+                <>
+                  ，模型：<b>{d.model.model_id}</b>
+                </>
+              )}
             </div>
           </dd>
-          <dt>知识库向量化</dt>
+          <dt>资料向量化</dt>
           <dd>{embedText}</dd>
           <dt>备份</dt>
           <dd>保留期限与存放位置由部署方决定。</dd>

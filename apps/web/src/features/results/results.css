@@ -1,0 +1,20 @@
+/* 最近结果 and 保存的: one line a row; the name is the row's link and stretches over it, the buttons lie above */
+.rs-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.rs-bar .set-tabs { flex: 1; margin: 0 0 -1px; border: 0; }
+.rs-scroll { overflow-x: auto; }
+.rs-tbl { width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rs-tbl th { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; white-space: nowrap; }
+.rs-tbl td { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-tbl tr:last-child td { border-bottom: 0; }
+.rs-tbl :is(th, td):first-child { padding-left: 18px; }
+.rs-tbl :is(th, td):last-child { padding-right: 12px; }
+.rs-tbl tbody tr { position: relative; transition: background var(--t-fast); }
+.rs-tbl tbody tr:hover { background: var(--accent-fill); }
+.rs-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); }
+.rs-name:hover { color: var(--text); }
+.rs-name::after { content: ""; position: absolute; inset: 0; }
+.rs-name .ic { color: var(--text-3); }
+.rs-name .tag { flex-shrink: 0; height: 20px; padding: 0 6px; }
+.rs-act { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.rs-open { padding: 4px 10px; }
+.rs-foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line-soft); }

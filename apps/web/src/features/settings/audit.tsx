@@ -16,9 +16,9 @@ export const auditActionLabels: Record<string, string> = {
   member_add: "添加成员",
   member_remove: "移除成员",
   member_role: "修改成员角色",
-  project_delete: "删除项目",
-  project_restore: "恢复项目",
-  project_purge: "清除项目",
+  project_delete: "删除课题",
+  project_restore: "恢复课题",
+  project_purge: "清除课题",
   project_owner: "改派负责人",
   corpus_delete: "删除语料库",
   document_delete: "删除文档",
@@ -26,8 +26,8 @@ export const auditActionLabels: Record<string, string> = {
   layer_delete: "删除标注层",
   kb_document_delete: "删除文献",
   job_cancel_admin: "管理员取消任务",
-  "demo.set": "设为示例项目",
-  "demo.stop": "停用示例项目",
+  "demo.set": "设为示例课题",
+  "demo.stop": "停用示例课题",
   "invite.create": "生成邀请链接",
   "invite.revoke": "作废邀请链接",
   "user.register": "通过邀请开通账号",
@@ -35,7 +35,7 @@ export const auditActionLabels: Record<string, string> = {
 
 const targetTypeLabels: Record<string, string> = {
   user: "账号",
-  project: "项目",
+  project: "课题",
   member: "成员",
   corpus: "语料库",
   document: "文档",
@@ -77,7 +77,7 @@ export function AuditTable({
   pageSize: number;
   loading: boolean;
   onPage: (p: number) => void;
-  /** Admin view: the 项目 column; resolves a project id to its name. */
+  /** Admin view: the 课题 column; resolves a project id to its name. */
   projectName?: (e: AuditEntry) => string;
   showIp?: boolean;
 }) {
@@ -96,7 +96,7 @@ export function AuditTable({
         { title: "操作人", width: 200, render: (_, e) => <span className="ellipsis">{actorText(e)}</span> },
         { title: "操作", width: 130, render: (_, e) => actionLabel(e.action) },
         { title: "对象", render: (_, e) => targetText(e) },
-        ...(projectName ? [{ title: "项目", width: 110, ellipsis: true, render: (_: unknown, e: AuditEntry) => projectName(e) }] : []),
+        ...(projectName ? [{ title: "课题", width: 110, ellipsis: true, render: (_: unknown, e: AuditEntry) => projectName(e) }] : []),
         ...(showIp ? [{ title: "IP", width: 130, render: (_: unknown, e: AuditEntry) => <span className="mono small">{e.ip ?? ""}</span> }] : []),
       ]}
     />

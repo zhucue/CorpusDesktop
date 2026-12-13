@@ -5,7 +5,10 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import Login from "../src/features/auth/Login";
 import { safeNext } from "../src/features/auth/next";
+import Account from "../src/features/settings/Account";
+import Admin from "../src/features/settings/Admin";
 import Settings from "../src/features/settings/Settings";
+import { ThemeProvider } from "../src/theme/theme";
 
 // antd tables and modals render slowly under a loaded full run: wait longer than the 1 s / 5 s defaults
 configure({ asyncUtilTimeout: 8000 });
@@ -37,12 +40,16 @@ function renderAt(path: string, routes: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <App>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>{routes}</Routes>
-          <Where />
-        </MemoryRouter>
-      </App>
+      <ThemeProvider>
+        {() => (
+          <App>
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>{routes}</Routes>
+              <Where />
+            </MemoryRouter>
+          </App>
+        )}
+      </ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -95,7 +102,8 @@ describe("safeNext", () => {
   });
 });
 
-describe("settings users tab", () => {
+// users, 账号 and 数据与隐私 left the settings page: /admin/users and /account/privacy (contracts/p16.md 4.8)
+describe("管理后台 · 用户", () => {
   it("lists accounts, creates one and shows its temporary password once", async () => {
     const calls = mockFetch((path, method, body) => {
       if (path === "/api/auth/me") return admin;
@@ -106,10 +114,9 @@ describe("settings users tab", () => {
       }
       throw new Error(`${method} ${path}`);
     });
-    renderAt("/p/p1/settings?tab=users", <Route path="/p/:projectId/settings" element={<Settings />} />);
+    renderAt("/admin/users", <Route path="/admin/:section" element={<Admin />} />);
     await screen.findByText("li@x.edu");
     expect(screen.getByText("从未")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /数据与隐私/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /新建/ }));
     fireEvent.change(await screen.findByLabelText("邮箱"), { target: { value: "new@x.edu" } });
@@ -122,14 +129,10 @@ describe("settings users tab", () => {
   it("is hidden from non-admins", async () => {
     mockFetch((path) => {
       if (path === "/api/auth/me") return { ...admin, is_admin: false };
-      if (path === "/api/projects/p1") return { id: "p1", name: "P", role: "viewer", created_at: "" };
-      if (path === "/api/projects/p1/members") return { items: [], total: 0 };
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=users", <Route path="/p/:projectId/settings" element={<Settings />} />);
-    await screen.findByRole("tab", { name: /项目/ });
-    await waitFor(() => expect(screen.queryByRole("tab", { name: /用户/ })).toBeNull());
-    expect(screen.getByRole("tab", { name: /项目/ }).getAttribute("aria-selected")).toBe("true");
+    renderAt("/admin/users", <Route path="/admin/:section" element={<Admin />} />);
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/"));
   });
 });
 
@@ -145,11 +148,11 @@ describe("data and privacy", () => {
         };
       throw new Error(path);
     });
-    renderAt("/p/p1/settings?tab=privacy", <Route path="/p/:projectId/settings" element={<Settings />} />);
+    renderAt("/account/privacy", <Route path="/account/privacy" element={<Account privacy />} />);
     await screen.findByText("api.example.com");
     expect(screen.getByText("版本 1.0.0")).toBeTruthy();
     expect(screen.getByText("本机模型处理，不外发")).toBeTruthy();
-    expect(screen.getByText(/全局任务、模型用量、审计记录与反馈；不通过界面读取他人项目内的语料、标注与知识库内容/)).toBeTruthy();
+    expect(screen.getByText(/全局任务、模型用量、审计记录与反馈；不通过界面读取他人课题内的语料、标注与资料内容/)).toBeTruthy();
   });
 });
 
@@ -160,13 +163,12 @@ describe("adding a member", () => {
       if (path === "/api/auth/me") return { ...admin, is_admin: false };
       if (path === "/api/projects/p1") return { id: "p1", name: "P", role: "owner", created_at: "" };
       if (path === "/api/projects/p1/members" && method === "GET") return { items: [], total: 0 };
-      if (path === "/api/projects/deleted") return { items: [], total: 0 };
       if (path === "/api/users") return { items: [{ id: "u9", email: "sol-viewer@example.edu", display_name: "V" }] };
       if (path === "/api/projects/p1/members/u9" && method === "PUT") return { user_id: "u9", email: "sol-viewer@example.edu", role: "viewer" };
       return { items: [], total: 0 };
     });
     const fetchSpy = vi.mocked(globalThis.fetch);
-    renderAt("/p/p1/settings?tab=project", <Route path="/p/:projectId/settings" element={<Settings />} />);
+    renderAt("/p/p1/settings?tab=members", <Route path="/p/:projectId/settings" element={<Settings />} />);
     fireEvent.change(await screen.findByPlaceholderText("邮箱"), { target: { value: "  SOL-VIEWER@Example.edu  " } });
     fireEvent.click(screen.getByRole("button", { name: /添加/ }));
     await waitFor(() => expect(calls).toContain("PUT /api/projects/p1/members/u9"));

@@ -5,7 +5,7 @@ import type { Role } from "./types";
 const codeLabels: Record<string, { label: string; detail?: boolean; server?: boolean }> = {
   LLM_QUOTA_EXCEEDED: { label: "本月模型用量已达上限，请联系管理员", server: true },
   TOO_MANY_RUNS: { label: "运行中的对话过多，请等待完成或停止后再试", server: true },
-  PURGED: { label: "项目已超过恢复期限，无法恢复", server: true },
+  PURGED: { label: "课题已超过恢复期限，无法恢复", server: true },
   EXPORT_EXPIRED: { label: "导出文件已过期，请重新导出", server: true },
   LANGUAGE_UNSUPPORTED: { label: "暂只支持中文与英文语料", server: true },
   RATE_LIMITED: { label: "请求过于频繁，请稍后再试", server: true },

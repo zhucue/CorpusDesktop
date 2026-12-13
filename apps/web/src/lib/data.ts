@@ -37,7 +37,8 @@ export function useProjectId(): string {
 
 export function useProject() {
   const id = useProjectId();
-  return useQuery({ queryKey: ["project", id], queryFn: () => api.get<Project>(`/projects/${id}`) });
+  // 管理后台 opens the corpus drawer outside a project
+  return useQuery({ queryKey: ["project", id], queryFn: () => api.get<Project>(`/projects/${id}`), enabled: !!id });
 }
 
 export function canEdit(p?: Project): boolean {
@@ -65,11 +66,12 @@ const busy = (c: Corpus) =>
   !!c.index_pending ||
   !!c.index_progress;
 
-export function useCorpora(projectId: string | undefined) {
+/** The corpora a project can search; without a project the built-in ones (`enabled`: 管理后台). */
+export function useCorpora(projectId: string | undefined, enabled = !!projectId) {
   return useQuery({
     queryKey: ["corpora", projectId],
     queryFn: () => api.get<Page<Corpus>>("/corpora", { project_id: projectId, page_size: MAX_PAGE_SIZE }),
-    enabled: !!projectId,
+    enabled,
     refetchInterval: (q) => (q.state.data?.items?.some(busy) ? 3000 : false),
     meta: { background: true },
   });
