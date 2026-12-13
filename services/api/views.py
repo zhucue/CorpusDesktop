@@ -340,16 +340,6 @@ def stat_outdated(stat):
     return is_outdated(p)
 
 
-def stat_columns(s):
-    # Saved results include the display labels in use when they were computed.
-    if s.method == "compare":
-        return [
-            {**col, "label": "总篇数"} if col["key"] == "documents" else col
-            for col in s.columns
-        ]
-    return s.columns
-
-
 def stat_summary(s):
     n = s.row_count
     if s.method == "compare" and s.params.get("item_scopes"):
@@ -429,7 +419,7 @@ def stat_view(s, rows=None, *, user, role, creator=None):
         "totals": s.totals,
         "created_by": s.created_by,
         "created_at": s.created_at,
-        "columns": stat_columns(s),
+        "columns": s.columns,
         "row_count": s.row_count,
         "outdated": stat_outdated(s),
     }

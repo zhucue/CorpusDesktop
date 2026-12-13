@@ -52,7 +52,6 @@ from services.api.stats import (
     write_rows,
 )
 from services.api.storage import export_path, stats_path
-from services.api.views import stat_columns
 from services.worker.main import JobFailed
 from services.worker.reading import Reader, read, search_failures
 
@@ -1053,7 +1052,7 @@ def run_export_stats(run):
         if not stat:
             raise JobFailed("STAT_DELETED", "统计结果已删除")
         method, params = stat.method, stat.params
-        columns, path = stat_columns(stat), Path(stat.rows_path)
+        columns, path = stat.columns, Path(stat.rows_path)
         reference = params.get("reference") or {}
         corpora = [stat.scope.get("corpus_id"), reference.get("corpus_id")]
         notice = [*_head(stat, db), *source_notice(db, corpora)]
