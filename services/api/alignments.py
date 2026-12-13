@@ -27,7 +27,12 @@ from services.api.models import (
     Sentence,
     Token,
 )
-from services.api.spans import check_document, mark_reviewed, sentence_page
+from services.api.spans import (
+    check_document,
+    check_suggestions,
+    mark_reviewed,
+    sentence_page,
+)
 
 router = APIRouter(prefix="/api")
 A = AlignmentAnnotation
@@ -478,13 +483,12 @@ def suggest_alignments(
     return {"items": [alignment_view(a) for a in items], "skipped": skipped}
 
 
-def confirm_alignment_sentence(db, layer, user, document_id, sentence_index):
+def confirm_alignment_sentence(db, layer, user, document_id, sentence_index, seen):
     """The user's suggested rows of a source sentence → confirmed; the sentence is marked reviewed."""
     me = writer(layer, user)
     check_document(db, layer, document_id)
     _sentence_length(db, document_id, sentence_index)
-    progress = Progress(db, layer)
-    for row in db.scalars(
+    rows = db.scalars(
         select(A).where(
             A.layer_id == layer.id,
             A.annotator_id == me,
@@ -492,8 +496,11 @@ def confirm_alignment_sentence(db, layer, user, document_id, sentence_index):
             A.src_document_id == document_id,
             A.src_sentence_index == sentence_index,
         )
-    ):
-        progress.move(document_id, "suggested", "confirmed")
+    ).all()
+    check_suggestions(rows, seen)
+    progress = Progress(db, layer)
+    progress.move(document_id, "suggested", "confirmed", len(rows))
+    for row in rows:
         row.status, row.source = "confirmed", f"human:{user.id}"
         row.revision += 1
         row.updated_by, row.updated_at = user.id, now()

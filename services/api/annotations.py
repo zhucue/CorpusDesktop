@@ -26,7 +26,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 from sqlalchemy import JSON, case, exists, func, literal, or_, select, tuple_, update
 
 from services.api.access import (
@@ -580,6 +580,10 @@ class SentenceRange(BaseModel):
 class PreannotateInput(BaseModel):
     document_ids: list[UUID] | None = Field(default=None, max_length=10000)
     sentence_range: SentenceRange | None = None
+
+
+class SentenceConfirmInput(BaseModel, extra="forbid"):
+    suggestions: set[StrictInt] = Field(default_factory=set)
 
 
 class TokenRef(BaseModel):
@@ -1142,7 +1146,12 @@ def _sentence_update(db, layer, user, document_id, sentence_index, values, where
 
 @router.post("/layers/{layer_id}/sentences/{document_id}/{sentence_index}/confirm")
 def confirm_sentence(
-    layer_id: UUID, document_id: UUID, sentence_index: int, user: CurrentUser, db: Db
+    layer_id: UUID,
+    document_id: UUID,
+    sentence_index: int,
+    user: CurrentUser,
+    db: Db,
+    body: SentenceConfirmInput | None = None,
 ):
     """Token layers: the sentence's suggested tokens → confirmed / modified. Span / relation / alignment layers:
     the user's suggested rows of the sentence → confirmed and the sentence counts as reviewed."""
@@ -1151,7 +1160,13 @@ def confirm_sentence(
     if layer.kind not in TOKEN_KINDS:
         from services.api.spans import confirm_p5_sentence
 
-        return confirm_p5_sentence(db, layer, user, document_id, sentence_index)
+        # Older clients send no body or {}. An explicit [] means no suggestions were shown.
+        seen = (
+            body.suggestions
+            if body and "suggestions" in body.model_fields_set
+            else None
+        )
+        return confirm_p5_sentence(db, layer, user, document_id, sentence_index, seen)
     same = Annotation.label.is_not_distinct_from(Annotation.model_label) & (
         Annotation.head.is_not_distinct_from(Annotation.model_head)
     )

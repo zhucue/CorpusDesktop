@@ -1061,12 +1061,20 @@ def suggest_spans(layer_id: UUID, body: SpanSuggestInput, user: CurrentUser, db:
 # ---- sentence confirm, documents, stats (dispatched from services.api.annotations) ----
 
 
-def confirm_p5_sentence(db, layer, user, document_id, sentence_index):
+def check_suggestions(rows, seen):
+    """Only pending rows matter: a suggestion already reviewed or deleted is harmless."""
+    if seen is not None and any(row.id not in seen for row in rows):
+        raise ApiError(409, "SUGGESTIONS_CHANGED", "这一句有新的建议，看过再完成")
+
+
+def confirm_p5_sentence(db, layer, user, document_id, sentence_index, seen):
     """The user's suggested rows of the sentence → confirmed; the sentence is marked reviewed."""
     from services.api.alignments import confirm_alignment_sentence
 
     if layer.kind == "alignment":
-        return confirm_alignment_sentence(db, layer, user, document_id, sentence_index)
+        return confirm_alignment_sentence(
+            db, layer, user, document_id, sentence_index, seen
+        )
     me = writer(layer, user)
     sentence = db.scalar(
         select(Sentence).where(
@@ -1107,6 +1115,7 @@ def confirm_p5_sentence(db, layer, user, document_id, sentence_index):
                 SpanAnnotation.start_cp < sentence.end_cp,
             )
         ).all()
+    check_suggestions(rows, seen)
     progress = Progress(db, layer)
     progress.move(document_id, "suggested", "confirmed", len(rows))
     for r in rows:

@@ -334,6 +334,16 @@ def test_chinese_dependency_preannotation(owner, project, monkeypatch):
 # ---- review ----
 
 
+def test_token_confirmation_ignores_suggestion_ids(owner, project, corpus):
+    for kind in ("pos", "dep"):
+        layer = make_layer(owner, project, corpus, kind)
+        url = f"/api/layers/{layer['id']}/sentences/{corpus['document_id']}/0/confirm"
+        response = owner.post(url, json={"suggestions": []})
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "done"
+        assert {a["status"] for a in response.json()["annotations"]} == {"confirmed"}
+
+
 def test_review_actions(owner, project, corpus):
     doc = corpus["document_id"]
     pos = make_layer(owner, project, corpus, "pos") | {"_doc": doc}

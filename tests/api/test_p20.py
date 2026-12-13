@@ -458,6 +458,129 @@ def test_read_as_guest(admin, demo_account, demo_project):  # noqa: F811
     ]
 
 
+def assert_new_suggestions(response):
+    assert response.status_code == 409, response.text
+    assert response.json()["error"] == {
+        "code": "SUGGESTIONS_CHANGED",
+        "message": "这一句有新的建议，看过再完成",
+    }
+
+
+def test_confirm_visible_suggestions(owner, project, essay, member):  # noqa: F811
+    doc = essay["document_id"]
+    ann = member("annotator")
+    options = {
+        "mode": "multi",
+        "annotators": [owner.user_id, ann.user_id],
+        "preannotate": False,
+    }
+    span = span_layer(owner, project, essay, **options)
+    relation = make_layer(
+        owner,
+        project,
+        kind="relation",
+        name="关系",
+        base_layer_id=span["id"],
+        label_set_id=label_set(owner, "error-correction")["id"],
+        **options,
+    )
+    root = "/api/layers/" + span["id"]
+    target = add(owner, root, doc, "friend")
+
+    def suggest(client, word, index=0):
+        start = ESSAY.index(word)
+        return ok(
+            client.post(
+                root + "/spans/suggest",
+                json={
+                    "document_id": doc,
+                    "sentence_index": index,
+                    "spans": [
+                        {
+                            "start_cp": start,
+                            "end_cp": start + len(word),
+                            "label": "用词",
+                        }
+                    ],
+                    "relations": [
+                        {"from": 0, "to": str(target["id"]), "label": "cause"}
+                    ]
+                    if client is owner
+                    else [],
+                },
+            )
+        )
+
+    seen = suggest(owner, "go")
+    new = suggest(owner, "school")
+    other = suggest(owner, "have", 1)
+    theirs = suggest(ann, "go")["spans"][0]
+    for layer, key in [(span, "spans"), (relation, "relations")]:
+        url = "/api/layers/" + layer["id"]
+        path = url + f"/documents/{doc}/spans"
+        confirm = url + f"/sentences/{doc}/0/confirm"
+        before = ok(owner.get(path))
+        progress = ok(owner.get(url))["progress"]
+        first, second, elsewhere = [r[key][0]["id"] for r in (seen, new, other)]
+        for ids in ([], [first]):
+            assert_new_suggestions(owner.post(confirm, json={"suggestions": ids}))
+            assert ok(owner.get(path)) == before
+            assert ok(owner.get(url))["progress"] == progress
+        # A review on another tab removed the first suggestion from the pending set.
+        ok(owner.patch(f"{url}/{key}/{first}", json={"action": "reject"}))
+        ids = [first, second, elsewhere, 9999999]
+        if key == "spans":
+            ids.append(theirs["id"])
+        assert ok(owner.post(confirm, json={"suggestions": ids}))["done"]
+        after = ok(owner.get(path))
+        statuses = {row["id"]: row["status"] for row in after[key]}
+        assert [statuses[i] for i in (first, second, elsewhere)] == [
+            "rejected",
+            "confirmed",
+            "suggested",
+        ]
+        assert after["done"] == [0]
+        assert ok(
+            owner.post(url + f"/sentences/{doc}/2/confirm", json={"suggestions": []})
+        )["done"]
+        legacy = ok(owner.post(url + f"/sentences/{doc}/1/confirm"))
+        assert legacy["done"] and legacy[key][0]["status"] == "confirmed"
+    assert ok(ann.get(root + f"/documents/{doc}/spans"))["spans"] == [theirs]
+
+
+def test_confirm_alignment_suggestions(owner, project, tmx):  # noqa: F811
+    layer = make_layer(
+        owner,
+        project,
+        kind="alignment",
+        name="词对齐",
+        corpus_id=tmx["id"],
+        level="word",
+        preannotate=False,
+    )
+    root = "/api/layers/" + layer["id"]
+    confirm = root + f"/sentences/{tmx['en']}/0/confirm"
+    ok(
+        owner.post(
+            root + "/alignments/suggest",
+            json={
+                "src_document_id": tmx["en"],
+                "src_sentence_index": 0,
+                "tgt_document_id": tmx["zh"],
+                "tgt_sentence_index": 0,
+                "links": [{"src": [1], "tgt": [1]}],
+            },
+        )
+    )
+    before = ok(owner.get(root + "/alignments"))["items"][0]["alignments"]
+    ids = [a["id"] for a in before]
+    assert len(ids) == 2
+    assert_new_suggestions(owner.post(confirm, json={"suggestions": ids[:1]}))
+    assert ok(owner.get(root + "/alignments"))["items"][0]["alignments"] == before
+    after = ok(owner.post(confirm, json={"suggestions": ids}))["items"][0]["alignments"]
+    assert [a["status"] for a in after] == ["confirmed", "confirmed"]
+
+
 def test_suggestions(owner, project, essay):  # noqa: F811
     layer = span_layer(owner, project, essay, preannotate=False)
     doc = essay["document_id"]
