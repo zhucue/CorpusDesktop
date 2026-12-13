@@ -402,7 +402,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 | 迁移 `0015` | 新表：停用词表、参照词表；任务可以没有发起人。同样先 `up -d api` 等健康后再启动 worker 与 agent |
 | BE06 | 需要 BE06 作关键词参照时，按第四节“BE06 参照词表”导入 |
 
-从 P15 之前的版本升级：迁移 `0017` 改用新的词索引，已有语料（含内置语料）的索引全部重建。从升级到自己的重建完成为止，一个语料不能检索和计算，建好一个就能用一个；文档、标注、资料、笔记和证据照常使用。不能直接 `up -d --build`：旧的 worker 没有先停，会取走重建任务并失败。按下面的顺序执行：
+从 P15 之前的版本升级：迁移 `0017` 改用新的词索引，已有语料（含内置语料）的索引全部重建。从升级到自己的重建完成为止，一个语料不能检索和计算，建好一个就能用一个；文档、标注、资料、笔记和摘录照常使用。不能直接 `up -d --build`：旧的 worker 没有先停，会取走重建任务并失败。按下面的顺序执行：
 
 1. 等运行中的导入和建索引任务结束，停掉 worker，给旧镜像另打标签，再备份：
 
@@ -437,7 +437,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 
    重建任务不出现在任务列表，进度在语料页查看。失败的语料显示"失败"和原因，在语料详情点"重建索引"。
 
-5. 全部重建完成后，以示例课题负责人登录，重新保存示例检索。升级前的统计、保存的检索、抽样结果和检索证据标为旧版本结果，需要时重新计算或检索。
+5. 全部重建完成后，以示例课题负责人登录，重新保存示例检索。升级前的统计、保存的检索、抽样结果和摘录中的例句标为旧版本结果，需要时重新计算或检索。
 
 预计耗时（实测 2026-12-13，16 核，worker 与 worker-light 各一个）：
 
@@ -461,6 +461,17 @@ scripts/restore.sh /backup/corpus/pre-p15
 
 从 P16 之前的版本升级：迁移 `0018` 给统计结果加名称、保存人、保存时间与来源，秒级，`up -d --build` 即可；已有的统计结果在"最近结果"里，需要时保存。
 
+从 P17 之前的版本升级：迁移 `0019` 把证据篮升级为摘录，并让摘录可存表和图。条目、加入人、时间、备注和笔记里的引用都保留；例句仍为例句，钉住的统计行成为一行文字。迁移为秒级，但不能降级：旧版本存不了表和图，`alembic downgrade` 会报错停止。升级前必须备份，并给旧镜像另打标签：
+
+```bash
+for s in api worker worker-light agent web; do docker tag corpus-$s:latest corpus-$s:pre-p17; done
+scripts/backup.sh /backup/corpus/pre-p17
+git pull && npm run web:build
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
+```
+
+回退：做法同上面"回退到升级前的版本"，标签和备份换成 `pre-p17`，升级后新增的数据会丢失。摘录里的图存在卷 `data`，随备份一起备份和恢复。.qdpx 导出不需要另外配置。
+
 ## 八 备份与恢复
 
 脚本：`scripts/backup.sh`、`scripts/restore.sh`。在仓库根目录用 Bash 执行（Windows 用 Git Bash）。
@@ -470,7 +481,7 @@ scripts/restore.sh /backup/corpus/pre-p15
 | 内容 | 来源 | 文件 | 默认 |
 | --- | --- | --- | --- |
 | 数据库 | `pg_dump -Fc`（经 `docker compose exec postgres`） | `db.dump` | 备份 |
-| 语料文件、CWB 索引、导出文件、知识库文件 | 卷 `data` | `data.tar.gz` | 备份 |
+| 语料文件、CWB 索引、导出文件、知识库文件、摘录中的图 | 卷 `data` | `data.tar.gz` | 备份 |
 | Pi 会话文件 | 卷 `agentdata` | `agentdata.tar.gz` | 备份 |
 | 向量模型、Stanza 模型 | 卷 `models`、`stanza` | `models.tar.gz`、`stanza.tar.gz` | 加 `--with-models` 才备份；不备份时，worker 启动后重新下载 |
 
