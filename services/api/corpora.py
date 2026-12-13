@@ -692,6 +692,7 @@ def upload_documents(
                 "INVALID_SOURCE",
                 "请检查许可、署名、来源网址和版本的格式与长度",
             ) from e
+        db.refresh(corpus, with_for_update=True)
         merged = dict(corpus.meta or {})
         for key, value in given_src.items():
             if (value or "").strip():
@@ -1043,6 +1044,7 @@ def patch_document(
             meta = _changed(meta, key, value)
         if meta != doc.meta:
             doc.meta = meta
+            metadata.remember_fields(corpus, fields, (k for k in body.set if k in meta))
             _save_metadata(db, corpus, user)
     db.commit()
     return document_view(doc)
@@ -1087,6 +1089,7 @@ def batch_documents(corpus_id: UUID, body: DocumentBatch, user: CurrentUser, db:
             d.meta = new
             changed = True
     if changed:
+        metadata.remember_fields(corpus, fields, [key])
         _save_metadata(db, corpus, user)
         db.commit()
     return {"updated": len(docs), "overwrites": overwritten}
@@ -1098,6 +1101,7 @@ def delete_document(
 ):
     human_only(user)
     corpus = load_corpus(db, corpus_id, user, write=True)
+    db.refresh(corpus, with_for_update=True)
     doc = _document(db, corpus_id, document_id)
     path = doc.text_path
     record(
@@ -1161,5 +1165,5 @@ def retry_corpus(corpus_id: UUID, user: CurrentUser, db: Db):
 
 @router.get("/corpora/{corpus_id}/metadata-fields")
 def get_metadata_fields(corpus_id: UUID, user: CurrentUser, db: Db):
-    load_corpus(db, corpus_id, user)
-    return metadata_fields(db, corpus_id)
+    corpus = load_corpus(db, corpus_id, user)
+    return metadata_fields(db, corpus)

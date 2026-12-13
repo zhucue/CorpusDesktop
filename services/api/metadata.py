@@ -73,7 +73,16 @@ def field_types(db, corpus_id) -> dict[str, str]:
     return {key: "number" if numeric else "string" for key, numeric, _ in rows}
 
 
-def metadata_fields(db, corpus_id):
+def remember_fields(corpus, existing, added):
+    """JSONB objects lose key order. Store just the column names in an ordered array."""
+    meta = corpus.meta or {}
+    order = list(dict.fromkeys([*meta.get("field_order", []), *existing, *added]))
+    if order and order != meta.get("field_order"):
+        corpus.meta = {**meta, "field_order": order}
+
+
+def metadata_fields(db, corpus):
+    corpus_id = corpus.id
     fields = []
     for key, numeric, distinct in db.execute(FIELDS_SQL, {"corpus_id": corpus_id}):
         if row_index(key):
@@ -87,7 +96,8 @@ def metadata_fields(db, corpus_id):
                 else sorted(values)
             )
         fields.append(item)
-    return fields
+    order = {k: i for i, k in enumerate((corpus.meta or {}).get("field_order", []))}
+    return sorted(fields, key=lambda f: order.get(f["field"], len(order)))
 
 
 def _scalar_ok(value, kind):

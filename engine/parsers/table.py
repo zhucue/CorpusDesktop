@@ -315,7 +315,7 @@ def parse(
     meta_cols = (
         [c for c in columns if c not in special and not ROW_INDEX.fullmatch(c)]
         if m["metadata"] is None
-        else [c for c in m["metadata"] if c not in special]
+        else [c for c in columns if c in m["metadata"] and c not in special]
     )
     docs = []
     for n, row in rows:
@@ -332,6 +332,8 @@ def parse(
             metadata={**metadata, **extra},
             sentences=[],
         )
+        # Retain header order even when the first row has empty cells.
+        doc.metadata_columns = meta_cols
         doc.source = f"{path.name} #{n}"
         docs.append(doc)
     if not docs:

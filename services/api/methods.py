@@ -2,12 +2,13 @@
 project, then write the appendix with engine.methods. JSON {markdown, citations}, or ?format=docx (synchronous)."""
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib import metadata as pkg
 from types import SimpleNamespace
 from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,7 +23,7 @@ from services.api.access import require_project
 from services.api.annotators import layer_annotators
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
-from services.api.metadata import field_types, filter_clause, subcorpus_stats
+from services.api.metadata import field_types, filter_clause
 from services.api.models import (
     AlignmentAnnotation,
     Annotation,
@@ -66,7 +67,12 @@ class AppendixInput(BaseModel):
 
 def _date(iso):
     """Day of an ISO timestamp (corpus meta indexed_at, UTC): readers get the date, not the internal index hash."""
-    return iso[:10] if isinstance(iso, str) and len(iso) >= 10 else None
+    if not iso:
+        return None
+    time = datetime.fromisoformat(iso)
+    if time.tzinfo is None:
+        time = time.replace(tzinfo=UTC)
+    return time.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
 
 
 def _uses_dep(definition):
@@ -112,9 +118,25 @@ class _Corpora:
             clauses.append(Document.id.in_([UUID(str(d)) for d in documents]))
         self.selections.setdefault(corpus.id, []).append((and_(True, *clauses), dep))
 
-    def scope(self, scope, *, dep=False, documents=None) -> str:
+    @staticmethod
+    def _subset(subs, key, name, filters, size):
+        # One line can describe several results. Show only counts they agree on.
+        if key not in subs:
+            subs[key] = {
+                "name": name,
+                "filter": filters,
+                "temporary": key.startswith("filter:"),
+                **size,
+            }
+        else:
+            for field in ("documents", "sentences", "tokens"):
+                if subs[key].get(field) != size.get(field):
+                    subs[key].pop(field, None)
+
+    def scope(self, scope, *, dep=False, documents=None, size=None) -> str:
         """Register a scope dict ({corpus_id} | {subcorpus_id} | {corpus_id, filter}); return its display name."""
         scope = scope or {}
+        size = {} if scope.get("document_id") or scope.get("position") else size or {}
         if scope.get("subcorpus_id"):
             sub = self.db.get(Subcorpus, UUID(str(scope["subcorpus_id"])))
             if sub is None:
@@ -123,7 +145,7 @@ class _Corpora:
             if entry is None:
                 return sub.name
             self._select(entry[0], scope, sub.filter, dep, documents)
-            entry[1].setdefault(f"sub:{sub.id}", (sub.name, sub))
+            self._subset(entry[1], f"sub:{sub.id}", sub.name, sub.filter, size)
             return f"{entry[0].name} / {sub.name}"
         if not scope.get("corpus_id"):
             return scope.get("name") or "—"
@@ -134,10 +156,7 @@ class _Corpora:
         if scope.get("filter"):
             name = "临时筛选"
             key = f"filter:{em.as_json(scope['filter'])}"
-            entry[1].setdefault(
-                key,
-                (name, SimpleNamespace(corpus_id=entry[0].id, filter=scope["filter"])),
-            )
+            self._subset(entry[1], key, name, scope["filter"], size)
             return f"{entry[0].name}（临时筛选：{em.filter_text(scope['filter'])}）"
         return entry[0].name
 
@@ -151,21 +170,8 @@ class _Corpora:
                 "indexed_at": _date((corpus.meta or {}).get("indexed_at")),
                 "meta": corpus.meta or {},
                 "builtin": corpus.project_id is None,
-                "subcorpora": [],
+                "subcorpora": list(subs.values()),
             }
-            for key, (name, sub) in subs.items():
-                try:
-                    size = subcorpus_stats(self.db, sub)
-                except ValueError:
-                    size = {}
-                item["subcorpora"].append(
-                    {
-                        "name": name,
-                        "filter": sub.filter,
-                        "temporary": key.startswith("filter:"),
-                        **size,
-                    }
-                )
             out.append(item)
         return out
 
@@ -206,6 +212,17 @@ class _Corpora:
         return tools
 
 
+def _scope_size(totals, prefix=""):
+    """Only use counts persisted with this result, never the current document selection."""
+    totals = totals or {}
+    size = {
+        "documents": totals.get(prefix + "docs", totals.get(prefix + "documents")),
+        "sentences": totals.get(prefix + "sentences"),
+        "tokens": totals.get(prefix + "tokens"),
+    }
+    return {k: v for k, v in size.items() if v is not None}
+
+
 def _stat_view(stat: StatResult, corpora: _Corpora):
     p = stat.params or {}
     reference = p.get("reference")
@@ -215,18 +232,20 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
     conditions = []
     columns = [c["key"] for c in stat.columns or []]
     outdated = stat_outdated(stat)
+    size = _scope_size(stat.totals, "target_" if stat.method == "keywords" else "")
     if outdated:
-        scope = corpora.scope(stat.scope)
+        scope = corpora.scope(stat.scope, size=size)
     elif not searches:
         scope = corpora.scope(
             p.get("scope") or p.get("target") or stat.scope,
             dep=em.uses_dependencies(stat.method, p, columns),
+            size=size,
         )
     else:
         names = []
         for item in searches:
             d = item["search"]["definition"]
-            names.append(corpora.scope(d["scope"], dep=_uses_dep(d)))
+            names.append(corpora.scope(d["scope"], dep=_uses_dep(d), size=size))
             label = item.get("label", "查询式")
             text = search_api.condition_text(
                 corpora.db,
@@ -242,7 +261,9 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
         "outdated": outdated,
         "params": p,
         "scope": scope,
-        "reference": corpora.scope(reference) if reference else None,
+        "reference": corpora.scope(reference, size=_scope_size(stat.totals, "ref_"))
+        if reference
+        else None,
         "totals": stat.totals,
         "columns": columns,
         "created_at": stat.created_at,

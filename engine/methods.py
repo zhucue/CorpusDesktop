@@ -25,6 +25,8 @@ import re
 from datetime import datetime
 
 from engine.metrics import LABELS
+from engine.nlp import lang_code
+from engine.parsers.lines import LANGUAGES as LANGUAGE_NAMES
 from engine.version import platform_version
 
 STYLES = ("gbt7714", "apa")
@@ -852,7 +854,7 @@ def _param(key, v, method=None):
     if key == "items":
         return "指定词 " + "、".join(v)
     if key == "target_language":
-        return f"目标语言 {v}"
+        return f"目标语言 {_language(v)}"
     return f"{key} = {as_json(v) if isinstance(v, (dict, list)) else v}"
 
 
@@ -982,10 +984,17 @@ def filter_text(filters):
     return " · ".join(parts)
 
 
+def _language(value):
+    code = lang_code(value)
+    if code in ("", "auto", "und"):
+        return "未指定"
+    return LANGUAGE_NAMES.get(code, value)
+
+
 def _corpus_lines(c):
     meta = c.get("meta") or {}
     size = f"{_n(c.get('documents', 0))} 篇文档，{_n(c.get('sentences', 0))} 句，{_n(c.get('tokens', 0))} 词"
-    parts = [f"**{c['name']}**（语言 {c.get('language') or '—'}）：{size}"]
+    parts = [f"**{c['name']}**（语言 {_language(c.get('language'))}）：{size}"]
     for key, label in (
         ("attribution", "来源"),
         ("source_url", "链接"),
@@ -998,13 +1007,24 @@ def _corpus_lines(c):
         parts.append(f"索引日期：{c['indexed_at']}")
     lines = ["- " + "；".join(parts)]
     for s in c.get("subcorpora") or []:
-        size = f"{_n(s.get('documents', 0))} 篇文档，{_n(s.get('sentences', 0))} 句，{_n(s.get('tokens', 0))} 词"
+        size = "，".join(
+            f"{_n(s[key])} {unit}"
+            for key, unit in (
+                ("documents", "篇文档"),
+                ("sentences", "句"),
+                ("tokens", "词"),
+            )
+            if s.get(key) is not None
+        )
+        description = filter_text(s.get("filter") or {})
         if s.get("temporary"):
-            lines.append(f"  - 临时筛选：{filter_text(s['filter'])}；{size}")
+            name = "临时筛选"
         else:
-            description = filter_text(s.get("filter") or {})
-            rule = f"筛选条件 {description}；" if description else ""
-            lines.append(f"  - 子库「{s['name']}」：{rule}{size}")
+            name = f"子库「{s['name']}」"
+            if description:
+                description = f"筛选条件 {description}"
+        details = "；".join(filter(None, [description, size]))
+        lines.append(f"  - {name}" + (f"：{details}" if details else ""))
     return lines
 
 
@@ -1096,6 +1116,8 @@ def _totals(totals):
         else:
             if k == "group_by":
                 v = FIELD_LABELS.get(v, v)
+            elif k in ("language", "target_language"):
+                v = _language(v)
             out.append(f"{TOTALS.get(k, k)} {_n(v)}")
     return "；".join(out)
 

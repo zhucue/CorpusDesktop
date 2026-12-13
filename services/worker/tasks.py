@@ -29,7 +29,7 @@ from engine.docx_markdown import clean
 from engine.methods import local_time
 from engine.parsers import lines
 from engine.words import project
-from services.api import effective, semantic
+from services.api import effective, metadata, semantic
 from services.api.annotations import (
     add_document_counts,
     document_counts,
@@ -92,8 +92,8 @@ def source_of(doc) -> str:
     return antconc.word_source(doc.language, settings, nlp.lang_code)
 
 
-def _corpus(db, corpus_id):
-    corpus = db.get(Corpus, corpus_id)
+def _corpus(db, corpus_id, *, lock=False):
+    corpus = db.get(Corpus, corpus_id, with_for_update=lock)
     if not corpus:
         raise JobFailed("CORPUS_DELETED", "语料库已删除")
     return corpus
@@ -513,6 +513,16 @@ def run_import(run):
             total = len(documents)
             if line_import:
                 alignments, aligned_lines = lines.align(documents)
+            columns = dict.fromkeys(
+                key for d in documents for key in getattr(d, "metadata_columns", ())
+            )
+            # Non-table metadata has no header. Keep its existing alphabetical convention.
+            extra = {key for d in documents for key in d.metadata} - columns.keys()
+            if columns or extra:
+                existing = (corpus.meta or {}).get("field_order")
+                if existing is None:
+                    existing = metadata.field_types(db, corpus_id)
+                metadata.remember_fields(corpus, existing, [*columns, *sorted(extra)])
             by_external, words = _write_documents(
                 db, corpus_id, documents, written, conllu
             )
@@ -685,6 +695,20 @@ def _load_documents(docs, run):
         done += len(batch)
 
 
+def _update_word_counts(db, word_counts):
+    if word_counts:
+        # Lock surviving rows in the same UUID order as batch_documents, independent of index order.
+        db.connection().execute(
+            update(Document.__table__)
+            .where(Document.id == bindparam("doc_id"))
+            .values(word_count=bindparam("words")),
+            [
+                {"doc_id": uuid.UUID(d), "words": n}
+                for d, n in sorted(word_counts.items())
+            ],
+        )
+
+
 def run_index(run):
     corpus_id = uuid.UUID(run.params["corpus_id"])
     with transaction() as db:
@@ -722,7 +746,8 @@ def run_index(run):
     _drop_word_index(corpus_id)
     with transaction() as db:
         run.lock(db)
-        corpus = _corpus(db, corpus_id)
+        # Metadata edits lock the corpus before its documents. Read the latest profile under that lock.
+        corpus = _corpus(db, corpus_id, lock=True)
         docs, sentences = db.execute(
             select(
                 func.count(), func.coalesce(func.sum(Document.sentence_count), 0)
@@ -742,14 +767,7 @@ def run_index(run):
         corpus.index_version = info.index_version if info else None
         corpus.status = "ready" if info and info.tokens else "empty"
         corpus.error = None
-        if word_counts:
-            # A deletion after encoding already queued another build. Update the surviving rows only.
-            db.connection().execute(
-                update(Document.__table__)
-                .where(Document.id == bindparam("doc_id"))
-                .values(word_count=bindparam("words")),
-                [{"doc_id": uuid.UUID(d), "words": n} for d, n in word_counts.items()],
-            )
+        _update_word_counts(db, word_counts)
         semantic.mark_stale(db, corpus)
         run.succeed(db, {**corpus.stats, "index_version": corpus.index_version})
         if info:

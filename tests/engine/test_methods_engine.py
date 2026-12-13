@@ -547,6 +547,11 @@ def test_ngrams_collocations_breakdown_and_be06_appendix():
     assert any(c.startswith("Evert, S. (2004).") for c in cites)
 
 
+def test_language_names():
+    names = [methods._language(v) for v in ("en", "cmn", "ko", "auto", None)]
+    assert names == ["英语", "中文", "ko", "未指定", "未指定"]
+
+
 def test_stat_totals_display_names():
     values = {
         "per_million": 214285.714,
@@ -559,6 +564,6 @@ def test_stat_totals_display_names():
         "group_by": "year",
     }
     assert methods._totals(values) == (
-        "每百万词 214285.714；译文语言 zh；范围内有对齐的句数 23；语言 en；"
+        "每百万词 214285.714；译文语言 中文；范围内有对齐的句数 23；语言 英语；"
         "词元 make；词元 A make；词元 B take；分组字段 年份"
     )

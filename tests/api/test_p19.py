@@ -2,11 +2,13 @@
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Queue
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from engine.methods import filter_text
 from tests.api.conftest import drain, due_indexes
@@ -38,6 +40,67 @@ def docs(owner, project):
     url = f"/api/corpora/{corpus['id']}/documents"
     ids = {x["title"]: x["id"] for x in ok(owner.get(url))["items"]}
     return url, [ids["letter"], ids["News2"], ids["news10"]]
+
+
+def test_paste_during_index_writeback(owner, docs):
+    """Hold the first row until the writer is waiting on it, then finish the paste."""
+    from services.api.corpora import DocumentBatch, batch_documents
+    from services.api.db import session, transaction
+    from services.api.models import Corpus, Document, User
+    from services.worker.tasks import _update_word_counts
+
+    url, ids = docs
+    cid = UUID(url.split("/")[3])
+    low, high = sorted(map(UUID, ids))[:2]
+    pid = Queue()
+
+    def writeback():
+        with transaction() as db:
+            pid.put(db.scalar(select(func.pg_backend_pid())))
+            # Index order can be the reverse of UUID order.
+            _update_word_counts(db, {str(high): 42, str(low): 21})
+
+    with ThreadPoolExecutor(max_workers=1) as pool, session() as db:
+        db.get(Corpus, cid, with_for_update=True)
+        db.get(Document, low, with_for_update=True)
+        writer = pool.submit(writeback)
+        blocked = pid.get(timeout=5)
+        deadline = time.monotonic() + 5
+        while not db.scalar(select(func.pg_blocking_pids(blocked))):
+            assert time.monotonic() < deadline, "index writer did not wait on the paste"
+            time.sleep(0.01)
+        body = DocumentBatch(field="year", values=[(high, 2000), (low, 1999)])
+        batch_documents(cid, body, db.get(User, UUID(owner.user_id)), db)
+        writer.result(timeout=5)
+
+    with session() as db:
+        for doc_id, year, count in [(low, 1999, 21), (high, 2000, 42)]:
+            doc = db.get(Document, doc_id)
+            assert (doc.meta["year"], doc.word_count) == (year, count)
+
+
+def test_metadata_order_after_import_and_edits(owner, project):
+    corpus = make_corpus(
+        owner,
+        project,
+        "列顺序",
+        {
+            "texts.csv": "year,text,genre,author\n,Hello world.,news,A\n2000,More words.,essay,B"
+        },
+    )
+    root = f"/api/corpora/{corpus['id']}"
+    url = root + "/documents"
+
+    def columns():
+        return [f["field"] for f in ok(owner.get(root + "/metadata-fields"))]
+
+    assert columns() == ["year", "genre", "author"]
+    doc = ok(owner.get(url))["items"][0]["id"]
+    ok(owner.patch(url, json={"field": "batch", "filter": {}, "value": 1}))
+    ok(owner.patch(f"{url}/{doc}", json={"set": {"area": "A"}, "base": {"area": None}}))
+    due_indexes()
+    drain()
+    assert columns() == ["year", "genre", "author", "batch", "area"]
 
 
 def test_filter_text():

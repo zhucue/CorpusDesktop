@@ -4,6 +4,7 @@ import io
 import uuid
 import zipfile
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from docx import Document as DocxDocument
@@ -154,7 +155,7 @@ def test_appendix_stat_and_sample_layer(
     assert all(t in md for t in times) and " UTC" not in md
     # corpus size, license, index date; tool versions
     assert (
-        "**作文**（语言 en）：1 篇文档，2 句" in md
+        "**作文**（语言 英语）：1 篇文档，2 句" in md
         and "许可：CC BY 4.0" in md
         and "索引日期：" in md
     )
@@ -221,6 +222,48 @@ def test_appendix_stat_and_sample_layer(
     assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
 
 
+def test_index_date_beijing():
+    from services.api.methods import _date
+
+    assert _date("2026-12-13T15:59:59+00:00") == "2026-12-13"
+    assert _date("2026-12-13T16:00:00+00:00") == "2026-12-14"
+
+
+def test_appendix_subcorpus_size_at_computation(owner, project, corpus):
+    from tests.api.conftest import due_indexes
+    from tests.api.test_p13_antconc_api import run_stat
+
+    root = f"/api/projects/{project['id']}"
+    docs = f"/api/corpora/{corpus['id']}/documents"
+
+    def change(year):
+        r = owner.patch(docs, json={"field": "year", "value": year, "filter": {}})
+        assert r.json()["updated"] == 1
+        due_indexes()
+        drain()
+
+    change(2000)
+    sub = owner.post(
+        root + "/subcorpora",
+        json={"name": "当年", "corpus_id": corpus["id"], "filter": {"year": 2000}},
+    ).json()
+    scope = {"subcorpus_id": sub["id"]}
+    stat = run_stat(owner, "frequency", {"scope": scope})
+    assert stat["totals"]["tokens"] == 8
+    change(2001)
+    assert owner.get(f"/api/subcorpora/{sub['id']}").json()["stats"]["tokens"] == 0
+
+    def subset(**body):
+        md = owner.post(root + "/method-appendix", json=body).json()["markdown"]
+        return next(line.strip() for line in md.splitlines() if "子库「当年」" in line)
+
+    rule = "- 子库「当年」：筛选条件 年份 2000"
+    assert subset(stat_ids=[stat["id"]]) == rule + "；1 篇文档，8 词"
+    # A standalone search has hit counts but no snapshot of the subcorpus size.
+    search = {"definition": {"scope": scope, "query": "language"}}
+    assert subset(searches=[search]) == rule
+
+
 def test_appendix_index_date_and_platform_version(
     owner, project, corpus, monkeypatch, tmp_path
 ):
@@ -238,7 +281,10 @@ def test_appendix_index_date_and_platform_version(
     release = version.platform_version()
     out = owner.post(url, json=body).json()
     md = out["markdown"]
-    assert f"索引日期：{indexed_at[:10]}" in md
+    date = (
+        datetime.fromisoformat(indexed_at).astimezone(ZoneInfo("Asia/Shanghai")).date()
+    )
+    assert f"索引日期：{date}" in md
     # neither the corpus index version nor the statistic's ("v1"; the Stanza DOI holds "/v1/")
     assert "索引版本" not in md and f"：{index_hash}" not in md and "：v1" not in md
     assert "- 计算时间：" in md
