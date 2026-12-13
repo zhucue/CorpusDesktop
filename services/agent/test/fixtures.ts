@@ -426,10 +426,10 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     if (path === '/stats/stat-1') {
       return json(response, 200, {
-        id: 'stat-1', project_id: PROJECT, method: 'collocations', params: { window_left: 5, window_right: 5, effect: 'logdice', likelihood: 'll4' }, scope: { corpus_id: CORPUS, subcorpus_id: null, name: 'UD 中文' },
-        index_version: 'v1', totals: { tokens: 1000, sentences: 80, documents: 5 }, created_at: new Date().toISOString(),
-        columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'freq', label: '共现频次', type: 'number' }, { key: 'effect', label: 'logDice', type: 'number' }],
-        rows: Array.from({ length: 60 }, (_, i) => ({ key: `w${i}`, values: { collocate: `w${i}`, freq: 60 - i, effect: 10 - i / 10 },
+        id: 'stat-1', project_id: PROJECT, method: 'collocations', params: { window_left: 5, window_right: 5, effect: 'logdice', likelihood: 'll4', threshold: 'p05_bonf' }, scope: { corpus_id: CORPUS, subcorpus_id: null, name: 'UD 中文' },
+        index_version: 'v1', totals: { tokens: 1000, sentences: 80, documents: 5, threshold: 'p05_bonf' }, created_at: new Date().toISOString(),
+        columns: [{ key: 'collocate', label: '搭配词', type: 'string' }, { key: 'freq', label: '共现频次', type: 'number' }, { key: 'likelihood', label: 'LL', type: 'number' }, { key: 'effect', label: 'logDice', type: 'number' }],
+        rows: Array.from({ length: 60 }, (_, i) => ({ key: `w${i}`, values: { rank: i + 1, collocate: `w${i}`, freq: 60 - i, likelihood: 70 - i, effect: 10 - i / 10 },
           search_query: i === 0 ? '翻译/v' : null, search_scope: { corpus_id: CORPUS },
           ...(i === 0 ? { search_collocate: { word: 'w0', window_left: 5, window_right: 5 } } : {}) })),
         row_count: 60,

@@ -1,6 +1,6 @@
 ---
 name: synonym-comparison
-description: 近义词辨析。用户要比较两个近义词（如 big 和 large、提高和提升）的用法、搭配、语域或频率差异时使用；用 Word Sketch、Sketch Diff 与例句。
+description: 近义词辨析。用户要比较两个近义词（如 big 和 large、提高和提升）的用法、搭配、语域或频率差异时使用；用词汇画像、近义词对比与例句。
 ---
 
 # 近义词辨析

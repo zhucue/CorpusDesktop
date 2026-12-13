@@ -141,6 +141,11 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   const toolResult = JSON.parse(model.requests[2].body.messages.filter((m: any) => m.role === 'tool').at(-1).content);
   assert.equal(toolResult.rows.length, 50);
   assert.equal(toolResult.row_count, 60);
+  assert.equal(toolResult.params.sort, '按 LL 排序');
+  assert.equal(toolResult.params.threshold, 'p < 0.05 + Bonferroni');
+  assert.doesNotMatch(JSON.stringify(toolResult), /p05_bonf/);
+  assert.equal(toolResult.rows[6].frequency_text, 'w6 共现 54 次');
+  assert.equal(toolResult.rows[6].values.likelihood, 64);
   assert.deepEqual(toolResult.rows[0].search_scope, { corpus_id: CORPUS });
   assert.deepEqual(toolResult.rows[0].search_collocate, { word: 'w0', window_left: 5, window_right: 5 });
   assert.equal(toolResult.rows[0].search_query, '翻译/v');
@@ -1707,7 +1712,7 @@ test('word_sketch groups rows by relation; sketch_diff splits the sides; WordSke
   const events = parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '比较 big 和 large 的用法' })).text());
   const results = events.filter(e => e.event === 'tool_result').map(e => e.data);
   assert.deepEqual(results.map(r => [r.name, r.state, r.result_ref?.id]), [['stats.word_sketch', 'succeeded', 'stat-ws'], ['stats.sketch_diff', 'succeeded', 'stat-sd']]);
-  assert.equal(results[0].result_summary, 'Word Sketch：14 行');
+  assert.equal(results[0].result_summary, '词汇画像：14 行');
 
   const body = (path: string) => api.requests.find(r => r.path === path)!.body;
   assert.deepEqual(body('/stats/word_sketch'), { scope: { corpus_id: CORPUS }, lemma: 'make', pos: 'VERB' });
@@ -1900,6 +1905,8 @@ test('search defaults, query rewrites and the export request use the current API
   assert.match(prompt, /建议式替换.*再查.*正文写明/);
   assert.match(prompt, /默认不跨句、不跨标点/);
   assert.match(prompt, /CORPUS_NOT_READY/);
+  assert.match(prompt, /照抄.*params.sort.*params.threshold/);
+  assert.match(prompt, /CollocationTable.*默认.*params.likelihood.*values.likelihood/);
 });
 
 test('research cards keep the search conditions and asymmetric collocation windows in argument order', () => {

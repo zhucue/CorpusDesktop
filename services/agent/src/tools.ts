@@ -138,9 +138,15 @@ export const piName = (name: string) => name === 'skills.read' ? 'read' : name.r
 /** Step and citation summaries are shown to users: Chinese names, no internal values. */
 const METHOD_NAMES: Record<string, string> = {
   frequency: '频次', ngrams: 'n-gram', collocations: '搭配', keywords: '关键词', distribution: '分布', breakdown: '命中分解', translations: '译法',
-  text_metrics: '文本指标', vocab_profile: '词汇等级', compare: '对比', word_sketch: 'Word Sketch', sketch_diff: '近义词对比',
+  text_metrics: '文本指标', vocab_profile: '词汇等级', compare: '对比', word_sketch: '词汇画像', sketch_diff: '近义词对比',
 };
 const CORPUS_STATUS: Record<string, string> = { ready: '就绪', indexing: '索引中', importing: '导入中', failed: '失败', pending: '等待中' };
+
+function thresholdText(value: string) {
+  if (value === 'all') return '不设显著性门槛';
+  const [p, correction] = value.split('_');
+  return 'p < 0.' + p.slice(1) + (correction === 'bonf' ? ' + Bonferroni' : '');
+}
 
 const compactJob = (job: Job) => ({
   job_id: job.id, kind: job.kind, state: job.state, progress: job.progress, result: job.result, error: job.error,
@@ -382,7 +388,15 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     // The charts need the original search scope even when it matches the session.
     const links = ROW_LINK_METHODS.has(stat.method);
     const sessionScope = paged || stat.method === 'translations' ? null : scopeKey(ctx.scope);
+    const association = stat.method === 'collocations' || stat.method === 'keywords';
+    if (association) {
+      const specified = stat.method === 'keywords' && stat.params.items?.length;
+      stat.params.sort = specified ? '按指定词顺序' : '按 LL 排序';
+      stat.params.threshold = specified ? '不设显著性门槛' : thresholdText(stat.params.threshold);
+      delete stat.totals.threshold;
+    }
     const compact = (row: any) => ({
+      ...(stat.method === 'collocations' ? { frequency_text: row.values.collocate + ' 共现 ' + row.values.freq + ' 次' } : {}),
       key: row.key, values: row.values,
       ...(links ? { search_query: row.search_query ?? null } : {}),
       ...(links && row.search_query_b ? { search_query_b: row.search_query_b } : {}),
@@ -720,7 +734,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.collocations',
-      description: '搭配统计，返回前 50 行。节点左右默认各 5 词，不能都为 0。默认 ll4、p05_bonf、mi。delta_p_coll 表示节点→搭配词，delta_p_node 表示搭配词→节点。',
+      description: '搭配统计，返回前 50 行。节点左右默认各 5 词，不能都为 0。按 LL 排序，默认门槛 p < 0.05 + Bonferroni，MI 是效应量。delta_p_coll 表示节点→搭配词，delta_p_node 表示搭配词→节点。',
       parameters: Type.Object({
         ...AssociationArgs,
         scope: ScopeArg,
@@ -738,7 +752,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.keywords',
-      description: '目标库相对参照库的关键词，返回前 50 行。默认 ll4、p05_bonf、dice，仅列多用词。也看少用词时传 show_negative=true。effect=log_ratio 时附 95% 置信区间。指定 items 时只比较这些词，不按门槛、最低频次和正负筛选。BE06 只能按词形统计且不区分大小写。',
+      description: '目标库相对参照库的关键词，返回前 50 行。默认按 LL 排序，门槛 p < 0.05 + Bonferroni，效应量为 Dice，仅列多用词。也看少用词时传 show_negative=true。effect=log_ratio 时附 95% 置信区间。指定 items 时只比较这些词，不按门槛、最低频次和正负筛选。BE06 只能按词形统计且不区分大小写。',
       parameters: Type.Object({
         ...AssociationArgs,
         target: ScopeArg,
@@ -837,7 +851,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.word_sketch',
-      description: 'Word Sketch 词汇画像（后台任务）：按 UD 依存关系分栏列出一个词元的搭配——主语、宾语、修饰 / 被修饰、并列、介词短语（如 with + N）、作主语的谓词等；每栏搭配词元、共现频次、logDice（按该关系计）。返回 stat_id 与按栏分组的 relations（每栏前 10 个；totals.relations 为全部栏名），行的 search_query 可打开例句（null 表示无法回到检索）。用户问“某词按语法关系常和哪些词搭配”“某动词常带什么宾语”“某名词常被什么形容词修饰”时用它；只看窗口内共现用 stats_collocations。英文语料自带依存；中文语料要用依存标注层（layers.dep，省略则用该语料最新的依存层），没有时返回 NO_DEPENDENCIES，请用户先在标注页建依存层。',
+      description: '词汇画像（后台任务）：按 UD 依存关系分栏列出一个词元的搭配——主语、宾语、修饰 / 被修饰、并列、介词短语（如 with + N）、作主语的谓词等；每栏搭配词元、共现频次、logDice（按该关系计）。返回 stat_id 与按栏分组的 relations（每栏前 10 个；totals.relations 为全部栏名），行的 search_query 可打开例句（null 表示无法回到检索）。用户问“某词按语法关系常和哪些词搭配”“某动词常带什么宾语”“某名词常被什么形容词修饰”时用它；只看窗口内共现用 stats_collocations。英文语料自带依存；中文语料要用依存标注层（layers.dep，省略则用该语料最新的依存层），没有时返回 NO_DEPENDENCIES，请用户先在标注页建依存层。',
       parameters: Type.Object({
         scope: ScopeArg,
         lemma: Type.String({ minLength: 1, description: '节点词元，如 make' }),

@@ -56,7 +56,7 @@ export const FreqChart = defineComponent({
 
 export const CollocationTable = defineComponent({
   name: 'CollocationTable',
-  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。按 LL 排序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_collocate、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
+  description: '搭配词表。stats_collocations 之后使用；左右窗口取 params 的同名字段。按 LL 排序。默认显示 LL 列，measure 取 params.likelihood，score 取 values.likelihood。仅在用户指定展示效应量时改取 params.effect 和 values.effect。照抄 search_query、search_collocate、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     node: z.string(),
@@ -74,7 +74,7 @@ export const CollocationTable = defineComponent({
 
 export const KeywordTable = defineComponent({
   name: 'KeywordTable',
-  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。按 LL 排序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
+  description: '关键词表。stats_keywords 之后使用；reference_freq 取 values.ref_freq。按工具返回的顺序。measure 和 score 默认取 params.likelihood 和 values.likelihood，展示效应量时取 params.effect 和 values.effect。照抄 search_query、search_scope、search_case_sensitive、search_no_cross、search_layers。total 取 row_count。',
   props: z.object({
     stat_id: z.string(),
     target: z.string(),
@@ -248,7 +248,7 @@ const sketchRow = {
 
 export const WordSketch = defineComponent({
   name: 'WordSketch',
-  description: 'Word Sketch 分栏卡。stats_word_sketch 之后使用：relations 从工具结果的 relations 原样复制（每栏 relation 为栏名，rows 每行 collocate、freq、logdice、search_query），可只放用户关心的栏；点击行回到例句；pos 为节点词性（没有就省略）；layers 从工具结果的 search_layers 复制（没有就省略）。',
+  description: '词汇画像分栏卡。stats_word_sketch 之后使用：relations 从工具结果的 relations 原样复制（每栏 relation 为栏名，rows 每行 collocate、freq、logdice、search_query），可只放用户关心的栏；点击行回到例句；pos 为节点词性（没有就省略）；layers 从工具结果的 search_layers 复制（没有就省略）。',
   props: z.object({
     stat_id: z.string(),
     lemma: z.string(),
