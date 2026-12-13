@@ -64,15 +64,31 @@ def test_saved_queries(owner, base, corpus):
         "sort_mode": "freq",
         "no_cross": True,
     }
-    new = owner.post(f"{base}/queries", json=body)
+    new = owner.post(
+        f"{base}/queries",
+        json={
+            "name": body["name"],
+            "sort": body["sort"],
+            "sort_mode": body["sort_mode"],
+            "definition": {k: body[k] for k in ("query", "scope", "no_cross")},
+        },
+    )
     assert new.status_code == 200, new.text
     assert new.json()["outdated"] is False
     age("saved_queries", "params")
     [old] = owner.get(f"{base}/queries").json()["items"]
     default = owner.post(
-        f"{base}/queries", json={k: body[k] for k in ("name", "query", "scope")}
+        f"{base}/queries",
+        json={
+            "name": body["name"],
+            "definition": {k: body[k] for k in ("query", "scope")},
+        },
     ).json()
     assert old["outdated"] is True and default["outdated"] is False
+    assert (
+        old["definition"].get("no_cross") is None
+        and default["definition"].pop("no_cross") is False
+    )
     own = ("id", "created_at", "outdated")
     assert {k: v for k, v in old.items() if k not in own} == {
         k: v for k, v in default.items() if k not in own

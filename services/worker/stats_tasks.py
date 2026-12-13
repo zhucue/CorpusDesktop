@@ -38,14 +38,15 @@ from services.api.models import (
 from services.api.search import (
     LayersInput,
     Scope,
-    SearchDefinition,
-    check_version,
+    condition_text,
     resolve_scope,
     scope_filter,
 )
 from services.api.stats import (
     LABEL_UNITS,
     PAGED,
+    compact_row,
+    expand_row,
     iter_visible_rows,
     unlink_rows,
     write_rows,
@@ -102,7 +103,11 @@ THRESHOLDS = {
     "p0001": "p < 0.0001",
 }
 MEASURES = {"dice": "Dice", "ll": "LL"}  # translations
-TESTS = {"mann_whitney": "Mann-Whitney U", "spearman": "Spearman ρ"}
+TESTS = {
+    "wilcoxon": "Wilcoxon 符号秩",
+    "mann_whitney": "Mann-Whitney U",
+    "spearman": "Spearman ρ",
+}
 WORDS = "不含标点和数字"
 # measures between 0 and 1 in the results that are not paged
 FINE = {"dice", "ttr", "sttr", "lexical_density"}
@@ -117,6 +122,8 @@ def scope_info(db, scope: Scope, corpus) -> dict:
     }
     if scope.filter is not None:
         info["filter"] = scope.filter
+    if scope.document_id:
+        info["document_id"] = str(scope.document_id)
     return info
 
 
@@ -125,14 +132,17 @@ class Side:
 
     def __init__(self, reader: Reader, scope: Scope):
         db = reader.db
-        self.corpus = resolve_scope(db, scope, reader.user)
+        self.corpus = resolve_scope(db, scope, reader.user, position=True)
         self.scope = scope
         self.info = scope_info(db, scope, self.corpus)
         self.fields = field_types(db, self.corpus.id)
         self.filter = scope_filter(db, scope)
+        where = effective.scope_clauses(self.corpus, self.filter, self.fields)
+        if scope.document_id:
+            where.append(Document.id == scope.document_id)
         rows = db.execute(
             select(Document.id, Document.title, Document.language, Document.meta)
-            .where(*effective.scope_clauses(self.corpus, self.filter, self.fields))
+            .where(*where)
             .order_by(Document.created_at, Document.id)
         )
         # {document id: (title, language, metadata)} in corpus order
@@ -140,6 +150,9 @@ class Side:
         self.seq = reader.words(self.corpus.id, list(docs))
         self.docs = {doc: docs[doc] for doc, _, _ in self.seq.entries}
         self.language = nlp.lang_code(self.corpus.language)
+
+    def sizes(self, part):
+        return {d: stats.part_size(n, part) for d, _, n in self.seq.entries}
 
     @property
     def snapshot(self) -> dict:
@@ -157,6 +170,11 @@ class Side:
         return {
             "corpus_id": str(self.corpus.id),
             "filter": {**self.filter, field: value},
+            **{
+                k: v
+                for k, v in self.search_scope.items()
+                if k in ("document_id", "position")
+            },
         }
 
     def values(self, field: str) -> dict:
@@ -351,45 +369,28 @@ def _ngrams(reader, run, side, params):
 
 def _collocations(reader, run, side, params):
     p = run.params
-    plan = reader.plan(
-        SearchDefinition(
-            scope=side.scope,
-            query=p["node"],
-            layers=p.get("layers"),
-            case_sensitive=p["case_sensitive"],
-        )
+    plan = reader.plan(p["search"])
+    return antconc.collocations(
+        side.seq,
+        node=plan.request.query,
+        hits=reader.hits(plan, max_hits=None),
+        window_left=p["window_left"],
+        window_right=p["window_right"],
+        min_freq=p["min_freq"],
+        min_range=p["min_range"],
+        likelihood=p["likelihood"],
+        threshold=p["threshold"],
+        effect=p["effect"],
+        stopwords=_stop_words(p),
+        unit=antconc.Unit.of(p["unit"], p["pos"], side.seq.tagset, plan.case_sensitive),
     )
-    with plan.limit(reader.db, stats.TIMEOUT):
-        table = antconc.collocations(
-            side.seq,
-            node=p["node"],
-            window_left=p["window_left"],
-            window_right=p["window_right"],
-            min_freq=p["min_freq"],
-            min_range=p["min_range"],
-            likelihood=p["likelihood"],
-            threshold=p["threshold"],
-            effect=p["effect"],
-            stopwords=_stop_words(p),
-            unit=antconc.Unit.of(
-                p["unit"], p["pos"], side.seq.tagset, p["case_sensitive"]
-            ),
-            layers=plan.criteria(reader.db)["layers"],
-        )
-    return _link_layers(table, plan.used_layers)
 
 
 def _breakdown(reader, run, side, params):
     p = run.params
     field = p["by"].removeprefix("meta:")
-    plan = reader.plan(
-        SearchDefinition(
-            scope=side.scope,
-            query=p["query"],
-            layers=p.get("layers"),
-            case_sensitive=p["case_sensitive"],
-        )
-    )
+    plan = reader.plan(p["search"])
+    hits = reader.hits(plan, max_hits=None)
     used = dict(plan.used_layers)
     if p["by"] == "pos" and plan.layers["pos"]:
         used["pos"] = plan.layers["pos"]
@@ -397,13 +398,22 @@ def _breakdown(reader, run, side, params):
     with plan.limit(reader.db, stats.TIMEOUT):
         table = antconc.breakdown(
             side.seq,
-            query_text=p["query"],
+            query_text=plan.request.query,
+            hits=hits,
+            parsed=plan.original,
+            no_cross=plan.no_cross,
+            tokens=sum(side.sizes(plan.part).values()),
+            match=plan.match,
+            script_variants=plan.request.script_variants,
+            aligned=bool(plan.aligned),
+            collocate=bool(plan.collocate),
+            position=bool(plan.part),
             by=p["by"],
             min_freq=p["min_freq"],
             min_range=p["min_range"],
             doc_meta={d: meta for d, (_, _, meta) in side.docs.items()},
             numeric=side.numeric(field),
-            case_sensitive=p["case_sensitive"],
+            case_sensitive=plan.case_sensitive,
             layers=layers,
         )
     for row in table.rows:
@@ -417,38 +427,37 @@ def _breakdown(reader, run, side, params):
 
 def _distribution(reader, run, side, params):
     p = run.params
-    field = p["field"]
-    plan = hits = None
-    if p["query"]:
-        plan = reader.plan(
-            SearchDefinition(
-                scope=side.scope,
-                query=p["query"],
-                layers=p.get("layers"),
-                aligned=p.get("aligned"),
-            )
+    field = p["by"].removeprefix("meta:")
+    plan = reader.plan(p["search"])
+    hits = reader.hits(plan, max_hits=None)
+    if p["by"] == "document":
+        table = stats.plot(
+            side.seq,
+            hits,
+            plan.request.query,
+            {d: t for d, (t, _, _) in side.docs.items()},
         )
-        hits = reader.hits(plan, max_hits=None)
+        for row in table.rows:
+            row["search_scope"] = {**side.search_scope, "document_id": row["key"]}
+        return table
     table = stats.distribution(
         side.seq,
         hits,
-        p["query"] or None,
+        plan.request.query,
         field,
         p["bins"],
-        values=None if field == "position" else side.values(field),
+        values=side.values(field) if p["by"].startswith("meta:") else None,
         numeric=side.numeric(field),
-        top=p["top"],
     )
     for row in table.rows:
-        if field == "position":
+        if p["by"] == "position":
             row["search_scope"] = {
-                "corpus_id": str(side.corpus.id),
-                "filter": side.filter,
+                **side.search_scope,
                 "position": {"bin": row.pop("bin_index"), "bins": p["bins"]},
             }
         else:
             row["search_scope"] = side.with_value(field, row.pop("bin_value"))
-    return _link_layers(table, plan.used_layers if plan else {})
+    return table
 
 
 def _chunks(items, size=2000):
@@ -492,14 +501,7 @@ def _translations(reader, run, side, params):
     from engine import translations
 
     db, p = reader.db, run.params
-    plan = reader.plan(
-        SearchDefinition(
-            scope=side.scope,
-            query=p["query"],
-            layers=p.get("layers"),
-            case_sensitive=p["case_sensitive"],
-        )
-    )
+    plan = reader.plan(p["search"])
     rows = reader.hits(plan)
     keys = {(uuid.UUID(r.doc_id), r.sentence) for r in rows}
     sentence_doc = {}  # hit sentence id → document id
@@ -547,6 +549,8 @@ def _translations(reader, run, side, params):
             hit_targets[h].add((str(doc), n))
     # the scope's sentences aligned to a target-language sentence: N, and b(w) those whose aligned ones hold w
     where = effective.scope_clauses(side.corpus, side.filter, side.fields)
+    if side.scope.document_id:
+        where.append(Document.id == side.scope.document_id)
     universe = defaultdict(set)
     for (mine, _), stmt in zip(sides, aligned) if lang else ():
         stmt = stmt.join(Sentence, Sentence.id == mine)
@@ -558,7 +562,7 @@ def _translations(reader, run, side, params):
             if str(source) in side.docs and str(doc) in indexed:
                 universe[s].add((str(doc), n))
     targets = reader.words(side.corpus.id, _documents_in(db, side.corpus, lang))
-    unit = antconc.Unit(p["unit"], case_sensitive=p["case_sensitive"])
+    unit = antconc.Unit(p["unit"], case_sensitive=plan.case_sensitive)
     names = translations.Spellings()
     a, n = translations.cooccurrence(
         hit_targets, _values(targets, unit, hit_targets, names=names)
@@ -581,7 +585,7 @@ def _translations(reader, run, side, params):
         n,
         b,
         total,
-        query_text=p["query"],
+        query_text=plan.request.query,
         no_cross=plan.no_cross,
         unit=unit,
         tagset=targets.tagset,
@@ -591,13 +595,7 @@ def _translations(reader, run, side, params):
         totals=totals,
         spellings={k: names.all(k) for k in a},
     )
-    return _link_layers(table, plan.used_layers)
-
-
-def _doc_hits(reader, side, text, layers) -> tuple[Counter, dict]:
-    """(hits per document id, the layers the query reads) of a query in a scope."""
-    plan = reader.plan(SearchDefinition(scope=side.scope, query=text, layers=layers))
-    return Counter(r.doc_id for r in reader.hits(plan)), plan.used_layers
+    return table
 
 
 def _compare(reader, run, side, params):
@@ -606,28 +604,49 @@ def _compare(reader, run, side, params):
 
     p = run.params
     by, items, numeric = p["by"], [], bool(p["by"])
-    for item, layers in zip(p["items"], p["query_layers"]):
+    for item in p["items"]:
         run.check()
-        one = Side(reader, Scope.model_validate(item["scope"]))
-        hits, used = _doc_hits(reader, one, item["query"], layers)
+        plan = reader.plan(item["search"])
+        one = Side(reader, plan.request.scope)
+        hits = Counter(r.doc_id for r in reader.hits(plan))
         numeric = numeric and one.numeric(by)
         items.append(
             {
                 "label": item["label"],
                 "scope_name": one.info["name"],
-                "query": item["query"],
+                "query": plan.request.query,
                 "hits": hits,
-                "sizes": {d: n for d, _, n in one.seq.entries},
+                "sizes": one.sizes(plan.part),
                 "meta": {d: meta for d, (_, _, meta) in one.docs.items()} if by else {},
-                "search_query": item["query"],
+                "search_query": plan.request.query,
                 "search_scope": one.search_scope,
-                "search_layers": _layer_ids(used),
+                "search_layers": _layer_ids(plan.used_layers),
                 "corpus_id": str(one.corpus.id),
                 "base_filter": one.filter,
             }
         )
     params["item_scopes"] = [it["scope_name"] for it in items]
-    return compare.table(items, by, numeric, p["test"])
+    parallel = False
+    if (
+        len(items) == 2
+        and not by
+        and side.corpus.parallel
+        and items[0]["corpus_id"] == items[1]["corpus_id"]
+    ):
+        a, b = (set(i["sizes"]) for i in items)
+        if a and b and a.isdisjoint(b):
+            src, tgt = aliased(Sentence), aliased(Sentence)
+            links = (
+                select(SentenceAlignment.src_sentence_id)
+                .join(src, src.id == SentenceAlignment.src_sentence_id)
+                .join(tgt, tgt.id == SentenceAlignment.tgt_sentence_id)
+                .where(
+                    (src.document_id.in_(a) & tgt.document_id.in_(b))
+                    | (src.document_id.in_(b) & tgt.document_id.in_(a))
+                )
+            )
+            parallel = reader.db.scalar(links.limit(1)) is not None
+    return compare.table(items, by, numeric, p["test"], parallel=parallel)
 
 
 # ---------------------------------------------------------------- P10 statistics (contracts/p10.md §一、二、五)
@@ -751,17 +770,21 @@ def run_stats(run):
 
     def compute(reader):
         params = {k: v for k, v in p.items() if k not in {"method", "index_version"}}
-        scope = p["target"] if method == "keywords" else p["scope"]
+        if method == "compare":
+            scope = p["items"][0]["search"]["definition"]["scope"]
+        elif "search" in p:
+            scope = p["search"]["definition"]["scope"]
+        else:
+            scope = p["target"] if method == "keywords" else p["scope"]
         side = Side(reader, Scope.model_validate(scope))
-        check_version(p.get("index_version"), side.seq.version)
         if method in PAGED:
             params["snapshot"] = {"target": side.snapshot}
         try:
             table = COMPUTE[method](reader, run, side, params)
         except ValueError as e:  # includes query.QueryError
             raise JobFailed("STATS_INVALID", str(e)) from e
-        for row in table.rows:  # comparison rows carry the scope of their item
-            row.setdefault("search_scope", side.search_scope)
+        for row in table.rows:
+            compact_row(method, params, row)
         return table, {
             "params": params,
             "scope": side.info,
@@ -818,16 +841,20 @@ def _likelihood_parts(p: dict, totals: dict) -> list[str]:
     return parts
 
 
-def _conditions(method, p: dict, totals: dict) -> list[str]:
+def _conditions(method, p: dict, totals: dict, db) -> list[str]:
     """The parameters of a result, for the first line of its export."""
     parts = []
     if method == "ngrams":
         parts.append(f"n = {p['n']}")
     if method == "collocations":
-        parts.append(f"节点 {p['node']}")
         parts.append(f"窗口 左 {p['window_left']} / 右 {p['window_right']}")
-    if p.get("query"):
-        parts.append(f"查询式 {p['query']}")
+
+    def describe(search):
+        d = search["definition"]
+        return f"查询式 {d['query']}；{condition_text(db, d)}"
+
+    if "search" in p:
+        parts.append(describe(p["search"]))
     if p.get("unit"):
         parts.append(f"单位 {UNITS[p['unit']]}")
     if p.get("pos"):
@@ -859,12 +886,13 @@ def _conditions(method, p: dict, totals: dict) -> list[str]:
         parts.append(f"词表 {vl['name']}（{vl['license'] or '—'}）")
         parts.append(f"按 {names.get(p['by'], p['by'])}")
     if method == "compare":
-        items = "、".join(f"{i['label']}：{i['query']}" for i in p["items"])
+        items = "、".join(f"{i['label']}：{describe(i['search'])}" for i in p["items"])
         parts.append(f"对比项 {items}")
         if p.get("by"):
             parts.append(f"按 {p['by']}")
-        if p.get("test") in TESTS:
-            parts.append(f"检验 {TESTS[p['test']]}")
+        test = totals.get("test") or {}
+        if not test.get("reason") and test.get("method") in TESTS:
+            parts.append(f"检验 {TESTS[test['method']]}")
     if method == "word_sketch":
         parts.append(f"词元 {p['lemma']}")
     if method == "sketch_diff":
@@ -877,17 +905,22 @@ def _conditions(method, p: dict, totals: dict) -> list[str]:
         kind = p["parts"]
         parts.append(f"离散度部分 {names.get(kind) or kind.removeprefix('field:')}")
     if method == "distribution":
-        if p["field"] == "position":
+        if p["by"] == "position":
             parts += ["按 文档位置", f"区间 {p['bins']}"]
         else:
-            parts.append(f"按 {p['field']}")
+            parts.append("按 " + ("文档" if p["by"] == "document" else p["by"][5:]))
     if p.get("min_freq") is not None and not p.get("items"):
         parts.append(f"最低频次 {p['min_freq']}")
         if "min_range" in p:
             parts.append(f"最低文档数 {p['min_range']}")
     if p.get("top"):
         parts.append(f"显示前 {p['top']}")
-    if (p.get("unit") or p.get("by")) in ("word", "lemma", "left1", "right1"):
+    if "search" not in p and (p.get("unit") or p.get("by")) in (
+        "word",
+        "lemma",
+        "left1",
+        "right1",
+    ):
         parts.append(f"区分大小写：{'是' if p['case_sensitive'] else '否'}")
     return parts
 
@@ -921,9 +954,9 @@ def _counted(method, p: dict, name: str, totals: dict) -> list[str]:
     return [line]
 
 
-def _head(stat) -> list[str]:
+def _head(stat, db=None) -> list[str]:
     p, method, totals = stat.params, stat.method, stat.totals or {}
-    conditions = "；".join(_conditions(method, p, totals))
+    conditions = "；".join(_conditions(method, p, totals, db))
     head = [f"统计：{METHODS[method]}（{conditions}）"]
     head += _counted(method, p, stat.scope.get("name", ""), totals)
     if totals.get("excluded"):
@@ -1025,7 +1058,7 @@ def run_export_stats(run):
         columns, path = stat.columns, Path(stat.rows_path)
         reference = params.get("reference") or {}
         corpora = [stat.scope.get("corpus_id"), reference.get("corpus_id")]
-        notice = [*_head(stat), *source_notice(db, corpora)]
+        notice = [*_head(stat, db), *source_notice(db, corpora)]
     run.check()
     name, header = f"统计-{METHODS[method]}", [c["label"] for c in columns]
     keys = [c["key"] for c in columns]
@@ -1034,11 +1067,17 @@ def run_export_stats(run):
         if method == "translations":
             header.append("译文条件")
         data = json.loads(path.read_text(encoding="utf-8"))["rows"]
-        rows = [_plain_row(method, keys, r) for r in data]
+        rows = [_plain_row(method, keys, expand_row(stat, r)) for r in data]
         _finish_export(run, name, header, rows, notice=notice)
         return
-    rows = ([r["values"].get(k) for k in keys] for r in iter_visible_rows(path))
-    places = [_places(params, k) for k in keys]
+    plot = method == "distribution" and params["by"] == "document"
+    if plot:
+        header.extend(f"第 {i} 段" for i in range(1, 11))
+    rows = (
+        [r["values"].get(k) for k in keys] + (r["values"]["segments"] if plot else [])
+        for r in iter_visible_rows(path)
+    )
+    places = [_places(params, k) for k in keys] + ([0] * 10 if plot else [])
     fmt = run.params["format"]
     out = export_path(run.id, fmt)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1070,9 +1109,10 @@ def _plain_row(method, keys, row) -> list:
     for k in keys:
         v = _cell(row["values"].get(k))
         out.append(round(v, 4 if k in FINE else 2) if isinstance(v, float) else v)
-    out.append(row["search_query"])
+    search = row.get("search") or {}
+    out.append(search.get("query"))
     if method == "translations":
-        condition = row.get("search_aligned")
+        condition = search.get("aligned")
         out.append(condition and f"{condition['op']}{condition['query']}")
     return out
 
@@ -1102,18 +1142,29 @@ def run_export_tidy(run):
     from services.worker.tasks import _cell, safe_rows, source_notice
 
     p = run.params
-    queries = p["queries"]
 
     def compute(reader):
         side = Side(reader, Scope.model_validate(p["scope"]))
-        check_version(p.get("index_version"), side.seq.version)
-        counts = []
-        for i, (q, layers) in enumerate(zip(queries, p["query_layers"])):
-            run.progress(i, len(queries), f"统计查询 {i + 1}")
+        counts, queries = [], []
+        for i, search in enumerate(p["searches"]):
+            run.progress(i, len(p["searches"]), f"统计查询 {i + 1}")
+            definition = search["definition"]
+            q = definition["query"]
             try:
                 with search_failures():
-                    counts.append(_doc_hits(reader, side, q, layers)[0])
+                    plan = reader.plan(search)
+                    counts.append(
+                        (
+                            Counter(r.doc_id for r in reader.hits(plan)),
+                            side.sizes(plan.part),
+                        )
+                    )
+                    queries.append(
+                        f"查询式：{q}；{condition_text(reader.db, definition)}"
+                    )
             except JobFailed as e:
+                if e.code == "SEARCH_EXPIRED":
+                    raise
                 raise JobFailed(e.code, f"{q}：{e.message}") from e
         measured = {}
         if p["metrics"]:
@@ -1128,9 +1179,15 @@ def run_export_tidy(run):
                 side.seq.entries, side.seq.sentence_counts
             )
         ]
-        return docs, counts, measured, source_notice(reader.db, [side.corpus.id])
+        return (
+            docs,
+            queries,
+            counts,
+            measured,
+            source_notice(reader.db, [side.corpus.id]),
+        )
 
-    docs, counts, measured, notice = read(run, compute)
+    docs, queries, counts, measured, notice = read(run, compute)
     meta_keys = sorted({k for _, _, _, meta, _, _ in docs for k in meta})
     columns = [  # (name, meaning, unit, query)
         ("document_id", "文档 ID", "", ""),
@@ -1160,8 +1217,9 @@ def run_export_tidy(run):
     for doc, title, language, meta, words, sentences in docs:
         row = [doc, title, language, *(_cell(meta.get(k)) for k in meta_keys)]
         row += [words, sentences]
-        for hits in counts:
-            row += [hits[doc], hits[doc] / words * 1e6 if words else None]
+        for hits, sizes in counts:
+            n = sizes[doc]
+            row += [hits[doc], hits[doc] / n * 1e6 if n else None]
         row += [measured[doc][m] for m in shown]
         rows.append(row)
     run.check()

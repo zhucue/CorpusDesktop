@@ -9,6 +9,8 @@
     "span": {"name": "偏误", "corpus": "zh", "text": "研究", "label": "用词"}
   },
   "searches": [
+    {"name":"position","definition":{"scope":{"corpus_id":"en","position":{"bin":0,"bins":2}},"query":"cat"},"hits":2,"conditions":"文档位置 0–50%"},
+    {"name":"document","definition":{"scope":{"corpus_id":"en","document_id":"en"},"query":"dog"},"hits":1,"conditions":"文档 en"},
     {"name":"word","definition":{"scope":{"corpus_id":"zh"},"query":"语言"},"hits":2,"conditions":""},
     {"name":"substring","definition":{"scope":{"corpus_id":"zh"},"query":"语言","match":"substring"},"hits":5,"conditions":"按字符匹配"},
     {"name":"variants","definition":{"scope":{"corpus_id":"zh"},"query":"语言","script_variants":true},"hits":3,"conditions":"简繁通查"},

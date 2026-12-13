@@ -26,7 +26,7 @@ from services.api.search import (
     reject_cross_sentence,
     search_hits,
 )
-from services.api.stats import check_current
+from services.api.stats import check_current, row_search
 from services.api.views import (
     SCHEMA,
     SEARCH_SCHEMA,
@@ -43,8 +43,6 @@ PIN = ("owner", "editor", "annotator")
 class EvidenceRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
     search: SearchRef | None = None
-    search_query: str | None = Field(default=None, max_length=1000)
-    scope: dict | None = None
     hit_id: str | None = Field(default=None, max_length=200)
     document_id: UUID | None = None
     start_cp: int | None = Field(default=None, ge=0)
@@ -185,8 +183,6 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
     text, source, extra = body.text, body.source, {}
     record = None
     if body.kind == "hit":
-        if {"search_query", "scope"} & ref.model_fields_set:
-            raise ApiError(422, "VALIDATION_ERROR", "请使用检索结果中的完整检索条件")
         if ref.search:
             corpus, _, _, record = search_hits(db, user, ref.search, project_id)
     elif ref.search:
@@ -216,6 +212,8 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
         if not stat or stat.project_id != project_id:
             raise not_found("统计结果")
         check_current(stat)
+        if body.kind == "stat_row" and ref.row_key is not None:
+            extra["search"] = row_search(stat, ref.row_key).get("search")
     if (
         body.kind == "hit"
         and ref.document_id

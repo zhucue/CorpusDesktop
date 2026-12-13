@@ -1,6 +1,6 @@
 """Statistics (contracts/p15.md §六): requests are checked here and computed by the worker as `stats` jobs.
 
-Every query of a statistic has the hits search finds for it with its default conditions. A whole query of one `[标签]`
+Every query of a statistic has the hits of the supplied search definition. A whole query of one `[标签]`
 counts spans: the distribution, the comparison and tidy data take it."""
 
 import json
@@ -34,25 +34,22 @@ from services.api.jobs import enqueue
 from services.api.metadata import field_types
 from services.api.models import Document, StatResult, Subcorpus
 from services.api.search import (
-    AlignedInput,
     LayersInput,
     Scope,
     SearchDefinition,
-    SearchLayers,
     StrictInput,
     check_pos,
     check_version,
     corpus_tagset,
-    pinned_layers,
     plan_request,
     resolve_scope,
 )
-from services.api.views import SCHEMA, is_outdated, job_view, stat_view
+from services.api.views import SCHEMA, job_view, stat_outdated, stat_view
 
 router = APIRouter(prefix="/api")
 
 # every row is kept and read a page at a time; the other methods keep the first `top` rows
-PAGED = ("frequency", "keywords", "ngrams", "collocations", "breakdown")
+PAGED = ("frequency", "keywords", "ngrams", "collocations", "breakdown", "distribution")
 LABEL_UNITS = ("span_label", "relation_label")
 Unit = Literal["word", "lemma"]
 Likelihood = Literal["ll4", "ll2"]
@@ -82,12 +79,58 @@ class TopInput(StatsInput):
 class PagedInput(StatsInput):
     min_freq: int = Field(default=1, ge=1)
     min_range: int = Field(default=1, ge=1)
-    # words and lemmas: case variants merge (The / the) unless case_sensitive
-    case_sensitive: bool = False
 
 
 class ListInput(PagedInput):
-    stoplist_id: UUID | None = None  # its words are hidden; counts stay (p13 §5.2)
+    stoplist_id: UUID | None = None
+
+
+class WordInput(ListInput):
+    case_sensitive: bool = False
+
+
+class StatSearch(StrictInput):
+    definition: SearchDefinition
+    index_version: str | None = None
+
+    def freeze(self, db, user, method, path="search", *, pos=False):
+        d = self.definition
+        try:
+            corpus, plan = plan_request(db, user, d)
+            check_version(self.index_version, corpus.index_version)
+            if method in {
+                "breakdown",
+                "translations",
+                "collocations",
+            } and query.pure_span(plan.ast):
+                raise ApiError(
+                    422,
+                    "VALIDATION_ERROR",
+                    "单独的 […] 数的是片段，不是词，请加上词或词性",
+                )
+            if d.scope.position and method in {"distribution", "collocations"}:
+                name = (
+                    "分布要看整篇" if method == "distribution" else "搭配要在整篇里数"
+                )
+                raise ApiError(
+                    422,
+                    "VALIDATION_ERROR",
+                    f"已只看文档的一段，{name}，请先清除文档位置",
+                    {"field": "scope.position"},
+                )
+        except ApiError as e:
+            if e.status == 422:
+                details = e.details or {}
+                e.details = {
+                    **details,
+                    "field": f"{path}.definition.{details.get('field', 'query')}",
+                }
+            raise
+        definition = plan.definition()
+        if pos and plan.layers["pos"]:
+            definition.setdefault("layers", {})["pos"] = str(plan.layers["pos"].id)
+        self.definition = SearchDefinition.model_validate(definition)
+        return corpus
 
 
 class WordlistRef(BaseModel):
@@ -102,7 +145,7 @@ def _one_word(value, name):
         raise ValueError(f"{name}须为一个词，只含字母或汉字：{value}")
 
 
-class FrequencyInput(ListInput):
+class FrequencyInput(WordInput):
     """pos and deprel are those of the index, or the effective ones of layers.pos / layers.dep; span_label /
     relation_label count effective spans of layers.span / relations of layers.relation (default: the corpus's most
     recently updated layer of that kind)."""
@@ -131,7 +174,7 @@ class FrequencyInput(ListInput):
         return self
 
 
-class NgramsInput(ListInput):
+class NgramsInput(WordInput):
     scope: Scope
     n: int = Field(default=2, ge=2, le=4)
     unit: Unit = "word"
@@ -149,8 +192,7 @@ class NgramsInput(ListInput):
 
 
 class CollocationsInput(ListInput):
-    scope: Scope
-    node: str = Field(min_length=1, max_length=1000)
+    search: StatSearch
     window_left: int = Field(default=5, ge=0, le=10)
     window_right: int = Field(default=5, ge=0, le=10)
     # what the collocates are, in the windows and in the scope alike
@@ -169,7 +211,7 @@ class CollocationsInput(ListInput):
         return self
 
 
-class KeywordsInput(ListInput):
+class KeywordsInput(WordInput):
     target: Scope
     reference: Scope | WordlistRef  # a scope, or {"wordlist": "be06"}
     unit: Unit = "word"
@@ -206,34 +248,25 @@ class KeywordsInput(ListInput):
 
 
 class BreakdownInput(PagedInput):
-    index_version: str | None = None
-    scope: Scope
-    query: str = Field(min_length=1, max_length=1000)
+    search: StatSearch
     by: str = Field(default="word", max_length=210, pattern=_BY.pattern)
-    layers: SearchLayers | None = None
 
 
-class DistributionInput(TopInput):
-    index_version: str | None = None
-    scope: Scope
-    query: str | None = Field(default=None, max_length=1000)
-    field: str = Field(min_length=1, max_length=200)
-    bins: int = Field(default=10, ge=1, le=100)
-    layers: SearchLayers | None = None
-    aligned: AlignedInput | None = None  # translation condition (contracts/p8.md §四)
+class DistributionInput(StatsInput):
+    search: StatSearch
+    by: str = Field(
+        default="document", pattern=r"^(document|position|meta:.+)$", max_length=210
+    )
+    bins: int = Field(default=10, ge=2, le=50)
 
 
 class TranslationsInput(TopInput):
-    index_version: str | None = None
-    scope: Scope
-    query: str = Field(min_length=1, max_length=1000)
+    search: StatSearch
     unit: Unit = "word"
-    case_sensitive: bool = False
     target_language: str | None = Field(default=None, min_length=1, max_length=20)
     measure: Literal["dice", "ll"] = "dice"
     top: int = Field(default=100, ge=1, le=2000)
     min_freq: int = Field(default=2, ge=1)
-    layers: SearchLayers | None = None
 
 
 class ExportInput(BaseModel):
@@ -244,22 +277,6 @@ def _check_pos(corpus, *tags):
     for tag in tags:
         if tag:
             check_pos(corpus_tagset(corpus), tag)
-
-
-def _hit_query(db, user, scope, text, *, field="query", **conditions):
-    """(corpus, plan) of the query of a statistic that counts words of the hits."""
-    corpus, plan = plan_request(
-        db,
-        user,
-        SearchDefinition(scope=scope, query=text, **conditions),
-        field=field,
-        position=False,
-    )
-    if query.pure_span(plan.ast):
-        raise ApiError(
-            422, "QUERY_INVALID", "该统计不支持单独的 […] 查询，请加上词或词性"
-        )
-    return corpus, plan
 
 
 def _check_field(db, corpus, field):
@@ -286,7 +303,7 @@ def _in_project(db, user, scopes, project, message):
 
 
 def _scope_project_for(db, user, scope, project_id):
-    corpus = resolve_scope(db, scope, user)
+    corpus = resolve_scope(db, scope, user, position=True)
     if scope.subcorpus_id:
         return db.get(Subcorpus, scope.subcorpus_id).project_id
     if corpus.project_id:
@@ -303,9 +320,13 @@ def _submit(
 ):
     """Queue a stats job; a stoplist_id becomes the snapshot params.stoplist (contracts/p13.md §5.2)."""
     project_id = _project_for(db, user, scope, body.project_id, others, message)
-    if getattr(body, "index_version", None) is not None:
-        check_version(body.index_version, resolve_scope(db, scope, user).index_version)
     dump = body.model_dump(mode="json", exclude={"project_id", "stoplist_id", *exclude})
+    if hasattr(body, "search"):
+        dump["search"] = body.search.model_dump(mode="json", exclude_none=True)
+    elif method == "compare":
+        dump["items"] = [
+            item.model_dump(mode="json", exclude_none=True) for item in body.items
+        ]
     params = {"schema": SCHEMA, "method": method, **dump}
     if isinstance(body, ListInput):
         params["stoplist"] = body.stoplist_id and stoplists.snapshot(
@@ -319,9 +340,10 @@ def _submit(
 
 def _same_scope(a, b) -> bool:
     """Target and reference are the same input (an empty filter restricts nothing)."""
-    return (a.corpus_id, a.subcorpus_id, a.filter or None) == (
+    return (a.corpus_id, a.subcorpus_id, a.document_id, a.filter or None) == (
         b.corpus_id,
         b.subcorpus_id,
+        b.document_id,
         b.filter or None,
     )
 
@@ -357,22 +379,14 @@ def ngrams(body: NgramsInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/collocations")
 def collocations(body: CollocationsInput, user: CurrentUser, db: Db):
-    corpus, plan = _hit_query(
-        db,
-        user,
-        body.scope,
-        body.node,
-        field="node",
-        case_sensitive=body.case_sensitive,
-    )
+    corpus = body.search.freeze(db, user, "collocations")
     _check_pos(corpus, body.pos)
-    extra = {"layers": _plan_layers(plan)}
-    return _submit(db, user, "collocations", body, body.scope, extra)
+    return _submit(db, user, "collocations", body, body.search.definition.scope)
 
 
 def _scope_project(db, user, scope):
     """Project of a scope (after access checks); None for a built-in corpus."""
-    corpus = resolve_scope(db, scope, user)
+    corpus = resolve_scope(db, scope, user, position=True)
     if scope.subcorpus_id:
         return db.get(Subcorpus, scope.subcorpus_id).project_id
     return corpus.project_id
@@ -397,32 +411,17 @@ def keywords(body: KeywordsInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/breakdown")
 def breakdown(body: BreakdownInput, user: CurrentUser, db: Db):
-    corpus, plan = _hit_query(
-        db,
-        user,
-        body.scope,
-        body.query,
-        layers=body.layers,
-        case_sensitive=body.case_sensitive,
-    )
+    corpus = body.search.freeze(db, user, "breakdown", pos=body.by == "pos")
     if body.by.startswith("meta:"):
         _check_field(db, corpus, body.by[5:])
-    return _submit(db, user, "breakdown", _pinned(body, plan), body.scope)
+    return _submit(db, user, "breakdown", body, body.search.definition.scope)
 
 
 @router.post("/stats/translations")
 def translations(body: TranslationsInput, user: CurrentUser, db: Db):
-    corpus = resolve_scope(db, body.scope, user)
+    corpus = body.search.freeze(db, user, "translations")
     if not corpus.parallel:
         raise ApiError(422, "NOT_PARALLEL", "译法统计只能用于平行语料")
-    corpus, plan = _hit_query(
-        db,
-        user,
-        body.scope,
-        body.query,
-        layers=body.layers,
-        case_sensitive=body.case_sensitive,
-    )
     if body.target_language is not None:
         languages = db.scalars(
             select(Document.language).where(Document.corpus_id == corpus.id).distinct()
@@ -433,26 +432,15 @@ def translations(body: TranslationsInput, user: CurrentUser, db: Db):
                 "VALIDATION_ERROR",
                 f"该平行语料没有 {body.target_language} 一侧（现有：{'、'.join(sorted(languages))}）",
             )
-    return _submit(db, user, "translations", _pinned(body, plan), body.scope)
+    return _submit(db, user, "translations", body, body.search.definition.scope)
 
 
 @router.post("/stats/distribution")
 def distribution(body: DistributionInput, user: CurrentUser, db: Db):
-    if body.query:
-        conditions = {"aligned": body.aligned, "layers": body.layers}
-        _, plan = plan_request(
-            db,
-            user,
-            SearchDefinition(scope=body.scope, query=body.query, **conditions),
-            position=False,
-        )
-        body = _pinned(body, plan)
-    elif body.aligned:
-        raise ApiError(422, "VALIDATION_ERROR", "译文条件须与查询式一起使用")
-    if body.field != "position":
-        corpus = resolve_scope(db, body.scope, user)
-        _check_field(db, corpus, body.field)
-    return _submit(db, user, "distribution", body, body.scope)
+    corpus = body.search.freeze(db, user, "distribution")
+    if body.by.startswith("meta:"):
+        _check_field(db, corpus, body.by[5:])
+    return _submit(db, user, "distribution", body, body.search.definition.scope)
 
 
 # ---------------------------------------------------------------- P10 (contracts/p10.md §一~§五)
@@ -470,7 +458,6 @@ TextMetric = Literal[
     "flesch_kincaid_grade",
 ]
 FieldName = Annotated[str, Field(min_length=1, max_length=200)]
-HitQuery = Annotated[str, Field(min_length=1, max_length=1000)]
 
 
 class TextMetricsInput(TopInput):
@@ -489,29 +476,27 @@ class VocabProfileInput(TopInput):
 
 
 class TidyExportInput(StrictInput):
-    index_version: str | None = None
     project_id: UUID | None = None  # built-in corpus scope
     scope: Scope
-    queries: list[HitQuery] = Field(default=[], max_length=10)
+    searches: list[StatSearch] = Field(default=[], max_length=10)
     metrics: bool = False
     format: Literal["csv", "xlsx"] = "csv"
 
 
 class CompareItem(StrictInput):
     label: Annotated[str, Field(min_length=1, max_length=100)]
-    scope: Scope
-    query: HitQuery
+    search: StatSearch
 
 
-class CompareInput(TopInput):
+class CompareInput(StatsInput):
     items: list[CompareItem] = Field(min_length=2, max_length=10)
     by: FieldName | None = None
-    test: Literal["none", "mann_whitney", "spearman"] = "none"
+    test: Literal["none", "groups", "spearman"] = "none"
 
     @model_validator(mode="after")
     def test_fits(self):
-        if self.test == "mann_whitney" and len(self.items) != 2:
-            raise ValueError("Mann-Whitney 检验需要恰好两项")
+        if self.test == "groups" and len(self.items) != 2:
+            raise ValueError("两组比较需要恰好两项")
         if self.test == "spearman" and not self.by:
             raise ValueError("Spearman 检验需要 by（数值字段）")
         return self
@@ -546,25 +531,6 @@ class SketchDiffInput(SketchInput):
         return self
 
 
-def _pinned(body, plan):
-    """body with the span layer its query uses, so the job reads that one."""
-    return body.model_copy(update={"layers": pinned_layers(plan, body.layers)})
-
-
-def _plan_layers(plan) -> dict | None:
-    """The layers a query reads, for a job whose request names none."""
-    layers = pinned_layers(plan, None)
-    return layers and layers.model_dump(mode="json", exclude_none=True)
-
-
-def _query_layers(db, user, scope, text, field):
-    """Check the query of a tidy export or comparison; the layers its job reads, or None."""
-    _, plan = plan_request(
-        db, user, SearchDefinition(scope=scope, query=text), field=field, position=False
-    )
-    return _plan_layers(plan)
-
-
 @router.post("/stats/text_metrics")
 def text_metrics(body: TextMetricsInput, user: CurrentUser, db: Db):
     corpus = resolve_scope(db, body.scope, user)
@@ -596,19 +562,22 @@ def vocab_profile(body: VocabProfileInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/tidy_export")
 def tidy_export(body: TidyExportInput, user: CurrentUser, db: Db):
-    if body.index_version is not None:
-        check_version(
-            body.index_version, resolve_scope(db, body.scope, user).index_version
-        )
+    resolve_scope(db, body.scope, user)
     project_id = _project_for(db, user, body.scope, body.project_id)
-    layers = [
-        _query_layers(db, user, body.scope, q, f"queries.{i}")
-        for i, q in enumerate(body.queries)
-    ]
+    for i, search in enumerate(body.searches):
+        if not _same_scope(search.definition.scope, body.scope):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "各查询的范围须与导出范围相同",
+                {"field": f"searches.{i}.definition.scope"},
+            )
+        search.freeze(db, user, "tidy_export", f"searches.{i}")
     params = {
         "source": "tidy",
-        **body.model_dump(mode="json", exclude={"project_id", "format"}),
-        "query_layers": layers,
+        **body.model_dump(
+            mode="json", exclude={"project_id", "format"}, exclude_none=True
+        ),
         # csv: the table and its codebook in one zip
         "format": "zip" if body.format == "csv" else "xlsx",
         "table_format": body.format,
@@ -620,12 +589,8 @@ def tidy_export(body: TidyExportInput, user: CurrentUser, db: Db):
 
 @router.post("/stats/compare")
 def compare(body: CompareInput, user: CurrentUser, db: Db):
-    layers = []
     for i, item in enumerate(body.items):
-        corpus = resolve_scope(db, item.scope, user)
-        layers.append(
-            _query_layers(db, user, item.scope, item.query, f"items.{i}.query")
-        )
+        corpus = item.search.freeze(db, user, "compare", f"items.{i}.search")
         if body.by:
             types = field_types(db, corpus.id)
             if body.by not in types:
@@ -636,13 +601,9 @@ def compare(body: CompareInput, user: CurrentUser, db: Db):
                 raise ApiError(
                     422, "VALIDATION_ERROR", f"Spearman 检验需要数值字段：{body.by}"
                 )
-    first = body.items[0].scope
-    extra = {"scope": first.model_dump(mode="json"), "query_layers": layers}
-    kw = {
-        "others": [i.scope for i in body.items[1:]],
-        "message": "对比的范围须在同一项目内",
-    }
-    return _submit(db, user, "compare", body, first, extra, **kw)
+    first, *others = (item.search.definition.scope for item in body.items)
+    message = "对比的范围须在同一项目内"
+    return _submit(db, user, "compare", body, first, others=others, message=message)
 
 
 def _ready_dep_layer(db, corpus, user):
@@ -708,7 +669,7 @@ def sketch_diff(body: SketchDiffInput, user: CurrentUser, db: Db):
 
 def check_current(stat) -> None:
     """409 for a result counted before SCHEMA (contracts/p15.md §7.2)."""
-    if is_outdated(stat.params):
+    if stat_outdated(stat):
         raise ApiError(409, "RESULT_OUTDATED", OUTDATED)
 
 
@@ -849,6 +810,93 @@ def read_page(
     return out, total
 
 
+def _base(params, method, index):
+    if method == "compare":
+        return params["items"][index]["search"]["definition"]
+    if "search" in params:
+        return params["search"]["definition"]
+    return {
+        "scope": {
+            k: v
+            for k, v in (params.get("target") or params["scope"]).items()
+            if v is not None
+        },
+        "case_sensitive": params.get("case_sensitive", False),
+        "match": "word",
+        "script_variants": False,
+    }
+
+
+def compact_row(method, params, row):
+    """Store only the overrides. Queryless rows have no link, distinct from an empty override."""
+
+    def delta(source, index=0):
+        base = _base(params, method, index)
+        fields = {k[7:]: source.pop(k) for k in list(source) if k.startswith("search_")}
+        if (
+            not fields.get("query")
+            or (method == "translations" and base.get("aligned"))
+            or (method == "collocations" and base.get("collocate"))
+        ):
+            return None
+        if fields.get("layers"):
+            fields["layers"] = {**base.get("layers", {}), **fields["layers"]}
+        return {
+            k: v
+            for k, v in fields.items()
+            if k in SearchDefinition.model_fields and v != base.get(k)
+        }
+
+    if method == "compare" and "searches" in row:
+        row.pop("search_query", None)
+        row["searches"] = [delta(one, i) for i, one in enumerate(row["searches"])]
+    else:
+        row["search"] = delta(row, int(row["key"]) - 1 if method == "compare" else 0)
+    return row
+
+
+def expand_row(stat, row):
+    method, params = stat.method, stat.params
+    if "search_query" in row:  # earlier files of unchanged methods
+        compact_row(method, params, row)
+
+    def full(delta, index=0):
+        if delta is None:
+            return None
+        return {**_base(params, method, index), **delta}
+
+    if "searches" in row:
+        row["searches"] = [
+            {"label": params["items"][i]["label"], "search": full(d, i)}
+            for i, d in enumerate(row["searches"])
+        ]
+    else:
+        row["search"] = full(
+            row.get("search"), int(row["key"]) - 1 if method == "compare" else 0
+        )
+    return row
+
+
+def row_search(stat, key):
+    check_current(stat)
+    try:
+        with open(stat.rows_path, encoding="utf-8") as f:
+            rows = map(json.loads, f) if stat.method in PAGED else json.load(f)["rows"]
+            for row in rows:
+                if row["key"] == key:
+                    row = expand_row(stat, row)
+                    name = "searches" if "searches" in row else "search"
+                    return {name: row[name]}
+    except FileNotFoundError:
+        raise not_found("统计结果文件") from None
+    raise not_found("统计行")
+
+
+@router.get("/stats/{stat_id}/rows/search")
+def get_row_search(stat_id: UUID, key: str, user: CurrentUser, db: Db):
+    return row_search(_load(db, stat_id, user), key)
+
+
 @router.get("/stats/{stat_id}")
 def get_stat(
     stat_id: UUID,
@@ -862,16 +910,22 @@ def get_stat(
     show_hidden; totals and parameters are those of the whole result. The others: every stored row, page parameters
     unused. An outdated result gives no rows."""
     stat = _load(db, stat_id, user)
-    if is_outdated(stat.params):
+    if stat_outdated(stat):
         return stat_view(stat, [])
     path = Path(stat.rows_path)
     try:
         if stat.method not in PAGED:
-            return stat_view(stat, json.loads(path.read_text(encoding="utf-8"))["rows"])
+            return stat_view(
+                stat,
+                [
+                    expand_row(stat, row)
+                    for row in json.loads(path.read_text(encoding="utf-8"))["rows"]
+                ],
+            )
         rows, total = read_page(path, page, page_size, show_hidden)
     except FileNotFoundError:
         raise not_found("统计结果文件") from None
-    view = stat_view(stat, rows)
+    view = stat_view(stat, [expand_row(stat, row) for row in rows])
     view["paging"] = {
         "page": page,
         "page_size": page_size,

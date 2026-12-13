@@ -757,7 +757,7 @@ def test_span_queries_match_sql(owner, project, essay, reviewed):
         )
     )
     assert {r["key"]: r["values"]["freq"] for r in rows} == expected
-    assert rows[0]["search_query"] == "[时态]"
+    assert rows[0]["search"]["query"] == "[时态]"
     r = owner.post(
         "/api/stats/frequency",
         json={"scope": {"corpus_id": essay["id"]}, "unit": "relation_label"},
@@ -770,7 +770,11 @@ def test_span_queries_match_sql(owner, project, essay, reviewed):
     for node, status in (("go[时态]", 200), ("[时态]", 422)):
         r = owner.post(
             "/api/stats/collocations",
-            json={"scope": {"corpus_id": essay["id"]}, "node": node},
+            json={
+                "search": {
+                    "definition": {"scope": {"corpus_id": essay["id"]}, "query": node}
+                }
+            },
         )
         assert r.status_code == status, r.text
 

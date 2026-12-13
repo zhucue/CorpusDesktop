@@ -68,4 +68,6 @@ def install(app: FastAPI):
             first["type"] == "value_error"
         ):  # a validator of ours: its sentence as it stands
             message = str(first["ctx"]["error"])
-        return error_response(422, "VALIDATION_ERROR", message)
+        return error_response(
+            422, "VALIDATION_ERROR", message, {"field": field} if field else None
+        )

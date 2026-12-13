@@ -10,6 +10,7 @@ import pytest
 from engine import antconc, cwb, query
 from engine.model import Document, Sentence, Token
 from engine.words import project
+from tests.engine import hit_inputs
 
 
 def wl(docs: dict) -> antconc.WordList:
@@ -558,7 +559,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
             "d2": "other words far from target " * 10 + "node y",
         }
     )
-    t = antconc.collocations(
+    t = hit_inputs.collocations(
         s, "node", window_left=2, window_right=2, threshold="all", effect="mi"
     )
     by_k = {r["key"]: r["values"] for r in t.rows}
@@ -584,7 +585,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
 
     # All 12 effect formulas + ll2 run cleanly without NaN
     for eff in antconc.ALL_COLLOCATION_EFFECTS:
-        res = antconc.collocations(
+        res = hit_inputs.collocations(
             s,
             "node",
             window_left=2,
@@ -596,7 +597,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
         json.dumps([r["values"] for r in res.rows], allow_nan=False)
 
     # Stop words hide rows without changing m, critical, ranks or values
-    stopped = antconc.collocations(
+    stopped = hit_inputs.collocations(
         s,
         "node",
         window_left=2,
@@ -611,7 +612,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
     assert next(r for r in stopped.rows if r["key"] == "y")["hidden"] is True
 
     # §9.3 负数格: "a a a", node "a", L=1, R=1 -> O11=4, O12=2, O21=2, O22=-2, R2=0 -> 0 rows, excluded=1, m=0
-    neg = antconc.collocations(
+    neg = hit_inputs.collocations(
         seq_of({"d1": "a a a"}), "a", window_left=1, window_right=1
     )
     assert neg.rows == []
@@ -622,7 +623,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
     )
 
     # Zero denominator R2=0 without negative cell ("a b", node "a|b", L=1, R=0) -> excluded
-    zero_r2 = antconc.collocations(
+    zero_r2 = hit_inputs.collocations(
         seq_of({"d1": "a b"}), "a|b", window_left=1, window_right=0
     )
     assert (
@@ -632,7 +633,7 @@ def test_collocations_measures_stop_words_and_negative_cells():
     )
 
     with pytest.raises(ValueError, match="不能都为 0"):
-        antconc.collocations(s, "node", window_left=0, window_right=0)
+        hit_inputs.collocations(s, "node", window_left=0, window_right=0)
 
 
 # ---------------------------------------------------------------- Breakdown (§4.6)
@@ -646,7 +647,7 @@ def test_breakdown_modes_boundaries_and_lowercasing():
         }
     )
     # right1: the trailing "Electric" at the end of d1 has no right neighbour and does not form a row
-    r1 = antconc.breakdown(s, "electric", by="right1")
+    r1 = hit_inputs.breakdown(s, "electric", by="right1")
     assert (
         r1.totals["hits"] == 4
         and r1.totals["counted"] == 3
@@ -661,27 +662,19 @@ def test_breakdown_modes_boundaries_and_lowercasing():
         ("hong", "hong", 1, 1),
         ("vehicles", "vehicles", 1, 1),
     ]
-    assert r1.rows[0]["search_query"] == "electric"
-    assert r1.rows[0]["search_collocate"] == {
-        "word": "buses",
-        "window_left": 0,
-        "window_right": 1,
-    }
+    assert r1.rows[0]["search_query"] == "electric buses"
+    assert "search_collocate" not in r1.rows[0] and not r1.rows[0]["search_no_cross"]
 
     # left1: the leading "Electric" at the start of d1 has no left neighbour
-    l1 = antconc.breakdown(s, "electric", by="left1")
+    l1 = hit_inputs.breakdown(s, "electric", by="left1")
     assert l1.totals["hits"] == 4 and l1.totals["counted"] == 3
     assert {r["key"] for r in l1.rows} == {"hong", "buses", "stage"}
     hong = next(r for r in l1.rows if r["key"] == "hong")
-    assert hong["search_query"] == "electric"
-    assert hong["search_collocate"] == {
-        "word": "hong",
-        "window_left": 1,
-        "window_right": 0,
-    }
+    assert hong["search_query"] == "hong electric"
+    assert "search_collocate" not in hong and not hong["search_no_cross"]
 
     # word with wildcard
-    w = antconc.breakdown(s, "st*e", by="word")
+    w = hit_inputs.breakdown(s, "st*e", by="word")
     assert [(r["key"], r["values"]["item"], r["values"]["freq"]) for r in w.rows] == [
         ("stage", "stage", 1),
         ("store", "store", 1),
@@ -689,7 +682,7 @@ def test_breakdown_modes_boundaries_and_lowercasing():
     assert w.totals["hits"] == 2 and w.totals["counted"] == 2
 
     # meta:<field> including missing metadata
-    meta = antconc.breakdown(
+    meta = hit_inputs.breakdown(
         s, "electric", by="meta:year", doc_meta={"d1": {"year": 2024}}, numeric=True
     )
     assert [
@@ -702,7 +695,7 @@ def test_breakdown_modes_boundaries_and_lowercasing():
 
     for bad_by in ("lemma", "pos", "meta:"):
         with pytest.raises(ValueError):
-            antconc.breakdown(s, "electric", by=bad_by)
+            hit_inputs.breakdown(s, "electric", by=bad_by)
 
 
 @pytest.mark.cwb
@@ -718,13 +711,13 @@ def test_cwb_word_sequence_matches_memory_across_all_three_tools(tmp_path):
     for call in (
         lambda sq: antconc.ngrams(sq, n=2, stopwords={"the"}),
         lambda sq: antconc.ngrams(sq, n=3, contains="cat"),
-        lambda sq: antconc.collocations(
+        lambda sq: hit_inputs.collocations(
             sq, "cat|dog", 2, 3, threshold="all", effect="logdice", stopwords={"a"}
         ),
-        lambda sq: antconc.breakdown(sq, "st*e|\uf98e", by="word"),
-        lambda sq: antconc.breakdown(sq, "cat", by="left1"),
-        lambda sq: antconc.breakdown(sq, "cat", by="right1"),
-        lambda sq: antconc.breakdown(
+        lambda sq: hit_inputs.breakdown(sq, "st*e|\uf98e", by="word"),
+        lambda sq: hit_inputs.breakdown(sq, "cat", by="left1"),
+        lambda sq: hit_inputs.breakdown(sq, "cat", by="right1"),
+        lambda sq: hit_inputs.breakdown(
             sq, "cat", by="meta:part", doc_meta={"d1": "x", "d2": "y"}
         ),
     ):
@@ -736,12 +729,12 @@ def test_cwb_word_sequence_matches_memory_across_all_three_tools(tmp_path):
     cwb_sub = antconc.word_sequence(tmp_path, "Cs2a", ["d2", "d3"])
     assert antconc.ngrams(mem_sub, n=2).rows == antconc.ngrams(cwb_sub, n=2).rows
     assert (
-        antconc.collocations(mem_sub, "cat", 2, 2, threshold="all").rows
-        == antconc.collocations(cwb_sub, "cat", 2, 2, threshold="all").rows
+        hit_inputs.collocations(mem_sub, "cat", 2, 2, threshold="all").rows
+        == hit_inputs.collocations(cwb_sub, "cat", 2, 2, threshold="all").rows
     )
     assert (
-        antconc.breakdown(mem_sub, "st*e", by="right1").rows
-        == antconc.breakdown(cwb_sub, "st*e", by="right1").rows
+        hit_inputs.breakdown(mem_sub, "st*e", by="right1").rows
+        == hit_inputs.breakdown(cwb_sub, "st*e", by="right1").rows
     )
 
 
@@ -754,12 +747,13 @@ def test_unicode_spaces_in_antconc_queries_python_and_cwb(tmp_path):
     for sp in ("\u00a0", "\u3000"):
         assert len(query.parse(f"{sp}alpha{sp}beta{sp}").anchor.slots) == 2
         assert [
-            r["key"] for r in antconc.breakdown(mem, f"alpha{sp}beta", by="word").rows
+            r["key"]
+            for r in hit_inputs.breakdown(mem, f"alpha{sp}beta", by="word").rows
         ] == ["alpha beta"]
         assert len(query.parse(f"alpha{sp}|{sp}gamma").anchor.slots) == 1
         assert {
             r["key"]
-            for r in antconc.breakdown(mem, f"alpha{sp}|{sp}gamma", by="word").rows
+            for r in hit_inputs.breakdown(mem, f"alpha{sp}|{sp}gamma", by="word").rows
         } == {
             "alpha",
             "gamma",
@@ -770,11 +764,11 @@ def test_unicode_spaces_in_antconc_queries_python_and_cwb(tmp_path):
         for sp in ("\u00a0", "\u3000"):
             assert [
                 r["key"]
-                for r in antconc.breakdown(cwb_seq, f"alpha{sp}beta", by="word").rows
+                for r in hit_inputs.breakdown(cwb_seq, f"alpha{sp}beta", by="word").rows
             ] == ["alpha beta"]
             assert {
                 r["key"]
-                for r in antconc.breakdown(
+                for r in hit_inputs.breakdown(
                     cwb_seq, f"alpha{sp}|{sp}gamma", by="word"
                 ).rows
             } == {
@@ -867,9 +861,9 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
     orig_enter = stats._Attr.__enter__
 
     for fn in (
-        lambda seq: antconc.collocations(seq, "cat", 2, 2, threshold="all"),
-        lambda seq: antconc.breakdown(seq, "cat", by="right1"),
-        lambda seq: antconc.breakdown(seq, "cat", by="word"),
+        lambda seq: hit_inputs.collocations(seq, "cat", 2, 2, threshold="all"),
+        lambda seq: hit_inputs.breakdown(seq, "cat", by="right1"),
+        lambda seq: hit_inputs.breakdown(seq, "cat", by="word"),
     ):
         index(tmp_path, "Clow", v1_docs)
         seq = antconc.word_sequence(tmp_path, "Clow")
@@ -892,7 +886,7 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
     seq = antconc.word_sequence(tmp_path, "Clow")
     (seq.home / "data" / "lower.corpus").unlink()
     with pytest.raises(FileNotFoundError):
-        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+        hit_inputs.collocations(seq, "cat", 2, 2, threshold="all")
 
 
 @pytest.mark.cwb
@@ -909,9 +903,9 @@ def test_cqp_streaming_propagates_cqp_error_instead_of_empty_hits(tmp_path):
     # Counterexample 1: version-specific registry missing
     reg_file.unlink()
     with pytest.raises(cwb.CQPError):
-        antconc.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
+        hit_inputs.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
     with pytest.raises(cwb.CQPError):
-        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+        hit_inputs.collocations(seq, "cat", 2, 2, threshold="all")
 
     # Counterexample 2: STRUCTURE doc declaration removed from registry
     no_doc_reg = (
@@ -924,9 +918,9 @@ def test_cqp_streaming_propagates_cqp_error_instead_of_empty_hits(tmp_path):
     )
     reg_file.write_text(no_doc_reg, encoding="utf-8")
     with pytest.raises(cwb.CQPError):
-        antconc.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
+        hit_inputs.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
     with pytest.raises(cwb.CQPError):
-        antconc.collocations(seq, "cat", 2, 2, threshold="all")
+        hit_inputs.collocations(seq, "cat", 2, 2, threshold="all")
 
 
 def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypatch):
@@ -1288,7 +1282,7 @@ def test_search_collocate_dedup_and_limits(tmp_path, backend):
     # Hit 3 of "node": "coll" appears TWICE on right -> listed ONCE
     text = "coll coll node coll x x x node x x x node coll coll"
     seq, doc_text = _build_search_fixture(tmp_path, backend, [("d1", text)])
-    coll_tbl = antconc.collocations(
+    coll_tbl = hit_inputs.collocations(
         seq, "node", window_left=2, window_right=2, threshold="all"
     )
     coll_row = next(r for r in coll_tbl.rows if r["key"] == "coll")

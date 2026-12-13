@@ -10,6 +10,7 @@ from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import drain, upload
+from tests.api.stat_inputs import stat_body
 
 TEXT_A = "Language is a system.\nThe language of science."
 TEXT_B = "Grammar rules apply.\nA language again."
@@ -29,7 +30,7 @@ def corpus(owner, project):
 
 
 def run_stat(client, method, body):
-    r = client.post(f"/api/stats/{method}", json=body)
+    r = client.post(f"/api/stats/{method}", json=stat_body(method, body))
     assert r.status_code == 200, r.text
     job = r.json()
     assert job["kind"] == "stats" and job["state"] == "queued"
@@ -53,9 +54,9 @@ def test_stats_job_lifecycle(owner, project, corpus, member):
     assert stat["params"]["min_range"] == 2 and stat["params"]["unit"] == "word"
     assert (stat["totals"]["tokens"], stat["totals"]["types"]) == (14, 11)
     assert stat["row_count"] == 2 and stat["index_version"]
-    rows = [(r["key"], r["values"]["freq"], r["search_query"]) for r in stat["rows"]]
+    rows = [(r["key"], r["values"]["freq"], r["search"]["query"]) for r in stat["rows"]]
     assert rows == [("language", 3, "language"), ("a", 2, "a")]
-    assert stat["rows"][0]["search_scope"] == scope
+    assert stat["rows"][0]["search"]["scope"] == scope
 
     listed = owner.get(f"/api/projects/{project['id']}/stats").json()
     assert listed["total"] == 1 and "rows" not in listed["items"][0]
@@ -106,12 +107,16 @@ def test_keywords_of_a_subcorpus_and_validation(owner, project, corpus):
     assert (stat["totals"]["target_tokens"], stat["totals"]["ref_tokens"]) == (8, 14)
     assert stat["scope"]["name"] == "新闻"
     assert stat["params"]["reference"]["name"] == "作文"
-    assert stat["rows"][0]["search_scope"] == {"subcorpus_id": sub["id"]}
+    assert stat["rows"][0]["search"]["scope"] == {"subcorpus_id": sub["id"]}
 
     bad = [
         ("frequency", {"scope": scope, "pos": "zz"}, "VALIDATION_ERROR"),
         ("collocations", {"scope": scope, "node": "a $"}, "QUERY_INVALID"),
-        ("distribution", {"scope": scope, "field": "nope"}, "INVALID_FIELD"),
+        (
+            "distribution",
+            {"scope": scope, "query": "language", "field": "nope"},
+            "INVALID_FIELD",
+        ),
         ("ngrams", {"scope": scope, "n": 2, "pos_pattern": ["v"]}, "VALIDATION_ERROR"),
         ("keywords", {"target": scope, "reference": scope}, "VALIDATION_ERROR"),
         (
@@ -121,7 +126,7 @@ def test_keywords_of_a_subcorpus_and_validation(owner, project, corpus):
         ),
     ]
     for method, body, code in bad:
-        r = owner.post(f"/api/stats/{method}", json=body)
+        r = owner.post(f"/api/stats/{method}", json=stat_body(method, body))
         assert r.status_code == 422 and r.json()["error"]["code"] == code, (
             method,
             r.text,
@@ -146,14 +151,14 @@ def test_distribution_rows_use_temporary_filter(owner, project, corpus):
     got = [(r["key"], r["values"]["hits"], r["values"]["tokens"]) for r in rows]
     assert got == [("2001", 2, 8), ("2010", 1, 6)]
     assert "bin_value" not in rows[0]
-    assert rows[0]["search_scope"] == {
+    assert rows[0]["search"]["scope"] == {
         "corpus_id": corpus["id"],
         "filter": {"genre": ["news", "fiction"], "year": 2001},
     }
     # the row's scope is accepted by search as a temporary filter
     r = owner.post(
         "/api/search",
-        json={"scope": rows[0]["search_scope"], "query": rows[0]["search_query"]},
+        json={"scope": rows[0]["search"]["scope"], "query": rows[0]["search"]["query"]},
     )
     assert r.status_code == 200, r.text
     assert r.json()["counts"]["hits"] == 2
@@ -396,7 +401,10 @@ def test_agent_token_cannot_delete_or_change_corpora(owner, project, corpus):
     ).json()
     saved = owner.post(
         f"/api/projects/{pid}/queries",
-        json={"name": "q", "query": "language", "scope": {"corpus_id": cid}},
+        json={
+            "name": "q",
+            "definition": {"query": "language", "scope": {"corpus_id": cid}},
+        },
     ).json()
     stat_id = run_stat(owner, "frequency", {"scope": {"corpus_id": cid}})
     evidence = {"kind": "text", "text": "记录", "source": "笔记"}
@@ -537,7 +545,7 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     import uuid
 
     from services.api.db import transaction
-    from services.api.models import Evidence, StatResult
+    from services.api.models import Evidence
 
     hits = owner.post(
         "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": "language"}
@@ -554,22 +562,8 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
         },
     ).json()
     pid, uid = uuid.UUID(project["id"]), uuid.UUID(owner.user_id)
+    stat_id = run_stat(owner, "frequency", {"scope": {"corpus_id": corpus["id"]}})
     with transaction() as db:
-        stat = StatResult(
-            project_id=pid,
-            method="frequency",
-            params={"schema": 2},
-            scope={"corpus_id": corpus["id"]},
-            index_version="v1",
-            totals={},
-            columns=[],
-            rows_path="missing.json",
-            row_count=0,
-            created_by=uid,
-        )
-        db.add(stat)
-        db.flush()
-        stat_id = str(stat.id)
         # an older hit item stored without hit_id still matches by document + offsets
         old = Evidence(
             project_id=pid,
@@ -595,6 +589,7 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
             "source": "频次",
         },
     ).json()
+    assert row["ref"]["search"]["query"] == "language"
     body = {
         "hit_ids": [a["hit_id"], b["hit_id"], "not-a-hit"],
         "stat_rows": [

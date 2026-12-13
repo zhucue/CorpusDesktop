@@ -16,6 +16,7 @@ from stats_p8_reference import (
 )
 
 from engine import antconc, query, stats, translations
+from tests.engine import hit_inputs
 from tests.engine.searching import Search, build, document
 from tests.engine.test_stats import (
     close,
@@ -69,7 +70,7 @@ def compute(ud, case):
 
 def breakdown(seq, text, by, numeric=False, **kw):
     meta = {f"d{i}": {"part": part(i), "n": i} for i in range(16)}
-    return antconc.breakdown(seq, text, by, doc_meta=meta, numeric=numeric, **kw)
+    return hit_inputs.breakdown(seq, text, by, doc_meta=meta, numeric=numeric, **kw)
 
 
 def same_rows(got, want):
@@ -171,23 +172,18 @@ def test_breakdown_counts_equal_search(ud):
     ):
         t = breakdown(seq, q, by)
         if q == "I +/v -not":
-            assert len(t.rows) >= 3 and all(r["search_query"] is None for r in t.rows)
-            continue
+            assert len(t.rows) >= 3 and all(
+                r["search_query"].endswith("I +/v -not") for r in t.rows
+            )
         rows = [r for r in t.rows if r["search_query"]][:3]
         assert len(rows) == 3
         for r in rows:
-            near = (
-                antconc.CollocateFilter(**r["search_collocate"])
-                if by != "word"
-                else None
-            )
-            assert (
-                search.count(r["search_query"], collocate=near) == r["values"]["freq"]
-            ), r
+            assert "search_collocate" not in r
+            assert search.count(r["search_query"]) == r["values"]["freq"], r
     for r in breakdown(seq, "the /n", "pos").rows:
         query.parse(r["search_query"])
     lemma = breakdown(seq, "/v", "lemma")
-    assert lemma.rows[0]["search_query"].startswith("{lemma=")
+    assert lemma.rows[0]["search_query"].startswith("/v{lemma=")
     # `What` begins three documents' first sentences or follows a word: no row for the missing neighbour
     start = breakdown(seq, "What", "left1")
     assert start.totals["counted"] == sum(r["values"]["freq"] for r in start.rows)
@@ -210,7 +206,7 @@ def test_neighbours_of_a_hit_that_stays_inside(tmp_path):
     seq = corpus(tmp_path, ["dogs run", "dogs , run", "run dogs"])
 
     def left(text):
-        t = antconc.breakdown(seq, text, "left1")
+        t = hit_inputs.breakdown(seq, text, "left1")
         rows = {r["key"]: r["values"]["freq"] for r in t.rows}
         return rows, t.totals["hits"], t.totals["counted"]
 

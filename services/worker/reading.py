@@ -14,6 +14,7 @@ from services.api.search import (
     HitPlan,
     SearchDefinition,
     aligned_keep,
+    check_version,
     plan_request,
     too_many_text,
 )
@@ -55,8 +56,10 @@ class Reader:
         other = plan.aligned and self.plan_words(plan.aligned[1])
         return aligned_keep(self.db, plan, CONDITION_TIMEOUT, self.cancel, other)
 
-    def plan(self, definition: SearchDefinition) -> HitPlan:
-        _, plan = plan_request(self.db, self.user, definition, position=False)
+    def plan(self, search: dict) -> HitPlan:
+        definition = SearchDefinition.model_validate(search["definition"])
+        corpus, plan = plan_request(self.db, self.user, definition)
+        check_version(search.get("index_version"), corpus.index_version)
         return plan
 
     def hits(self, plan: HitPlan, max_hits=MAX_HITS) -> cwb.RowSet:

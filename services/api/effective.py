@@ -117,7 +117,10 @@ def check_layers(db, layers, corpus, user) -> dict:
         layer = db.get(AnnotationLayer, layer_id)
         if not layer or layer.kind != kind or layer.corpus_id != corpus.id:
             raise ApiError(
-                422, "INVALID_LAYER", f"layers.{kind} 不是该语料库的 {kind} 标注层"
+                422,
+                "INVALID_LAYER",
+                f"layers.{kind} 不是该语料库的 {kind} 标注层",
+                {"field": f"layers.{kind}"},
             )
         require_project(db, layer.project_id, user)
         out[kind] = eff_layer(layer)

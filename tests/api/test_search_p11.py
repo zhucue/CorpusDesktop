@@ -238,7 +238,7 @@ def test_frequency_merges_case_unless_asked(monkeypatch, fake_engine, owner, pro
     merged = run_stat(owner, "frequency", {"scope": scope, "dispersion": False})
     rows = {r["key"]: r for r in merged["rows"]}
     assert rows["the"]["values"]["freq"] == 3 and "The" not in rows
-    q = rows["the"]["search_query"]
+    q = rows["the"]["search"]["query"]
     hits = owner.post("/api/search", json={"scope": scope, "query": q}).json()
     assert hits["counts"]["hits"] == 3
     exact = run_stat(
@@ -259,7 +259,7 @@ def test_frequency_rows_reopen_their_own_spelling(zh, owner):
     rows = {r["key"]: r for r in stat["rows"]}
     assert rows["语言"]["values"]["freq"] == 2 and rows["語言"]["values"]["freq"] == 1
     for key in ("语言", "語言"):
-        q = rows[key]["search_query"]
+        q = rows[key]["search"]["query"]
         r = owner.post("/api/search", json={"scope": scope, "query": q}).json()
         assert r["script_variants"] is False
         assert r["counts"]["hits"] == rows[key]["values"]["freq"], q

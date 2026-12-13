@@ -379,12 +379,17 @@ def test_annotated_queries_say_whose_annotation_a_word_takes():
         stat = {"method": method, "scope": "作文", "params": params, "columns": []}
         return rule in methods.build({"tools": {}, "stats": [stat]})["markdown"]
 
-    assert has("distribution", query="需要/v", field="position")
-    assert has("compare", items=[{"label": "a", "query": "{lemma=do}"}])
+    assert has(
+        "distribution", search={"definition": {"query": "需要/v"}}, by="position"
+    )
+    assert has(
+        "compare",
+        items=[{"label": "a", "search": {"definition": {"query": "{lemma=do}"}}}],
+    )
     assert has("ngrams", n=2, unit="word", pos_pattern=["NOUN", None])
     assert not has("ngrams", n=2, unit="word", pos_pattern=[None, None])
-    assert not has("breakdown", query="需要", by="right1")
-    assert has("breakdown", query="需要", by="pos")
+    assert not has("breakdown", search={"definition": {"query": "需要"}}, by="right1")
+    assert has("breakdown", search={"definition": {"query": "需要"}}, by="pos")
 
 
 def test_ngrams_collocations_breakdown_and_be06_appendix():
@@ -426,7 +431,7 @@ def test_ngrams_collocations_breakdown_and_be06_appendix():
                     "method": "collocations",
                     "scope": "鲁迅译作",
                     "params": {
-                        "node": "对于",
+                        "search": {"definition": {"query": "对于"}},
                         "window_left": 5,
                         "window_right": 5,
                         "min_freq": 1,
@@ -463,7 +468,7 @@ def test_ngrams_collocations_breakdown_and_be06_appendix():
                     "method": "breakdown",
                     "scope": "立法会英文",
                     "params": {
-                        "query": "electric",
+                        "search": {"definition": {"query": "electric"}},
                         "by": "right1",
                         "min_freq": 1,
                         "min_range": 1,

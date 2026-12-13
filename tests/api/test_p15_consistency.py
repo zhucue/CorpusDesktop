@@ -302,7 +302,10 @@ def examples(owner, project):
     result = {}
     for case in FIXTURES["searches"]:
         d = case["definition"]
-        body = {**d, "scope": scope(corpora[d["scope"]["corpus_id"]])}
+        c = corpora[d["scope"]["corpus_id"]]
+        body = {**d, "scope": {**d["scope"], **scope(c)}}
+        if title := body["scope"].get("document_id"):
+            body["scope"]["document_id"] = document(owner, c, title)
         if "layers" in body:
             body["layers"] = {k: layers[v] for k, v in d["layers"].items()}
         result[case["name"]] = {**case, "definition": body}
@@ -348,13 +351,18 @@ def test_version_guards(owner, parallel):
     ref, _ = reference(owner, body)
     version = ref["index_version"]
     bound = {**body, "search_id": ref["search_id"]}
+    search = {"definition": body, "index_version": version}
     calls = {
-        "/api/stats/distribution": {**body, "field": "position"},
-        "/api/stats/translations": body,
-        "/api/stats/breakdown": body,
-        "/api/stats/tidy_export": {"scope": body["scope"], "queries": ["translation"]},
+        f"/api/stats/{m}": {"search": search}
+        for m in ("breakdown", "translations", "distribution", "collocations")
     }
-    calls = {url: {**data, "index_version": version} for url, data in calls.items()}
+    calls["/api/stats/tidy_export"] = {"scope": body["scope"], "searches": [search]}
+    calls["/api/stats/compare"] = {
+        "items": [
+            {"label": "a", "search": {"definition": body}},
+            {"label": "b", "search": search},
+        ]
+    }
     calls["/api/search/export"] = {**bound, "format": "csv"}
     test_p15_layers.reindex(owner, parallel)
     assert owner.post("/api/search", json=bound).status_code == 200
@@ -418,8 +426,11 @@ def test_case_examples(owner, project, examples):
     assert counts(en, "the{pos=DET}", layers=layer) == [1, 0]
     assert counts(en, "The{pos=DET}", layers=layer) == [1, 1]
     q = {"scope": en, "query": "The", "case_sensitive": True, "name": "区分"}
-    r = owner.post(f"/api/projects/{project['id']}/queries", json=q)
-    assert r.status_code == 200 and r.json()["case_sensitive"] is True
+    r = owner.post(
+        f"/api/projects/{project['id']}/queries",
+        json={"name": q.pop("name"), "definition": q},
+    )
+    assert r.status_code == 200 and r.json()["definition"]["case_sensitive"] is True
 
 
 def test_case_never_increases(owner, project):
@@ -572,8 +583,30 @@ def appendix_hits(owner, project, **body):
 
 
 def test_search_uses(owner, project, examples):
+    import csv
+    import io
+
+    from tests.api.test_p15_stats_api import download
+
     for name, case in examples.items():
         ref, page = reference(owner, case["definition"])
+        csv_data = download(
+            owner,
+            owner.post(
+                "/api/search/export",
+                json={
+                    **ref["definition"],
+                    "search_id": ref["search_id"],
+                    "format": "csv",
+                },
+            ),
+        )
+        lines = list(csv.reader(io.StringIO(csv_data.decode("utf-8-sig"))))
+        header = next(i for i, line in enumerate(lines) if "命中 ID" in line)
+        column = lines[header].index("命中 ID")
+        assert [r[column] for r in lines[header + 1 :]] == [
+            r["hit_id"] for r in page["items"]
+        ], name
         layer, drawn, stored = sample_record(owner, project, ref)
         assert page["counts"]["hits"] == drawn == stored == case["hits"], name
         assert appendix_hits(owner, project, searches=[ref]) == case["hits"]
@@ -736,13 +769,9 @@ def test_case_rows_reopen(owner, project, examples, indexed):
         table = run_stat(owner, method, {**body, "case_sensitive": exact})
         assert table["rows"], (method, body)
         for row in table["rows"][:100]:
-            assert row.get("search_case_sensitive", False) is exact
-            assert row["search_query"], row
-            definition = {
-                k.removeprefix("search_"): v
-                for k, v in row.items()
-                if k.startswith("search_")
-            }
+            assert row["search"]["case_sensitive"] is exact
+            assert row["search"]["query"], row
+            definition = row["search"]
             counts = reference(owner, definition)[1]["counts"]
             if method == "translations":
                 assert counts["sentences"] == row["values"]["cooc"], row
@@ -784,7 +813,11 @@ def test_case_rows_reopen(owner, project, examples, indexed):
         "breakdown",
         {"scope": en, "query": "the +cat", "by": "right1", "case_sensitive": True},
     )
-    assert table["rows"] and all(r["search_query"] is None for r in table["rows"])
+    assert table["rows"] and all(
+        r["search"]["query"] == f"the {r['key']} +cat"
+        and reference(owner, r["search"])[1]["counts"]["hits"] == r["values"]["freq"]
+        for r in table["rows"]
+    )
     for q, want in [("Meaning", 1), ("人生|一种", 2)]:
         table = reopen("translations", {"scope": both, "query": q, "min_freq": 1})
         assert (
@@ -851,15 +884,15 @@ def test_phrase_row_boundaries(owner, project, method, options, key, metric, exp
     stat = run_stat(owner, method, {**body, **options})
     row = next(r for r in stat["rows"] if r["key"] == key)
     assert row["values"][metric] == expected
-    definition = {
-        k.removeprefix("search_"): v for k, v in row.items() if k.startswith("search_")
-    }
+    definition = row["search"]
     assert reference(owner, definition)[1]["counts"]["hits"] == expected
-    assert row["search_no_cross"] is False
+    assert row["search"]["no_cross"] is False
     strict = run_stat(
         owner, method, {**body, **options, "query": "{lemma=the} {lemma=cat}"}
     )
-    assert strict["rows"] and all(r["search_no_cross"] is True for r in strict["rows"])
+    assert strict["rows"] and all(
+        r["search"]["no_cross"] is True for r in strict["rows"]
+    )
 
 
 def test_sample_not_default(owner, project, annotated_text):
@@ -884,7 +917,8 @@ def test_stat_null_relation(owner, project, indexed, queued):
 
     pos = make_layer(owner, project, indexed, "pos")
     layers = {"pos": pos["id"], "dep": None, "span": None, "relation": None}
-    body = {"scope": scope(indexed), "query": "one", "by": "word", "layers": layers}
+    definition = {"scope": scope(indexed), "query": "one", "layers": layers}
+    body = {"search": {"definition": definition}, "by": "word"}
     if queued:
         params = dict(
             body,
@@ -892,7 +926,6 @@ def test_stat_null_relation(owner, project, indexed, queued):
             method="breakdown",
             min_freq=1,
             min_range=1,
-            case_sensitive=False,
         )
         job = add_job("stats", params, owner.user_id, project["id"])
         drain()
@@ -900,7 +933,14 @@ def test_stat_null_relation(owner, project, indexed, queued):
         assert result["state"] == "succeeded", result["error"]
         stat = owner.get(f"/api/stats/{result['result']['stat_id']}").json()
     else:
-        bad = {**body, "layers": {**layers, "relation": pos["id"]}}
+        bad = {
+            "search": {
+                "definition": {
+                    **definition,
+                    "layers": {**layers, "relation": pos["id"]},
+                }
+            }
+        }
         assert owner.post("/api/stats/breakdown", json=bad).status_code == 422
         stat = run_stat(owner, "breakdown", body)
     assert stat["totals"]["hits"] == 1
@@ -954,3 +994,387 @@ def test_sample_failed_background_count(
     assert (
         response.json()["error"]["message"] == "计数超时（30 秒），请缩小范围或加条件"
     )
+
+
+# Routes with SearchDefinition in the request, and the checks exercising them.
+SEARCH_ROUTES = {
+    "/api/search": test_search_definitions,
+    "/api/search/export": test_search_uses,
+    "/api/projects/{project_id}/samples": test_search_uses,
+    "/api/projects/{project_id}/evidence": test_search_uses,
+    "/api/projects/{project_id}/method-appendix": test_search_uses,
+}
+
+
+def tidy_rows(owner, scope, searches):
+    import csv
+    import io
+    import zipfile
+
+    res = owner.post(
+        "/api/stats/tidy_export", json={"scope": scope, "searches": searches}
+    )
+    job = job_of(owner, res)
+    assert job["state"] == "succeeded", job
+    content = owner.get(f"/api/jobs/{job['id']}/download").content
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        return list(csv.DictReader(io.StringIO(z.read("tidy_data.csv").decode("utf8"))))
+
+
+def rejected(res, message):
+    assert res.status_code == 422, res.text
+    err = res.json()["error"]
+    assert err["code"] == "VALIDATION_ERROR" and err["message"] == message, err
+
+
+def test_stat_definitions(owner, project, examples):
+    seen = set()
+    for name, case in examples.items():
+        cid = case["definition"]["scope"]["corpus_id"]
+        if cid not in seen:
+            seen.add(cid)
+            for doc in owner.get(f"/api/corpora/{cid}/documents").json()["items"]:
+                assert (
+                    owner.patch(
+                        f"/api/corpora/{cid}/documents/{doc['id']}",
+                        json={"metadata": {"genre": "text"}},
+                    ).status_code
+                    == 200
+                )
+            drain()
+        ref, page = reference(owner, case["definition"])
+        d = ref["definition"]
+        sc = d["scope"]
+        search = {"definition": d, "index_version": ref["index_version"]}
+        body = {"search": search}
+        expected = case["hits"]
+        saved = owner.post(
+            f"/api/projects/{project['id']}/queries",
+            json={
+                "name": name,
+                "definition": case["definition"],
+                "sort": "random",
+                "seed": 12,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        data = saved.json()
+        assert data["definition"] == d and data["seed"] == 12 and not data["outdated"]
+        assert reference(owner, data["definition"])[1]["counts"]["hits"] == expected
+        dist = "/api/stats/distribution"
+        for by in ["document", "position", "meta:genre"]:
+            if "position" in sc:
+                rejected(
+                    owner.post(dist, json={**body, "by": by}),
+                    "已只看文档的一段，分布要看整篇，请先清除文档位置",
+                )
+            else:
+                table = run_stat(owner, "distribution", {**body, "by": by})
+                assert table["params"]["search"] == search
+                if name == "word" and by == "document":
+                    from tests.api.test_p15_stats_api import exported
+
+                    exported_rows = exported(owner, table)
+                    assert exported_rows[-2][-10:] == [
+                        f"第 {i} 段" for i in range(1, 11)
+                    ]
+                    assert (
+                        list(map(int, exported_rows[-1][-10:]))
+                        == table["rows"][0]["values"]["segments"]
+                    )
+                assert (
+                    table["totals"]["hits"]
+                    == sum(r["values"]["hits"] for r in table["rows"])
+                    == expected
+                ), name
+                for row in table["rows"]:
+                    if row["values"]["hits"]:
+                        assert (
+                            reference(owner, row["search"])[1]["counts"]["hits"]
+                            == row["values"]["hits"]
+                        ), (name, by, row)
+        if name == "variants":
+            grouped = run_stat(
+                owner,
+                "compare",
+                {
+                    "items": [{"label": v, "search": search} for v in ("a", "b")],
+                    "by": "genre",
+                    "test": "groups",
+                },
+            )
+            row = grouped["rows"][0]
+            assert (
+                grouped["totals"]["test"]["method"] == "wilcoxon"
+                and "comparison" not in grouped["totals"]
+            )
+            result = owner.get(
+                f"/api/stats/{grouped['id']}/rows/search", params={"key": row["key"]}
+            ).json()
+            assert result == {"searches": row["searches"]}
+            for link in result["searches"]:
+                assert reference(owner, link["search"])[1]["counts"]["hits"] == expected
+        if name == "span":
+            for method in ["breakdown", "collocations", "translations"]:
+                rejected(
+                    owner.post(f"/api/stats/{method}", json=body),
+                    "单独的 […] 数的是片段，不是词，请加上词或词性",
+                )
+        else:
+            table = run_stat(owner, "breakdown", body)
+            assert table["totals"]["hits"] == expected
+            if name in ("variants", "substring"):
+                links = {
+                    r["key"]: (r["values"]["freq"], r["search"]["query"])
+                    for r in table["rows"]
+                }
+                if name == "variants":
+                    assert links == {"语言": (2, '"语言"'), "語言": (1, '"語言"')}
+                else:
+                    assert links == {
+                        "语言": (2, "语言"),
+                        "语言学": (2, "语言学"),
+                        "新语言": (1, "新语言"),
+                    }
+                    assert all(r["search"]["match"] == "word" for r in table["rows"])
+            for row in table["rows"]:
+                assert not any(k.startswith("search_") for k in row)
+                lookup = owner.get(
+                    f"/api/stats/{table['id']}/rows/search", params={"key": row["key"]}
+                )
+                assert lookup.json() == {"search": row["search"]}
+                if row["search"]:
+                    assert (
+                        reference(owner, row["search"])[1]["counts"]["hits"]
+                        == row["values"]["freq"]
+                    ), (name, row)
+            if "position" in sc:
+                rejected(
+                    owner.post("/api/stats/collocations", json=body),
+                    "已只看文档的一段，搭配要在整篇里数，请先清除文档位置",
+                )
+            else:
+                co = run_stat(owner, "collocations", {**body, "threshold": "all"})
+                assert co["totals"]["node_hits"] == expected
+                if "collocate" in d:
+                    assert all(r["search"] is None for r in co["rows"])
+            if "aligned" in d:
+                tr = run_stat(owner, "translations", {**body, "min_freq": 1})
+                assert tr["totals"]["hit_sentences"] == page["counts"]["sentences"]
+                assert tr["rows"] and all(r["search"] is None for r in tr["rows"])
+        items = [{"label": title, "search": search} for title in ("a", "b")]
+        compare = run_stat(owner, "compare", {"items": items})
+        assert [r["values"]["hits"] for r in compare["rows"]] == [expected, expected]
+        assert [r["search"] for r in compare["rows"]] == [d, d]
+        rows = tidy_rows(
+            owner, {k: v for k, v in sc.items() if k != "position"}, [search]
+        )
+        assert sum(int(r["q1_hits"]) for r in rows) == expected
+        if "position" in sc:
+            assert (
+                table["totals"]["tokens"] == compare["rows"][0]["values"]["tokens"] == 6
+            )
+            assert float(rows[0]["q1_pm"]) == pytest.approx(expected / 6 * 1e6)
+
+
+SEARCH_ROUTES.update(
+    {
+        "/api/stats/" + method: test_stat_definitions
+        for method in (
+            "distribution",
+            "breakdown",
+            "collocations",
+            "translations",
+            "compare",
+            "tidy_export",
+        )
+    }
+)
+SEARCH_ROUTES["/api/projects/{project_id}/queries"] = test_stat_definitions
+
+
+def test_invalid_scopes_and_paths(owner, project, examples):
+    d = examples["aligned"]["definition"]
+    bad = {**d, "aligned": {"op": "+", "query": "a $"}}
+    r = owner.post(
+        "/api/stats/compare",
+        json={"items": [{"label": "a", "search": {"definition": x}} for x in [d, bad]]},
+    )
+    assert (
+        r.status_code == 422
+        and r.json()["error"]["details"]["field"]
+        == "items.1.search.definition.aligned.query"
+    ), r.text
+    unknown = {**d, "scope": {**d["scope"], "document_id": str(UUID(int=1))}}
+    rejected(owner.post("/api/search", json=unknown), "这篇文档不在所选范围内")
+    rejected(
+        owner.post(
+            "/api/stats/tidy_export",
+            json={
+                "scope": examples["word"]["definition"]["scope"],
+                "searches": [{"definition": d}],
+            },
+        ),
+        "各查询的范围须与导出范围相同",
+    )
+    for method in ("breakdown", "collocations", "translations", "distribution"):
+        for k, v in d.items():
+            r = owner.post(
+                "/api/stats/" + method, json={"search": {"definition": d}, k: v}
+            )
+            assert r.status_code == 422, (method, k, r.text)
+    for method, old in [
+        ("distribution", {"field": "position"}),
+        ("distribution", {"top": 10}),
+        ("collocations", {"node": "cat"}),
+        ("breakdown", {"case_sensitive": False}),
+        ("translations", {"layers": {}}),
+    ]:
+        r = owner.post(
+            "/api/stats/" + method, json={"search": {"definition": d}, **old}
+        )
+        assert r.status_code == 422, (method, r.text)
+    assert (
+        owner.post(
+            "/api/stats/tidy_export", json={"scope": d["scope"], "queries": ["a"]}
+        ).status_code
+        == 422
+    )
+    assert (
+        owner.post(
+            "/api/stats/compare", json={"items": [{"label": "a", **d}] * 2}
+        ).status_code
+        == 422
+    )
+    saved = examples["pos"]["definition"]
+    lid = saved["layers"]["pos"]
+    assert owner.delete("/api/layers/" + lid).status_code == 204
+    r = owner.post("/api/stats/breakdown", json={"search": {"definition": saved}})
+    assert (
+        r.status_code == 422
+        and r.json()["error"]["details"]["field"] == "search.definition.layers.pos"
+    )
+
+
+def test_comparison_documents(owner, project, examples):
+    d = examples["aligned"]["definition"]
+    cid = d["scope"]["corpus_id"]
+    docs = owner.get(f"/api/corpora/{cid}/documents").json()["items"]
+    en, zh = sorted(docs, key=lambda doc: doc["language"])
+
+    def item(q, doc=None):
+        sc = {"corpus_id": cid}
+        if doc:
+            sc["document_id"] = doc["id"]
+        return {"label": q, "search": {"definition": {"query": q, "scope": sc}}}
+
+    def totals(x, y):
+        return run_stat(owner, "compare", {"items": [x, y], "test": "groups"})["totals"]
+
+    both = totals(item("meaning"), item("a"))
+    assert (
+        both["comparison"]["documents"] == "same" and both["comparison"]["ratio"] == 2
+    )
+    assert both["comparison"]["ll"] is None and both["test"]["method"] == "wilcoxon"
+    different = totals(item("meaning", en), item("意思", zh))
+    assert (
+        different["comparison"]["parallel"]
+        and different["comparison"]["documents"] == "disjoint"
+    )
+    assert (
+        different["comparison"]["ll"] is not None
+        and different["comparison"]["significance"] is None
+    )
+    assert (
+        different["test"]["method"] == "mann_whitney" and different["test"]["p"] is None
+    )
+    mixed = totals(item("meaning", en), item("意思"))
+    assert (
+        mixed["comparison"]["documents"] == "overlap"
+        and mixed["comparison"]["ll"] is None
+    )
+    assert (
+        mixed["test"]["p"] is None
+        and mixed["test"]["reason"] == "两组文档有部分重叠，只做描述性对比"
+    )
+
+
+def test_parallel_rows(owner, project):
+    from collections import Counter
+
+    from engine import stats
+    from tests.api.test_p15_stats_api import sql
+
+    lines = [
+        "The meaning of life .\t人生 的 意思 。",
+        "A new meaning .\t新的 意思 。",
+        "He has a meaning .\t他 有 意義 。",
+        "The language of life .\t语言 有 生命 。",
+        "Language learning .\t語言 學習 。",
+    ]
+    c = make_corpus(owner, project, "平行", {"pair.tmx": "\n".join(lines)})
+    sql(
+        "UPDATE tokens SET lemma=lower(form), pos=CASE WHEN lower(form)='the' THEN 'DET' ELSE 'NOUN' END"
+    )
+    test_p15_layers.reindex(owner, c)
+    cid = c["id"]
+    for doc in owner.get(f"/api/corpora/{cid}/documents").json()["items"]:
+        assert (
+            owner.patch(
+                f"/api/corpora/{cid}/documents/{doc['id']}",
+                json={"metadata": {"genre": "text"}},
+            ).status_code
+            == 200
+        )
+    counts = Counter()
+    for text, opts in [
+        ("th*/DET", {}),
+        ("meaning|language", {}),
+        ("the $1-1 of", {}),
+        ("the $2 of", {}),
+        ("meaning/NOUN", {}),
+        ("meaning +life", {}),
+        ("语言", {"script_variants": True}),
+        ("意", {"match": "substring"}),
+        ("The", {"case_sensitive": True}),
+        ("meaning", {"aligned": {"op": "-", "query": "意義"}, "no_cross": False}),
+    ]:
+        d = {"scope": scope(c), "query": text, **opts}
+        ref, page = reference(owner, d)
+        assert page["counts"]["hits"] > 0, text
+        data = {"search": {"definition": ref["definition"]}}
+        tr = run_stat(owner, "translations", {**data, "min_freq": 1})
+        assert tr["totals"]["hit_sentences"] == page["counts"]["sentences"], text
+        for by in ("word", "lemma", "pos", "left1", "right1", "meta:genre"):
+            table = run_stat(owner, "breakdown", {**data, "by": by})
+            assert table["totals"]["hits"] == page["counts"]["hits"]
+            for row in table["rows"][:100]:
+                if not row["search"]:
+                    assert (
+                        stats.NO_VALUE in row["key"]
+                        or (by == "lemma" and "|" in text)
+                        or (
+                            by in ("pos", "lemma") and ("$2" in text or "match" in opts)
+                        )
+                    ), (text, by, row)
+                    counts[by, "null"] += 1
+                    continue
+                assert (
+                    reference(owner, row["search"])[1]["counts"]["hits"]
+                    == row["values"]["freq"]
+                ), (text, by, row)
+                counts[by, "ok"] += 1
+    print("CHECKED", "parallel", dict(counts))
+
+
+def test_script_substring_rows(owner, examples):
+    d = {**examples["substring"]["definition"], "script_variants": True}
+    table = run_stat(owner, "breakdown", {"search": {"definition": d}})
+    assert table["totals"]["hits"] == 6
+    assert {r["key"] for r in table["rows"]} == {"语言", "語言", "语言学", "新语言"}
+    for row in table["rows"]:
+        assert row["search"]["query"] == '"' + row["key"] + '"'
+        assert (
+            reference(owner, row["search"])[1]["counts"]["hits"]
+            == row["values"]["freq"]
+        )

@@ -160,7 +160,7 @@ def compare_items(hits, sizes, meta):
 
 def check_compare(items):
     want = GOLD["compare"]
-    t = compare.table(items, test="mann_whitney")
+    t = compare.table(items, test="groups")
     for r, w in zip(t.rows, want["items"]):
         for k, v in w.items():
             assert close(r["values"][k], v), k
@@ -210,11 +210,14 @@ def test_compare_from_index(ud):
 def test_compare_validation():
     item = compare_items({}, {"d0": 10}, {"d0": {"part": "a", "n": 0}})
     with pytest.raises(ValueError):
-        compare.table(item[:1], test="mann_whitney")
+        compare.table(item[:1], test="groups")
     with pytest.raises(ValueError):
         compare.table(item, test="spearman")
     t = compare.table(item)
-    assert "comparison" not in t.totals  # no hits in either item
+    assert (
+        t.totals["comparison"]["ll"] is None
+        and t.totals["comparison"]["log_ratio"] is None
+    )  # no hits in either item
     assert t.rows[0]["search_scope"] == {"corpus_id": "c", "filter": {"part": "a"}}
 
 
@@ -248,11 +251,12 @@ def test_tests_match_scipy():
         y = [rng.choice([0, 3, rng.random() * 50]) for _ in range(rng.randint(1, 30))]
         got, want = (
             compare.mann_whitney(x, y),
-            ss.mannwhitneyu(x, y, method="asymptotic"),
+            ss.mannwhitneyu(x, y, method="asymptotic", use_continuity=False),
         )
         if got["p"] is not None:
             assert (
-                abs(got["u"] - want.statistic) < 1e-9
+                abs(got["u"] - min(want.statistic, len(x) * len(y) - want.statistic))
+                < 1e-9
                 and abs(got["p"] - want.pvalue) < 1e-9
             )
         n = rng.randint(3, 50)
@@ -451,12 +455,23 @@ def test_method_appendix_cites_p10_metrics():
         {
             "method": "compare",
             "params": {
-                "items": [{"label": "A", "query": "the"}, {"label": "B", "query": "a"}],
-                "test": "mann_whitney",
-                "query_layers": [None, None],
+                "items": [
+                    {"label": label, "search": {"definition": {"query": q}}}
+                    for label, q in [("A", "the"), ("B", "a")]
+                ],
+                "test": "groups",
             },
             "scope": "作文",
-            "totals": {"items": 2, "test": {"method": "mann_whitney", "u": 3.0}},
+            "conditions": ["A：`the`", "B：`a`"],
+            "totals": {
+                "items": 2,
+                "test": {
+                    "method": "mann_whitney",
+                    "u": 4.0,
+                    "n": 10,
+                    "p": 0.07225408757011434,
+                },
+            },
             "columns": ["label", "hits", "per_million"],
         },
         {
@@ -490,6 +505,12 @@ def test_method_appendix_cites_p10_metrics():
         assert name in refs, name
     assert "Spearman" not in refs
     assert "按字段 year 分组汇总" in md and "词表 NGSL 1.2（CC BY-SA 4.0）" in md
-    assert "对比项 A：`the`；B：`a`" in md and "检验 Mann-Whitney U 检验" in md
+    assert (
+        "A：`the`" in md
+        and "B：`a`" in md
+        and "Mann-Whitney U" in md
+        and "n 为 10 篇" in md
+        and "correct = FALSE" in md
+    )
     assert "词元 A big" in md and "off_list" not in md and "groups" not in md
     assert "说明：1 篇文档词数少于 100" in md

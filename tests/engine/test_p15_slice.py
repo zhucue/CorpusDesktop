@@ -111,3 +111,86 @@ def test_lemmas_guessed_for_symbols_do_not_hide_a_word(built):
     """GREEN@, GREEN@SAI … have the Stanza lemmas Greenf, Greenfsai …; their word GREEN has the lemma green."""
     search = Search(built.root, built.key)
     assert search.count("green") == search.count("{lemma=green}") == 508
+
+
+@pytest.mark.parametrize("built", EEB_BOTH, indirect=True)
+def test_breakdown_links(built):
+    """P15-B §4: use the original token annotations and reopen every link in the first hundred rows."""
+    from engine import stats
+    from tests.engine import hit_inputs
+
+    zh = built.key == "eeb_zh_icu"
+    cases = (
+        [
+            ("waste/NOUN", {}),
+            ("th*/DET", {}),
+            ("waste|recycling", {}),
+            ("food $1-1 recycling", {}),
+            ("food $2 recycling", {}),
+            ("to", {}),
+            ("waste +food", {}),
+            ("The", {"case_sensitive": True}),
+            ("recycling", {}),
+            ("of -the", {"no_cross": False}),
+        ]
+        if not zh
+        else [
+            ("回*", {}),
+            ("廚|餘", {}),
+            ("廚 $1-1 回收", {}),
+            ("廚 $2 回收", {}),
+            ("回收 +廚", {}),
+            ("环保署", {"script_variants": True}),
+            ("收", {"match": "substring"}),
+            ("/v", {}),
+            ("/n", {}),
+            ("綠", {"case_sensitive": True}),
+        ]
+    )
+    meta = {doc: {"group": i % 3} for i, (doc, _) in enumerate(built.docs)}
+    search = Search(built.root, built.key)
+    counts = Counter()
+    for text, opts in cases:
+        for by in ["word", "pos", "lemma", "left1", "right1", "meta:group"]:
+            table = hit_inputs.breakdown(
+                search.seq, text, by, doc_meta=meta, numeric=True, **opts
+            )
+            assert table.totals["hits"], (text, opts)
+            if by == "pos" and text in ("/v", "/n"):
+                assert any(
+                    r["key"] == text[1:] and r["search_query"] == '/"' + text[1:] + '"'
+                    for r in table.rows
+                )
+            for row in table.rows[:100]:
+                q = row["search_query"]
+                if q is None:
+                    assert (
+                        stats.NO_VALUE in row["key"]
+                        or (by == "lemma" and "|" in text)
+                        or (
+                            by in ("pos", "lemma")
+                            and ("$2" in text or opts.get("match") == "substring")
+                        )
+                    ), (text, by, row)
+                    counts[by, "null"] += 1
+                    continue
+                scope = search
+                if by == "meta:group":
+                    scope = Search(
+                        built.root,
+                        built.key,
+                        [d for d, v in meta.items() if v["group"] == row["bin_value"]],
+                    )
+                if opts.get("script_variants"):
+                    q = query.script_variants(q, search.seq.tagset)
+                near = row.get("search_collocate")
+                hits = scope.count(
+                    q,
+                    no_cross=row["search_no_cross"],
+                    match=row.get("search_match", opts.get("match", "word")),
+                    case_sensitive=opts.get("case_sensitive", False),
+                    collocate=antconc.CollocateFilter(**near) if near else None,
+                )
+                assert hits == row["values"]["freq"], (built.key, text, by, row, hits)
+                counts[by, "ok"] += 1
+    print("CHECKED", built.key, dict(counts))

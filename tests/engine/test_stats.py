@@ -8,6 +8,7 @@ from engine_reference import load_docs
 from stats_reference import GOLDEN, golden
 
 from engine import antconc, query, stats
+from tests.engine import hit_inputs
 from tests.engine.searching import Search, build, document
 
 GOLD = json.loads(GOLDEN.read_text(encoding="utf-8"))
@@ -78,7 +79,7 @@ def ngrams(seq, unit="word", case_sensitive=False, **kw):
 
 def collocations(seq, unit="word", pos=None, case_sensitive=False, **kw):
     unit = antconc.Unit.of(unit, pos, seq.tagset, case_sensitive)
-    return antconc.collocations(seq, unit=unit, **kw)
+    return hit_inputs.collocations(seq, unit=unit, **kw)
 
 
 def distribution(root, text, field, bins=10, values=None, numeric=False):
@@ -165,7 +166,7 @@ def test_one_number_of_words_whatever_is_counted(ud):
     tables = [frequency(seq, unit=u) for u in ("word", "lemma", "pos", "deprel")]
     tables += [frequency(seq, pos="n"), frequency(seq, case_sensitive=True)]
     tables += [collocations(seq, node=q) for q in ("the", "the /n")]
-    tables += [antconc.breakdown(seq, q, "lemma") for q in ("the", "the /n")]
+    tables += [hit_inputs.breakdown(seq, q, "lemma") for q in ("the", "the /n")]
     tables.append(ngrams(seq, unit="lemma"))
     assert {t.totals["tokens"] for t in tables} == {n}
     part = words(ud, range(8))
@@ -176,9 +177,11 @@ def test_one_number_of_words_whatever_is_counted(ud):
 @pytest.mark.cwb
 def test_distribution_over_a_field(ud):
     numbers = {f"d{i}": i for i in range(16)}
-    by_n = distribution(ud, None, "n", values=numbers, numeric=True)
+    by_n = distribution(ud, "the", "n", values=numbers, numeric=True)
     assert [r["bin_value"] for r in by_n.rows] == list(range(16))
-    assert by_n.rows[0]["values"]["hits"] is None
+    assert by_n.rows[0]["values"]["hits"] == sum(
+        r.doc_id == "d0" for r in Search(ud, "ud_en").rows("the")
+    )
     n = stats.totals(words(ud))["tokens"]
     assert sum(r["values"]["tokens"] for r in by_n.rows) == n
 
@@ -203,7 +206,7 @@ def test_jieba_tagset(tmp_path):
     assert sum(r["values"]["freq"] for r in frequency(seq, pos="n").rows) == len(nouns)
     by_pos = {r["key"]: r for r in frequency(seq, unit="pos").rows}
     assert by_pos["uj"]["search_query"] == "/uj"  # exact tag
-    assert by_pos["n"]["search_query"] is None  # `/n` would also match nr, ns …
+    assert by_pos["n"]["search_query"] == '/"n"'  # `/n` would also match nr, ns …
     big = ngrams(seq, n=2, pos_pattern=["n", "uj"])
     assert [r["key"] for r in big.rows] == ["文化 的"]
     with pytest.raises(query.QueryError):
@@ -275,15 +278,15 @@ def test_case_variants_merge(ud):
         for r in coll_exact.rows
     )
 
-    by_word = antconc.breakdown(seq, "th?", "word")
+    by_word = hit_inputs.breakdown(seq, "th?", "word")
     row = next(r for r in by_word.rows if r["key"] == "the")
     assert row["values"]["freq"] == both
     assert search.count(row["search_query"]) == both
     assert all(
         r["key"].startswith("th")
-        for r in antconc.breakdown(seq, "th?", "word", case_sensitive=True).rows
+        for r in hit_inputs.breakdown(seq, "th?", "word", case_sensitive=True).rows
     )
-    spellings = antconc.breakdown(seq, "th?|Th?", "word", case_sensitive=True)
+    spellings = hit_inputs.breakdown(seq, "th?|Th?", "word", case_sensitive=True)
     got = {r["key"]: r["values"]["freq"] for r in spellings.rows}
     assert (got["The"], got["the"]) == (exact["The"], exact["the"])
 
@@ -344,8 +347,8 @@ def test_values_nfc_would_change_are_shown_as_written(tmp_path):
         frequency(seq),
         frequency(seq, unit="lemma"),
         frequency(seq, case_sensitive=True),
-        antconc.breakdown(seq, "/n", "word"),
-        antconc.breakdown(seq, "/n", "lemma"),
+        hit_inputs.breakdown(seq, "/n", "word"),
+        hit_inputs.breakdown(seq, "/n", "lemma"),
         collocations(seq, node="나", threshold="all", window_left=1, window_right=0),
     ):
         names = [

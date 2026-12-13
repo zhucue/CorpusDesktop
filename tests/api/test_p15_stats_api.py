@@ -193,11 +193,7 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
 
     def reopened(stat):
         for r in stat["rows"]:
-            body = {"scope": r["search_scope"], "query": r["search_query"]}
-            if r.get("search_layers"):
-                body["layers"] = r["search_layers"]
-            if r.get("search_collocate"):
-                body["collocate"] = r["search_collocate"]
+            body = r["search"]
             got = owner.post("/api/search", json=body)
             assert got.status_code == 200, got.text
             yield r, got.json()["counts"]["hits"]
@@ -226,7 +222,7 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
         for r, hits in reopened(stat):
             assert hits == r["values"]["freq"], r
             layered = "layers" in body
-            assert r.get("search_layers") == (layers if layered else None), body
+            assert r["search"].get("layers") == (layers if layered else None), body
     # collocates of a part of speech, five words to either side of `really`
     stat = run_stat(
         owner,
@@ -235,7 +231,7 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
     )
     found = {r["key"]: (r["values"]["freq"], hits) for r, hits in reopened(stat)}
     assert found == {"well": (1, 1), "known": (1, 1), "fine": (1, 1)}
-    assert stat["rows"][0]["search_collocate"] == {
+    assert stat["rows"][0]["search"]["collocate"] == {
         "word": stat["rows"][0]["key"],
         "window_left": 5,
         "window_right": 5,
@@ -247,7 +243,7 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
         json={
             **at,
             "query": "really",
-            "collocate": stat["rows"][0]["search_collocate"],
+            "collocate": stat["rows"][0]["search"]["collocate"],
             "format": "csv",
         },
     )
@@ -264,7 +260,10 @@ def test_rows_without_a_query(owner, project):
     sql(f"UPDATE tokens SET pos = CASE form {tags} END, lemma = form")
     reindex(owner, c)
     stat = run_stat(owner, "frequency", {"scope": scope(c), "unit": "pos"})
-    rows = {r["key"]: (r["values"]["freq"], r["search_query"]) for r in stat["rows"]}
+    rows = {
+        r["key"]: (r["values"]["freq"], (r["search"] or {}).get("query"))
+        for r in stat["rows"]
+    }
     assert rows == {"PUNCT": (2, None), "SYM": (2, "/SYM"), "VERB": (1, "/VERB")}
     assert count(owner, c, "/SYM") == 2
     for unit, spelled in (
@@ -275,9 +274,9 @@ def test_rows_without_a_query(owner, project):
         stat = run_stat(owner, "frequency", body)
         assert {r["key"] for r in stat["rows"]} == {*spelled, "works"}
         for r in stat["rows"]:
-            assert r["search_case_sensitive"] is True
+            assert r["search"]["case_sensitive"] is True
             assert (
-                count(owner, c, r["search_query"], case_sensitive=True)
+                count(owner, c, r["search"]["query"], case_sensitive=True)
                 == r["values"]["freq"]
             )
 
@@ -359,9 +358,11 @@ def test_spans_compared_between_two_groups(owner, marked):
         ll = stat["totals"]["comparison"]["ll"]
         assert ll == pytest.approx(four_terms(a, 10, b, 9)), q
         for r in stat["rows"]:
-            assert r["search_layers"] == {"span": marked["layer"]}
-            body = {"scope": r["search_scope"], "query": r["search_query"]}
-            got = owner.post("/api/search", json={**body, "layers": r["search_layers"]})
+            assert r["search"]["layers"] == {"span": marked["layer"]}
+            body = r["search"]
+            got = owner.post(
+                "/api/search", json={**body, "layers": r["search"]["layers"]}
+            )
             assert got.json()["counts"]["hits"] == r["values"]["hits"]
     whole = [
         {"label": q, "scope": scope(marked), "query": q} for q in ("[偏误]", "[标点]")
@@ -398,7 +399,7 @@ def test_spans_alone_are_no_words(owner, project, marked, need):
     stat = run_stat(owner, "distribution", {**at, "query": "[偏误]", "field": "group"})
     got = [(r["key"], r["values"]["hits"], r["values"]["tokens"]) for r in stat["rows"]]
     assert got == [("a", 3, 10), ("b", 2, 9)]
-    message = "该统计不支持单独的 […] 查询，请加上词或词性"
+    message = "单独的 […] 数的是片段，不是词，请加上词或词性"
     spans(owner, project, need, "t-zh", NEED[0][1], ("需要", "用词"))
     for method, field, at in (
         ("breakdown", "query", scope(marked)),
@@ -408,7 +409,9 @@ def test_spans_alone_are_no_words(owner, project, marked, need):
         for q in ("[偏误]", "[偏误] +it"):
             assert (
                 error(
-                    submit(owner, method, {"scope": at, field: q}), 422, "QUERY_INVALID"
+                    submit(owner, method, {"scope": at, field: q}),
+                    422,
+                    "VALIDATION_ERROR",
                 )
                 == message
             )
@@ -418,7 +421,7 @@ def test_spans_alone_are_no_words(owner, project, marked, need):
         ("it", 1),
         ("works", 1),
     ]
-    assert all(r["search_layers"] == {"span": marked["layer"]} for r in got["rows"])
+    assert all(r["search"]["layers"] == {"span": marked["layer"]} for r in got["rows"])
 
 
 # ---------------------------------------------------------------- where dependencies come from

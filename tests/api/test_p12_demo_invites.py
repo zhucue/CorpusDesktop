@@ -167,7 +167,7 @@ def test_demo_writes_refused_except_read_posts(admin, demo_project):
         (
             "post",
             f"/api/projects/{pid}/queries",
-            {"name": "q", "query": "a", "scope": scope},
+            {"name": "q", "definition": {"query": "a", "scope": scope}},
         ),
         ("post", "/api/search/export", {"scope": scope, "query": "a", "format": "csv"}),
         ("post", f"/api/projects/{pid}/evidence", {"kind": "text", "text": "a"}),
@@ -211,7 +211,7 @@ def test_demo_visitor_cannot_download_exports(admin, demo_project):
 # ---- admin settings ----
 
 
-def test_demo_settings_permissions(admin, make_user, member):
+def test_demo_settings_permissions(admin, make_user, member, fake_engine):
     other = make_user("other@example.edu")
     theirs = other.post("/api/projects", json={"name": "别人的项目"}).json()
     error(
@@ -259,7 +259,12 @@ def test_demo_settings_permissions(admin, make_user, member):
     corpus = admin.post(
         f"/api/projects/{p['id']}/corpora", json={"name": "作文", "language": "en"}
     ).json()
-    query = {"name": "q", "query": "a", "scope": {"corpus_id": corpus["id"]}}
+    upload(admin, corpus["id"], {"a.txt": "a"})
+    drain()
+    query = {
+        "name": "q",
+        "definition": {"query": "a", "scope": {"corpus_id": corpus["id"]}},
+    }
     r = admin.post(f"/api/projects/{p['id']}/queries", json=query)
     assert r.status_code == 200, r.text
     summary = admin.get("/api/admin/demo").json()["project"]

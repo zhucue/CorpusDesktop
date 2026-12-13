@@ -21,7 +21,7 @@ import contextvars
 import math
 import mmap
 import struct
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -225,33 +225,97 @@ def _pct(x):
     return f"{x:g}"
 
 
+def part_size(n, part):
+    """Words whose zero-based document position falls in the selected bin."""
+    if part is None:
+        return n
+    k, bins = part
+    return -(-(k + 1) * n // bins) - -(-k * n // bins)
+
+
 def position_label(k, bins):
     """Label of document-position part k of `bins`, e.g. 10–20%."""
     return f"{_pct(100 * k / bins)}–{_pct(100 * (k + 1) / bins)}%"
 
 
+def plot(seq, hits, query_text, titles):
+    """Plot segments count from 1. The final word contributes to f but not to a segment."""
+    counts = Counter()
+    segments = defaultdict(lambda: [0] * 10)
+    marks = defaultdict(set)
+    for r in _checked(hits):
+        doc = r.doc_id
+        d = seq.number(doc)
+        n = seq.entries[d][2]
+        counts[doc] += 1
+        if n:
+            q = seq.word_index(r.match, r.matchend, d) + 1
+            if q < n:
+                segments[doc][q * 10 // n] += 1
+            marks[doc].add((q - 1) * 200 // n)
+    rows = []
+    for doc, _, n in seq.entries:
+        f = counts[doc]
+        if not f:
+            continue
+        mu = f / 10
+        sigma = math.sqrt(sum((x - mu) ** 2 for x in segments[doc]) / 10)
+        values = {
+            "document": titles[doc],
+            "hits": f,
+            "tokens": n,
+            "per_million": round(f / n * 1e6, 3) if n else None,
+            "dispersion": round(1 - sigma / mu / 3, 3) if n else None,
+            "segments": segments[doc],
+        }
+        rows.append(_row(doc, values, query_text, plot=sorted(marks[doc])))
+    rows.sort(
+        key=lambda row: (
+            row["values"]["dispersion"] is None,
+            -(row["values"]["dispersion"] or 0),
+        )
+    )
+    columns = [
+        _col("document", "文档", "string"),
+        _col("hits", "命中"),
+        _col("tokens", "词数"),
+        _col("per_million", "每百万词"),
+        _col("dispersion", "离散度"),
+    ]
+    return Table(
+        columns,
+        rows,
+        len(rows),
+        {
+            "tokens": seq.tokens,
+            "documents": seq.docs,
+            "hits": sum(counts.values()),
+            "documents_hit": len(rows),
+        },
+    )
+
+
 def distribution(
     seq,
-    hits=None,
-    query_text: str | None = None,
+    hits,
+    query_text: str,
     field="position",
     bins=10,
     values: dict | None = None,
     numeric=False,
-    top=1000,
 ) -> Table:
     """Hits, words and hits per million per bin; bins are relative document position or values of a metadata field:
     values {document id: value}, documents without one are left out. hits: the rows of a search of query_text in the
-    sequence, None without a query: only the words are counted. A hit counts at its first word, a span without words
+    sequence. A hit counts at its first word, a span without words
     at the word before it."""
     words, counts, labels, bin_values = Counter(), Counter(), {}, {}
     sizes = {d: n for d, _, n in seq.entries}
-    if field == "position":
+    if values is None and field == "position":
         if not 1 <= bins <= 100:
             raise ValueError("区间数须为 1 至 100")
         for n in sizes.values():
             for k in range(bins):
-                words[k] += -(-(k + 1) * n // bins) - -(-k * n // bins)
+                words[k] += part_size(n, (k, bins))
         for r in _checked(hits or ()):
             at = seq.word_index(r.match, r.matchend, seq.number(r.doc_id))
             counts[at * bins // max(sizes[r.doc_id], 1)] += 1
@@ -277,17 +341,19 @@ def distribution(
         )
     rows = []
     for k in order:
-        h = None if hits is None else counts[k]
-        per_million = h / words[k] * 1e6 if h is not None and words[k] else 0.0
+        h = counts[k]
+        per_million = h / words[k] * 1e6 if words[k] else 0.0
         row = {
             "bin": labels[k],
             "hits": h,
             "tokens": words[k],
-            "per_million": None if h is None else per_million,
+            "per_million": per_million,
         }
         # the caller turns these into the row's search scope (a field value, or a document-position part)
         extra = (
-            {"bin_index": k} if field == "position" else {"bin_value": bin_values[k]}
+            {"bin_index": k}
+            if values is None and field == "position"
+            else {"bin_value": bin_values[k]}
         )
         rows.append(_row(labels[k], row, query_text, **extra))
     columns = [
@@ -296,8 +362,7 @@ def distribution(
         _col("tokens", "词数"),
         _col("per_million", "每百万"),
     ]
-    found = None if hits is None else len(hits)
-    return Table(columns, rows[:top], len(rows), {**totals(seq), "hits": found})
+    return Table(columns, rows, len(rows), {**totals(seq), "hits": len(hits)})
 
 
 class Word(NamedTuple):

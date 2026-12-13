@@ -14,6 +14,8 @@ from sqlalchemy import select
 
 from engine import antconc
 from tests.api.conftest import drain, upload
+from tests.api.stat_inputs import stat_body
+from tests.engine import hit_inputs
 
 A1 = "The cat sat. The CAT ran 42 times!"
 A2 = "A dog and a cat."
@@ -55,7 +57,7 @@ def cb(owner, project):
 
 
 def submit(client, method, body):
-    return client.post(f"/api/stats/{method}", json=body)
+    return client.post(f"/api/stats/{method}", json=stat_body(method, body))
 
 
 def job_of(client, r):
@@ -172,6 +174,9 @@ def test_parameters_default_to_what_antconc_does(owner, project, ca, cb):
         return p
 
     def holds(p, **want):
+        if "search" in p:
+            assert "case_sensitive" not in p
+            p = {**p, "case_sensitive": p["search"]["definition"]["case_sensitive"]}
         assert {k: p[k] for k in want} == want
 
     at = {"scope": scope(ca)}
@@ -208,6 +213,8 @@ def test_parameters_a_statistic_does_not_have_are_refused(owner, project, ca, cb
         "sketch_diff": {**at, "lemma_a": "cat", "lemma_b": "dog"},
         "tidy_export": {**at, "queries": ["cat"]},
     }
+    bodies["distribution"]["query"] = "cat"
+    bodies = {m: stat_body(m, b) for m, b in bodies.items()}
     gone = [
         ("profile", "antconc"),
         ("profile", "platform"),
@@ -314,7 +321,10 @@ def test_query_errors_name_the_field_and_the_place(owner, project, ca):
             error(r, 422, code)
             if code != "INVALID_LAYER":
                 details = r.json()["error"]["details"]
-                assert details["field"] == field and details["position"] >= 0, bad
+                assert (
+                    details["field"] == "search.definition.query"
+                    and details["position"] >= 0
+                ), bad
 
 
 # ---------------------------------------------------------------- frequency
@@ -335,8 +345,8 @@ def test_frequency_rows_totals_and_snapshot(owner, member, project, ca):
     ]
     the = rows[2]
     assert the["values"]["item"] == "The"  # the most frequent spelling
-    assert the["search_query"] == "the" and "search_profile" not in the
-    assert the["search_scope"] == scope(ca)
+    assert the["search"]["query"] == "the" and "search_profile" not in the
+    assert the["search"]["scope"] == scope(ca)
     assert the["values"]["per_million"] == pytest.approx(2 / 12 * 1e6)
     assert the["values"]["norm_range"] == pytest.approx(0.5)
     t = stat["totals"]
@@ -1146,8 +1156,8 @@ def test_collocations_measures_negative_cells_and_stoplist(owner, project):
         "likelihood",
         "effect",
     ]
-    assert plain["rows"][0]["search_query"] == 'cat|"bird"'
-    assert plain["rows"][0]["search_collocate"] == {
+    assert plain["rows"][0]["search"]["query"] == 'cat|"bird"'
+    assert plain["rows"][0]["search"]["collocate"] == {
         "word": plain["rows"][0]["key"],
         "window_left": 3,
         "window_right": 2,
@@ -1298,7 +1308,7 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
     )
     by_genre = {r["key"]: r for r in meta_stat["rows"]}
     assert by_genre["news"]["values"]["freq"] == 2
-    assert by_genre["news"]["search_scope"] == {
+    assert by_genre["news"]["search"]["scope"] == {
         "corpus_id": c["id"],
         "filter": {"genre": "news"},
     }
@@ -1309,7 +1319,8 @@ def test_breakdown_modes_boundaries_and_metadata(owner, project):
         {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "meta:year"},
     )
     assert (
-        len(year_stat["rows"]) >= 1 and "filter" in year_stat["rows"][0]["search_scope"]
+        len(year_stat["rows"]) >= 1
+        and "filter" in year_stat["rows"][0]["search"]["scope"]
     )
 
 
@@ -1461,7 +1472,7 @@ def test_real_index_ngrams_collocations_breakdown_and_stoplist(real, owner, proj
             "threshold": "all",
         },
     )
-    want_co = antconc.collocations(
+    want_co = hit_inputs.collocations(
         seq_of("我们 研究 语言 教学。\n他们 研究 语言 文化"),
         node="语言",
         window_left=2,
@@ -1644,7 +1655,10 @@ def test_an_index_replaced_while_an_export_reads_it(owner, ca, monkeypatch, kind
         url, body = "/api/search/export", {"query": "cat|moon", "format": "csv"}
     else:
         url = "/api/stats/tidy_export"
-        body = {"queries": ["cat|moon"], "format": "xlsx"}
+        body = {
+            "searches": [{"definition": {"scope": scope(ca), "query": "cat|moon"}}],
+            "format": "xlsx",
+        }
 
     def export():
         return job_of(owner, owner.post(url, json={"scope": scope(ca), **body}))

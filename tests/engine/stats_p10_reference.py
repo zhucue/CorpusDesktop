@@ -220,7 +220,10 @@ def compare(docs):
     )
     pm = {k: {dd: hits[dd] / sizes[dd] * 1e6 for dd in groups[k]} for k in groups}
     mw = ss.mannwhitneyu(
-        list(pm["a"].values()), list(pm["b"].values()), method="asymptotic"
+        list(pm["a"].values()),
+        list(pm["b"].values()),
+        method="asymptotic",
+        use_continuity=False,
     )
     spear = []
     for g in ("a", "b"):
@@ -233,7 +236,10 @@ def compare(docs):
         "items": items,
         "ll": g2(a, c - a, b, d - b),
         "log_ratio": math.log2((a / c) / (b / d)),
-        "mann_whitney": {"u": float(mw.statistic), "p": float(mw.pvalue)},
+        "mann_whitney": {
+            "u": float(min(mw.statistic, len(pm["a"]) * len(pm["b"]) - mw.statistic)),
+            "p": float(mw.pvalue),
+        },
         "spearman": spear,
     }
 

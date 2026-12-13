@@ -107,6 +107,7 @@ class Scope(StrictInput):
     corpus_id: UUID | None = None
     subcorpus_id: UUID | None = None
     filter: dict | None = None
+    document_id: UUID | None = None
     position: PositionInput | None = None
 
     @model_validator(mode="before")
@@ -188,7 +189,7 @@ class AlignedInput(StrictInput):
     query: str = Field(min_length=1, max_length=1000)
 
 
-class QueryFields(StrictInput):
+class SearchDefinition(StrictInput):
     """What a search and a saved query share (contracts/p15.md §5.2)."""
 
     scope: Scope
@@ -200,6 +201,8 @@ class QueryFields(StrictInput):
     )
     collocate: CollocateInput | None = None
     case_sensitive: bool = False
+    aligned: AlignedInput | None = None
+    layers: SearchLayers | None = None
 
     @model_validator(mode="after")
     def spelling(self):
@@ -208,11 +211,6 @@ class QueryFields(StrictInput):
                 update={"word": self.collocate.word.lower()}
             )
         return self
-
-
-class SearchDefinition(QueryFields):
-    aligned: AlignedInput | None = None
-    layers: SearchLayers | None = None
 
 
 class SearchRef(StrictInput):
@@ -256,7 +254,8 @@ class ParseInput(StrictInput):
     aligned: AlignedInput | None = None
 
 
-class SavedQueryInput(QueryFields, Order):
+class SavedQueryInput(Order):
+    definition: SearchDefinition
     name: str = Field(min_length=1, max_length=200)
 
 
@@ -266,7 +265,7 @@ class SavedQueryInput(QueryFields, Order):
 def query_error(e: query.QueryError, field="query") -> ApiError:
     """422 of a query that does not parse; details point at the request field it came from."""
     if e.code == "VALIDATION_ERROR":
-        return ApiError(422, e.code, e.message)
+        return ApiError(422, e.code, e.message, {"field": field})
     side = "译文条件" if field == "aligned.query" else ""
     return ApiError(
         422,
@@ -312,6 +311,7 @@ class HitPlan:
     ast: query.QueryAST
     no_cross: bool
     request: SearchDefinition
+    original: query.QueryAST | None = None
     case_sensitive: bool = False
     match: str = "word"
     by_character: bool = False  # the query as typed could be matched by character
@@ -520,7 +520,18 @@ def scope_documents(
     """(ids of the documents of a scope in corpus order, those imported 保留原分词, their languages)."""
     filt = scope_filter(db, scope)
     fields = field_types(db, corpus.id) if filt else {}
-    return _documents(db, effective.scope_clauses(corpus, filt, fields), indexed)
+    where = effective.scope_clauses(corpus, filt, fields)
+    if scope.document_id:
+        where.append(Document.id == scope.document_id)
+    result = _documents(db, where, indexed)
+    if scope.document_id and not result[0]:
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            "这篇文档不在所选范围内",
+            {"field": "scope.document_id"},
+        )
+    return result
 
 
 def scope_changed(db, record):
@@ -539,7 +550,7 @@ def scope_changed(db, record):
     try:
         indexed = cwb.document_ids(index_dir(cid), corpus_key(cid))
         docs, *_ = scope_documents(db, corpus, scope, indexed)
-    except (ValueError, FileNotFoundError):
+    except (ValueError, FileNotFoundError, ApiError):
         return True
     return document_signature(docs) != record["doc_sig"]
 
@@ -567,6 +578,7 @@ def plan_request(
     scope = body.scope
     corpus = resolve_scope(db, scope, user, position=position)
     ast = parse_query(corpus, body.query, body.match, field)
+    original = ast
     by_character = query.suits_substring(ast)
     searched, ast = _spellings(
         corpus_tagset(corpus), body.query, ast, body.script_variants
@@ -586,6 +598,7 @@ def plan_request(
         text=searched,
         ast=ast,
         request=body,
+        original=original,
         no_cross=query.default_no_cross(ast, body.aligned is not None)
         if body.no_cross is None
         else body.no_cross,
@@ -701,18 +714,12 @@ def _with_needed_layers(db, corpus, user, ast, layers, side="") -> dict:
         layers["span"] = effective.default_layer(db, corpus, user, "span")
     if problem := layer_problem(db, corpus, user, ast, layers):
         raise ApiError(
-            422, "INVALID_LAYER", f"{side}第 {problem[0] + 1} 个字符：{problem[1]}"
+            422,
+            "INVALID_LAYER",
+            f"{side}第 {problem[0] + 1} 个字符：{problem[1]}",
+            {"field": "aligned.query" if side else "query"},
         )
     return layers
-
-
-def pinned_layers(plan: HitPlan, layers: SearchLayers | None) -> SearchLayers | None:
-    """The requested layers with the span layer the plan uses, for jobs that run later."""
-    plans = [plan, *(plan.aligned or ())[1:]]
-    span = next((p.layers["span"] for p in plans if p.layers.get("span")), None)
-    if span is None:
-        return layers
-    return (layers or SearchLayers()).model_copy(update={"span": span.id})
 
 
 def scope_filter(db, scope: Scope):
@@ -724,7 +731,7 @@ def scope_filter(db, scope: Scope):
 
 def resolve_scope(db, scope: Scope, user, position=False):
     """The corpus of a scope after access checks; it must have an index. position: the caller applies scope.position
-    (search, export); other callers answer 422 rather than ignore it."""
+    (search, export or a statistic); other callers answer 422 rather than ignore it."""
     if scope.position is not None and not position:
         raise ApiError(
             422, "VALIDATION_ERROR", "文档位置区间只用于检索例句，请先清除临时筛选"
@@ -739,8 +746,28 @@ def resolve_scope(db, scope: Scope, user, position=False):
     else:
         corpus = load_corpus(db, scope.corpus_id, user)
         if scope.filter is not None:
-            validate_filter(scope.filter, field_types(db, corpus.id))
+            try:
+                validate_filter(scope.filter, field_types(db, corpus.id))
+            except ApiError as e:
+                if e.status == 422:
+                    e.details = {"field": "scope.filter", **(e.details or {})}
+                raise
     check_ready(db, corpus)
+    if scope.document_id:
+        filt = scope_filter(db, scope)
+        fields = field_types(db, corpus.id) if filt else {}
+        if not db.scalar(
+            select(Document.id).where(
+                *effective.scope_clauses(corpus, filt, fields),
+                Document.id == scope.document_id,
+            )
+        ):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "这篇文档不在所选范围内",
+                {"field": "scope.document_id"},
+            )
     return corpus
 
 
@@ -759,6 +786,16 @@ def condition_text(db, definition: dict, searched=None):
         name = corpus.name if corpus else "（语料库已删除）"
     if sc.filter is not None:
         name += f"（临时筛选 {json.dumps(sc.filter, ensure_ascii=False)}）"
+    if sc.document_id:
+        doc = db.get(Document, sc.document_id)
+        title = (
+            doc.title
+            if doc
+            and (sub.corpus_id if sc.subcorpus_id and sub else sc.corpus_id)
+            == doc.corpus_id
+            else "（文档已删除）"
+        )
+        name += f"（文档 {title}）"
     if sc.position:
         name += (
             f"（文档位置 {stats.position_label(sc.position.bin, sc.position.bins)}）"
@@ -823,7 +860,10 @@ def target_languages(db, corpus, scope, indexed):
     every = langs(Document.corpus_id == corpus.id)
     filt = scope_filter(db, scope)
     fields = field_types(db, corpus.id) if filt else {}
-    other = every - langs(*effective.scope_clauses(corpus, filt, fields))
+    where = effective.scope_clauses(corpus, filt, fields)
+    if scope.document_id:
+        where.append(Document.id == scope.document_id)
+    other = every - langs(*where)
     return sorted(other) if other else None
 
 
@@ -1707,27 +1747,35 @@ def list_queries(project_id: UUID, user: CurrentUser, db: Db, paging: Paging):
 @router.post("/projects/{project_id}/queries")
 def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db: Db):
     require_project(db, project_id, user, WRITE)
-    if body.scope.subcorpus_id:
-        sub = load_subcorpus(db, body.scope.subcorpus_id, user)
+    scope = body.definition.scope
+    if scope.subcorpus_id:
+        sub = load_subcorpus(db, scope.subcorpus_id, user)
         if sub.project_id != project_id:
             raise not_found("子库")
     else:
-        project_corpus(db, project_id, body.scope.corpus_id)
-    tagset = "mixed"  # the corpus need not have an index yet
+        project_corpus(db, project_id, scope.corpus_id)
     try:
-        query.parse(body.query, tagset, match=body.match)
-    except query.QueryError as e:
-        raise query_error(e) from None
+        _, plan = plan_request(db, user, body.definition)
+    except ApiError as e:
+        if e.status == 422:
+            details = e.details or {}
+            e.details = {
+                **details,
+                "field": "definition." + details.get("field", "query"),
+            }
+        raise
+    definition = plan.definition()
     saved = SavedQuery(
         project_id=project_id,
         name=body.name.strip(),
-        query=body.query,
-        scope=body.scope.model_dump(mode="json", exclude_none=True),
+        query=definition["query"],
+        scope=definition["scope"],
         params={
             "schema": SCHEMA,
-            **body.model_dump(
-                mode="json", exclude={"name", "query", "scope"}, exclude_none=True
-            ),
+            "definition": definition,
+            "sort": body.sort,
+            "sort_mode": body.sort_mode,
+            "seed": body.seed,
         },
         created_by=user.id,
     )

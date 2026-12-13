@@ -12,6 +12,7 @@ import pytest
 from openpyxl import load_workbook
 
 from tests.api.conftest import drain, upload
+from tests.api.stat_inputs import stat_body
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
@@ -85,7 +86,7 @@ def zh(real, owner, project):
 
 
 def run_stat(client, method, body):
-    r = client.post(f"/api/stats/{method}", json=body)
+    r = client.post(f"/api/stats/{method}", json=stat_body(method, body))
     assert r.status_code == 200, r.text
     drain()
     job = client.get(f"/api/jobs/{r.json()['id']}").json()
@@ -170,7 +171,7 @@ def test_vocab_lists_and_profiles(owner, member, project, en, zh, make_user):
     assert rows["表外"]["values"]["types"] == 3  # 他们 喜欢 音乐
     assert rows["HSK 3"]["values"]["coverage"] == pytest.approx(100 / 3)
     for key, r in rows.items():
-        got = search(owner, {"scope": r["search_scope"], "query": r["search_query"]})
+        got = search(owner, r["search"])
         assert got["hits"] == r["values"]["tokens"], key
     assert stat["params"]["vocab_list"]["name"] == "HSK 节选"
     by_doc = run_stat(
@@ -211,7 +212,7 @@ def tidy(client, body):
 
     fmt = "xlsx" if body.get("format") == "xlsx" else "zip"
 
-    r = client.post("/api/stats/tidy_export", json=body)
+    r = client.post("/api/stats/tidy_export", json=stat_body("tidy_export", body))
     assert r.status_code == 200, r.text
     drain()
     job = client.get(f"/api/jobs/{r.json()['id']}").json()
@@ -245,7 +246,9 @@ def test_tidy_export(owner, en):
         "q2_pm",
     ]
     assert "mtld" in header and [b["column"] for b in book] == header
-    assert {b["column"]: b["query"] for b in book}["q2_pm"] == "make|makes"
+    assert {b["column"]: b["query"] for b in book}["q2_pm"].startswith(
+        "查询式：make|makes；匹配方式：整词"
+    )
     assert len(data) == 2
     for i, q in enumerate(queries, 1):
         assert (
@@ -265,7 +268,10 @@ def test_tidy_export(owner, en):
         {"queries": ["a $"]},
         {"queries": ["x"] * 11},
     ):
-        r = owner.post("/api/stats/tidy_export", json={"scope": scope, **body})
+        r = owner.post(
+            "/api/stats/tidy_export",
+            json=stat_body("tidy_export", {"scope": scope, **body}),
+        )
         assert r.status_code == 422, r.text
 
 
@@ -276,7 +282,7 @@ def test_compare(owner, en, project):
         {"label": "新闻", "scope": news, "query": "decisions"},
         {"label": "小说", "scope": fiction, "query": "decisions"},
     ]
-    stat = run_stat(owner, "compare", {"items": items, "test": "mann_whitney"})
+    stat = run_stat(owner, "compare", {"items": items, "test": "groups"})
     a, b = (r["values"] for r in stat["rows"])
     assert (a["hits"], a["tokens"], b["hits"], b["tokens"]) == (3, 12, 1, 9)
     assert a["doc_freq_pct"] == 100 and a["documents"] == 1
@@ -290,7 +296,7 @@ def test_compare(owner, en, project):
     test = stat["totals"]["test"]
     assert test["method"] == "mann_whitney" and test["n1"] == test["n2"] == 1
     for r in stat["rows"]:
-        got = search(owner, {"scope": r["search_scope"], "query": r["search_query"]})
+        got = search(owner, r["search"])
         assert got["hits"] == r["values"]["hits"]
     whole = {"corpus_id": en["id"]}
     by_year = run_stat(
@@ -309,20 +315,17 @@ def test_compare(owner, en, project):
     row = by_year["rows"][0]
     assert row["values"]["hits_1"] == 3 and row["values"]["hits_2"] == 1
     s = row["searches"][1]
-    assert s["search_scope"] == {"corpus_id": en["id"], "filter": {"year": 2001}}
-    assert (
-        search(owner, {"scope": s["search_scope"], "query": s["search_query"]})["hits"]
-        == row["values"]["hits_2"]
-    )
+    assert s["search"]["scope"] == {"corpus_id": en["id"], "filter": {"year": 2001}}
+    assert search(owner, s["search"])["hits"] == row["values"]["hits_2"]
     assert [t["n"] for t in by_year["totals"]["test"]["items"]] == [2, 2]
     for body in (
         {"items": items[:1]},
-        {"items": items * 2, "test": "mann_whitney"},
+        {"items": items * 2, "test": "groups"},
         {"items": items, "test": "spearman"},
         {"items": items, "by": "genre", "test": "spearman"},
         {"items": items, "by": "nope"},
     ):
-        r = owner.post("/api/stats/compare", json=body)
+        r = owner.post("/api/stats/compare", json=stat_body("compare", body))
         assert r.status_code == 422, (body, r.text)
 
 
@@ -347,7 +350,7 @@ def test_word_sketch_english_system_dependencies(owner, en, project):
         len(objs) == 1 and objs[0]["values"]["collocate"] == "decision"
     )  # top 1 per relation
     assert len(stat["rows"]) == len(rels)  # GET keeps every relation's rows
-    q = objs[0]["search_query"]
+    q = objs[0]["search"]["query"]
     assert q == '"decisions"{dep=obj} +"make"|"makes"'
     assert (
         search(owner, {"scope": scope, "query": q})["hits"] >= objs[0]["values"]["freq"]
@@ -402,7 +405,7 @@ def test_word_sketch_chinese_needs_a_dependency_layer(owner, project, zh, monkey
             ("object", "语言"),
             ("object", "文化"),
         } <= got
-        assert all(r.get("search_layers") == layers for r in stat["rows"])
+        assert all(r["search"].get("layers") == layers for r in stat["rows"])
 
 
 def test_pure_attribute_queries_project_scope_and_formulas(
@@ -428,17 +431,21 @@ def test_pure_attribute_queries_project_scope_and_formulas(
         {"label": "big", "scope": scope, "query": "{lemma=big}"},
         {"label": "large", "scope": scope, "query": "{lemma=large}"},
     ]
-    stat = run_stat(owner, "compare", {"items": items, "test": "mann_whitney"})
+    stat = run_stat(owner, "compare", {"items": items, "test": "groups"})
     got = [r["values"]["hits"] for r in stat["rows"]]
     assert got == [4, 2]
     for r in stat["rows"]:
-        assert (
-            search(owner, {"scope": r["search_scope"], "query": r["search_query"]})[
-                "hits"
-            ]
-            == r["values"]["hits"]
-        )
-    assert stat["totals"]["test"]["n1"] == 2 and stat["totals"]["comparison"]["ll"] > 0
+        assert search(owner, r["search"])["hits"] == r["values"]["hits"]
+    test = stat["totals"]["test"]
+    assert (
+        test["method"] == "wilcoxon"
+        and test["n"] + test["zeros"] == 2
+        and test["p"] is None
+    )
+    assert (
+        stat["totals"]["comparison"]["ll"] is None
+        and stat["totals"]["comparison"]["ratio"] == 2
+    )
 
     _, path = tidy(owner, {"scope": scope, "queries": ["{lemma=big}"]})
     with zipfile.ZipFile(path) as z:
@@ -467,7 +474,9 @@ def test_pure_attribute_queries_project_scope_and_formulas(
         {"label": "他", "scope": {"corpus_id": mine["id"]}, "query": "big"},
     ]
     error(
-        other.post("/api/stats/compare", json={"items": cross}), 422, "VALIDATION_ERROR"
+        other.post("/api/stats/compare", json=stat_body("compare", {"items": cross})),
+        422,
+        "VALIDATION_ERROR",
     )
     error(
         other.post(

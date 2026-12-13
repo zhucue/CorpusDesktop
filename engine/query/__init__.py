@@ -208,6 +208,8 @@ class Atom:
     attrs: dict[str, tuple[str, ...]] = field(default_factory=dict)  # pos / dep / lemma
     span: dict | None = None  # {"path": (label…), "attrs": {key: (value…)}}
 
+    source: str = field(default="", compare=False, repr=False)
+
     @property
     def low(self) -> str:
         """Lower-cased word or pattern: what the index attribute `lower` is compared with."""
@@ -334,6 +336,12 @@ def _resolve_jieba(tag: str) -> tuple[str, ...] | None:
 def _resolve_pos(tag: str, position: int, tagset: str = "upos") -> tuple[str, ...]:
     if tagset not in TAGSETS:
         raise ValueError(f"未知词性体系：{tagset}")
+    if len(tag) > 2 and tag.startswith('"') and tag.endswith('"'):
+        exact = tag[1:-1]
+        if (tagset != "jieba" and exact in UPOS) or (
+            tagset != "upos" and exact in JIEBA_TAGS
+        ):
+            return (exact,)
     found = []
     if tagset in ("upos", "mixed"):
         found += _resolve_upos(tag) or ()
@@ -515,7 +523,7 @@ def _lex_attrs(text: str, i: int, tagset: str) -> tuple[int, dict]:
                 try:
                     tags = _resolve_pos(v, at, tagset)
                 except QueryError:
-                    tags = (v,)
+                    tags = (v[1:-1] if len(v) > 2 and v[0] == v[-1] == '"' else v,)
                 found += [t for t in tags if t not in found]
             if set(found) <= PUNCT_TAGS:
                 raise QueryError(at, NOT_WORD, "QUERY_NOT_WORD")
@@ -531,8 +539,13 @@ def _lex_attrs(text: str, i: int, tagset: str) -> tuple[int, dict]:
 
 def _lex_pos(text: str, i: int, tagset: str) -> tuple[int, tuple[str, ...]]:
     j = i + 1
-    while j < len(text) and not _TERM_STOP.match(text[j]):
-        j += 1
+    if text[j : j + 1] == '"':
+        j = text.find('"', j + 1) + 1
+        if not j:
+            raise QueryError(i + 1, "引号未闭合")
+    else:
+        while j < len(text) and not _TERM_STOP.match(text[j]):
+            j += 1
     tag = text[i + 1 : j]
     if not tag:
         raise QueryError(i, "/ 后缺少词性")
@@ -550,9 +563,12 @@ def _sequence(text: str, toks: list) -> Sequence:
     pending_or = False
     for tok, val in toks:
         if val is None:  # `{…}` attached to the previous term
+            items[-1][-1].source += tok.text
             if len(items[-1]) > 1:
                 raise QueryError(tok.position, ALT_ATTRS)
             continue
+        if isinstance(val, Atom):
+            val.source = tok.text
         if isinstance(val, Gap):
             if pending_or or not items or isinstance(items[-1], Gap):
                 raise QueryError(tok.position, "间隔须在两个词之间")
@@ -738,6 +754,110 @@ def script_variants(
         out.append(kept + "|".join(others))
         last = end
     return "".join(out) + text[last:]
+
+
+# ---------------------------------------------------------------- hit breakdown
+
+
+def pos_slot(tag, tagset):
+    return f"/{tag}" if resolve_pos(tag, tagset) == (tag,) else f'/"{tag}"'
+
+
+def literal_word(word, variants):
+    return f'"{word}"' if variants and has_han(word) else word
+
+
+def _with_attr(source, key, value):
+    """Change one attribute without dropping the other attributes or a span."""
+    match = re.search(r"\{([^}]*)\}", source)
+    attr = f"{key}={value}"
+    if match is None:
+        return source + "{" + attr + "}"
+    keep = [
+        part
+        for part in match[1].split(",")
+        if part.partition("=")[0].strip().lower() != key
+    ]
+    return source[: match.start(1)] + ",".join([*keep, attr]) + source[match.end(1) :]
+
+
+def merge_items(anchor, values, kind, tagset, case_sensitive, variants, layered):
+    """Intersect a fixed-width hit with its row, slot by slot (P15-B §4)."""
+    slots = []
+    for slot in anchor.items:
+        if isinstance(slot, Gap):
+            if slot.min != slot.max:
+                if kind != "word" or any(
+                    a.attrs or a.pos or a.span for group in anchor.slots for a in group
+                ):
+                    return None
+                return " ".join(literal_word(v, variants) for v in values)
+            slots.extend([[Atom("any")]] * slot.min)
+        else:
+            slots.append(slot)
+
+    parts = []
+    for group, v in zip(slots, values, strict=True):
+        alternatives = []
+        for atom in group:
+            source = atom.source
+            if kind == "word":
+                word = atom.text if case_sensitive else atom.low
+                if atom.kind != "any" and word != v:
+                    patterns = [word]
+                    if (
+                        variants
+                        and atom.kind == "string"
+                        and has_han(word)
+                        and not (atom.attrs or atom.span)
+                    ):
+                        patterns += zh_spellings(word)
+                    if not any(
+                        w == v or (atom.wild and _wild_regex(w).fullmatch(v))
+                        for w in patterns
+                    ):
+                        continue
+                suffix = source[
+                    len(atom.text) + (2 if atom.kind == "exact" else 0) :
+                ].lstrip("*")
+                term = literal_word(v, variants) + suffix
+            elif kind == "pos" and not layered:
+                if (atom.pos and v not in atom.pos) or (
+                    "pos" in atom.attrs and v not in atom.attrs["pos"]
+                ):
+                    continue
+                head, tail = (
+                    re.split(r"(?=[\[{])", source, maxsplit=1)
+                    if atom.attrs or atom.span
+                    else (source, "")
+                )
+                term = head.partition("/")[0] + pos_slot(v, tagset) + tail
+            else:
+                if len(group) > 1 or (
+                    layered
+                    and variants
+                    and atom.kind == "string"
+                    and has_han(atom.text)
+                ):
+                    return None
+                # Adding an attribute suppresses variant expansion. Retain the spelling
+                # of a Chinese lemma that was matched via the other script.
+                if (
+                    kind == "lemma"
+                    and variants
+                    and atom.kind == "string"
+                    and not (atom.attrs or atom.span)
+                    and has_han(atom.text)
+                    and v in zh_spellings(atom.text)
+                ):
+                    source = literal_word(v, True) + source[len(atom.text) :]
+                term = _with_attr(source, kind, f'"{v}"' if layered else v)
+            if term not in alternatives:
+                alternatives.append(term)
+        if not alternatives:
+            return None
+        parts.append("|".join(alternatives))
+    return " ".join(parts)
 
 
 # ---------------------------------------------------------------- compile

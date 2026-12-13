@@ -657,7 +657,7 @@ def test_attribute_queries(owner, project, corpus):
     rows = {r["key"]: r for r in stat["rows"]}
     assert (
         rows["nsubj"]["values"]["freq"] == 3
-        and rows["nsubj"]["search_query"] == "{dep=nsubj}"
+        and rows["nsubj"]["search"]["query"] == "{dep=nsubj}"
     )
     assert rows["root"]["values"]["freq"] == 2
     assert stat["totals"]["tokens"] == TOKENS
@@ -665,7 +665,12 @@ def test_attribute_queries(owner, project, corpus):
     # as a node: the system values, the two the search without layers finds
     job = owner.post(
         "/api/stats/collocations",
-        json={"scope": {"corpus_id": cid}, "node": "{dep=nsubj}", "min_freq": 1},
+        json={
+            "search": {
+                "definition": {"scope": {"corpus_id": cid}, "query": "{dep=nsubj}"}
+            },
+            "min_freq": 1,
+        },
     ).json()
     drain()
     job = owner.get(f"/api/jobs/{job['id']}").json()
@@ -717,7 +722,12 @@ def test_project_rename_usage_and_delete(owner, project, corpus, member):
     ).json()
     r = owner.post(
         f"/api/projects/{pid}/layers",
-        json={"corpus_id": corpus["id"], "kind": "pos", "name": "p", "label_set_id": mine["id"]},
+        json={
+            "corpus_id": corpus["id"],
+            "kind": "pos",
+            "name": "p",
+            "label_set_id": mine["id"],
+        },
     )
     assert r.status_code == 200, r.text
     drain()
@@ -726,7 +736,9 @@ def test_project_rename_usage_and_delete(owner, project, corpus, member):
         json={"kind": "note", "title": "n", "body": "x"},
     )
     editor = member("editor")
-    assert editor.patch(f"/api/projects/{pid}", json={"name": "改名"}).status_code == 403
+    assert (
+        editor.patch(f"/api/projects/{pid}", json={"name": "改名"}).status_code == 403
+    )
     assert editor.delete(f"/api/projects/{pid}").status_code == 403
     r = owner.patch(f"/api/projects/{pid}", json={"name": " 新名称 "})
     assert r.status_code == 200 and r.json()["name"] == "新名称"

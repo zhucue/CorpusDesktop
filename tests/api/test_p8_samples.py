@@ -137,11 +137,11 @@ def test_aligned_export_and_distribution(owner, project, parallel):
     r = owner.post(
         "/api/stats/distribution",
         json={
-            "scope": scope,
-            "query": "书",
-            "field": "position",
+            "search": {
+                "definition": {"scope": scope, "query": "书", "aligned": aligned}
+            },
+            "by": "position",
             "bins": 2,
-            "aligned": aligned,
         },
     )
     assert r.status_code == 200, r.text

@@ -4,7 +4,6 @@ import io
 import uuid
 import zipfile
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 from docx import Document as DocxDocument
@@ -44,6 +43,15 @@ def corpus(owner, project):
 def make_stat(project, corpus, owner):
     from services.api.db import transaction
     from services.api.models import StatResult
+    from services.api.stats import write_rows
+    from services.api.storage import stats_path
+
+    sid = uuid.uuid4()
+    path = stats_path(sid)
+    write_rows(
+        path,
+        [{"key": "language", "values": {"freq": 2}, "search": {"query": "language"}}],
+    )
 
     with transaction() as db:
         stat = StatResult(
@@ -79,8 +87,9 @@ def make_stat(project, corpus, owner):
                     "juilland_d",
                 )
             ],
-            rows_path=str(Path("missing.json")),
-            row_count=0,
+            id=sid,
+            rows_path=str(path),
+            row_count=1,
             created_by=uuid.UUID(owner.user_id),
         )
         db.add(stat)

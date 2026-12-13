@@ -37,7 +37,7 @@ from services.api.models import (
     StatResult,
     Subcorpus,
 )
-from services.api.views import evidence_outdated, is_outdated
+from services.api.views import evidence_outdated, stat_outdated
 
 router = APIRouter(prefix="/api")
 
@@ -175,9 +175,21 @@ class _Corpora:
 def _stat_view(stat: StatResult, corpora: _Corpora):
     p = stat.params or {}
     reference = p.get("reference")
+    searches = (
+        [p] if "search" in p else p.get("items", []) if stat.method == "compare" else []
+    )
+    conditions = []
+    if not stat_outdated(stat):
+        for item in searches:
+            d = item["search"]["definition"]
+            label = item.get("label", "查询式")
+            conditions.append(
+                f"{label}：`{d['query']}`；{search_api.condition_text(corpora.db, d)}"
+            )
     return {
+        "conditions": conditions,
         "method": stat.method,
-        "outdated": is_outdated(p),
+        "outdated": stat_outdated(stat),
         "params": p,
         "scope": corpora.scope(stat.scope),
         "reference": corpora.scope(reference) if reference else None,

@@ -1,27 +1,21 @@
 """Comparison of several query × scope items (contracts/p10.md §四). Pure computation: the worker passes each
 item's hits and tokens per document and the documents' metadata.
 
-Without `by`: one row per item: hits, tokens (words of the scope), per_million, documents, doc_freq_pct (documents
-  with a hit / documents × 100); with exactly two items totals.comparison holds LL (four terms) and log ratio by the
-  keyword formulas of engine.antconc (O11 / O21 = hits, R1 / R2 = words) and the significance mark of LL.
-With `by`: one row per field value (documents without the field are left out); columns hits_i, per_million_i
-  per item (the value's documents pooled).
-Tests take one observation per document: its hits per million tokens (documents with tokens only).
-  mann_whitney (two items): U = U₁ of the first item = R₁ − n₁(n₁ + 1)/2 (average ranks for ties);
-    μ = n₁n₂/2, σ = √(n₁n₂/12 · ((n + 1) − Σ(t³ − t)/(n(n − 1)))); z = sign(U₁ − μ) · max(|U₁ − μ| − ½, 0) / σ
-    (continuity correction); p = min(1, 2 · P(Z ≥ (|U₁ − μ| − ½)/σ)); r = z / √n. Equal to SciPy
-    mannwhitneyu(x, y, method="asymptotic") (U = its statistic, p = its p value). σ = 0: z, p, r null.
+Group tests use exact rates, average tied ranks and a two-sided normal approximation without continuity
+correction (contracts/p15-b.md §6). The choice of test depends on the document ids in each scope.
   spearman (numeric `by`): per item, ρ = Pearson correlation of the average ranks of (field value, per million)
     over the documents with the field; p two-sided from t = ρ √((n − 2)/(1 − ρ²)) with n − 2 d.f. (SciPy
     spearmanr). n < 3 or a constant variable: ρ and p null; |ρ| = 1: p = 0.
 """
 
 import math
+from collections import Counter
+from fractions import Fraction
 
 from engine.antconc import effect_size, log_likelihood
 from engine.stats import Table, _col, _number, _row, significance
 
-TESTS = ("none", "mann_whitney", "spearman")
+TESTS = ("none", "groups", "spearman")
 
 
 def ranks(values) -> list[float]:
@@ -39,34 +33,77 @@ def ranks(values) -> list[float]:
     return out
 
 
-def _norm_sf(z):
-    return 0.5 * math.erfc(z / math.sqrt(2))
+SMALL = "篇数少时近似的 p 值不可靠，可导出整洁数据，在 SPSS 或 R 中看精确显著性。"
+OVERLAP = "两组文档有部分重叠，只做描述性对比"
+
+
+def _result(**fields):
+    return (
+        dict.fromkeys(
+            ("method", "u", "v", "z", "p", "r", "n", "n1", "n2", "zeros", "reason")
+        )
+        | fields
+    )
+
+
+def _normal(result, delta, var):
+    z = delta / math.sqrt(var)
+    return result | {
+        "z": z,
+        "p": math.erfc(abs(z) / math.sqrt(2)),
+        "r": abs(z) / math.sqrt(result["n"]),
+    }
+
+
+def _ties(values):
+    return sum(t**3 - t for t in Counter(values).values())
 
 
 def mann_whitney(x, y) -> dict:
     n1, n2 = len(x), len(y)
-    out = {"u": None, "z": None, "p": None, "r": None, "n1": n1, "n2": n2}
-    if not n1 or not n2:
-        return out
-    r = ranks(list(x) + list(y))
-    u1 = sum(r[:n1]) - n1 * (n1 + 1) / 2
-    out["u"] = u1
     n = n1 + n2
-    counts = {}
-    for v in list(x) + list(y):
-        counts[v] = counts.get(v, 0) + 1
-    tie = sum(t**3 - t for t in counts.values())
-    var = n1 * n2 / 12 * ((n + 1) - tie / (n * (n - 1)))
-    if var <= 0:
-        return out
-    s, d = math.sqrt(var), u1 - n1 * n2 / 2
-    z = math.copysign(max(abs(d) - 0.5, 0.0), d) / s
-    out.update(
-        z=z,
-        p=min(1.0, 2 * _norm_sf((abs(d) - 0.5) / s)),
-        r=z / math.sqrt(n),
+    out = _result(method="mann_whitney", n1=n1, n2=n2, n=n)
+    values = list(x) + list(y)
+    if min(n1, n2) < 5:
+        return out | {
+            "reason": f"文档太少（{n1} 篇、{n2} 篇），每组至少 5 篇才检验。" + SMALL
+        }
+    if len(set(values)) == 1:
+        return out | {"reason": "各文档的频次全部相同，无法检验"}
+    u1 = sum(ranks(values)[:n1]) - n1 * (n1 + 1) / 2
+    u = min(u1, n1 * n2 - u1)
+    var = n1 * n2 / 12 * (n + 1 - _ties(values) / (n * (n - 1)))
+    return _normal(out | {"u": u}, u - n1 * n2 / 2, var)
+
+
+def wilcoxon(x, y):
+    diffs = [a - b for a, b in zip(x, y, strict=True) if a != b]
+    n = len(diffs)
+    out = _result(method="wilcoxon", n=n, zeros=len(x) - n)
+    if not n:
+        return out | {"reason": "两项在每篇文档里的频次都相同，无法检验"}
+    if n < 6:
+        return out | {
+            "reason": f"两项频次不同的文档只有 {n} 篇，至少 6 篇才检验。" + SMALL
+        }
+    values = list(map(abs, diffs))
+    v = sum(r for d, r in zip(diffs, ranks(values)) if d > 0)
+    total = n * (n + 1) / 2
+    var = n * (n + 1) * (2 * n + 1) / 24 - _ties(values) / 48
+    return _normal(out | {"v": v}, min(v, total - v) - total / 2, var)
+
+
+def _groups(items, relation):
+    if relation == "overlap":
+        return _result(reason=OVERLAP)
+    a, b = (
+        {d: Fraction(it["hits"].get(d, 0), n) for d, n in it["sizes"].items() if n}
+        for it in items
     )
-    return out
+    if relation == "same":
+        docs = [d for d in a if d in b]
+        return wilcoxon([a[d] for d in docs], [b[d] for d in docs])
+    return mann_whitney(list(a.values()), list(b.values()))
 
 
 def _betacf(a, b, x):
@@ -160,18 +197,29 @@ def _field_value(meta, field, numeric):
     return str(v)
 
 
-def table(items, by=None, numeric=False, test="none") -> Table:
+def table(items, by=None, numeric=False, test="none", *, parallel=False) -> Table:
     """items: [{label, scope_name, query, hits {doc: n}, sizes {doc: tokens}, meta {doc: metadata},
     search_query, search_scope, search_layers, corpus_id, base_filter}] in request order; a `by` row's searches narrow the
     item's corpus to the field value (base_filter = the item scope's metadata filter)."""
     if test not in TESTS:
         raise ValueError(f"未知检验：{test}")
-    if test == "mann_whitney" and len(items) != 2:
-        raise ValueError("Mann-Whitney 检验需要恰好两项")
+    if test == "groups" and len(items) != 2:
+        raise ValueError("两组比较需要恰好两项")
     if test == "spearman" and not (by and numeric):
         raise ValueError("Spearman 检验需要按数值字段对比")
     totals = {"items": len(items)}
     rows = []
+    if len(items) == 2:
+        left, right = (set(i["sizes"]) for i in items)
+        relation = (
+            "same"
+            if left == right
+            else "disjoint"
+            if left.isdisjoint(right)
+            else "overlap"
+        )
+        if test == "groups":
+            totals["test"] = _groups(items, relation)
     if not by:
         for i, it in enumerate(items, 1):
             hits, sizes = it["hits"], it["sizes"]
@@ -197,15 +245,22 @@ def table(items, by=None, numeric=False, test="none") -> Table:
             (a, c), (b, d) = (
                 (r["values"]["hits"], r["values"]["tokens"]) for r in rows
             )
-            # spans can outnumber the words, and then have no contingency table
-            if a + b and 0 < c >= a and 0 < d >= b:
+            diff = dict.fromkeys(
+                ("ll", "log_ratio", "significance", "smoothed", "ratio")
+            )
+            diff.update(documents=relation, parallel=parallel)
+            if relation == "same":
+                if b and d and c:
+                    diff["ratio"] = (a / c) / (b / d)
+            elif relation == "disjoint" and a + b and 0 < c >= a and 0 < d >= b:
                 ll = log_likelihood(a, b, c, d, "ll4")
-                totals["comparison"] = {
-                    "ll": ll,
-                    "log_ratio": effect_size(a, b, c, d, "log_ratio"),
-                    "significance": significance(ll),
-                    "smoothed": not (a and b),
-                }
+                diff.update(
+                    ll=ll,
+                    log_ratio=effect_size(a, b, c, d, "log_ratio"),
+                    significance=significance(ll) if test == "none" else None,
+                    smoothed=not (a and b),
+                )
+            totals["comparison"] = diff
         columns = [
             _col("label", "项", "string"),
             _col("scope", "范围", "string"),
@@ -239,6 +294,11 @@ def table(items, by=None, numeric=False, test="none") -> Table:
                         "search_query": it["search_query"],
                         "search_scope": {
                             "corpus_id": it["corpus_id"],
+                            **{
+                                k: value
+                                for k, value in it["search_scope"].items()
+                                if k in ("document_id", "position")
+                            },
                             "filter": {**(it.get("base_filter") or {}), by: v},
                         },
                     }
@@ -252,10 +312,7 @@ def table(items, by=None, numeric=False, test="none") -> Table:
                 _col(f"hits_{i}", f"{it['label']} 命中数"),
                 _col(f"per_million_{i}", f"{it['label']} 每百万词"),
             ]
-    if test == "mann_whitney":
-        x, y = (list(doc_pm(it["hits"], it["sizes"]).values()) for it in items)
-        totals["test"] = {"method": "mann_whitney", **mann_whitney(x, y)}
-    elif test == "spearman":
+    if test == "spearman":
         results = []
         for it in items:
             pairs = [

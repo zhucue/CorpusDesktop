@@ -26,6 +26,7 @@ import pytest
 from engine import antconc, cwb, query
 from engine.model import Context, Document, Sentence
 from engine.words import project
+from tests.engine import hit_inputs
 from tests.engine.antconc import loader
 
 ACCEPTANCE = os.environ.get("ANTCONC_ACCEPTANCE") == "1"
@@ -315,9 +316,7 @@ def compute(it, backend, root):
         thr_raw = _setting(
             it,
             "likelihood_threshold",
-            info.get(
-                "likelihood_measure_threshold", "p<0.05 (3.84 with Bonferroni)"
-            ),
+            info.get("likelihood_measure_threshold", "p<0.05 (3.84 with Bonferroni)"),
         )
         threshold = {
             "p<0.05 (3.84 with Bonferroni)": "p05_bonf",
@@ -330,7 +329,7 @@ def compute(it, backend, root):
             "Dice": "dice",
             "LogDice": "logdice",
         }[eff_raw]
-        return antconc.collocations(
+        return hit_inputs.collocations(
             word_sequence(corpus["target"], backend, root),
             node=_setting(it, "search_query", ""),
             window_left=int(_setting(it, "span_left", 5)),
@@ -344,7 +343,7 @@ def compute(it, backend, root):
         )
     if kind == "breakdown":
         query_text, by, _ = _breakdown_spec(it)
-        return antconc.breakdown(
+        return hit_inputs.breakdown(
             word_sequence(corpus["target"], backend, root),
             query_text=query_text,
             by=by,
@@ -745,7 +744,7 @@ def check_collocate(it, table, entry, backend, root):
                 eff_table = (
                     table
                     if eff_code == "mi"
-                    else antconc.collocations(
+                    else hit_inputs.collocations(
                         seq,
                         node=node_query,
                         window_left=5,
@@ -858,7 +857,9 @@ def check_breakdown(it, table, entry, backend, root):
         elif it["tool"].startswith("Word"):
             wl = word_list(it["corpus"]["target"], backend, root)
             assert types_ratio == (t["rows_total"], len(wl.types))
-            assert tokens_ratio == (t["counted"], wl.tokens) and t["counted"] == t["hits"]
+            assert (
+                tokens_ratio == (t["counted"], wl.tokens) and t["counted"] == t["hits"]
+            )
         else:
             # §9.1 带检索词的 N-Gram 状态栏: numerators = breakdown rows_total & counted,
             # denominators = unqueried n-gram types & ngram_tokens on the same corpus and n.
@@ -879,13 +880,15 @@ def check_breakdown(it, table, entry, backend, root):
         elif it["id"] == "eeb.t5.right_neighbours":
             seq = word_sequence(it["corpus"]["target"], backend, root)
             for target_w, right_noun, cnt in expected.rows:
-                sub = antconc.breakdown(seq, target_w, by="right1")
+                sub = hit_inputs.breakdown(seq, target_w, by="right1")
                 assert by_key(sub.rows)[right_noun.lower()]["values"]["freq"] == int(
                     number(cnt)
                 ), (target_w, right_noun, cnt)
         elif it["id"] == "eeb.t6.left_of_nengyuan":
             assert mine["電動"]["values"]["freq"] == 2
-            freq_tbl = antconc.frequency(word_list(it["corpus"]["target"], backend, root))
+            freq_tbl = antconc.frequency(
+                word_list(it["corpus"]["target"], backend, root)
+            )
             assert by_key(freq_tbl.rows)["電動"]["values"]["freq"] == 59
         elif it["id"] == "eeb.t8.st_e":
             forms = {
@@ -929,7 +932,9 @@ def _strip_html(s: str) -> str:
 
 
 def _kwic_sort_key(kpf: int | None, match_str: str, right_str: str) -> tuple:
-    tail = [w.lower() for w in (antconc.words(match_str)[1:] + antconc.words(right_str))]
+    tail = [
+        w.lower() for w in (antconc.words(match_str)[1:] + antconc.words(right_str))
+    ]
     r1 = tail[0] if len(tail) > 0 else ""
     r2 = tail[1] if len(tail) > 1 else ""
     r3 = tail[2] if len(tail) > 2 else ""
@@ -1055,7 +1060,11 @@ def check_kwic_carrier(
         )
         assert m is not None
         want_total = int(number(m.group(1)))
-    assert result.counts["hits"] == want_total, (it["id"], result.counts["hits"], want_total)
+    assert result.counts["hits"] == want_total, (
+        it["id"],
+        result.counts["hits"],
+        want_total,
+    )
     n = len(expected.rows)
     assert len(result.rows) >= n
     if n == want_total:
@@ -1120,9 +1129,13 @@ def check_eeb_t12(it: dict, backend: str, root) -> None:
     res_should = _kwic_result_from_seq(en_seq, en_dt, "should")
     res_bixu = _kwic_result_from_seq(zh_seq, zh_dt, "必須")
 
-    assert (res_must.counts["hits"], res_should.counts["hits"], res_bixu.counts["hits"]) == (1, 5, 3)
+    assert (
+        res_must.counts["hits"],
+        res_should.counts["hits"],
+        res_bixu.counts["hits"],
+    ) == (1, 5, 3)
     sheet = loader.read_expected(it["expected"][0])
-    assert any( sheet.rows[0][0] in r["file"] for r in res_must.rows )
+    assert any(sheet.rows[0][0] in r["file"] for r in res_must.rows)
     for srow in sheet.rows[1:]:
         assert any(srow[0] in r["file"] for r in res_should.rows), srow
 
@@ -1226,7 +1239,11 @@ def test_collocate_duiyu_tie_group_and_truncation_key(backend, index_root, monke
     r24, r25 = full.rows[23], full.rows[24]
     assert (r24["key"], r24["values"]["rank"]) == ("抗议", 24)
     assert (r25["key"], r25["values"]["rank"]) == ("旅客", 24)
-    assert round(r24["values"]["likelihood"], 3) == round(r25["values"]["likelihood"], 3) == 12.041
+    assert (
+        round(r24["values"]["likelihood"], 3)
+        == round(r25["values"]["likelihood"], 3)
+        == 12.041
+    )
     assert r24["values"]["likelihood"] != 12.041  # unrounded float kept in row values
 
     monkeypatch.setattr(antconc, "ROW_LIMIT", 24)
@@ -1234,4 +1251,6 @@ def test_collocate_duiyu_tie_group_and_truncation_key(backend, index_root, monke
     assert len(cut.rows) == 24 and cut.totals["rows_total"] == 1047
     assert cut.totals["truncated"] is True
     assert cut.totals["truncated_at"] == {"likelihood": 12.041, "key": "抗议"}
-    assert cut.rows[-1]["values"]["likelihood"] == pytest.approx(r24["values"]["likelihood"])
+    assert cut.rows[-1]["values"]["likelihood"] == pytest.approx(
+        r24["values"]["likelihood"]
+    )

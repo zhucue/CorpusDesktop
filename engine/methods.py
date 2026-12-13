@@ -599,9 +599,10 @@ METRICS = {
     ),
     "mann_whitney": (
         "Mann-Whitney U",
-        "每篇文档的每百万词为一个观测，比较两项；正态近似，含结校正与连续性校正；效应量 r = z / √n",
+        "每篇文档的每百万词为一个观测，n 为两组文档总数",
         ("mann1947",),
     ),
+    "wilcoxon": ("Wilcoxon 符号秩检验", "每篇文档为一对", ()),
     "spearman": (
         "Spearman ρ",
         "每篇文档的字段值与每百万词的秩相关；p 值按 t 分布（自由度 n − 2），双侧",
@@ -672,6 +673,7 @@ LAYER_KINDS = {
 TOTALS = {
     "tokens": "总词数",
     "sentences": "句数",
+    "documents_hit": "有命中的文档数",
     "documents": "文档数",
     "parts": "部分数",
     "hits": "命中数",
@@ -703,6 +705,8 @@ TOTALS = {
     "counted": "计入命中数",
 }
 SKIP_TOTALS = {
+    "comparison",
+    "test",
     "truncated",
     "truncated_at",
     "likelihood",
@@ -721,7 +725,8 @@ SKIP_PARAMS = {
     "reference",
     "layers",
     "list_id",
-    "query_layers",
+    "search",
+    "test",
     "item_scopes",
     "snapshot",
     "stoplist",
@@ -732,7 +737,6 @@ _ANNOTATED = re.compile(r"[/{]")
 WORD_RULE = "连续的字母（含汉字）为一个词，撇号、连字符处断开；标点、数字不计入总词数"
 ANNOTATION_RULE = "词性、词元和依存取该词第一个字所在分词的标注"
 DEPENDENCY_RULE = "支配词为数字或符号的依存不计"
-TESTS = {"mann_whitney": "Mann-Whitney U 检验", "spearman": "Spearman 秩相关"}
 VOCAB_BY = {"corpus": "全部范围", "document": "每篇文档"}
 
 
@@ -761,21 +765,15 @@ def as_json(v):
     return json.dumps(v, ensure_ascii=False, sort_keys=True)
 
 
-def _aligned(a):
-    if not a:
-        return ""
-    return f"{'含' if a.get('op') == '+' else '不含'} `{a.get('query', '')}`"
-
-
 def _p10_param(key, v, method):
     """P10 parameters whose wording depends on the method; None when the key is not one of them."""
     if method == "vocab_profile" and key == "by":
         return "按 " + VOCAB_BY.get(v, f"字段 {v}")
     if method == "compare" and key == "by":
         return f"按字段 {v}"
-    if method == "compare" and key == "items":
-        return "对比项 " + "；".join(
-            f"{i.get('label')}：`{i.get('query')}`" for i in v if isinstance(i, dict)
+    if method == "distribution" and key == "by":
+        return "按" + {"document": "文档", "position": "文档位置"}.get(
+            v, v.removeprefix("meta:")
         )
     if key == "metrics" and isinstance(v, list):
         return "指标 " + "、".join(LABELS[m] for m in v)
@@ -786,13 +784,9 @@ def _p10_param(key, v, method):
     if key == "vocab_list" and isinstance(v, dict):
         extra = "；".join(x for x in (v.get("source"), v.get("license")) if x)
         return f"词表 {v.get('name', '')}" + (f"（{extra}）" if extra else "")
-    if key == "test":
-        return f"检验 {TESTS[v]}" if v in TESTS else None
     if key in ("lemma", "lemma_a", "lemma_b"):
         names = {"lemma": "词元", "lemma_a": "词元 A", "lemma_b": "词元 B"}
         return f"{names[key]} {v}"
-    if key == "queries":
-        return "查询式 " + "；".join(f"`{q}`" for q in v) if v else None
     return None
 
 
@@ -812,8 +806,6 @@ def _param(key, v, method=None):
         return "词性模式 " + " ".join(t or "*" for t in v)
     if key == "contains":
         return f"包含词 {v}"
-    if key == "node":
-        return f"节点 `{v}`"
     if key == "measure":
         return f"排序指标 {METRICS[f'translation_{v}'][0]}"
     if key == "min_freq":
@@ -847,12 +839,8 @@ def _param(key, v, method=None):
         return f"左窗口 {v}"
     if key == "window_right":
         return f"右窗口 {v}"
-    if key == "field":
-        return "按文档位置" if v == "position" else f"字段 {v}"
     if key == "bins":
         return f"区间数 {v}"
-    if key == "query":
-        return f"查询式 `{v}`"
     if key == "by":
         return "分解方式 " + (
             f"元数据 {v[5:]}" if str(v).startswith("meta:") else BY.get(v, v)
@@ -870,14 +858,16 @@ def _param(key, v, method=None):
         return "指定词 " + "、".join(v)
     if key == "target_language":
         return f"目标语言 {v}"
-    if key == "aligned":
-        return f"译文条件 {_aligned(v)}" if v else None
     return f"{key} = {as_json(v) if isinstance(v, (dict, list)) else v}"
 
 
 def _params(method, p: dict) -> list[str]:
     """The parameters that had a part in the result, as Chinese text."""
     unused = set()
+    if method == "compare":
+        unused.add("items")
+    if method == "distribution" and p.get("by") != "position":
+        unused.add("bins")
     if not p.get("dispersion"):
         unused.add("parts")
     if method == "keywords" and p.get("items"):
@@ -913,10 +903,14 @@ def stat_metrics(stat) -> list[str]:
         if (p.get("vocab_list") or {}).get("builtin"):
             found.add("ngsl")
     if method == "compare":
-        if len(p.get("items") or []) == 2 and not p.get("by"):
+        totals = stat.get("totals") or {}
+        test = totals.get("test") or {}
+        if (totals.get("comparison") or {}).get("ll") is not None:
             found |= {"ll4", "log_ratio"}
-        if p.get("test") in TESTS:
-            found.add(p["test"])
+        if test.get("p") is not None or any(
+            it.get("p") is not None for it in test.get("items", [])
+        ):
+            found.add(test["method"])
     if method in ("word_sketch", "sketch_diff"):
         found.add("word_sketch")
         found.discard("logdice")
@@ -1050,9 +1044,10 @@ def _annotated(method, p: dict, columns) -> bool:
         return True
     if p.get("pos") or any(p.get("pos_pattern") or ()):
         return True
-    queries = [p.get("query"), p.get("node")]
-    if method == "compare":
-        queries += [item.get("query") for item in p.get("items") or []]
+    searches = (
+        [p] if "search" in p else p.get("items", []) if method == "compare" else []
+    )
+    queries = [item["search"]["definition"]["query"] for item in searches]
     return any(_ANNOTATED.search(q) for q in queries if q)
 
 
@@ -1104,6 +1099,31 @@ def _counting_lines(method, s, p, totals, refs) -> list[str]:
     return lines
 
 
+def _test_formula(method, test):
+    n = test.get("n")
+    finish = "数据用整洁数据导出，x、y 为各查询的每百万词一列"
+    rule = "双侧，渐近法，做并列校正，不做连续性校正；效应量 r = |Z| / √n"
+    if method == "mann_whitney":
+        return (
+            f"每篇文档的每百万词为一个观测，n 为两组文档总数。{rule}，n 为 {n} 篇。"
+            "SPSS：分析 › 非参数检验 › 旧对话框 › 2 个独立样本，看“渐近显著性（双尾）”。"
+            "R：`wilcox.test(x, y, exact = FALSE, correct = FALSE)`，输出的 W 是第一组的 U，本文的 U 取两组中较小的一个。"
+            + finish
+        )
+    if method == "wilcoxon":
+        return (
+            f"每篇文档为一对，剔除两项相同的 {test['zeros']} 对，n 为余下的 {n} 对；V 为第一项较大的各对的秩和。"
+            f"{rule}，n 为 {n} 对；也有教材以观测总数 2n 为分母，本例为 {test['r'] / 2**0.5:.3f}，引用时请写明用的是哪一种。"
+            "SPSS：分析 › 非参数检验 › 旧对话框 › 2 个相关样本，勾选“威尔科克森”，看“渐近显著性（双尾）”。"
+            "R：`d <- round(x - y, 6); wilcox.test(d[d != 0], exact = FALSE, correct = FALSE)`。"
+            + finish
+        )
+    return (
+        "p 值按 t 分布，自由度 n − 2，双侧。SPSS：分析 › 相关 › 双变量，勾选“斯皮尔曼”。"
+        'R：`cor.test(x, y, method = "spearman", exact = FALSE)`。' + finish
+    )
+
+
 def _stat_lines(sec, i, s, refs):
     method = s.get("method", "")
     p = s.get("params") or {}
@@ -1117,6 +1137,20 @@ def _stat_lines(sec, i, s, refs):
         scope += f"；参照：{s['reference']}"
     lines.append(scope)
     lines += _counting_lines(method, s, p, totals, refs)
+    lines.extend(f"- {line}" for line in s.get("conditions", []))
+    if method == "distribution" and p["by"] == "document":
+        lines.append(
+            "- 离散度：首词位置 q 从 1 算，篇长 N，分入第 ⌊10q/N⌋ 段（0–9），末词计入命中数 f，不入段。各段命中数为 xᵢ，μ = f/10，σ = √(Σ(xᵢ − μ)²/10)，D = 1 − σ/(3μ)。"
+        )
+    diff = totals.get("comparison") or {}
+    if diff.get("documents") == "same":
+        lines.append(
+            "- 同一批文档的频率比 = 甲的每百万词 ÷ 乙的每百万词，乙为 0 时不计算。"
+        )
+    if diff.get("ll") is not None:
+        lines.append(
+            "- 两组文档互不重叠，LL = 2Σ O ln(O/E)，按两组的命中和未命中四格计算。"
+        )
     if params := _params(method, p):
         lines.append("- 参数：" + "；".join(params))
     if totals:
@@ -1126,6 +1160,8 @@ def _stat_lines(sec, i, s, refs):
         lines.append("- 指标：")
         for m in metrics:
             name, formula, keys = METRICS[m]
+            if m in ("wilcoxon", "mann_whitney", "spearman"):
+                formula = _test_formula(m, totals["test"])
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")

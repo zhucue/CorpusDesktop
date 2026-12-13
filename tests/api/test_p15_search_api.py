@@ -165,23 +165,32 @@ def test_errors_point_at_the_field(owner, project, two, parallel):
             ),
             "query",
         ),
-        (submit(owner, "collocations", {**target, "node": bad}), "node"),
-        (submit(owner, "breakdown", {**target, "query": bad}), "query"),
+        (
+            submit(owner, "collocations", {**target, "node": bad}),
+            "search.definition.query",
+        ),
+        (
+            submit(owner, "breakdown", {**target, "query": bad}),
+            "search.definition.query",
+        ),
         (
             submit(
                 owner, "distribution", {**target, "query": bad, "field": "position"}
             ),
-            "query",
+            "search.definition.query",
         ),
         (
             submit(owner, "compare", {"items": [{**good, "query": bad}, good]}),
-            "items.0.query",
+            "items.0.search.definition.query",
         ),
         (
             submit(owner, "compare", {"items": [good, {**good, "query": bad}]}),
-            "items.1.query",
+            "items.1.search.definition.query",
         ),
-        (submit(owner, "tidy_export", {**target, "queries": [bad]}), "queries.0"),
+        (
+            submit(owner, "tidy_export", {**target, "queries": [bad]}),
+            "searches.0.definition.query",
+        ),
     ):
         message = error(r, 422, "QUERY_NOT_WORD")
         assert message.startswith("第 5 个字符："), field
@@ -237,16 +246,22 @@ def test_conditions_are_applied_or_refused(owner, project, parallel):
         "label_set_id": label_set(owner, "learner-errors")["id"],
     }
     sample = {"n": 5, "seed": 1, "layer": layer}
-    node = {"scope": scope(parallel), "node": "energy"}
-    item = {"label": "一", **target}
 
-    def stat(method, body, inside=None):
+    def stat(method):
         def post(extra):
-            if inside is None:
-                return submit(owner, method, {**body, **extra})
-            return submit(
-                owner, method, {**body, inside: [{**item, **extra}, {**item}]}
-            )
+            d = {**target, "query": "能源" if "match" in extra else "energy", **extra}
+            search = {"definition": d}
+            body = {"search": search}
+            if method == "compare":
+                body = {
+                    "items": [
+                        {"label": "一", "search": search},
+                        {"label": "二", "search": {"definition": target}},
+                    ]
+                }
+            if method == "tidy_export":
+                body = {"scope": scope(parallel), "searches": [search]}
+            return submit(owner, method, body)
 
         return post
 
@@ -267,14 +282,16 @@ def test_conditions_are_applied_or_refused(owner, project, parallel):
             ),
             set(conditions),
         ),
-        (stat("distribution", {**target, "field": "position"}), {"aligned", "layers"}),
-        (stat("breakdown", target), {"layers"}),
-        (stat("translations", target), {"layers"}),
-        (stat("collocations", node), set()),
-        (stat("compare", {}, "items"), set()),
-        (
-            stat("tidy_export", {"scope": scope(parallel), "queries": ["energy"]}),
-            set(),
+        *(
+            (stat(m), set(conditions))
+            for m in (
+                "distribution",
+                "breakdown",
+                "translations",
+                "collocations",
+                "compare",
+                "tidy_export",
+            )
         ),
     )
     for n, (post, taken) in enumerate(uses):

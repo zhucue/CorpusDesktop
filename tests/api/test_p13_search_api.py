@@ -249,7 +249,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     )
     row = next(r for r in stat["rows"] if r["key"] == "coll")
     assert row["values"]["freq"] == 5
-    assert row["search_collocate"] == {
+    assert row["search"]["collocate"] == {
         "word": "coll",
         "window_left": 2,
         "window_right": 2,
@@ -260,8 +260,8 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         "/api/search",
         json={
             "scope": sc,
-            "query": row["search_query"],
-            "collocate": row["search_collocate"],
+            "query": row["search"]["query"],
+            "collocate": row["search"]["collocate"],
             "sort": "position",
         },
     ).json()
@@ -277,14 +277,14 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     same = {
         "scope": sc,
         "query": "node",
-        "collocate": row["search_collocate"],
+        "collocate": row["search"]["collocate"],
         "sort": "position",
         "search_id": with_coll["search_id"],
     }
     assert owner.post("/api/search", json=same).status_code == 200
     for change in (
         {"collocate": None},
-        {"collocate": {**row["search_collocate"], "window_left": 1}},
+        {"collocate": {**row["search"]["collocate"], "window_left": 1}},
         {"sort": "right3"},
         {"no_cross": not with_coll["no_cross"]},
         {"query": "coll"},
@@ -316,7 +316,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         json={
             "scope": sc,
             "query": "node",
-            "collocate": row["search_collocate"],
+            "collocate": row["search"]["collocate"],
             "page": 1,
             "page_size": 1,
         },
@@ -327,7 +327,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         json={
             "scope": sc,
             "query": "node",
-            "collocate": row["search_collocate"],
+            "collocate": row["search"]["collocate"],
             "page": 2,
             "page_size": 1,
             "search_id": paged["search_id"],
@@ -343,7 +343,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         json={
             "scope": sc,
             "query": "node",
-            "collocate": row["search_collocate"],
+            "collocate": row["search"]["collocate"],
             "format": "csv",
         },
     )
@@ -399,13 +399,15 @@ def test_saved_queries_context_panel_evidence_and_index_states(
         f"/api/projects/{pid}/queries",
         json={
             "name": "新查询",
-            "query": "target word",
-            "scope": sc,
-            "match": "word",
-            "no_cross": True,
+            "definition": {
+                "query": "target word",
+                "scope": sc,
+                "match": "word",
+                "no_cross": True,
+                "collocate": {"word": "sentence", "window_left": 3, "window_right": 0},
+            },
             "sort": "left3",
             "sort_mode": "alpha",
-            "collocate": {"word": "sentence", "window_left": 3, "window_right": 0},
         },
     )
     assert created.status_code == 200, created.text
@@ -413,12 +415,18 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     by_id = {q["id"]: q for q in qlist}
     old_q = by_id[legacy_id]
     assert "profile" not in old_q
-    assert (old_q["match"], old_q["no_cross"]) == ("word", None)
+    assert (old_q["definition"]["match"], old_q["definition"].get("no_cross")) == (
+        "word",
+        None,
+    )
     assert (old_q["sort"], old_q["sort_mode"]) == ("right3", "freq")
     new_q = by_id[created.json()["id"]]
-    assert new_q["match"] == "word" and new_q["no_cross"] is True
+    assert (
+        new_q["definition"]["match"] == "word"
+        and new_q["definition"]["no_cross"] is True
+    )
     assert new_q["sort"] == "left3" and new_q["sort_mode"] == "alpha"
-    assert new_q["collocate"] == {
+    assert new_q["definition"]["collocate"] == {
         "word": "sentence",
         "window_left": 3,
         "window_right": 0,
@@ -806,7 +814,10 @@ def test_real_cwb_conllu_multiword_and_permissions(
     error(
         demo_client.post(
             f"/api/projects/{adm_proj['id']}/queries",
-            json={"name": "q", "query": "cat", "scope": scope(adm_corp)},
+            json={
+                "name": "q",
+                "definition": {"query": "cat", "scope": scope(adm_corp)},
+            },
         ),
         403,
         "DEMO_READ_ONLY",

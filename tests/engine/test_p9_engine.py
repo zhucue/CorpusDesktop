@@ -10,6 +10,7 @@ import pytest
 
 from engine import antconc, cwb, nlp, stats
 from engine.parsers import parse
+from tests.engine import hit_inputs
 from tests.engine.searching import build
 
 IMP = Path(__file__).parents[1] / "fixtures" / "import"
@@ -104,7 +105,7 @@ def test_stats_stop_when_cancelled(tmp_path):
         with pytest.raises(cwb.Cancelled):
             antconc.frequency(items("lemma").word_list())
         with pytest.raises(cwb.Cancelled):
-            antconc.collocations(seq, "the")
+            hit_inputs.collocations(seq, "the")
 
 
 REFERENCES = "\n".join(

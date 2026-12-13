@@ -722,13 +722,20 @@ def test_term_exports(owner, project, member):
 
 
 def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
+    from tests.api.test_p13_antconc_api import make_corpus, scope
+
+    corpus = make_corpus(owner, project, "作文", {"a.txt": "Language is a system."})
     pid = project["id"]
     note = create_note(owner, project, "# 搭配研究\n\n初步想法。", "搭配笔记")
     ev = owner.post(
         f"/api/projects/{pid}/evidence",
         json={
-            "kind": "text",
-            "ref": {"search_query": '"language"'},
+            "kind": "hit",
+            "ref": {
+                "search": {
+                    "definition": {"query": '"language"', "scope": scope(corpus)}
+                }
+            },
             "text": "Language is a system.",
             "source": "作文 / a",
         },
@@ -906,7 +913,7 @@ def test_bearer_token(owner, project, fake_llm):
     assert agent.get(f"/api/projects/{other['id']}/kb/documents").status_code == 403
 
 
-def test_evidence_basket_to_new_note_writes_each_block_once(owner, project):
+def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, parallel):
     """Q58: the basket creates an empty note and adds one evidence ref per item; the API is the only writer
     of the quote blocks, so the body holds each item once and matches the refs."""
     pid = project["id"]
@@ -914,8 +921,15 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project):
         owner.post(
             f"/api/projects/{pid}/evidence",
             json={
-                "kind": "text",
-                "ref": {"search_query": "翻译"},
+                "kind": "hit",
+                "ref": {
+                    "search": {
+                        "definition": {
+                            "query": "翻译",
+                            "scope": {"corpus_id": parallel["id"]},
+                        }
+                    }
+                },
                 "text": f"第 {i} 句翻译例句。",
                 "source": "QA 平行",
             },

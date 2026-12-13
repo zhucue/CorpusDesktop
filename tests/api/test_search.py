@@ -259,8 +259,7 @@ def test_saved_queries(owner, project, corpus, member):
     pid = project["id"]
     body = {
         "name": "language",
-        "query": "language",
-        "scope": {"corpus_id": corpus["id"]},
+        "definition": {"query": "language", "scope": {"corpus_id": corpus["id"]}},
     }
     assert (
         member("viewer").post(f"/api/projects/{pid}/queries", json=body).status_code
@@ -268,7 +267,8 @@ def test_saved_queries(owner, project, corpus, member):
     )
     saved = owner.post(f"/api/projects/{pid}/queries", json=body).json()
     assert (
-        saved["scope"] == {"corpus_id": corpus["id"]} and saved["query"] == "language"
+        saved["definition"]["scope"] == {"corpus_id": corpus["id"]}
+        and saved["definition"]["query"] == "language"
     )
     assert owner.get(f"/api/projects/{pid}/queries").json()["total"] == 1
     assert owner.delete(f"/api/queries/{saved['id']}").status_code == 204

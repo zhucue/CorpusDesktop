@@ -272,11 +272,15 @@ class Unit:
 
     def slot(self, item: str, tagset: str) -> str | None:
         """The query slot that finds exactly the words counted under an item, None when none does (a tag that is
-        also the prefix of others, punctuation)."""
+        punctuation tag)."""
         if self.name in ("pos", "deprel"):
             key = "pos" if self.name == "pos" else "dep"
             if key == "pos":
-                text = f"{{pos={item}}}" if "pos" in self.layered else f"/{item}"
+                text = (
+                    f'{{pos="{item}"}}'
+                    if "pos" in self.layered
+                    else query.pos_slot(item, tagset)
+                )
             else:
                 text = f"{{dep={item}{f',pos={self.pos}' if self.pos else ''}}}"
             return text if _slot_value(text, tagset, key) == (item,) else None
@@ -891,6 +895,10 @@ class WordSequence:
             else self._with_collocate(c.collocate, hits, c.case_sensitive)
         )
 
+    def number(self, doc: str) -> int:
+        """Number of a document of the sequence."""
+        return self._number[doc]
+
     def word_index(self, m: int, me: int, d: int) -> int:
         """Number in the document (from 0) of the word a hit counts at: its first; for a span without words the one
         before it, else the first of the document."""
@@ -1174,21 +1182,17 @@ class WordSequence:
         """All n-grams of the scope, whatever their items and tags."""
         return sum(max(0, cnt - grams.n + 1) for _, _, cnt in self.entries)
 
-    def window_counts(
-        self,
-        ast: query.QueryAST,
-        window_left: int,
-        window_right: int,
-        unit: Unit = WORDS,
-        **criteria,
-    ) -> tuple[int, Counter, Counter, Counter]:
+    def _positions(self, hits):
+        for row in stats._checked(hits):
+            yield row.match, row.matchend, self._number[row.doc_id]
+
+    def window_counts(self, hits, window_left, window_right, unit):
         """Hits, and per item its occurrences left and right of them and the documents it occurs near them in."""
         total, left, right, documents = 0, Counter(), Counter(), Counter()
         seen: set[str] = set()
         current = None
-        run = _Run(stats.TIMEOUT)
         with self._items(unit) as at:
-            for m, me, d, *_ in self._hits(Criteria(ast, **criteria), run):
+            for m, me, d in self._positions(hits):
                 total += 1
                 if d != current:
                     documents.update(seen)
@@ -1206,15 +1210,7 @@ class WordSequence:
         documents.update(seen)
         return total, left, right, documents
 
-    def breakdown_counts(
-        self,
-        ast: query.QueryAST,
-        kind: str,
-        doc_meta: dict | None = None,
-        field: str | None = None,
-        unit: Unit = WORDS,
-        **criteria,
-    ) -> tuple[int, Counter, Counter, dict]:
+    def breakdown_counts(self, rows, kind, doc_meta, field, unit, *, no_cross, layers):
         """Hits, and per key the hits and the documents with them. Keys: the items of the hit's words (kind item), of
         the word before or after it (left1, right1), as tuples with None for a word without one; its document's
         metadata value (meta). A hit at the edge of its document, or with no_cross of its sentence or at punctuation,
@@ -1223,19 +1219,18 @@ class WordSequence:
         raw_meta: dict = {}
         seen: set = set()
         current = None
-        c = Criteria(ast, **criteria)
-        hits = self._hits(c, _Run(stats.TIMEOUT))
+        hits = self._positions(rows)
         if "pos" in unit.layered:
             hits = list(hits)
             positions = {p for m, me, *_ in hits for p in range(m, me + 1)}
-            values = self._layer_values("pos", c.layers, positions)
+            values = self._layer_values("pos", layers, positions)
             reading = contextlib.nullcontext(values.get)
         else:
             reading = self._items(unit)
         beside = kind in ("left1", "right1")
         crossing = (
             self._crossings()
-            if beside and c.no_cross
+            if beside and no_cross
             else contextlib.nullcontext(lambda d, p: False)
         )
         with reading as at, crossing as crosses:
@@ -1754,10 +1749,6 @@ class CwbWordSequence(WordSequence):
             stack.enter_context(self._reading())
             readers = [stats._Attr(data, name) for name in names if self.ranges]
             yield [stack.enter_context(r) for r in readers]
-
-    def number(self, doc: str) -> int:
-        """Number of a document of the sequence."""
-        return self._number[doc]
 
     def sentence_words(self, d: int) -> list[int]:
         """Numbers in document d of the words its sentences begin at, and the number of its words."""
@@ -2562,14 +2553,14 @@ def collocations(
     effect: str = "mi",
     stopwords=None,
     *,
+    hits: cwb.RowSet,
     unit: Unit = WORDS,
-    layers: LayerSource | None = None,
 ) -> stats.Table:
     """Collocate tool rows (contracts/p13.md §4.5): windows open within each document (overlapping windows counted
     separately, the node itself may be a collocate); contingency table scaled by S = window_left + window_right;
     rows with negative cells or zero denominators are excluded and counted in totals.excluded; both positive and
     negative associations with LL ≥ critical are kept. unit: what the collocates are counted by, in the windows and in
-    the scope alike. layers: those the node reads."""
+    the scope alike. hits: the selected node occurrences."""
     if likelihood not in LIKELIHOODS:
         raise ValueError(f"未知似然公式：{likelihood}")
     if effect not in ALL_COLLOCATION_EFFECTS:
@@ -2581,8 +2572,6 @@ def collocations(
     if window_left == 0 and window_right == 0:
         raise ValueError("左右窗口不能都为 0")
     _at_least_one(min_freq, min_range)
-    parsed = query.parse(node, seq.tagset)
-    no_cross = query.default_no_cross(parsed, False)
     scale = window_left + window_right
     stop = set(stopwords or ())
     near = {"window_left": window_left, "window_right": window_right}
@@ -2593,13 +2582,7 @@ def collocations(
 
     def _compute() -> stats.Table:
         node_hits, freq_l, freq_r, cooc_range = seq.window_counts(
-            parsed,
-            window_left,
-            window_right,
-            unit,
-            no_cross=no_cross,
-            layers=layers,
-            case_sensitive=unit.case_sensitive,
+            hits, window_left, window_right, unit
         )
         qualifying = {
             k
@@ -2710,8 +2693,17 @@ def breakdown(
     doc_meta: dict | None = None,
     numeric: bool = False,
     *,
+    hits: cwb.RowSet,
+    parsed: query.QueryAST,
+    no_cross: bool,
+    tokens: int,
     case_sensitive: bool = False,
     layers: LayerSource | None = None,
+    match="word",
+    script_variants=False,
+    aligned=False,
+    collocate=False,
+    position=False,
 ) -> stats.Table:
     """Hit Breakdown rows (contracts/p13.md §4.6, covering AntConc Cluster and Word / N-Gram with a search query):
     by is word | lemma | pos | left1 | right1 | meta:<field>; hits without a left/right neighbour do not form rows;
@@ -2724,8 +2716,6 @@ def breakdown(
     else:
         raise ValueError(f"未知分解方式：{by}")
     _at_least_one(min_freq, min_range)
-    parsed = query.parse(query_text, seq.tagset)
-    no_cross = query.default_no_cross(parsed, False)
     beside = kind in ("left1", "right1")
     layered = {"pos"} & layers.attrs if layers and kind == "pos" else ()
     name = kind if kind in ("lemma", "pos") else "word"
@@ -2741,26 +2731,72 @@ def breakdown(
             return str(stats._number(k)) if numeric else str(k)
         return " ".join(stats.NO_VALUE if v is None else v for v in k)
 
+    variable = any(
+        isinstance(it, query.Gap) and it.min != it.max for it in parsed.anchor.items
+    )
+
     def link(k):
         if kind == "meta":
-            return None if k is None else main + rest
+            return (query_text if k is not None else None), {}
+        if None in k:
+            return None, {}
         if beside:
-            return None if no_cross else query_text
-        slots = [None if v is None else unit.slot(v, seq.tagset) for v in k]
-        if None in slots:
-            return None
-        return " ".join(slots) + rest
+            left = kind == "left1"
+            fallback = (
+                match == "substring"
+                or collocate
+                or (left and (position or (not no_cross and (rest or aligned))))
+                or (not left and variable)
+            )
+            if fallback:
+                if no_cross or collocate:
+                    return None, {}
+                return query_text, {
+                    "search_collocate": {
+                        "word": k[0],
+                        "window_left": int(left),
+                        "window_right": int(not left),
+                    }
+                }
+            word = query.literal_word(k[0], script_variants)
+            return (f"{word} {main}" if left else f"{main} {word}") + rest, {}
+        if match == "substring":
+            term = parsed.anchor.slots[0][0]
+            text = term.text if case_sensitive else term.low
+            spellings = (
+                query.zh_spellings(text)
+                if script_variants and term.kind == "string"
+                else [text]
+            )
+            if (
+                kind != "word"
+                or len(k) != 1
+                or rest
+                or sum(k[0].count(w) for w in spellings) != 1
+                or any(w.endswith(w[:i]) for w in spellings for i in range(1, len(w)))
+            ):
+                return None, {}
+            return query.literal_word(k[0], script_variants), {"search_match": "word"}
+        merged = query.merge_items(
+            parsed.anchor,
+            k,
+            kind,
+            seq.tagset,
+            case_sensitive,
+            script_variants,
+            bool(layered),
+        )
+        return (merged + rest if merged else None), {}
 
     def _compute() -> stats.Table:
         total_hits, freq, doc_range, raw_meta = seq.breakdown_counts(
-            parsed,
+            hits,
             kind if beside or kind == "meta" else "item",
             doc_meta,
             field,
             unit,
             no_cross=no_cross,
             layers=layers,
-            case_sensitive=case_sensitive,
         )
         keys = [
             k for k, f in freq.items() if f >= min_freq and doc_range[k] >= min_range
@@ -2780,23 +2816,17 @@ def breakdown(
                 "item": shown,
                 "freq": f,
                 "range": r,
-                "per_million": f / seq.tokens * 1e6 if seq.tokens else 0.0,
+                "per_million": f / tokens * 1e6 if tokens else 0.0,
                 "pct": f / total_hits * 100 if total_hits else 0.0,
             }
-            row = _row(shown, values, i + 1, False, link(k), case_sensitive)
-            if kind == "lemma":
-                row["search_no_cross"] = no_cross
-            if beside and row["search_query"]:
-                row["search_collocate"] = {
-                    "word": k[0],
-                    "window_left": int(kind == "left1"),
-                    "window_right": int(kind == "right1"),
-                }
+            text, overrides = link(k)
+            row = _row(shown, values, i + 1, False, text, case_sensitive)
+            row.update(search_no_cross=no_cross, **overrides)
             if kind == "meta" and k is not None:
                 row["bin_value"] = stats._number(k) if numeric else raw_meta[k]
             rows.append(row)
         totals = {
-            "tokens": seq.tokens,
+            "tokens": tokens,
             "docs": seq.docs,
             "hits": total_hits,
             "counted": counted,

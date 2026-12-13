@@ -165,7 +165,8 @@ def _stat_summary(db, p):
         return f"{method} · {target} 对 {_scope_name(db, p.get('reference'))}"
     if p.get("method") == "compare":  # items carry their own scopes
         return f"{method} · {len(p.get('items') or [])} 项"
-    return f"{method} · {_scope_name(db, p.get('scope'))}"
+    scope = p.get("search", {}).get("definition", {}).get("scope", p.get("scope"))
+    return f"{method} · {_scope_name(db, scope)}"
 
 
 def job_summary(db, j) -> str:
@@ -250,25 +251,44 @@ def job_view(j):
 
 def saved_query_view(q):
     """An outdated one gives its query and scope only, the rest as by default."""
-    outdated = is_outdated(q.params)
+    outdated = is_outdated(q.params) or "definition" not in q.params
     params = {} if outdated else q.params
     return {
         "id": q.id,
         "project_id": q.project_id,
         "name": q.name,
-        "query": q.query,
-        "scope": q.scope,
-        "match": params.get("match") or "word",
-        "no_cross": params.get("no_cross"),  # null: the default of the query
-        "script_variants": params.get("script_variants", False),
-        "case_sensitive": params.get("case_sensitive", False),
+        "definition": params.get(
+            "definition",
+            {
+                "query": q.query,
+                "scope": q.scope,
+                "match": "word",
+                "case_sensitive": False,
+                "script_variants": False,
+            },
+        ),
         "sort": params.get("sort") or "right3",
         "sort_mode": params.get("sort_mode") or "freq",
         "seed": params.get("seed"),
-        "collocate": params.get("collocate"),
         "outdated": outdated,
         "created_at": q.created_at,
     }
+
+
+def stat_outdated(stat):
+    p = stat.params or {}
+    if stat.method == "compare" and (
+        not p.get("items") or any(not i.get("search") for i in p["items"])
+    ):
+        return True
+    if stat.method in {
+        "distribution",
+        "breakdown",
+        "collocations",
+        "translations",
+    } and not p.get("search"):
+        return True
+    return is_outdated(p)
 
 
 def stat_view(s, rows=None):
@@ -284,7 +304,7 @@ def stat_view(s, rows=None):
         "created_at": s.created_at,
         "columns": s.columns,
         "row_count": s.row_count,
-        "outdated": is_outdated(s.params),
+        "outdated": stat_outdated(s),
     }
     if rows is not None:
         view["rows"] = rows
@@ -296,7 +316,7 @@ def evidence_outdated(e):
         return not e.ref.get("schema") or (
             "search_query" in e.ref and not e.ref.get("search")
         )
-    return e.kind != "text" and is_outdated(e.ref)
+    return e.kind != "text" and (is_outdated(e.ref) or "search" not in e.ref)
 
 
 def evidence_view(e):

@@ -12,6 +12,7 @@ from docx import Document as DocxDocument
 
 from engine import query
 from tests.api.conftest import drain, upload
+from tests.api.stat_inputs import stat_body
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
@@ -82,7 +83,7 @@ def parallel(real, owner, project):
 
 
 def run_stat(client, method, body):
-    r = client.post(f"/api/stats/{method}", json=body)
+    r = client.post(f"/api/stats/{method}", json=stat_body(method, body))
     assert r.status_code == 200, r.text
     drain()
     job = client.get(f"/api/jobs/{r.json()['id']}").json()
@@ -119,24 +120,17 @@ def test_breakdown(owner, corpus):
         # no hit begins or ends a document
         assert sum(r["values"]["freq"] for r in stat["rows"]) == hits
         for r in stat["rows"]:
-            got = search(
-                owner,
-                {
-                    "scope": r["search_scope"],
-                    "query": r["search_query"],
-                    "collocate": r["search_collocate"],
-                },
-            )
+            got = search(owner, r["search"])
             assert got["hits"] == r["values"]["freq"], r
     meta = run_stat(
         owner, "breakdown", {"scope": scope, "query": "language", "by": "meta:year"}
     )
     for r in meta["rows"]:
-        assert r["search_scope"] == {
+        assert r["search"]["scope"] == {
             "corpus_id": corpus["id"],
             "filter": {"year": int(r["key"])},
         }
-        got = search(owner, {"scope": r["search_scope"], "query": r["search_query"]})
+        got = search(owner, r["search"])
         assert got["hits"] == r["values"]["freq"]
     bad = [
         ({"query": "language", "by": "left2"}, "VALIDATION_ERROR"),
@@ -144,7 +138,10 @@ def test_breakdown(owner, corpus):
         ({"query": "a $", "by": "word"}, "QUERY_INVALID"),
     ]
     for body, code in bad:
-        r = owner.post("/api/stats/breakdown", json={"scope": scope, **body})
+        r = owner.post(
+            "/api/stats/breakdown",
+            json=stat_body("breakdown", {"scope": scope, **body}),
+        )
         assert r.status_code == 422 and r.json()["error"]["code"] == code, r.text
     # an attribute alone is a query like any other
     lemma = {"scope": scope, "query": "{lemma=language}"}
@@ -272,12 +269,12 @@ def test_translations(owner, parallel, corpus):
     t = rows["translate"]
     assert t["values"]["cooc"] == 2 and t["values"]["target_freq"] == 2
     assert t["values"]["dice"] == pytest.approx(2 * 2 / (4 + 2))
-    assert t["search_query"] == "翻译" and t["search_aligned"] == {
+    assert t["search"]["query"] == "翻译" and t["search"]["aligned"] == {
         "op": "+",
         "query": "translate",
     }
     got = search(
-        owner, {"scope": scope, "query": "翻译", "aligned": t["search_aligned"]}
+        owner, {"scope": scope, "query": "翻译", "aligned": t["search"]["aligned"]}
     )
     assert got["sentences"] == t["values"]["cooc"]
 
@@ -306,7 +303,7 @@ def test_translations(owner, parallel, corpus):
         },
     )
     assert any(
-        r["search_aligned"]["query"] == "{lemma=translate}" for r in lemma["rows"]
+        r["search"]["aligned"]["query"] == "{lemma=translate}" for r in lemma["rows"]
     )
     bad = [
         ({"scope": {"corpus_id": corpus["id"]}, "query": "language"}, "NOT_PARALLEL"),
@@ -317,7 +314,7 @@ def test_translations(owner, parallel, corpus):
         ({"scope": scope, "query": "翻译", "measure": "mi"}, "VALIDATION_ERROR"),
     ]
     for body, code in bad:
-        r = owner.post("/api/stats/translations", json=body)
+        r = owner.post("/api/stats/translations", json=stat_body("translations", body))
         assert r.status_code == 422 and r.json()["error"]["code"] == code, r.text
 
 
@@ -331,9 +328,9 @@ def test_translations_merge_case(owner, parallel):
     assert "The" not in rows
     the = rows["the"]
     assert the["values"]["cooc"] == 2
-    assert the["search_aligned"] == {"op": "+", "query": "the"}
+    assert the["search"]["aligned"] == {"op": "+", "query": "the"}
     got = search(
-        owner, {"scope": scope, "query": "红|了", "aligned": the["search_aligned"]}
+        owner, {"scope": scope, "query": "红|了", "aligned": the["search"]["aligned"]}
     )
     assert got["sentences"] == 2
     exact = run_stat(owner, "translations", {**body, "case_sensitive": True})
@@ -361,19 +358,16 @@ def test_distribution_position_rows_search_their_part(owner, corpus):
         assert stat["totals"]["hits"] == total
         assert len({r["values"]["hits"] for r in stat["rows"]}) > 1  # the parts differ
         for k, r in enumerate(stat["rows"]):
-            assert r["search_scope"] == {
-                "corpus_id": corpus["id"],
-                "filter": scope.get("filter", {}),
+            assert r["search"]["scope"] == {
+                **scope,
                 "position": {"bin": k, "bins": 4},
             }
-            got = search(
-                owner, {"scope": r["search_scope"], "query": r["search_query"]}
-            )
+            got = search(owner, r["search"])
             assert got["hits"] == r["values"]["hits"], r
     # the part applies to search and export only; statistics refuse it rather than count everything
     r = owner.post(
         "/api/stats/frequency",
-        json={"scope": stat["rows"][0]["search_scope"], "unit": "word"},
+        json={"scope": stat["rows"][0]["search"]["scope"], "unit": "word"},
     )
     assert r.status_code == 422 and r.json()["error"]["code"] == "VALIDATION_ERROR"
 
@@ -417,7 +411,7 @@ def test_position_search_before_the_count(owner, corpus, fake_engine):
     stat = position_stat(owner, corpus)
     row = max(stat["rows"], key=lambda r: r["values"]["hits"])
     hold = fake_engine.hold()
-    req = {"scope": row["search_scope"], "query": row["search_query"]}
+    req = row["search"]
     first = owner.post("/api/search", json=req).json()
     assert first["counts"]["complete"] is False
     assert len(first["items"]) == row["values"]["hits"]
@@ -440,8 +434,8 @@ def test_position_export(owner, corpus):
         job = owner.post(
             "/api/search/export",
             json={
-                "scope": row["search_scope"],
-                "query": row["search_query"],
+                "scope": row["search"]["scope"],
+                "query": row["search"]["query"],
                 "format": "csv",
             },
         ).json()
