@@ -145,8 +145,8 @@ test('P15-B: only search definitions can declare search parameters', () => {
     for (const branch of [...schema.anyOf ?? [], ...schema.oneOf ?? [], ...schema.allOf ?? []]) walk(branch, path);
   }
   for (const spec of specs) {
-    // The search endpoint itself, syntax parser, and legacy search export (batch C).
-    if (!['corpus.search', 'corpus.parse', 'export.create'].includes(spec.name)) walk(spec.parameters, spec.name);
+    // The search endpoint itself, and syntax parser.
+    if (!['corpus.search', 'corpus.parse'].includes(spec.name)) walk(spec.parameters, spec.name);
   }
   assert.deepEqual(violations, []);
   walk({ items: { anyOf: [{ properties: { query: {} } }] } }, 'new');
@@ -244,4 +244,75 @@ test('B114: explain zero differences, document relation and the test in Chinese'
   assert.equal(data.comparison.documents, '同一批文档');
   assert.equal(data.test.method, 'Wilcoxon 符号秩检验');
   assert.deepEqual([data.comparison.ratio, data.test.v, data.test.p, data.test.n], [1.5, 6, 0.1, 8]);
+});
+
+
+test('P15-C: export and typed note references keep the complete search; only export uses the order', async () => {
+  const scope = { corpus_id: 'c', filter: { year: 2020 } };
+  const definition = { scope, query: 'energy', aligned: { op: '+', query: '能源' }, no_cross: false,
+    collocate: { word: 'clean', window_left: 1, window_right: 0 } };
+  const search = { definition, search_id: 's', index_version: 'v' };
+  const order = { sort: 'random', sort_mode: 'freq', seed: 41 };
+  const calls: any[] = [];
+  const api = {
+    get: async () => ({ name: '能源报道' }),
+    post: async (path: string, body: any) => {
+      calls.push([path, JSON.parse(JSON.stringify(body))]);
+      if (path === '/search') return { ...search, counts: { hits: 3 }, seed: 41 };
+      return { id: 'id' };
+    },
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const tool = (name: string) => toolSpecs(ctx).find(t => t.name === name)!;
+  const results: any = (await runConfirmed(ctx, 'corpus.search', { ...definition, sort: 'random' })).data;
+  assert.deepEqual([results.sort, results.sort_mode, results.seed], ['random', 'freq', 41]);
+  const exp = tool('export.create');
+  const args = { target: 'search', format: 'xlsx', search, ...order };
+  assert.ok(Value.Check(exp.parameters, args));
+  assert.ok(!Value.Check(exp.parameters, { target: 'search', format: 'xlsx', ...definition }));
+  assert.deepEqual(await exp.confirm!(args, undefined), { title: '导出检索结果（XLSX）',
+    lines: ['查询式：energy', '译文含 能源 · 搭配词「clean」· 左 1 — 右 0', '范围：能源报道（临时筛选：年份 = 2020）'] });
+  await runConfirmed(ctx, 'export.create', args);
+  assert.deepEqual(calls.at(-1), ['/search/export', { ...definition, ...order, format: 'xlsx', search_id: 's', project_id: 'p' }]);
+  const note = { body: '笔记', refs: [{ kind: 'search', ref: { search } }, { kind: 'stat', ref: { stat_id: 'a', row_key: 'r' } },
+    { kind: 'chunk', ref: { chunk_id: 13 } }, { kind: 'term', ref: { term_id: 't' } }, { kind: 'evidence', ref: { evidence_id: 'e' } }] };
+  const kb = tool('kb.save');
+  assert.ok(Value.Check(kb.parameters, note));
+  for (const entry of note.refs) assert.ok(!Value.Check(kb.parameters, { ...note, refs: [{ ...entry, ref: { ...entry.ref, other: 1 } }] }));
+  await runConfirmed(ctx, 'kb.save', note);
+  assert.deepEqual(calls.slice(-5), note.refs.map(ref => ['/kb/documents/id/refs', { ...ref, append: false }]));
+});
+
+test('P15-C: scoped calls, stoplists and visible translations', async () => {
+  const scope = { corpus_id: 'c', filter: { genre: 'news' }, document_id: 'd' };
+  const stoplist = { id: 'i', name: '虚词', count: 2, words: ['a','an'] };
+  const api = {
+    get: async (path: string) => {
+      if (path === '/projects/p/stoplists') return { items: [stoplist] };
+      assert.equal(path, '/stats/s?page=1&page_size=50');
+      return { method: 'translations', params: { stoplist }, rows: [], totals: { hidden: 2, rows_visible: 0 } };
+    },
+    post: async (_: string, body: any) => {
+      assert.deepEqual(body, { search: { definition: { scope, query: '翻译' } }, stoplist_id: 'i' });
+      return { state: 'succeeded', result: { stat_id: 's' } };
+    },
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const check = (name: string, args: unknown) => Value.Check(toolSpecs(ctx).find(t => t.name === name)!.parameters, args);
+  for (const [name, args] of Object.entries({
+    'stats.frequency': { scope, stoplist_id: 'i' }, 'stats.ngrams': { scope, stoplist_id: 'i' },
+    'stats.keywords': { target: scope, reference: scope, stoplist_id: 'i' },
+    'stats.collocations': { search: { definition: { query: 'a' } }, stoplist_id: 'i' },
+    'stats.word_sketch': { scope, lemma: 'a' }, 'stats.sketch_diff': { scope, lemma_a: 'a', lemma_b: 'b' },
+    'stats.text_metrics': { scope }, 'stats.vocab_profile': { scope, list_id: 'l' },
+    'search.semantic': { scope, text: 'hello' }, 'kb.extract_terms': { source: 'corpus', scope },
+  })) assert.ok(check(name, args), name);
+  assert.deepEqual((await runConfirmed(ctx, 'stoplists.list', {})).data, { items: [{ stoplist_id: 'i', name: '虚词', count: 2 }] });
+  const args = { search: { definition: { scope, query: '翻译' } }, stoplist_id: 'i' };
+  assert.ok(check('stats.translations', args));
+  assert.ok(!check('stats.translations', { ...args, top: 20 }));
+  const data: any = (await runConfirmed(ctx, 'stats.translations', args)).data;
+  assert.equal(data.totals.hidden, 2);
+  assert.equal(data.summary, '停用词表「虚词」隐藏 2 项，可见 0 项');
+  assert.deepEqual(data.params.stoplist, { id: 'i', name: '虚词', count: 2 });
 });

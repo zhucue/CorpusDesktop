@@ -13,9 +13,9 @@ description: 译法研究。用户在平行语料中研究某个词或结构怎�
 
 ## 步骤
 
-1. 确认是平行语料：corpora_list 中 parallel 为 true。不是平行语料时说明译法统计需要平行语料，停止。
-2. 统计译法：stats_translations，search.definition.query 为源语言一侧的查询式，search.definition.scope 用源语言一侧；measure 默认 dice，min_freq 默认 2。记下 totals 中的 hit_sentences、aligned_sentences、unaligned。
-3. 核对主要译法：对前 3–5 个译法，用 corpus_search 取例句并计数，照抄该行的整个 search（保留 false），search 为 null 的行不取例句。例如查 `翻译`，译文条件为 `{op: "+", query: "translation"}`。需要时用 `op: "-"` 看不含该译法的句子（其余条件及跨句、跨标点设置相同时，含与不含的命中数之和等于不加译文条件的命中数）。
+1. 确认是平行语料：corpora_list 中 parallel 为 true。不是平行语料时说明统计候选译法需要平行语料，停止。
+2. 统计候选译法：stats_translations，search.definition.query 为源语言一侧的查询式，search.definition.scope 用源语言一侧；measure 默认 dice，min_freq 默认 2。记下 totals 中的 hit_sentences、aligned_sentences、unaligned。
+3. 核对主要候选译法后再下结论：对前 3–5 个候选译法，用 corpus_search 取例句并计数，照抄该行的整个 search（保留 false），search 为 null 的行不取例句。例如查 `翻译`，译文条件为 `{op: "+", query: "translation"}`。需要时用 `op: "-"` 看不含该译法的句子（其余条件及跨句、跨标点设置相同时，含与不含的命中数之和等于不加译文条件的命中数）。
 4. 看分布：用户关心译者、年代或体裁时，用 stats_distribution，by=meta:<字段>，search.definition 含该译法的 aligned 条件，每种译法一次。
 5. 需要命中词形本身的分解时，用 stats_breakdown（by=word 或 lemma）。
 

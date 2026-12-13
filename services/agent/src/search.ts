@@ -7,9 +7,12 @@ const position = Type.Optional(Type.Object({
   bin: Type.Integer({ minimum: 0, maximum: 99 }), bins: Type.Integer({ minimum: 1, maximum: 100 }),
 }, strict));
 const document_id = Type.Optional(id);
+const corpus = { corpus_id: id, filter: Type.Optional(Type.Record(Type.String(), Type.Unknown())), document_id };
+const subcorpus = { subcorpus_id: id, document_id };
+export const CorpusScope = Type.Union([Type.Object(corpus, strict), Type.Object(subcorpus, strict)]);
 export const SearchScope = Type.Union([
-  Type.Object({ corpus_id: id, filter: Type.Optional(Type.Record(Type.String(), Type.Unknown())), document_id, position }, strict),
-  Type.Object({ subcorpus_id: id, document_id, position }, strict),
+  Type.Object({ ...corpus, position }, strict),
+  Type.Object({ ...subcorpus, position }, strict),
 ]);
 export const AlignedArg = Type.Optional(Type.Object({
   op: Type.Union([Type.Literal('+'), Type.Literal('-')], { description: '+ 对齐句含该译文，- 不含' }),

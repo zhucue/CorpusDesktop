@@ -83,7 +83,7 @@ export const KeywordTable = defineComponent({
 
 export const BreakdownTable = defineComponent({
   name: 'BreakdownTable',
-  description: '命中频次分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；每行照抄 key，用于打开例句。',
+  description: '命中分解表。stats_breakdown 之后使用：by 取 params.by；rows 每行 hits 取 values.freq，item（项）、pct（占比 %）、per_million（每百万词）取自 values 同名键；每行照抄 key，用于打开例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
@@ -98,7 +98,7 @@ export const BreakdownTable = defineComponent({
 
 export const TranslationTable = defineComponent({
   name: 'TranslationTable',
-  description: '平行语料译法表。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；每行照抄 key，点击打开含该译法的例句。',
+  description: '候选译法。按对齐句内共现排序，需核对例句。stats_translations 之后使用：query 为源语言查询式；measure 为排序指标（dice 或 ll），score 为该指标值；rows 每行 item、cooc（共现句数）、pct（占命中句 %）取自 values 同名键，score 取 values 中 measure 对应的值（dice 或 ll）；每行照抄 key，点击打开含该译法的例句。',
   props: z.object({
     stat_id: z.string(),
     query: z.string(),
@@ -275,7 +275,7 @@ export const SketchDiff = defineComponent({
 
 export const CompareChart = defineComponent({
   name: 'CompareChart',
-  description: '多项对比的多系列折线图或分组柱图。stats_compare 带 by 时使用：categories 为各行的字段值（按行顺序），series 每项一个系列，name 为该项 label，values 为各行该项的每百万词（与 categories 一一对应）；chart 为 line（有序字段如年份）或 bar（体裁等类别）；unit 写“每百万词”。',
+  description: '对比的多系列折线图或分组柱图。stats_compare 带 by 时使用：categories 为各行的字段值（按行顺序），series 每项一个系列，name 为该项 label，values 为各行该项的每百万词（与 categories 一一对应）；chart 为 line（有序字段如年份）或 bar（体裁等类别）；unit 写“每百万词”。',
   props: z.object({
     stat_id: z.string(),
     title: z.string(),

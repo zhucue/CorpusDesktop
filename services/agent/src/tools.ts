@@ -10,7 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
-import { AlignedArg, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
+import { AlignedArg, CorpusScope, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -40,12 +40,21 @@ interface Spec<T extends TSchema = TSchema> {
 
 const spec = <T extends TSchema>(value: Spec<T>) => value as unknown as Spec;
 
-const scopeObject = () => Type.Object({
-  corpus_id: Type.Optional(Type.String()),
-  subcorpus_id: Type.Optional(Type.String()),
-}, { additionalProperties: false, description: '{corpus_id} 或 {subcorpus_id}；省略则用本轮范围' });
-const ScopeArg = Type.Optional(scopeObject());
-type ScopeInput = { corpus_id?: string; subcorpus_id?: string } | undefined;
+const ScopeArg = Type.Optional(CorpusScope);
+type ScopeInput = Static<typeof CorpusScope> | undefined;
+const strict = { additionalProperties: false };
+const refId = Type.String({ minLength: 1 });
+const noteRef = <T extends string, P extends Record<string, TSchema>>(kind: T, fields: P) =>
+  Type.Object({ kind: Type.Literal(kind), ref: Type.Object(fields, strict) }, strict);
+const NoteRef = Type.Union([
+  noteRef('search', { search: SearchRefArg }),
+  noteRef('stat', { stat_id: refId, row_key: Type.Optional(refId) }),
+  noteRef('evidence', { evidence_id: refId }),
+  noteRef('chunk', { chunk_id: Type.Union([Type.Integer({ minimum: 1 }), refId]) }),
+  noteRef('term', { term_id: refId }),
+]);
+const StoplistArg = Type.Optional(Type.String({ minLength: 1 }));
+const stoplistHelp = '用户要求去掉虚词时才用 stoplists_list 选表并传 stoplist_id。回答写明表名和隐藏几项（totals.hidden），可见项数用 totals.rows_visible，row_count 包括隐藏项。';
 
 const oneOf = (values: string[]) => Type.Optional(Type.Union(values.map(value => Type.Literal(value))));
 const positiveInt = () => Type.Optional(Type.Integer({ minimum: 1 }));
@@ -61,7 +70,7 @@ const LayersArg = Type.Optional(Type.Object({
 const MinCounts = { min_freq: positiveInt(), min_range: positiveInt() };
 const CaseArg = { case_sensitive: Type.Optional(Type.Boolean()) };
 const WordArgs = {
-  ...MinCounts, stoplist_id: Type.Optional(Type.String()), unit: oneOf(['word', 'lemma']),
+  ...MinCounts, stoplist_id: StoplistArg, unit: oneOf(['word', 'lemma']),
 };
 const AssociationArgs = {
   ...WordArgs,
@@ -73,7 +82,7 @@ const countBody = (args: { min_freq?: number; min_range?: number; case_sensitive
 });
 type AlignedInput = { op: '+' | '-'; query: string } | undefined;
 const alignedBody = (aligned: AlignedInput) => aligned ? { aligned: { op: aligned.op, query: aligned.query } } : {};
-const PAGED_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords', 'breakdown', 'distribution']);
+const PAGED_METHODS = new Set(['frequency', 'ngrams', 'collocations', 'keywords', 'breakdown', 'distribution', 'translations']);
 /** Word sketch: collocates kept per relation column; sketch diff: per side (偏 A / 共同 / 偏 B). */
 const MAX_SKETCH_PER_RELATION = 10;
 const MAX_DIFF_PER_SIDE = 15;
@@ -152,8 +161,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   const names = new Map<string, string>();
 
   function resolveScope(input: ScopeInput): NonNullable<Scope> {
-    if (input?.subcorpus_id) return { subcorpus_id: input.subcorpus_id };
-    if (input?.corpus_id) return { corpus_id: input.corpus_id };
+    if (input) return input;
     if (ctx.scope) return ctx.scope;
     throw new Error('SCOPE_REQUIRED: 本轮未指定范围，请传入 scope（先用 corpora_list 选择语料库）');
   }
@@ -407,6 +415,12 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         comparison.documents = relations[comparison.documents] ?? comparison.documents;
       }
     }
+    let stoplistSummary;
+    if (stat.params?.stoplist) {
+      const { id, name, count } = stat.params.stoplist;
+      stat.params.stoplist = { id, name, count };
+      stoplistSummary = `停用词表「${name}」隐藏 ${stat.totals.hidden} 项，可见 ${stat.totals.rows_visible} 项`;
+    }
     const association = stat.method === 'collocations' || stat.method === 'keywords';
     if (association) {
       const specified = stat.method === 'keywords' && stat.params.sort === 'items';
@@ -423,10 +437,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       data: {
         ...statItem(stat), stat_id: statId, index_version: stat.index_version,
         ...(paged ? { params: stat.params } : {}),
+        ...(stoplistSummary ? { summary: stoplistSummary } : {}),
         columns: stat.columns, row_count: stat.row_count, totals: stat.totals,
         ...(shape ? shape(rows.map(compact), stat) : { rows: rows.slice(0, MAX_STAT_ROWS).map(compact) }),
       },
-      summary: stat.summary ?? `${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`,
+      summary: stoplistSummary ?? stat.summary ?? `${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`,
       ref: { kind: 'stat', id: statId },
     };
   }
@@ -563,7 +578,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       description: '检查查询式语法，成功时返回中文含义 meaning，失败时返回错误位置。按范围（默认本轮范围）语料的词性体系解析，并检查所需的标注层。',
       parameters: Type.Object({ query: Type.String({ minLength: 1 }), scope: ScopeArg, match: QueryArgs.match, aligned: AlignedArg }, { additionalProperties: false }),
       run: async (args, signal) => {
-        const scope = args.scope?.subcorpus_id || args.scope?.corpus_id ? resolveScope(args.scope) : ctx.scope;
+        const scope = args.scope ?? ctx.scope;
         const result = await api.post<any>('/search/parse', { query: args.query, ...(scope ? { scope } : {}), match: args.match, ...alignedBody(args.aligned) }, signal);
         if (result.ok) result.meaning = queryMeaning(args.query, result.tokens ?? [], args.match, args.aligned);
         const error = result.error;
@@ -573,7 +588,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'corpus.search',
-      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version。没有指定 scope 时使用本轮范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
+      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version，以及导出所用的 sort、sort_mode、seed。没有指定 scope 时使用本轮范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
       parameters: Type.Object({
         ...SearchArgs, ...SortArgs,
         context: Type.Optional(Type.Object({
@@ -588,6 +603,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         return {
           data: {
             search_id: result.search_id, definition: result.definition, index_version: result.index_version,
+            sort: args.sort ?? 'right3', sort_mode: args.sort_mode ?? 'freq', seed: result.seed ?? null,
             query: args.query, ...alignedBody(args.aligned), scope, scope_name: await scopeName(scope, signal), counts,
             match: result.match ?? args.match ?? 'word', no_cross: result.no_cross, script_variants: result.script_variants,
             other_script: result.other_script, substring_hits: counts.substring_hits,
@@ -672,8 +688,18 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       },
     }),
     spec({
+      name: 'stoplists.list',
+      description: '列出本课题的停用词表，返回 stoplist_id、名称 name 和词数 count。只读，不能新建或修改。',
+      parameters: Type.Object({}, strict),
+      run: async (_, signal) => {
+        const lists = await api.get<{ items: { id: string; name: string; count: number }[] }>(`/projects/${projectId}/stoplists`, signal);
+        const items = lists.items.map(({ id, name, count }) => ({ stoplist_id: id, name, count }));
+        return { data: { items }, summary: `${items.length} 张停用词表` };
+      },
+    }),
+    spec({
       name: 'stats.frequency',
-      description: '整个范围的频次表，返回前 50 行。range 为出现的文档数。询问离散度时传 dispersion=true，附分部数 part_range、DP、DPnorm 和 Juilland D。只统计某个查询的命中用 stats_breakdown。',
+      description: '整个范围的频次表，返回前 50 行。range 为出现的文档数。询问离散度时传 dispersion=true，附分部数 part_range、DP、DPnorm 和 Juilland D。只统计某个查询的命中用 stats_breakdown。' + stoplistHelp,
       parameters: Type.Object({
         ...WordArgs, ...CaseArg,
         scope: ScopeArg,
@@ -693,7 +719,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.breakdown',
-      description: '命中频次分解（后台任务）：一个查询的全部命中按 by 分组计数，返回 stat_id 与前 50 行（项、命中数、占比 %、每百万词；totals.hits 为全部命中数，等于检索计数）。用户问“命中里各词形 / 词元 / 词性各多少”“左边 / 右边第一个词是什么”“各年份 / 体裁各多少条”时用它。by：word 词形、lemma 词元、pos 词性、left1 左一词、right1 右一词、meta:<字段> 文档元数据（如 meta:year）。每行的 key 用于结果卡。',
+      description: '命中分解（后台任务）：一个查询的全部命中按 by 分组计数，返回 stat_id 与前 50 行（项、命中数、占比 %、每百万词；totals.hits 为全部命中数，等于检索计数）。用户问“命中里各词形 / 词元 / 词性各多少”“左边 / 右边第一个词是什么”“各年份 / 体裁各多少条”时用它。by：word 词形、lemma 词元、pos 词性、left1 左一词、right1 右一词、meta:<字段> 文档元数据（如 meta:year）。每行的 key 用于结果卡。',
       parameters: Type.Object({
         search: StatSearchArg, ...MinCounts,
         by: Type.Optional(Type.String({ pattern: '^(word|lemma|pos|left1|right1|meta:.+)$' })),
@@ -702,20 +728,20 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.translations',
-      description: '平行语料的译法统计（后台任务）：取查询命中句的对齐译文句，统计译文中各词出现的句数，按 Dice 或 LL 排序，返回 stat_id 与前 50 行（译文词、共现句数、占命中句 %、目标侧句数、Dice、LL；totals 含 hit_sentences、aligned_sentences、unaligned）。用户问“某词怎么译”“有哪些译法”“对应的英文 / 中文”时用它；只用于平行语料（corpora_list 中 parallel 为 true），否则返回 NOT_PARALLEL。search.definition.scope 一般用源语言一侧。行的 search 可用于检索含该译法的例句；要比较几种译法的数量或分布，用 corpus_search 的 aligned 或 stats_distribution 的 search.definition.aligned。',
+      description: '候选译法（平行语料，后台任务）：取查询命中句的对齐译文句，统计译文中各词出现的句数，按 Dice 或 LL 排序，返回 stat_id 与前 50 行（译文词、共现句数、占命中句 %、目标侧句数、Dice、LL；totals 含 hit_sentences、aligned_sentences、unaligned）。用户问“某词怎么译”“有哪些译法”“对应的英文 / 中文”时用它；只用于平行语料（corpora_list 中 parallel 为 true），否则返回 NOT_PARALLEL。search.definition.scope 一般用源语言一侧。按对齐句内共现排序，不是逐词对应的译文。先统计，再照抄主要候选行的整个 search（含 aligned）调用 corpus_search 核对例句，最后下结论；要比较几种译法的数量或分布，用 corpus_search 的 aligned 或 stats_distribution 的 search.definition.aligned。' + stoplistHelp,
       parameters: Type.Object({
         search: StatSearchArg,
         unit: oneOf(['word', 'lemma']),
         target_language: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: '译文语言代码，如 en；省略时取平行语料中与命中句不同的一侧' })),
         measure: oneOf(['dice', 'll']),
-        top: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000 })),
+        stoplist_id: StoplistArg,
         min_freq: positiveInt(),
       }, { additionalProperties: false }),
       run: (args, signal) => runStat('/stats/translations', { ...args, search: statSearch(args.search) }, signal),
     }),
     spec({
       name: 'stats.ngrams',
-      description: 'n-gram 统计，默认二元组。按词形且未指定词性序列时跨句、跨标点，返回前 50 行。',
+      description: 'n-gram 统计，默认二元组。按词形且未指定词性序列时跨句、跨标点，返回前 50 行。' + stoplistHelp,
       parameters: Type.Object({
         ...WordArgs, ...CaseArg,
         scope: ScopeArg,
@@ -730,7 +756,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.collocations',
-      description: '搭配统计，返回前 50 行。节点左右默认各 5 词，不能都为 0。按 LL 排序，默认门槛 p < 0.05 + Bonferroni，MI 是效应量。delta_p_coll 表示节点→搭配词，delta_p_node 表示搭配词→节点。',
+      description: '搭配统计，返回前 50 行。节点左右默认各 5 词，不能都为 0。按 LL 排序，默认门槛 p < 0.05 + Bonferroni，MI 是效应量。delta_p_coll 表示节点→搭配词，delta_p_node 表示搭配词→节点。' + stoplistHelp,
       parameters: Type.Object({
         ...AssociationArgs, search: StatSearchArg,
         window_left: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
@@ -742,20 +768,17 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.keywords',
-      description: '目标库相对参照库的关键词，返回前 50 行。默认按 LL 排序，门槛 p < 0.05 + Bonferroni，效应量为 Dice，仅列多用词。也看少用词时传 show_negative=true。effect=log_ratio 时附 95% 置信区间。指定 items 时只比较这些词，不按门槛、最低频次和正负筛选。BE06 只能按词形统计且不区分大小写。',
+      description: '目标库相对参照库的关键词，返回前 50 行。默认按 LL 排序，门槛 p < 0.05 + Bonferroni，效应量为 Dice，仅列多用词。也看少用词时传 show_negative=true。effect=log_ratio 时附 95% 置信区间。指定 items 时只比较这些词，不按门槛、最低频次和正负筛选。BE06 只能按词形统计且不区分大小写。' + stoplistHelp,
       parameters: Type.Object({
         ...AssociationArgs, ...CaseArg,
         target: ScopeArg,
-        reference: Type.Union([scopeObject(), Type.Object({ wordlist: Type.Literal('be06') }, { additionalProperties: false })]),
+        reference: Type.Union([CorpusScope, Type.Object({ wordlist: Type.Literal('be06') }, { additionalProperties: false })]),
         effect: oneOf(['dice', 'log_ratio', 'pct_diff', 'odds_ratio']),
         show_negative: Type.Optional(Type.Boolean()),
         items: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 50, description: '只返回这些词的行' })),
       }, { additionalProperties: false }),
       run: (args, signal) => {
-        const ref = args.reference;
-        const reference = 'wordlist' in ref ? { wordlist: ref.wordlist }
-          : ref.subcorpus_id ? { subcorpus_id: ref.subcorpus_id } : ref.corpus_id ? { corpus_id: ref.corpus_id } : null;
-        if (!reference) throw new Error('REFERENCE_REQUIRED: reference 需要 corpus_id、subcorpus_id 或 wordlist');
+        const reference = args.reference;
         return runStat('/stats/keywords', {
           target: resolveScope(args.target), reference, unit: args.unit, likelihood: args.likelihood,
           threshold: args.threshold, effect: args.effect, show_negative: args.show_negative, items: args.items,
@@ -790,7 +813,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'vocab.lists',
-      description: '列出可用词表（内置 NGSL 与本课题上传的词表）：list_id、名称、语言、等级顺序、来源与许可。做词汇等级画像（stats_vocab_profile）前用它选词表；中文 HSK、AWL 等词表不内置，没有时请用户在“检索与统计”的“词汇等级”中上传。',
+      description: '列出可用词表（内置 NGSL 与本课题上传的词表）：list_id、名称、语言、等级顺序、来源与许可。做词汇等级（stats_vocab_profile）前用它选词表；中文 HSK、AWL 等词表不内置，没有时请用户在“检索与统计”的“词汇等级”中上传。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const items = listItems(await api.get<any>(`/projects/${seg(projectId)}/vocab-lists`, signal));
@@ -808,7 +831,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.vocab_profile',
-      description: '词汇等级画像（后台任务）：按词表统计各等级的词次、词种、词次覆盖率 %，另有“表外”一行。by=corpus 整个范围（默认）；by=document 每篇一行、各等级覆盖率；by=<元数据字段> 按字段值分组。返回 stat_id 与前 50 行；等级行的 search 可打开该等级词的例句（词太多时为 null）。用户问“用词难度 / 词汇等级分布”“NGSL / HSK 覆盖率”“表外词有哪些”时用它；list_id 取自 vocab_lists。',
+      description: '词汇等级（后台任务）：按词表统计各等级的词次、词种、词次覆盖率 %，另有“表外”一行。by=corpus 整个范围（默认）；by=document 每篇一行、各等级覆盖率；by=<元数据字段> 按字段值分组。返回 stat_id 与前 50 行；等级行的 search 可打开该等级词的例句（词太多时为 null）。用户问“用词难度 / 词汇等级分布”“NGSL / HSK 覆盖率”“表外词有哪些”时用它；list_id 取自 vocab_lists。',
       parameters: Type.Object({
         scope: ScopeArg,
         list_id: Type.String({ minLength: 1, description: '词表 list_id，取自 vocab_lists' }),
@@ -851,7 +874,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'stats.sketch_diff',
-      description: '近义词对比（Sketch Diff，后台任务）：两个词元在各依存关系栏的共同与独有搭配，每行 relation、搭配词元、freq_a、freq_b、logdice_a、logdice_b、diff（logDice 差，A 减 B）。search、search_b 分别为 A、B 的例句检索，空值表示该侧无对应检索。返回 stat_id 与分好的 sides：a（偏 A）、common（共同）、b（偏 B），每组按差异最明显的前 15 个，side_totals 为各组全部行数，side_totals.total 为全部搭配数，回答中说总数时用它（SketchDiff 卡按 stat_id 显示全部行）。用户问“A 和 B 的用法有什么区别”“近义词辨析”时用它；依存要求同 stats_word_sketch。',
+      description: '近义词对比（后台任务）：两个词元在各依存关系栏的共同与独有搭配，每行 relation、搭配词元、freq_a、freq_b、logdice_a、logdice_b、diff（logDice 差，A 减 B）。search、search_b 分别为 A、B 的例句检索，空值表示该侧无对应检索。返回 stat_id 与分好的 sides：a（偏 A）、common（共同）、b（偏 B），每组按差异最明显的前 15 个，side_totals 为各组全部行数，side_totals.total 为全部搭配数，回答中说总数时用它（SketchDiff 卡按 stat_id 显示全部行）。用户问“A 和 B 的用法有什么区别”“近义词辨析”时用它；依存要求同 stats_word_sketch。',
       parameters: Type.Object({
         scope: ScopeArg,
         lemma_a: Type.String({ minLength: 1 }),
@@ -1076,12 +1099,11 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'export.create',
-      description: '提交导出任务：target=search 导出检索结果（需 query，可选 scope）；target=stat 导出统计结果（需 stat_id）。返回 job_id。',
+      description: '提交导出任务：target=search 导出检索结果（search 复制完整检索引用，sort、sort_mode、seed 与原检索相同，seed 为空则省略，换排序须先重新检索）；target=stat 导出统计结果（需 stat_id）。返回 job_id。',
       parameters: Type.Object({
         target: Type.Union([Type.Literal('search'), Type.Literal('stat')]),
         format: Type.Union([Type.Literal('csv'), Type.Literal('xlsx')]),
-        ...SearchArgs, ...SortArgs, search_id: Type.Optional(Type.String()),
-        query: Type.Optional(QueryArgs.query),
+        search: Type.Optional(SearchRefArg), ...SortArgs,
         stat_id: Type.Optional(Type.String()),
       }, { additionalProperties: false }),
       confirm: async (args, signal) => {
@@ -1091,8 +1113,8 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           const stat = await api.get<any>(`/stats/${seg(args.stat_id)}`, signal);
           return { title: `导出统计结果（${format}）`, lines: [`${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`, `范围：${stat.scope?.name ?? ''}`] };
         }
-        if (!args.query) throw new Error('QUERY_REQUIRED: 导出检索结果需要 query');
-        return { title: `导出检索结果（${format}）`, lines: await searchLines({ ...args, query: args.query, scope: args.scope ?? resolveScope(undefined) }, signal) };
+        if (!args.search) throw new Error('SEARCH_REQUIRED: 导出检索结果需要完整的检索引用');
+        return { title: `导出检索结果（${format}）`, lines: await searchLines(args.search.definition, signal) };
       },
       run: async (args, signal) => {
         let job: Job;
@@ -1100,10 +1122,10 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           if (!args.stat_id) throw new Error('STAT_ID_REQUIRED: 导出统计结果需要 stat_id');
           job = await api.post<Job>(`/stats/${args.stat_id}/export`, { format: args.format }, signal);
         } else {
-          if (!args.query) throw new Error('QUERY_REQUIRED: 导出检索结果需要 query');
-          const { target, stat_id, ...request } = args;
+          if (!args.search) throw new Error('SEARCH_REQUIRED: 导出检索结果需要完整的检索引用');
           job = await api.post<Job>('/search/export', {
-            ...request, scope: args.scope ?? resolveScope(undefined), project_id: projectId,
+            ...args.search.definition, search_id: args.search.search_id, project_id: projectId,
+            format: args.format, sort: args.sort, sort_mode: args.sort_mode, seed: args.seed,
           }, signal);
         }
         return { data: compactJob(job), summary: '已提交导出任务', ref: { kind: 'job', id: job.id } };
@@ -1111,7 +1133,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'export.tidy',
-      description: '整洁数据导出（后台任务）：每篇文档一行，列为文档元数据、词数、句数，每个查询（≤ 10 个）两列：命中数与每百万词；metrics=true 时附文本指标；另附列说明（codebook），可直接用 R 读取做回归或混合模型。用户明确要求“导出数据表”“导出给 R / SPSS 分析”时用它。返回任务：文件由用户在左下角“任务”中下载，不要自己生成文件内容。',
+      description: '整洁数据导出（后台任务）：每篇文档一行，列为文档元数据、词数、句数，每个查询（≤ 10 个）两列：命中数与每百万词；metrics=true 时附文本指标；另附列说明（codebook），可用 SPSS、R 打开。用户明确要求“导出数据表”“导出给 R / SPSS 分析”时用它。返回任务：文件由用户在左下角“任务”中下载，不要自己生成文件内容。',
       parameters: Type.Object({
         scope: Type.Optional(SearchScope),
         searches: Type.Optional(Type.Array(StatSearchArg, { maxItems: 10, description: '每个查询两列计数，去掉文档位置后的范围须和导出范围相同' })),
@@ -1590,16 +1612,13 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.save',
-      description: '保存为研究笔记：不给 note_id 时新建笔记（title 省略取正文首行），给 note_id 时把 body（Markdown）追加到该笔记末尾。refs 为引用 [{kind: search|stat|evidence|chunk|term, ref: {...}}]，如 {kind: "chunk", ref: {chunk_id, document_id}}。',
+      description: '保存为研究笔记：不给 note_id 时新建笔记（title 省略取正文首行），给 note_id 时把 body（Markdown）追加到该笔记末尾。refs 为引用 [{kind: search|stat|evidence|chunk|term, ref: {...}}]，检索用 {kind: "search", ref: {search: {definition, search_id, index_version}}}，统计用 stat_id 和可选 row_key，其余分别用 evidence_id、chunk_id、term_id。',
       parameters: Type.Object({
         title: Type.Optional(Type.String({ minLength: 1 })),
         note_id: Type.Optional(Type.String()),
         body: Type.String({ minLength: 1 }),
-        refs: Type.Optional(Type.Array(Type.Object({
-          kind: Type.Union(['search', 'stat', 'evidence', 'chunk', 'term'].map(value => Type.Literal(value))),
-          ref: Type.Record(Type.String(), Type.Unknown()),
-        }))),
-      }),
+        refs: Type.Optional(Type.Array(NoteRef)),
+      }, strict),
       confirm: async (args, signal) => {
         const firstLine = args.body.split('\n').map(line => line.replace(/^#+\s*/, '').trim()).find(Boolean) ?? '';
         if (args.note_id) {

@@ -154,8 +154,8 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   assert.match(system, /KwicTable\(search_id: string/);
   assert.match(system, /UD 中文/);
   const toolNames = model.requests[0].body.tools.map((t: any) => t.function.name);
-  assert.equal(toolNames.length, 55);
-  for (const name of ['stats.list', 'stats.save']) assert.ok(toolNames.includes(piName(name)), name);
+  assert.equal(toolNames.length, 56);
+  for (const name of ['stats.list', 'stats.save', 'stoplists.list']) assert.ok(toolNames.includes(piName(name)), name);
   // 'read' is the skills-only reader (skills.read); Pi's own file tools stay off
   assert.ok(!toolNames.some((n: string) => ['bash', 'edit', 'write'].includes(n)));
   assert.equal(toolNames.filter((n: string) => n === 'read').length, 1);
@@ -934,7 +934,7 @@ test('kb.search returns compact chunks and the answer cites them with KbCitation
 
 test('kb.save creates a note, adds refs and returns a note ref', async () => {
   const refs = [
-    { kind: 'chunk', ref: { chunk_id: 'chunk-1', document_id: 'kb-doc-1' } },
+    { kind: 'chunk', ref: { chunk_id: 'chunk-1' } },
     { kind: 'evidence', ref: { evidence_id: 'ev-cited' } },
   ];
   const { api, model, call, createSession } = await setup([
@@ -1497,7 +1497,7 @@ test('P8 write gate and system prompt rules', () => {
   assert.ok(CONFIRM_TOOLS.has('sample.create'));
   for (const name of ['methods.appendix', 'sample.summary', 'stats.translations', 'stats.breakdown']) assert.ok(!CONFIRM_TOOLS.has(name), name);
   const prompt = systemPrompt('UD 中文');
-  assert.ok(prompt.includes('某词的译法、对应译文用 stats_translations'));
+  assert.ok(prompt.includes('某词的候选译法、对应译文用 stats_translations'));
   assert.ok(prompt.includes('用 stats_breakdown'));
   assert.ok(prompt.includes('methods_appendix'));
   assert.ok(prompt.includes('不代写研究结论'));
@@ -1895,9 +1895,10 @@ test('search defaults, query rewrites and the export request use the current API
   assert.deepEqual(api.requests.filter(r => r.path === '/search').map(r => r.body), [
     { scope, ...bad, page_size: 20 }, { scope, ...rewritten, page_size: 20 }, { scope, ...args, page_size: 20 },
   ]);
-  await run('export.create', { target: 'search', format: 'csv', ...rewritten });
+  const search = { definition: result.definition, search_id: result.search_id, index_version: result.index_version };
+  await run('export.create', { target: 'search', format: 'csv', search });
   assert.deepEqual(api.requests.find(r => r.path === '/search/export')!.body,
-    { scope, ...rewritten, format: 'csv', project_id: PROJECT });
+    { scope, ...rewritten, no_cross: true, search_id: 'search-1', format: 'csv', project_id: PROJECT });
   for (const [method, args] of Object.entries({
     frequency: {}, ngrams: {}, collocations: { search: { definition: { query: '能源' } } }, breakdown: { search: { definition: { query: '能源' } } },
     translations: { search: { definition: { query: '能源' } } }, keywords: { reference: { corpus_id: 'ref' } },
