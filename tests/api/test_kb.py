@@ -392,6 +392,22 @@ def test_hybrid_search_rrf(owner, project):
 # ---- terms ----
 
 
+def test_search_by_translation(owner, project):
+    term = {
+        "term": "搭配",
+        "translations": [
+            {"language": "en", "text": "collocation"},
+            {"language": "fr", "text": "collocation"},
+        ],
+    }
+    url = f"/api/projects/{project['id']}/kb/terms"
+    saved = owner.post(url, json=term).json()
+    for q in ("Collocation", "colloc", "what is collocation"):
+        assert search(owner, project, q, mode="keyword")["terms"] == [saved]
+    for q in ("fr", "text", "%"):
+        assert search(owner, project, q, mode="keyword")["terms"] == []
+
+
 def test_terms_crud(owner, project, member):
     pid = project["id"]
     r = owner.post(

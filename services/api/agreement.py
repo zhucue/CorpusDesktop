@@ -353,13 +353,22 @@ def agreement(layer_id: UUID, user: CurrentUser, db: Db):
     layer = load_layer(db, layer_id, user)
     annotators = layer_annotators(layer)
     values, _, done = _units(db, layer, annotators)
-    emails = dict(
-        db.execute(select(User.id, User.email).where(User.id.in_(annotators))).all()
-    )
+    people = {
+        uid: {"email": email, "display_name": name}
+        for uid, email, name in db.execute(
+            select(User.id, User.email, User.display_name).where(
+                User.id.in_(annotators)
+            )
+        )
+    }
     out = {
         "mode": layer.mode,
         "annotators": [
-            {"user_id": a, "email": emails.get(a), "done": done.get(a, 0)}
+            {
+                "user_id": a,
+                **people.get(a, {"email": None, "display_name": None}),
+                "done": done.get(a, 0),
+            }
             for a in annotators
         ],
         **_summary(values, annotators),

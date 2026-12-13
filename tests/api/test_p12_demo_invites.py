@@ -249,6 +249,7 @@ def test_demo_settings_permissions(admin, make_user, member, fake_engine):
         "id": p["id"],
         "name": "示例项目",
         "owner_email": "admin@example.edu",
+        "owner_name": "admin",
         "corpora": 0,
         "layers": 0,
         "documents": 0,

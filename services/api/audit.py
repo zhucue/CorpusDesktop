@@ -6,7 +6,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from sqlalchemy import select
+from sqlalchemy import Text, case, cast, select
+from sqlalchemy.orm import aliased
 
 from services.api.access import (
     MANAGE,
@@ -17,7 +18,7 @@ from services.api.access import (
 )
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError
-from services.api.models import AuditLog
+from services.api.models import AuditLog, User
 
 router = APIRouter(prefix="/api")
 
@@ -95,19 +96,37 @@ def record(
     )
 
 
-def audit_view(a: AuditLog):
+def _audit_rows():
+    target = aliased(User)
+    user_id = case(
+        (AuditLog.target_type == "user", AuditLog.target_id),
+        (AuditLog.action == "project_owner", AuditLog.detail["to"].astext),
+    )
+    return (
+        select(AuditLog, User.display_name, target.display_name)
+        .outerjoin(User, User.id == AuditLog.actor_id)
+        .outerjoin(target, cast(target.id, Text) == user_id)
+    )
+
+
+def audit_view(a: AuditLog, actor_name, target_display_name):
     admin_cancel = a.action == "job_cancel_admin"
+    detail = {} if admin_cancel else a.detail
+    if a.action == "project_owner":
+        detail = {**detail, "to_name": target_display_name}
     return {
         "id": a.id,
         "at": a.at,
         "actor_id": a.actor_id,
         "actor_email": a.actor_email,
+        "actor_name": actor_name,
+        "target_display_name": target_display_name if a.target_type == "user" else None,
         "action": a.action,
         "target_type": a.target_type,
         "target_id": a.target_id,
         "target_name": f"任务 #{a.target_id}" if admin_cancel else a.target_name,
         "project_id": a.project_id,
-        "detail": {} if admin_cancel else a.detail,
+        "detail": detail,
         "ip": a.ip,
     }
 
@@ -161,7 +180,7 @@ def admin_audit(
 ):
     """actor: user id or part of the email; action: one or comma-separated; from / to: date or date-time."""
     require_admin(user)
-    stmt = _filtered(select(AuditLog), actor, action, project_id, start, end)
+    stmt = _filtered(_audit_rows(), actor, action, project_id, start, end)
     return paging.run(db, stmt, audit_view)
 
 
@@ -179,5 +198,5 @@ def project_audit(
     """The project's entries, for its owners (browser session)."""
     human_only(user)
     require_project(db, project_id, user, MANAGE)
-    stmt = _filtered(select(AuditLog), actor, action, project_id, start, end)
+    stmt = _filtered(_audit_rows(), actor, action, project_id, start, end)
     return paging.run(db, stmt, audit_view)

@@ -245,6 +245,7 @@ def job_view(j):
         "project_id": j.project_id,
         "owner_id": j.owner_id,
         "owner_email": owner.email if owner else None,
+        "owner_name": owner.display_name if owner else None,
         "summary": job_summary(db, j) if db else j.kind,
         # the corpus an import, index or corpus-level job works on (pages match a corpus status to its job)
         "corpus_id": (j.params or {}).get("corpus_id"),

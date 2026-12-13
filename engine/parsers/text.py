@@ -9,7 +9,7 @@ Title, else the core-properties title, else the first heading (Heading 1–9), e
 from pathlib import Path
 
 from engine.model import Document
-from engine.parsers import ParseError, read_text
+from engine.parsers import NoText, ParseError, read_text
 from engine.parsers.limits import check_zip
 
 
@@ -19,7 +19,7 @@ def _document(
     paragraphs = [p.strip() for p in paragraphs]
     text = "\n".join(p for p in paragraphs if p)
     if not text:
-        raise ParseError(f"{path.name} 没有正文")
+        raise NoText(f"{path.name} 没有正文")
     return Document(
         title=title, language=language, text=text, metadata=metadata, sentences=[]
     )
@@ -70,6 +70,6 @@ def parse_docx(path: Path, language: str, metadata: dict) -> Document:
         d = docx.Document(str(path))
         title = _docx_title(d) or path.stem
         lines = list(_docx_lines(d))
-    except Exception as e:  # python-docx raises several zip/xml errors, some with the server path
+    except Exception as e:  # Avoid leaking paths from zip/xml errors.
         raise ParseError(f"{path.name} 已损坏，或不是 Word 文档（.docx）") from e
     return _document(path, title, lines, language, metadata)

@@ -185,6 +185,7 @@ def _project_view(db, project):
         "id": project.id,
         "name": project.name,
         "owner_email": owner["email"] if owner else None,
+        "owner_name": owner["display_name"] if owner else None,
         "corpora": count(Corpus, Corpus.project_id == project.id),
         "layers": count(AnnotationLayer, AnnotationLayer.project_id == project.id),
         "documents": count(KbDocument, KbDocument.project_id == project.id),

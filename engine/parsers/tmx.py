@@ -6,7 +6,7 @@ Sentence ids: "<file stem>:<tu number>:<lang>"."""
 from pathlib import Path
 
 from engine.model import Alignment, Document, Sentence
-from engine.parsers import ParseError
+from engine.parsers import NoText, ParseError
 
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 _CODES = {"bpt", "ept", "ph", "it", "ut"}  # inline native codes, not text
@@ -60,7 +60,7 @@ def parse(path: Path, metadata: dict) -> tuple[list[Document], list[Alignment]]:
             Alignment(ids[src], sid) for lang, sid in ids.items() if lang != src
         ]
     if not docs:
-        raise ParseError(f"{path.name} 没有可用的翻译单元")
+        raise NoText(f"{path.name} 没有可用的翻译单元")
     return [
         Document(
             title=f"{path.stem} ({lang})",

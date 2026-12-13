@@ -62,7 +62,12 @@ class MemberInput(BaseModel):
 
 
 def member_view(user, role):
-    return {"user_id": user.id, "email": user.email, "role": role}
+    return {
+        "user_id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "role": role,
+    }
 
 
 @router.get("")

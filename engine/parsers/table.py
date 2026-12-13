@@ -26,7 +26,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from engine.model import Document
-from engine.parsers import ParseError, decode, read_text
+from engine.parsers import NoText, ParseError, decode, read_text
 
 _NUMBER = re.compile(r"(0|[1-9]\d*)(\.\d+)?")
 TEXT_NAMES = ("text", "content", "body", "sentence", "abstract", "正文", "内容", "句子")
@@ -92,7 +92,7 @@ def _csv_rows(text: str, delimiter: str, name: str):
     except csv.Error as e:
         raise ParseError(f"{name} 表头无法解析：{e}") from e
     if not raw or not any(c.strip() for c in raw):
-        raise ParseError(f"{name} 没有表头")
+        raise NoText(f"{name} 没有表头")
     columns = _header(raw)
 
     def rows():
@@ -150,7 +150,7 @@ def _xlsx_rows(wb, name: str, sheet: str | None):
         if raw is not None:
             break
     else:
-        raise ParseError(f"{name} 工作表 {sheet or sheets[0]} 没有数据")
+        raise NoText(f"{name} 工作表 {sheet or sheets[0]} 没有数据")
     columns = _header(raw)
 
     def rows():
@@ -198,7 +198,7 @@ def _jsonl_rows(text: str, name: str, *, partial: bool = False):
             columns.setdefault(key, None)
         rows.append((n, row))
     if not rows:
-        raise ParseError(f"{name} 没有 JSON 对象")
+        raise NoText(f"{name} 没有 JSON 对象")
     return list(columns), iter(rows)
 
 
@@ -335,7 +335,7 @@ def parse(
         doc.source = f"{path.name} #{n}"
         docs.append(doc)
     if not docs:
-        raise ParseError(f"{path.name} 正文列（{'、'.join(m['text'])}）没有内容")
+        raise NoText(f"{path.name} 正文列（{'、'.join(m['text'])}）没有内容")
     return docs
 
 

@@ -148,6 +148,18 @@ def test_line_formats(owner, project, monkeypatch, kind):
         assert verify(owner, c) == hits
 
 
+def test_empty_side_fails_line_import(owner, project):
+    c = _corpus(owner, project)
+    files = {**TXT, "lines-en.txt": b"  "}
+    job = _send(owner, c, files, pairs=json.dumps([PAIR]))
+    assert job["state"] == "failed"
+    assert job["error"] == {
+        "code": "PAIR_INVALID",
+        "message": "lines-en.txt、lines-zh.txt：lines-en.txt 没有正文",
+    }
+    assert _docs(owner, c) == []
+
+
 def test_check_and_batch_are_consistent(owner, project, monkeypatch):
     real(monkeypatch)
     c = _corpus(owner, project)

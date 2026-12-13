@@ -21,6 +21,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import exists, func, literal_column, or_, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from starlette.datastructures import UploadFile
 
 from engine.kb import embed
@@ -781,19 +782,29 @@ def _keyword_hits(db, where, words):
 
 
 def match_terms(db, project_id, q, limit=5):
-    """Terms equal to q, starting with q, or contained in q: exact first, confirmed first, longer first."""
+    """Match a term or its translations: exact first, confirmed first, longer first."""
     q = q.strip()
-    pattern = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    exact = func.lower(KbTerm.term) == q.lower()
+    translation = (
+        func.jsonb_array_elements(KbTerm.translations, type_=JSONB)
+        .column_valued("translation")["text"]
+        .astext
+    )
+
+    def matches(value):
+        return or_(
+            value.istartswith(q, autoescape=True),
+            func.strpos(func.lower(q), func.lower(value)) > 0,
+        )
+
+    exact = or_(
+        func.lower(KbTerm.term) == q.lower(),
+        exists(select(1).where(func.lower(translation) == q.lower())),
+    )
     stmt = (
         select(KbTerm)
         .where(
             KbTerm.project_id == project_id,
-            or_(
-                exact,
-                KbTerm.term.ilike(pattern),
-                func.strpos(func.lower(q), func.lower(KbTerm.term)) > 0,
-            ),
+            or_(matches(KbTerm.term), exists(select(1).where(matches(translation)))),
         )
         .order_by(
             exact.desc(),

@@ -139,7 +139,7 @@ def _parse_pairs(run):
     return docs, []
 
 
-def _parse_batch(run):
+def _parse_batch(run, warnings):
     from engine.parsers import tatoeba as tatoeba_parser
 
     params = run.params
@@ -164,12 +164,22 @@ def _parse_batch(run):
             raise JobFailed("SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG)
         run.progress(i, len(targets), f"解析 {path.name}", "个文件")
         try:
+            if not is_links and not path.stat().st_size:
+                raise parsers.NoText()
             docs, links = parsers.parse(
                 path,
                 language=params["language"],
                 metadata=params["metadata"],
                 mapping=params.get("mapping"),
             )
+            if not docs or not any(d.text.strip() for d in docs):
+                raise parsers.NoText()
+        except parsers.NoText as e:
+            if len(targets) == 1 and path.suffix.lower() == ".pdf" and str(e):
+                # A scan uploaded on its own retains the specific OCR explanation.
+                raise JobFailed("PARSE_ERROR", str(e)) from e
+            warnings.append(f"{path.name}：文件里没有文字，未导入")
+            continue
         except parsers.ParseError as e:
             raise JobFailed("PARSE_ERROR", str(e)) from e
         except (
@@ -191,7 +201,7 @@ def _parse_batch(run):
         documents += docs
         alignments += links
     if not documents:
-        raise JobFailed("EMPTY_IMPORT", "文件中没有可导入的文本")
+        raise JobFailed("EMPTY_IMPORT", "；".join(warnings) or "文件中没有可导入的文本")
     return documents, alignments
 
 
@@ -419,7 +429,8 @@ def run_import(run):
     segmentation = run.params.get("segmentation") or "auto"
     zh_script = run.params.get("zh_script") or "auto"
     _check_upload_language(run.params)
-    documents, alignments = _parse_batch(run)
+    warnings = []
+    documents, alignments = _parse_batch(run, warnings)
     line_import = bool(run.params.get("pairs"))
     if not line_import and (segmentation == "whitespace" or zh_script != "auto"):
         for d in documents:
@@ -546,9 +557,8 @@ def run_import(run):
             if not live_index(corpus):
                 corpus.status = "indexing"
             corpus.error = None
-            warnings = (
-                _segmentation_warnings(chinese) if segmentation == "whitespace" else []
-            )
+            if segmentation == "whitespace":
+                warnings.extend(_segmentation_warnings(chinese))
             result = {
                 "documents": total,
                 "sentences": sum(len(d.sentences) for d in documents),

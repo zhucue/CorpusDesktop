@@ -70,6 +70,7 @@ def test_projects_and_members(owner, project, make_user):
     assert r.json() == {
         "user_id": other.user_id,
         "email": "other@example.edu",
+        "display_name": "other",
         "role": "viewer",
     }
     assert other.get(f"/api/projects/{pid}").json()["role"] == "viewer"

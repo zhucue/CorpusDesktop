@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, null, select
 
 from services.api.access import require_admin
 from services.api.auth import CurrentUser, Db
@@ -114,11 +114,13 @@ def admin_usage(
             Project.name,
             (Project, Project.id == LlmUsage.project_id),
         )
+    display_name = User.display_name if group == "user" else null()
     total = func.sum(LlmUsage.total_tokens)
     rows = db.execute(
         select(
             key,
             name,
+            display_name,
             total,
             func.sum(LlmUsage.prompt_tokens),
             func.sum(LlmUsage.completion_tokens),
@@ -126,19 +128,20 @@ def admin_usage(
         )
         .outerjoin(*join)
         .where(*_in_month(start, end))
-        .group_by(key, name)
+        .group_by(key, name, *([display_name] if group == "user" else []))
         .order_by(total.desc(), name)
     ).all()
     items = [
         {
             "key": k,
             "name": n,
+            **({"display_name": person} if group == "user" else {}),
             "total_tokens": int(t),
             "prompt_tokens": int(p),
             "completion_tokens": int(c),
             "calls": calls,
         }
-        for k, n, t, p, c, calls in rows
+        for k, n, person, t, p, c, calls in rows
     ]
     return {
         "month": month,

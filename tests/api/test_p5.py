@@ -971,6 +971,10 @@ def test_multi_annotator_spans(owner, project, essay, fake_llm, member, make_use
         owner.user_id: 3,
         ann.user_id: 3,
     }
+    assert {x["display_name"] for x in agreement["annotators"]} == {
+        "owner",
+        "annotator",
+    }
     # units (extent order): go, have, book, was
     o = ["时态", "主谓一致", "用词", "主谓一致"]
     b = ["时态", "时态", "用词", "∅"]

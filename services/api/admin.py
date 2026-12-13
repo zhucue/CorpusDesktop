@@ -53,8 +53,13 @@ def admin_view(u: User, projects: int):
     }
 
 
-def _projects(db, user_id) -> int:
-    return db.scalar(select(func.count()).where(ProjectMember.user_id == user_id))
+def _project_count(user_id):
+    return (
+        select(func.count())
+        .select_from(ProjectMember)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(ProjectMember.user_id == user_id, Project.deleted_at.is_(None))
+    )
 
 
 def _target(db, user_id) -> User:
@@ -87,12 +92,7 @@ def list_users(
     q: Annotated[str | None, Query(max_length=254)] = None,
 ):
     require_admin(user)
-    projects = (
-        select(func.count())
-        .where(ProjectMember.user_id == User.id)
-        .correlate(User)
-        .scalar_subquery()
-    )
+    projects = _project_count(User.id).correlate(User).scalar_subquery()
     stmt = (
         select(User, projects)
         .where(User.is_demo.is_(False))
@@ -175,7 +175,7 @@ def disable(user_id: UUID, request: Request, user: CurrentUser, db: Db):
     revoke(db, target.id)
     record(db, user, "user_disable", "user", target.id, target.email, request=request)
     db.commit()
-    return admin_view(target, _projects(db, target.id))
+    return admin_view(target, db.scalar(_project_count(target.id)))
 
 
 @router.post("/{user_id}/enable")
@@ -185,7 +185,7 @@ def enable(user_id: UUID, request: Request, user: CurrentUser, db: Db):
     target.disabled_at = None
     record(db, user, "user_enable", "user", target.id, target.email, request=request)
     db.commit()
-    return admin_view(target, _projects(db, target.id))
+    return admin_view(target, db.scalar(_project_count(target.id)))
 
 
 class AdminFlag(BaseModel):
@@ -205,7 +205,7 @@ def set_admin(
         record(db, user, action, "user", target.id, target.email, request=request)
     target.is_admin = body.is_admin
     db.commit()
-    return admin_view(target, _projects(db, target.id))
+    return admin_view(target, db.scalar(_project_count(target.id)))
 
 
 # ---- projects and jobs across the platform (contracts/p9.md §三) ----
@@ -399,7 +399,7 @@ def set_owner(
     return admin_project_view(db, project, owned, *counts)
 
 
-def admin_job_view(j, project_name, owner_email):
+def admin_job_view(j, project_name, owner_email, owner_name):
     duration = None
     if j.started_at:
         duration = int(
@@ -412,6 +412,7 @@ def admin_job_view(j, project_name, owner_email):
         "kind": j.kind,
         "state": j.state,
         "owner_email": owner_email,
+        "owner_name": owner_name,
         "created_at": j.created_at,
         "duration_s": duration,
         "done": j.progress.get("done"),
@@ -421,7 +422,7 @@ def admin_job_view(j, project_name, owner_email):
 
 def _admin_jobs():
     return (
-        select(Job, Project.name, User.email)
+        select(Job, Project.name, User.email, User.display_name)
         .outerjoin(Project, Project.id == Job.project_id)
         .outerjoin(User, User.id == Job.owner_id)
     )
@@ -433,7 +434,7 @@ def cancel_job(job_id: UUID, request: Request, user: CurrentUser, db: Db):
     row = db.execute(_admin_jobs().where(Job.id == job_id)).first()
     if not row:
         raise not_found("任务")
-    job, project_name, owner_email = row
+    job = row[0]
     cancel_active(db, job)
     record(
         db,
@@ -446,7 +447,7 @@ def cancel_job(job_id: UUID, request: Request, user: CurrentUser, db: Db):
         request=request,
     )
     db.commit()
-    return admin_job_view(job, project_name, owner_email)
+    return admin_job_view(*row)
 
 
 @ops_router.get("/jobs")

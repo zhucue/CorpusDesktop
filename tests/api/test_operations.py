@@ -132,6 +132,7 @@ def test_usage_and_quota(owner, project, corpus, make_user, admin, monkeypatch):
     assert first == {
         "key": owner.user_id,
         "name": "owner@example.edu",
+        "display_name": "owner",
         "total_tokens": 410,
         "prompt_tokens": 270,
         "completion_tokens": 140,
@@ -321,6 +322,10 @@ def test_audit_entries(owner, project, corpus, member, admin, make_user):
     ).json()
     assert {x["action"] for x in page["items"]} == {"member_add", "member_remove"}
     assert page["items"][0]["ip"] == "testclient"
+    assert all(
+        x["actor_name"] == "owner" and x["target_display_name"] == "editor"
+        for x in page["items"]
+    )
     mine = admin.get("/api/admin/audit", params={"actor": "owner@"}).json()
     assert mine["total"] > 0 and all(
         x["actor_email"] == "owner@example.edu" for x in mine["items"]
@@ -468,6 +473,23 @@ def test_soft_delete_restore_and_purge(
 # ---- admin views ----
 
 
+def test_admin_user_active_project_count(admin, owner, project):
+    url = "/api/admin/users"
+    owner.post("/api/projects", json={"name": "保留"}).json()
+
+    def count():
+        rows = admin.get(url, params={"q": "owner@"}).json()["items"]
+        return rows[0]["projects"]
+
+    assert count() == 2
+    assert owner.delete("/api/projects/" + project["id"]).status_code == 204
+    assert count() == 1
+    assert admin.post(f"{url}/{owner.user_id}/disable").json()["projects"] == 1
+    assert admin.post(f"{url}/{owner.user_id}/enable").json()["projects"] == 1
+    assert admin.post(f"/api/projects/{project['id']}/restore").status_code == 200
+    assert count() == 2
+
+
 def test_admin_projects_owner_and_jobs(
     owner, project, corpus, member, admin, make_user, monkeypatch
 ):
@@ -542,6 +564,10 @@ def test_admin_projects_owner_and_jobs(
         == 404
     )
     assert len(audit_actions(action="project_owner")) == 2
+    audit = editor.get(f"/api/projects/{pid}/audit?action=project_owner").json()[
+        "items"
+    ]
+    assert {x["detail"]["to_name"] for x in audit} == {"editor", "outsider"}
     gone = make_user("gone@example.edu")
     admin.post(f"/api/admin/users/{gone.user_id}/disable")
     r = admin.post(f"/api/admin/projects/{pid}/owner", json={"user_id": gone.user_id})

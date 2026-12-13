@@ -74,6 +74,28 @@ def test_pdf_upload(owner, project, real_parsers):
     }
 
 
+def test_skip_files_without_text(owner, project, real_parsers):
+    c = _corpus(owner, project, "en")
+    empty = {
+        "e.txt": b"",
+        "space.txt": b" \r\n ",
+        "empty.csv": b"text\n  \n",
+        "scanned.pdf": (IMP / "scanned.pdf").read_bytes(),
+    }
+    warnings = [f"{name}：文件里没有文字，未导入" for name in empty]
+    failed = _send(owner, c, empty)
+    assert failed["state"] == "failed"
+    assert failed["error"] == {"code": "EMPTY_IMPORT", "message": "；".join(warnings)}
+    retry = owner.post(f"/api/jobs/{failed['id']}/retry").json()
+    drain()
+    assert owner.get(f"/api/jobs/{retry['id']}").json()["error"] == failed["error"]
+    files = {"a.txt": b"First document", **empty, "b.txt": b"Last document"}
+    job = _send(owner, c, files)
+    assert job["state"] == "succeeded", job
+    assert job["result"]["warnings"] == warnings
+    assert {d["title"] for d in _docs(owner, c)} == {"a", "b"}
+
+
 def test_xlsx_duplicates_skipped_and_second_import_all_skipped(
     owner, project, real_parsers
 ):

@@ -195,6 +195,7 @@ def test_private_jobs(owner, project, corpus, make_user):  # noqa: F811
         "kind",
         "state",
         "owner_email",
+        "owner_name",
         "created_at",
         "duration_s",
         "done",
@@ -207,6 +208,12 @@ def test_private_jobs(owner, project, corpus, make_user):  # noqa: F811
         and cancelled["project_name"] == project["name"]
     )
     assert cancelled["owner_email"] == "owner@example.edu"
+    assert (
+        listed["items"][0]["owner_name"]
+        == cancelled["owner_name"]
+        == j["owner_name"]
+        == "owner"
+    )
     assert admin.post(url).status_code == 409
     audit = admin.get("/api/admin/audit?action=job_cancel_admin").json()["items"][0]
     assert audit["target_name"] == "任务 #" + j["id"] and audit["detail"] == {}

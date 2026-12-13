@@ -23,6 +23,10 @@ class ParseError(ValueError):
     sheets: list[str] | None = None
 
 
+class NoText(ParseError):
+    """A readable file without any text to import."""
+
+
 def content_hash(text: str, *, preserve_lines: bool = False) -> str:
     """Import dedup key (contracts/p10.md §七): the text stripped, whitespace runs collapsed to one space,
     NFKC-normalized, as sha256 hex. Migration 0011 inlines the same rule to backfill stored documents."""

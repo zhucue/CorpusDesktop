@@ -10,7 +10,7 @@ Empty nodes (n.m) are skipped.
 from pathlib import Path
 
 from engine.model import Document, Sentence, Token
-from engine.parsers import ParseError, read_text
+from engine.parsers import NoText, ParseError, read_text
 
 
 def _value(v: str) -> str | None:
@@ -85,7 +85,7 @@ def parse(path: Path, language: str, metadata: dict) -> list[Document]:
     flush()
     docs = [d for d in docs if d["sentences"]]
     if not docs:
-        raise ParseError(f"{path.name} 没有句子")
+        raise NoText(f"{path.name} 没有句子")
     return [
         Document(
             title=d["id"] or (path.stem if len(docs) == 1 else f"{path.stem} #{n}"),

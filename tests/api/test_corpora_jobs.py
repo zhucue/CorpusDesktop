@@ -382,6 +382,8 @@ def test_subcorpora(owner, project, corpus, member):
         json={**body, "filter": {"genre": ["news", "fiction"]}},
     ).json()
     assert lst["stats"]["documents"] == 2
+    impact = owner.get(f"/api/corpora/{corpus['id']}/delete-impact").json()
+    assert impact["subcorpora"] == 2
     one = owner.post(
         f"/api/projects/{pid}/subcorpora", json={**body, "filter": {"genre": "fiction"}}
     ).json()

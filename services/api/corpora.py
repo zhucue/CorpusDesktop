@@ -49,6 +49,7 @@ from services.api.models import (
     Sentence,
     SentenceAlignment,
     SpanAnnotation,
+    Subcorpus,
     Token,
 )
 from services.api.storage import corpus_dir, upload_dir
@@ -308,7 +309,11 @@ def corpus_delete_impact(corpus_id: UUID, user: CurrentUser, db: Db):
     ids = [layer.id for layer in layers]
     counts = _layer_counts(db, [(m, m.layer_id.in_(ids)) for m in REVIEWED])
     docs = select(Document.id).where(Document.corpus_id == corpus_id)
-    return _impact(db, docs, layers, counts)
+    impact = _impact(db, docs, layers, counts)
+    impact["subcorpora"] = db.scalar(
+        select(func.count()).where(Subcorpus.corpus_id == corpus_id)
+    )
+    return impact
 
 
 @router.get("/documents/{document_id}/delete-impact")
