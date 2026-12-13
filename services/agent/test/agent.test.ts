@@ -178,19 +178,20 @@ for (const modelApi of ['openai-completions', 'openai-responses'] as const) {
       { tool: 'corpus_search', args: { query: '翻译' } },
       { tool: 'KwicTable', args: { search_id: 'search-1', query: '翻译', total: 2 } },
       { tool: 'BreakdownTable', args: { stat_id: 'stat-1', query: '翻译', by: 'pos', rows: [] } },
+      { tool: 'openui-lang', args: { code: KWIC } },
       { thinking: 'Tool KwicTable not found，接着整理 BreakdownTable。', text: '找到两条。\n```openui-lang\n' + KWIC + '\n```' },
     ], { modelApi });
     const session = await createSession();
     const response = await call('POST', `/agent/sessions/${session.id}/messages`, { content: '查翻译的用法' });
     const events = parseSse(await response.text());
-    assert.equal(model.requests.length, 4);
-    const nextRequest = JSON.stringify(model.requests[3].body);
+    assert.equal(model.requests.length, 5);
+    const nextRequest = JSON.stringify(model.requests[4].body);
     assert.match(nextRequest, /Tool KwicTable not found/);
     assert.match(nextRequest, /Tool BreakdownTable not found/);
     assert.equal(events.at(-1)?.event, 'done');
     const steps = events.filter(e => ['tool_call', 'tool_result', 'thinking'].includes(e.event));
     assert.deepEqual(steps.filter(e => e.event !== 'thinking').map(e => e.data.name), ['corpus.search', 'corpus.search']);
-    assert.doesNotMatch(JSON.stringify(steps), /KwicTable|BreakdownTable|not found/);
+    assert.doesNotMatch(JSON.stringify(steps), /KwicTable|BreakdownTable|openui-lang|not found/);
     const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
     const reply = detail.messages.at(-1);
     assert.deepEqual(reply.tool_calls.map((t: any) => t.name), ['corpus.search']);

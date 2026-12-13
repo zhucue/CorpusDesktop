@@ -103,7 +103,8 @@ const CONTRACT_NAMES = new Map(
 
 // Pi reports unknown function calls back to the model so it can finish the turn.
 // A miscalled card is not a research step, even if the model quotes Pi's diagnostic.
-const CARD_NAME = `(?:${COMPONENT_NAMES.join('|')})`;
+const NOT_TOOLS: string[] = [...COMPONENT_NAMES, 'openui-lang'];
+const CARD_NAME = `(?:${NOT_TOOLS.join('|')})`;
 const CARD_TEXT = new RegExp(`Tool ${CARD_NAME} not found|\\b${CARD_NAME}\\b`, 'g');
 
 /** Pi diagnostics also go to the model. Only the explanation belongs in the step. */
@@ -364,7 +365,7 @@ export class Runner {
           splitter.end();
         }
         if (event.type === 'tool_execution_start') {
-          if (COMPONENT_NAMES.includes(event.toolName)) return;
+          if (NOT_TOOLS.includes(event.toolName)) return;
           startedAt.set(event.toolCallId, Date.now());
           const call: ToolCall = {
             id: event.toolCallId, name: CONTRACT_NAMES.get(event.toolName) ?? event.toolName, args: event.args,
