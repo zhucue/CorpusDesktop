@@ -369,9 +369,10 @@ def world():
     ids["query"] = o.ok(
         "POST",
         f"/api/projects/{p}/queries",
-        json={"name": "q", "query": "language", "scope": scope},
+        json={"name": "q", "definition": {"scope": scope, "query": "language"}},
     )["id"]
     ids["stat"] = run_stat(o, scope)
+    ids["row_key"] = o.ok("GET", f"/api/stats/{ids['stat']}")["rows"][0]["key"]
     # P8 sample layer (contracts/p8.md §五); the corpus is parallel (sample.tmx)
     ids["layer_sample"] = o.ok(
         "POST",
@@ -456,6 +457,12 @@ def build_cases(w: World):
     o = w.u["owner"]
     p = i["project"]
     scope = {"corpus_id": i["corpus"]}
+    search = {"definition": {"scope": scope, "query": "language"}}
+    pair = {
+        "source": {"file": 0, "language": "en"},
+        "target": {"file": 1, "language": "zh"},
+    }
+    files = [("files", ("en.txt", b"Hello.")), ("files", ("zh.txt", "你好。".encode()))]
     doc_en, doc_zh = i["doc_en"], i["doc_zh"]
     sents = i["sentences"]
     ns = len(sents)
@@ -559,7 +566,10 @@ def build_cases(w: World):
                 return o.ok(
                     "POST",
                     f"/api/projects/{p}/queries",
-                    json={"name": role, "query": "language", "scope": scope},
+                    json={
+                        "name": role,
+                        "definition": {"scope": scope, "query": "language"},
+                    },
                 )
             if kind == "subcorpus":
                 return o.ok(
@@ -761,6 +771,22 @@ def build_cases(w: World):
         ),
         C(
             "语料",
+            "POST /imports/align-check",
+            COOKIE,
+            lambda c, x, r: c.post(
+                "/api/imports/align-check", files=files, data={"pair": json.dumps(pair)}
+            ),
+        ),
+        C(
+            "语料",
+            "POST /imports/preview",
+            COOKIE,
+            lambda c, x, r: c.post(
+                "/api/imports/preview", files={"file": ("list.csv", vocab_csv)}
+            ),
+        ),
+        C(
+            "语料",
             "POST /corpora/{id}/documents",
             WRITE_H,
             lambda c, x, r: upload(c, x["id"], txt(1)),
@@ -781,6 +807,12 @@ def build_cases(w: World):
             WRITE_H,
             lambda c, x, r: c.delete(f"/api/corpora/{i['victim']}/documents/{x['id']}"),
             fresh("victim_doc"),
+        ),
+        C(
+            "语料",
+            "POST /corpora/{id}/retry",
+            WRITE_H,
+            lambda c, x, r: c.post(f"/api/corpora/{i['corpus']}/retry"),
         ),
         C(
             "语料",
@@ -955,6 +987,27 @@ def build_cases(w: World):
         ),
         C(
             "检索",
+            "POST /search/span-marks",
+            READ,
+            lambda c, x, r: c.post(
+                "/api/search/span-marks",
+                json={
+                    "layer_id": i["layer_span"],
+                    "sentences": [{"document_id": doc_en, "sentence_index": 0}],
+                },
+            ),
+        ),
+        C(
+            "检索",
+            "POST /projects/{id}/evidence/lookup",
+            READ,
+            lambda c, x, r: c.post(
+                f"/api/projects/{p}/evidence/lookup",
+                json={"stat_rows": [{"stat_id": i["stat"], "row_key": i["row_key"]}]},
+            ),
+        ),
+        C(
+            "检索",
             "POST /search/export",
             READ,
             lambda c, x, r: c.post(
@@ -974,7 +1027,7 @@ def build_cases(w: World):
             WRITE,
             lambda c, x, r: c.post(
                 f"/api/projects/{p}/queries",
-                json={"name": r, "query": "language", "scope": scope},
+                json={"name": r, "definition": {"scope": scope, "query": "language"}},
             ),
         ),
         C(
@@ -997,7 +1050,36 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/stats/collocations",
-                json={"scope": scope, "node": "language", "min_freq": 1},
+                json={"search": search, "min_freq": 1},
+            ),
+        ),
+        C(
+            "统计",
+            "POST /stats/distribution",
+            READ,
+            lambda c, x, r: c.post("/api/stats/distribution", json={"search": search}),
+        ),
+        C(
+            "统计",
+            "POST /stats/ngrams",
+            READ,
+            lambda c, x, r: c.post("/api/stats/ngrams", json={"scope": scope}),
+        ),
+        C(
+            "统计",
+            "POST /stats/keywords",
+            READ,
+            lambda c, x, r: c.post(
+                "/api/stats/keywords",
+                json={"target": scope, "reference": {"corpus_id": i["doomed"]}},
+            ),
+        ),
+        C(
+            "统计",
+            "GET /stats/{id}/rows/search",
+            READ,
+            lambda c, x, r: c.get(
+                f"/api/stats/{i['stat']}/rows/search", params={"key": i["row_key"]}
             ),
         ),
         C(
@@ -1043,7 +1125,7 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/stats/breakdown",
-                json={"scope": scope, "query": "language", "by": "word"},
+                json={"search": search, "by": "word"},
             ),
         ),
         C(
@@ -1052,7 +1134,7 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/stats/translations",
-                json={"scope": scope, "query": "language", "min_freq": 1},
+                json={"search": search, "min_freq": 1},
             ),
         ),
         # P10 (contracts/p10.md): statistics follow the statistics rule (READ starts a job), vocabulary lists
@@ -1080,8 +1162,13 @@ def build_cases(w: World):
                 "/api/stats/compare",
                 json={
                     "items": [
-                        {"label": "a", "scope": scope, "query": "language"},
-                        {"label": "b", "scope": scope, "query": "thought"},
+                        {"label": "a", "search": search},
+                        {
+                            "label": "b",
+                            "search": {
+                                "definition": {"scope": scope, "query": "thought"}
+                            },
+                        },
                     ]
                 },
             ),
@@ -1109,7 +1196,7 @@ def build_cases(w: World):
             READ,
             lambda c, x, r: c.post(
                 "/api/stats/tidy_export",
-                json={"scope": scope, "queries": ["language"], "format": "csv"},
+                json={"scope": scope, "searches": [search], "format": "csv"},
             ),
         ),
         # P13 (contracts/p13.md §十二): stop lists are written by owner / editor (cookie only) and read by members;
@@ -2185,7 +2272,7 @@ def test_corpus_deletion(world):
     query = o.ok(
         "POST",
         f"/api/projects/{p}/queries",
-        json={"name": "doomed", "query": "language", "scope": scope},
+        json={"name": "doomed", "definition": {"scope": scope, "query": "language"}},
     )["id"]
     stat = run_stat(o, scope)
     layer = o.ok(
