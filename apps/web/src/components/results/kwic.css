@@ -32,9 +32,9 @@
 .kwic.poscolor .pw { border-bottom: 0; padding-bottom: 0; text-decoration: underline 2px var(--pc); text-underline-offset: 4px; text-decoration-skip-ink: none; }
 
 /* labelled row buttons: 依存 / 术语 / 钉住 */
-.kwic:not(.compact) .row-acts .pin-btn { width: auto; min-width: 26px; padding: 0 6px; gap: 3px; display: inline-flex; align-items: center; font: inherit; font-size: 12px; }
+.kwic:not(.icons) .row-acts .pin-btn { width: auto; min-width: 26px; padding: 0 6px; gap: 3px; display: inline-flex; align-items: center; font: inherit; font-size: 12px; }
 .kwic .act-l { font-size: 12px; line-height: 1; }
-.kwic:not(.compact) .act-term .pin-btn::after { content: "术语"; font-size: 12px; line-height: 1; }
+.kwic:not(.icons) .act-term .pin-btn::after { content: "术语"; font-size: 12px; line-height: 1; }
 
 /* left / hit / right with their spaces; one clipped line unless whole sentences show. A word is a box of its own, so
    the ellipsis at the edge of a column takes the place of the whole word */
@@ -47,11 +47,21 @@
 .kwic:not(.wrap) .rc .rt { overflow: hidden; text-overflow: ellipsis; }
 .kwic.wrap :is(.lcw > span, .kw .hit, .rc .rt) { white-space: pre-wrap; }
 
-/* Assistant drawer (contracts/p12.md §3.4): left context one clipped line, hit column fixed, right context and
-   translation wrap; the card scrolls sideways under its fixed head and foot. */
-.asst-drawer .ou[data-component="KwicTable"] { overflow-x: auto; overflow-y: hidden; }
-.asst-drawer .ou[data-component="KwicTable"] > :is(.ou-head, .ou-foot) { position: sticky; left: 0; }
-.asst-drawer .kwic.compact { min-width: 440px; }
-/* the right context gets the free width: the first screen shows left, hit and right context; source and pin scroll in */
-.asst-drawer .kwic.compact col:first-child { width: 88px; }
-.asst-drawer .kwic.compact .rc .rt { display: block; white-space: normal; overflow: visible; -webkit-line-clamp: none; }
+/* the card of the assistant: one line a row, in tighter cells */
+.tbl.kwic.compact td { padding: 4px 5px; font-size: 12.5px; }
+.tbl.kwic.compact .kw { padding-inline: 2px; }
+.tbl.kwic.compact td:first-child { padding-left: 10px; }
+.tbl.kwic.compact .src { font-size: 11px; }
+.tbl.kwic.compact .row-acts { padding: 0 6px 0 2px; }
+/* the drawer has no room for five columns: the line of the hit takes its whole width, the source and the pin are under it */
+.asst-drawer .kwic.compact, .asst-drawer .kwic.compact tbody { display: block; }
+.asst-drawer .kwic.compact tr { display: grid; grid-template-columns: minmax(0, 1fr) var(--hit-w) minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--line-soft); }
+.asst-drawer .kwic.compact :is(tr:last-child, tr.has-al) { border-bottom: 0; }
+.asst-drawer .tbl.kwic.compact td { padding: 5px 4px 0; border-bottom: 0; font-size: 12px; }
+.asst-drawer .tbl.kwic.compact .kw { padding-inline: 0; }
+.asst-drawer .tbl.kwic.compact .rc { padding-left: 0; }
+.asst-drawer .tbl.kwic.compact .src { grid-column: 1 / 3; padding: 0 4px 3px 10px; font-size: 11px; }
+.asst-drawer .tbl.kwic.compact .row-acts { padding: 0 6px 3px 0; text-align: right; }
+.asst-drawer .kwic.compact .row-acts .pin-btn { height: 20px; }
+.asst-drawer .tbl.kwic.compact .kwic-al td { grid-column: 1 / -1; padding: 0 10px 6px; }
+.asst-drawer .kwic.compact .kwic-al td:last-child { display: none; }

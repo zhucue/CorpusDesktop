@@ -14,12 +14,13 @@ import { STAT_PAGE_SIZE } from "./useStatJob";
 /** Cells of the strip a hit can fall into. */
 const CELLS = 200;
 
-/** Where in the document the hits are: one line for each, the start of the document on the left. */
+/** Where in the document the hits are: one line for each, the start of the document on the left. The whole document fits
+ * the width of the column. */
 function Plot({ cells, segments }: { cells: number[]; segments: unknown }) {
   const text = `十段各 ${(segments as number[]).join("、")} 次`;
   return (
     <Tip title={text}>
-      <svg className="doc-plot" width={CELLS} height={14} role="img" aria-label={text}>
+      <svg className="doc-plot" viewBox={`0 0 ${CELLS} 14`} preserveAspectRatio="none" height={14} role="img" aria-label={text}>
         <path d={cells.map((x) => `M${x + 0.5} 0V14`).join("")} />
       </svg>
     </Tip>

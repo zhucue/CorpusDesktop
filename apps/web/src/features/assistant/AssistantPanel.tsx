@@ -9,7 +9,7 @@ import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { useEndDemo } from "../demo/demo";
 import { reducedMotion } from "../../theme/motion";
 import { AiMessage } from "./ChainView";
-import { useAgentChat, useAgentHealth, useSessions, type AgentPageContext, type ChatItem } from "./useAgentChat";
+import { useAgentChat, useAgentHealth, type AgentPageContext, type ChatItem } from "./useAgentChat";
 import "./assistant.css";
 
 export function HealthNotice({ compact }: { compact?: boolean }) {
@@ -64,6 +64,7 @@ export default function AssistantPanel({
   projectId,
   sessionId,
   onSessionCreated,
+  onSessionGone,
   scope,
   onScopeChange,
   compact,
@@ -76,6 +77,8 @@ export default function AssistantPanel({
   projectId: string;
   sessionId: string | null;
   onSessionCreated?: (s: AgentSession) => void;
+  /** The conversation was deleted: the drawer starts a new one, 全部对话 says so. */
+  onSessionGone?: () => void;
   /** The range of the next question. */
   scope: Scope | null;
   /** Given where the reader picks it beside the input (全部对话); the drawer shows that of the page. */
@@ -102,6 +105,9 @@ export default function AssistantPanel({
   useEffect(() => {
     onItems?.(chat.items);
   }, [chat.items, onItems]);
+  useEffect(() => {
+    if (chat.gone) onSessionGone?.();
+  }, [chat.gone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow the bottom only while the reader is at (or within 40 px of) it; otherwise offer 回到底部.
   const pinned = useRef(true);
@@ -165,10 +171,12 @@ export default function AssistantPanel({
   }
 
   const lastUser = [...chat.items].reverse().find((i) => i.kind === "user");
-  const sessions = useSessions(projectId, !demo);
-  const sessionTitle = sessions.data?.items.find((s) => s.id === sessionId)?.title;
-  const firstUser = chat.items.find((i) => i.kind === "user");
-  const noteTitle = sessionTitle || (firstUser?.kind === "user" ? firstUser.content.replace(/\s+/g, " ").slice(0, 40) : "") || "助手回答";
+  /** The question item `i` answers, as the title of its note. */
+  const questionOf = (i: number) => {
+    const asked = chat.items.slice(0, i).reverse().find((x) => x.kind === "user");
+    const text = asked?.kind === "user" ? asked.content.replace(/\s+/g, " ").trim() : "";
+    return text.length > 40 ? `${text.slice(0, 40)}…` : text || "助手回答";
+  };
   /** The reply right after item `i` (a confirm card's execution run). */
   const replyAfter = (i: number) => {
     const after = chat.items[i + 1];
@@ -207,7 +215,7 @@ export default function AssistantPanel({
                     m={it.m}
                     range={it.scope === undefined ? undefined : rangeText(it.scope)}
                     next={replyAfter(i)}
-                    noteTitle={noteTitle}
+                    noteTitle={questionOf(i)}
                     onRegenerate={i === chat.items.length - 1 && lastUser?.kind === "user" && !disabled && !chat.running ? () => void chat.regenerate(it.m.id) : undefined}
                     onConfirm={i === chat.items.length - 1 && !disabled && !chat.running ? chat.confirm : undefined}
                   />

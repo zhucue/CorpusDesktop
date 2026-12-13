@@ -402,7 +402,7 @@ describe("词汇等级", () => {
 });
 
 describe("对比", () => {
-  it("posts 2 items with labels and searches; 两组比较 only for two items", async () => {
+  it("posts 2 items, called by their queries, with their searches; 两组比较 only for two items", async () => {
     const calls = mockFetch((m, path) => (m === "POST" ? queued : defaults(path)));
     renderAt("/p/p1/stats");
     await openMethod("对比");
@@ -414,8 +414,8 @@ describe("对比", () => {
     expect(posted(calls, "/api/stats/compare")).toEqual({
       project_id: "p1",
       items: [
-        { label: "A", search: { definition: { scope: { corpus_id: "c1" }, query: "big" } } },
-        { label: "B", search: { definition: { scope: { corpus_id: "c1" }, query: "large" } } },
+        { label: "big", search: { definition: { scope: { corpus_id: "c1" }, query: "big" } } },
+        { label: "large", search: { definition: { scope: { corpus_id: "c1" }, query: "large" } } },
       ],
       by: null,
       test: "groups",
@@ -719,6 +719,22 @@ describe("近义词对比", () => {
 });
 
 describe("导出整洁数据", () => {
+  it("opens with the query on the card, and keeps what was entered since", async () => {
+    mockFetch((_, path) => defaults(path));
+    renderAt("/p/p1/stats");
+    fireEvent.click(within(await waitFor(() => document.querySelector<HTMLElement>(".tools [role=tablist]")!, WAIT)).getByText("分布"));
+    const query = (await screen.findAllByLabelText("查询式", {}, WAIT))[0];
+    fireEvent.change(query, { target: { value: "big" } });
+    const open = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /导出整洁数据/ }));
+      return (await within(await screen.findByRole("dialog", {}, WAIT)).findByLabelText("第 1 个查询式")) as HTMLInputElement;
+    };
+    await waitFor(async () => expect((await open()).value).toBe("big"), WAIT);
+    fireEvent.change(await open(), { target: { value: "small" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /取.?消/ }));
+    expect((await open()).value).toBe("small");
+  }, SLOW);
+
   it("starts an export job with range, searches, metrics and format; several lines pasted are a row each", async () => {
     const calls = mockFetch((m, path) => (m === "POST" && path === "/api/stats/tidy_export" ? { id: "e1", kind: "export", state: "queued", progress: { done: 0, total: 0 }, result: null } : defaults(path)));
     renderAt("/p/p1/stats");

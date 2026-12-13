@@ -388,6 +388,8 @@ export function useAgentChat({
     error,
     loading: !!sessionId && detail.isPending,
     loadError: detail.error,
+    /** The conversation was deleted, or cannot be read any more. */
+    gone: !!sessionId && denied,
     send,
     regenerate,
     confirm,

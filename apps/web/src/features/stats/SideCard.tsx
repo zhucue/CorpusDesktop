@@ -65,8 +65,7 @@ export function SideCard({
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
   const parallel = !!search && !!describeScope(search.scope, corpora, subs).corpus?.parallel;
-  const near = page?.definition.collocate;
-  const terms = [...conditionTerms(page?.parse.conditions), ...(near && near.unit !== "lemma" ? [near.word] : [])];
+  const terms = conditionTerms(page?.parse.conditions, page?.definition.collocate);
 
   return (
     <section className="card beside-card" aria-label={examples ? "例句" : "图"}>

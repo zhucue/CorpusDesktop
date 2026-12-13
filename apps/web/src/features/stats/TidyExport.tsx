@@ -1,5 +1,5 @@
 import { App, Checkbox, Form, Modal, Segmented } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Scope, TidyExportRequest } from "../../api";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
@@ -26,7 +26,20 @@ export function queryLines(text: string): string[] {
  * 导出整洁数据 (contracts/p10.md §三): one row per document, metadata as columns, q{n}_hits / q{n}_pm per query,
  * optional text metrics. Runs as an export job and downloads through the shared download (lib/download).
  */
-export function TidyExportDialog({ open, onClose, projectId, scope }: { open: boolean; onClose: () => void; projectId: string; scope: Scope | null }) {
+export function TidyExportDialog({
+  open,
+  onClose,
+  projectId,
+  scope,
+  current,
+}: {
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  scope: Scope | null;
+  /** The queries on the parameter card: the dialog opens with them, unless others were entered. */
+  current: SearchDraft[];
+}) {
   const [form] = Form.useForm();
   const { message } = App.useApp();
   const exporter = useExportJob(projectId);
@@ -44,6 +57,12 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
   useEffect(() => {
     if (open && scope && !form.getFieldValue("scope")) form.setFieldValue("scope", scope);
   }, [open, scope, form]);
+  const taken = useRef(JSON.stringify([{ query: "" }]));
+  useEffect(() => {
+    if (!open || !current.length || JSON.stringify(form.getFieldValue("searches")) !== taken.current) return;
+    form.setFieldValue("searches", current);
+    taken.current = JSON.stringify(current);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setRows = (rows: SearchDraft[]) => {
     form.setFieldValue("searches", rows);

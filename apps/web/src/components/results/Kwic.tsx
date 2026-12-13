@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import type { EvidenceInput, HitToken } from "../../api";
+import type { CollocateCondition, EvidenceInput, HitToken } from "../../api";
 import { isPunctPos, posCat } from "../../lib/pos";
 import { cpLength, cpSlice } from "../annot/spans";
 import { Tip } from "../common";
@@ -73,13 +73,15 @@ export function markTerms(text: string, terms: string[], leaf: Leaf = (s) => s):
   return parts.map((p, i) => (i % 2 ? <span key={i} className="hit-2">{leaf(p)}</span> : <Fragment key={i}>{leaf(p)}</Fragment>));
 }
 
-/** Literal words from ParseResult conditions ("+文化" → 文化); skips pos-only or wildcard terms. */
-export function conditionTerms(conditions: { op: "+" | "-"; text: string }[] | undefined): string[] {
-  return (conditions ?? [])
+/** Literal words from ParseResult conditions ("+文化" → 文化), and the collocate of the search; skips pos-only or
+ * wildcard terms, and a lemma, whose forms are not known here. */
+export function conditionTerms(conditions: { op: "+" | "-"; text: string }[] | undefined, near?: CollocateCondition | null): string[] {
+  const words = (conditions ?? [])
     .filter((c) => c.op === "+")
     .flatMap((c) => c.text.split("|"))
     .map((t) => t.replace(/^"|"$/g, "").split("/")[0].trim())
     .filter((t) => t && !/[*?$]/.test(t));
+  return near && near.unit !== "lemma" ? [...words, near.word] : words;
 }
 
 /** Where a document code point stands in left + match + right (code points; text_map of the hit). `end`: an exclusive
@@ -234,6 +236,7 @@ export function KwicTable({
   selected,
   onSelect,
   compact,
+  icons = compact,
   offset,
   expanded,
   onExpand,
@@ -250,6 +253,8 @@ export function KwicTable({
   selected?: string | null;
   onSelect?: (id: string) => void;
   compact?: boolean;
+  /** The row buttons without their names, which show on hover. */
+  icons?: boolean;
   offset?: number;
   /** Row expander (e.g. 依存树); shown only when renderExpanded is given. */
   expanded?: string | null;
@@ -266,29 +271,32 @@ export function KwicTable({
   breaks?: boolean;
 }) {
   const cols = (offset != null ? 1 : 0) + 5;
-  // labelled buttons (QA Q27): 依存 / 术语 / 钉住 ≈ 52 px each; the compact card keeps icons only
+  // labelled buttons (QA Q27): 依存 / 术语 / 钉住 ≈ 52 px each
   const actionCount = 1 + (renderExpanded ? 1 : 0) + (extraActions ? 1 : 0);
-  const actionWidth = 12 + (compact ? 28 : 54) * actionCount;
+  const actionWidth = (compact ? 6 : 12) + (icons ? 28 : 54) * actionCount;
   // wide enough for the longest hit on the page with its span label, within limits that leave room for the contexts
-  const [hitMin, hitMax] = compact ? [72, 120] : [110, 200];
+  const [hitMin, hitMax] = compact ? [56, 120] : [icons ? 84 : 110, 200];
+  const widthOf = (text: string, wide: number, narrow: number) => [...text].reduce((w, ch) => w + (ch > "\u2e7f" ? wide : narrow), 0);
   const hitNeeds = (r: KwicRow) => {
     const { hit } = splitHit(r);
     const from = cpLength(r.left);
     const to = from + cpLength(hit);
     const labelled = !posColor && marks?.(r)?.some((m) => m.label && m.end > from && m.start < to);
-    return (labelled ? 64 : 28) + [...hit].reduce((w, ch) => w + (ch > "\u2e7f" ? 15 : 8.5), 0);
+    return compact ? 14 + widthOf(hit, 13, 7.2) : (labelled ? 64 : 28) + widthOf(hit, 15, 8.5);
   };
   const hitWidth = Math.min(hitMax, Math.max(hitMin, ...rows.map(hitNeeds)));
+  // the card: no wider than its sources, the contexts get the rest
+  const sourceWidth = compact ? Math.min(96, 10 + Math.max(0, ...rows.map((r) => Math.max(widthOf(r.source, 11, 7), widthOf(r.locator ?? "", 11, 7))))) : 150;
   const leaf: Leaf = breaks ? (s) => s : lineText;
   return (
-    <table className={`tbl kwic ${posColor ? "poscolor" : ""} ${wrap ? "wrap" : ""} ${compact ? "compact" : ""}`}>
+    <table className={`tbl kwic ${posColor ? "poscolor" : ""} ${wrap ? "wrap" : ""} ${compact ? "compact" : ""} ${icons ? "icons" : ""}`} style={{ ["--hit-w" as string]: `${hitWidth}px` }}>
       <colgroup>
         {offset != null && <col style={{ width: 52 }} />}
         {/* left and right context share the free width equally */}
         <col />
         <col style={{ width: hitWidth }} />
         <col />
-        <col style={{ width: compact ? 96 : 150 }} />
+        <col style={{ width: sourceWidth }} />
         <col style={{ width: actionWidth }} />
       </colgroup>
       {!compact && (
@@ -328,8 +336,8 @@ export function KwicTable({
               {r.noAligned && !r.aligned?.length && <div className="al none">无对齐译文</div>}
             </>
           );
-          // full table: the translation is a compact second line across the three context columns
-          const subRow = !compact && (!!r.aligned?.length || !!r.noAligned);
+          // the translation is a compact second line across the three context columns
+          const subRow = !!r.aligned?.length || !!r.noAligned;
           return (
             <Fragment key={r.id}>
             <tr
@@ -351,7 +359,6 @@ export function KwicTable({
               </td>
               <td className="rc">
                 <div className="rt">{part(right, me, full.length, lLen + mLen, terms)}</div>
-                {!subRow && translations}
               </td>
               <td className="src" title={r.locator ? `${r.source} · ${r.locator}` : r.source}>
                 {compact ? (
@@ -380,11 +387,11 @@ export function KwicTable({
                     }}
                   >
                     <Icon name="tree" size={14} />
-                    {!compact && <span className="act-l">{expandLabel.slice(0, 2)}</span>}
+                    {!icons && <span className="act-l">{expandLabel.slice(0, 2)}</span>}
                   </button>
                 )}
                 {extraActions?.(r)}
-                {r.evidence && <PinButton input={r.evidence} label={!compact} off={r.actionsOff} />}
+                {r.evidence && <PinButton input={r.evidence} label={!icons} off={r.actionsOff} />}
               </td>
             </tr>
             {subRow && (

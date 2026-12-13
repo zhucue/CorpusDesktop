@@ -691,11 +691,18 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 @keyframes drawer-in { from { transform: translateX(100%); } }
 .asst-drawer .drawer-head { height: var(--top-h); padding: 0 12px 0 16px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .asst-drawer .drawer-head h2 { font-size: 15px; font-weight: 600; }
+/* notices at the bottom right keep off the question box: beside the drawer, above the box of 全部对话 */
+body:has(.asst-drawer) .ant-notification-bottomRight { margin-inline-end: calc(var(--asst-w) + 24px); }
+body:has(.asst-page) .ant-notification-bottomRight { margin-bottom: 116px; }
 
 /* result cards in the drawer (contracts/p12.md §3.4); KWIC, word sketch and alignment rules sit in their own sheets */
 .asst-drawer .ou[data-component="FreqChart"] .hbars { grid-template-columns: 64px minmax(0, 1fr) minmax(44px, max-content); column-gap: 8px; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) > .ou-body { overflow-x: auto; }
 .asst-drawer .ou:is([data-component="CollocationTable"], [data-component="KeywordTable"], [data-component="BreakdownTable"], [data-component="TranslationTable"]) .tbl td { white-space: nowrap; }
+/* 命中分解 fits the 360 px drawer, 例句 included: a long word wraps */
+.asst-drawer .ou[data-component="BreakdownTable"] > .ou-body { padding-inline: 8px; }
+.asst-drawer .ou[data-component="BreakdownTable"] .tbl :is(td, th) { padding-inline: 4px; }
+.asst-drawer .ou[data-component="BreakdownTable"] .tbl td:first-child { white-space: normal; overflow-wrap: anywhere; }
 
 /* Fixed and sticky parts of page styles start below the demo bar and beside the rail. */
 .app .hist { top: calc(var(--top-h) + var(--banner-h)); left: var(--side-w); }

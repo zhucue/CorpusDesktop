@@ -1,9 +1,13 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StatResult } from "../src/api";
+import { errorFromResponse } from "../src/api/client";
+import { conditionTerms } from "../src/components/results/Kwic";
+import { shownColumns } from "../src/features/stats/StatTable";
 import { resetScopeStore } from "../src/lib/scope";
-import { at, corpus, mockShellApi, P, renderApp } from "./shellMock";
+import { at, corpus, failed, mockShellApi, P, renderApp } from "./shellMock";
 
-// contracts/p16.md 4.7: 语料, 全部对话
+// contracts/p16.md 4.7: 语料, 全部对话; doc/reviews/2026-12-13-p16-ui-review-b.md
 
 const list = (...items: unknown[]) => ({ items, total: items.length, page: 1, page_size: 50 });
 const where = () => screen.getByTestId("where").textContent;
@@ -117,6 +121,60 @@ describe("全部对话", () => {
   });
 });
 
+describe("助手的回答", () => {
+  const session = { id: "s1", project_id: P, owner_id: "u1", title: "水", scope: { corpus_id: "c1" }, state: "idle", created_at: "", updated_at: "2026-12-02T00:00:00Z", message_count: 4 };
+  const said = (id: string, role: string, content: string, tool_calls: unknown[] = []) => ({ id, role, content, parts: [{ type: "text", text: content }], tool_calls, created_at: "", scope: { corpus_id: "c1" } });
+  const found = (id: string, args: unknown) => ({ id, name: "corpus.search", args, state: "succeeded", result_summary: "命中 1224，句 161，文档 16（含译文条件）", result_ref: { kind: "search", id: `r${id}` }, duration_ms: 3 });
+  const messages = [
+    said("m1", "user", "food waste 怎么用"),
+    said("m2", "assistant", "多作定语。", [found("t1", { query: "food waste", case_sensitive: true, sort: "left3", context: { unit: "word", size: 5 } }), found("t2", { query: "water", scope: { corpus_id: "c2" } })]),
+    said("m3", "user", "環保呢"),
+    said("m4", "assistant", "见于公文。", [{ id: "t3", name: "kb.save", args: {}, state: "needs_confirmation", result_summary: "", confirm: { title: "新建笔记「環保」", lines: ["# 環保 ## 用法 - 多见于**公文** - 1990 - 2000 年"] } }]),
+  ];
+  const api = (over: Record<string, unknown> = {}) =>
+    mockShellApi({
+      "/agent/health": { ok: true, model_id: "m" },
+      "/agent/sessions": list(session),
+      "/agent/sessions/s1": { ...session, messages },
+      [`POST /projects/${P}/kb/notes`]: { id: "n1", title: "環保呢" },
+      ...over,
+    });
+
+  it("引用的检索带着条件和范围打开，次数写法同检索页", async () => {
+    vi.stubGlobal("innerWidth", 1600);
+    api();
+    renderApp(at("assistant/s1"));
+    const links = await waitFor(() => {
+      const l = [...document.querySelectorAll<HTMLAnchorElement>("#asst-rail a")];
+      expect(l).toHaveLength(2);
+      return l;
+    }, { timeout: 10_000 });
+    expect(links.map((a) => a.textContent)).toEqual(Array(2).fill("1,224 次 · 16 篇（含译文条件）"));
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([at("search?q=food+waste&cs=1&corpus=c1&sort=left3"), at("search?q=water&corpus=c2")]);
+    vi.unstubAllGlobals();
+  });
+
+  it("存成笔记用这条回答的提问作标题，确认卡的预览没有 Markdown 记号", async () => {
+    const calls = api();
+    renderApp(at("assistant/s1"));
+    expect((await screen.findByText(/多见于公文/, {}, { timeout: 10_000 })).textContent).toBe("環保 用法 多见于公文 1990 – 2000 年");
+    const notes = screen.getAllByRole("button", { name: "笔记" });
+    fireEvent.click(notes.at(-1)!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "保存为新笔记" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path.includes("/kb/"))?.body).toMatchObject({ title: "環保呢" }));
+  });
+
+  it("抽屉里的对话已删除时，直接是一个新对话", async () => {
+    localStorage.setItem(`drawer-session:${P}`, JSON.stringify("gone"));
+    api({ "/agent/sessions/gone": failed("会话不存在", 404) });
+    renderApp(at("overview"));
+    fireEvent.click(await screen.findByRole("button", { name: /助手/ }, { timeout: 10_000 }));
+    await waitFor(() => expect(localStorage.getItem(`drawer-session:${P}`)).toBe("null"));
+    await waitFor(() => expect(document.querySelector(".asst-drawer .chat")).not.toBeNull());
+    expect(document.querySelector(".asst-drawer")!.textContent).not.toContain("会话不存在");
+  });
+});
+
 describe("示例访客，向量服务在远程", () => {
   it("资料只能按字面检索，检索页的语义置灰", async () => {
     const calls = mockShellApi({
@@ -127,7 +185,7 @@ describe("示例访客，向量服务在远程", () => {
     });
     const page = renderApp(at("knowledge"));
     const mode = (name: string) => screen.findByRole("tab", { name }, { timeout: 10_000 }) as Promise<HTMLButtonElement>;
-    await waitFor(async () => expect((await mode("综合")).disabled).toBe(true));
+    await waitFor(async () => expect((await mode("综合")).disabled).toBe(true), { timeout: 10_000 });
     expect([(await mode("按意思")).disabled, (await mode("按意思")).title]).toEqual([true, "示例中不可用"]);
     expect((await mode("按字面")).getAttribute("aria-selected")).toBe("true");
     const box = screen.getByPlaceholderText("检索文献、术语、规范、笔记");
@@ -138,9 +196,32 @@ describe("示例访客，向量服务在远程", () => {
 
     page.unmount();
     renderApp(at("search"));
-    await waitFor(async () => expect((await mode("语义")).disabled).toBe(true));
+    await waitFor(async () => expect((await mode("语义")).disabled).toBe(true), { timeout: 10_000 });
     expect((await mode("语义")).title).toBe("示例中不可用");
   });
 });
 
 vi.setConfig({ testTimeout: 30_000 });
+
+describe("例句与对比表", () => {
+  it("搭配词与条件词一样有底色，按词元找的不知道词形", () => {
+    const near = { word: "food", window_left: 5, window_right: 5 };
+    expect(conditionTerms([{ op: "+", text: "plan|idea/n" }], { ...near, unit: "word" })).toEqual(["plan", "idea", "food"]);
+    expect(conditionTerms(undefined, { ...near, unit: "lemma" })).toEqual([]);
+  });
+
+  it("检索和统计读取失败时不说修改没有保存", async () => {
+    const down = (path: string) => errorFromResponse(new Response("", { status: 502 }), "POST", path);
+    expect((await down("/search")).message).toBe("服务暂时不可用，请稍后重试");
+    expect((await down("/stats/compare")).message).toBe("服务暂时不可用，请稍后重试");
+    expect((await down("/corpora")).message).toBe("服务暂时不可用，本次修改未保存，请重试");
+  });
+
+  it("对比表不重复查询式和唯一的范围", () => {
+    const columns = ["label", "scope", "query", "hits"].map((key) => ({ key, label: key, type: key === "hits" ? "number" : "string" }));
+    const table = (...rows: [label: string, scope: string, query: string][]) =>
+      shownColumns({ method: "compare", params: {}, columns, rows: rows.map(([label, scope, query]) => ({ key: label, values: { label, scope, query, hits: 1 } })) } as unknown as StatResult).map((c) => c.key);
+    expect(table(["energy", "甲", "energy"], ["policy", "甲", "policy"])).toEqual(["label", "hits"]);
+    expect(table(["早期", "甲", "energy"], ["晚期", "乙", "energy"])).toEqual(["label", "scope", "query", "hits"]);
+  });
+});

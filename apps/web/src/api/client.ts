@@ -70,13 +70,14 @@ function withQuery(path: string, query?: Query): string {
   return s ? `${path}?${s}` : path;
 }
 
-/** Gateway errors and failed connections (backend restarting): one Chinese message saying whether a write was lost. */
+/** Gateway errors and failed connections (backend restarting): one Chinese message saying whether a write was lost.
+ * Searches and statistics go by POST and change nothing. */
 const UNAVAILABLE_STATUS = new Set([502, 503, 504]);
-export function unavailableText(method = "GET"): string {
-  return method === "GET" ? "服务暂时不可用，请稍后重试" : "服务暂时不可用，本次修改未保存，请重试";
+export function unavailableText(method = "GET", path = ""): string {
+  return method === "GET" || (method === "POST" && /^\/(search|stats)(\/|$)/.test(path)) ? "服务暂时不可用，请稍后重试" : "服务暂时不可用，本次修改未保存，请重试";
 }
 
-export async function errorFromResponse(res: Response, method?: string): Promise<ApiError> {
+export async function errorFromResponse(res: Response, method?: string, path?: string): Promise<ApiError> {
   let code = "http_error";
   let message = `${res.status} ${res.statusText}`;
   let details: ErrorDetails | null = null;
@@ -95,7 +96,7 @@ export async function errorFromResponse(res: Response, method?: string): Promise
     code = "RATE_LIMITED";
     message = "";
   }
-  if (code === "http_error" && UNAVAILABLE_STATUS.has(res.status)) return new ApiError(res.status, "UNAVAILABLE", unavailableText(method));
+  if (code === "http_error" && UNAVAILABLE_STATUS.has(res.status)) return new ApiError(res.status, "UNAVAILABLE", unavailableText(method, path));
   return new ApiError(res.status, code, message, details);
 }
 
@@ -129,11 +130,11 @@ export async function request<T>(method: string, path: string, body?: unknown, q
     res = await fetch(withQuery(`${base}${path}`, query), buildInit(method, body));
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new ApiError(0, "UNAVAILABLE", unavailableText(method));
+    throw new ApiError(0, "UNAVAILABLE", unavailableText(method, path));
   }
   if (res.status === 401 && path !== "/auth/login" && path !== "/auth/me") redirectToLogin();
   if (!res.ok) {
-    const err = await errorFromResponse(res, method);
+    const err = await errorFromResponse(res, method, path);
     if (err.code === "PASSWORD_CHANGE_REQUIRED") redirectToPassword();
     throw err;
   }

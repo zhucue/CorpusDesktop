@@ -1,5 +1,6 @@
 import type { AgentMessage, MessagePart, ToolCall } from "../../api";
 import { TOOL_VIEW } from "../../components/global/tools";
+import { fmt } from "../../lib/format";
 import type { SseEvent } from "./sse";
 
 /** stopped: the user stopped the run; cancelled: the run was cut off where a demo snapshot was taken. */
@@ -193,6 +194,10 @@ const COMPONENT_NAME = new RegExp(`(?<![A-Za-z0-9_-])(${Object.keys(COMPONENT_TI
 export function toolNamesToTitles(text: string): string {
   return text.replace(TOOL_NAME, (n) => `“${TOOL_TITLES.get(n) ?? n}”`).replace(COMPONENT_NAME, (n) => `“${COMPONENT_TITLES[n]}”`);
 }
+
+/** What a call found, in a line; the counts of a search as on its page. */
+export const resultText = (call: ToolCall) =>
+  call.result_summary.replace(/^命中 (\d+)，句 \d+，文档 (\d+)/, (_, hits, documents) => `${fmt(Number(hits))} 次 · ${fmt(Number(documents))} 篇`);
 
 export function scrubIds(text: string): string {
   return text

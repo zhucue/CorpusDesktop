@@ -36,13 +36,16 @@ const KEYWORD_LAST = new Set(["target_range", "ref_range", "target_pm", "ref_pm"
 
 /**
  * Columns the table shows: without columns that are empty in every row (dispersion over one document), and without
- * 分布部分数 when the parts are the documents (it repeats 文档数).
+ * those that repeat another: 分布部分数 when the parts are the documents (文档数); in 对比 the 查询式 of items called by
+ * it, and the one 范围 of them all, which stands above the table.
  */
 export function shownColumns(stat: StatResult): StatColumn[] {
   const parts = (stat.params as { parts?: unknown } | null)?.parts;
   const shown = stat.columns.filter((c) => {
     if (c.key === "part_range" && (parts === "document" || parts === undefined)) return false;
     if (EXPORT_ONLY.has(c.key)) return false;
+    if (stat.method === "compare" && c.key === "query" && stat.rows.every((r) => r.values.query === r.values.label)) return false;
+    if (stat.method === "compare" && c.key === "scope" && new Set(stat.rows.map((r) => r.values.scope)).size < 2) return false;
     return stat.rows.length === 0 || stat.rows.some((r) => r.values[c.key] != null && r.values[c.key] !== "");
   });
   const last = (c: StatColumn) => stat.method === "keywords" && KEYWORD_LAST.has(c.key);
@@ -55,6 +58,8 @@ export function columnLabel(stat: StatResult, c: StatColumn): string {
   if (c.key === "likelihood") return "LL";
   if (c.key === "effect") return effectLabel(statEffect(stat));
   if (c.key === { text_metrics: "group", compare: "value", vocab_profile: "item" }[stat.method as string]) return fieldLabel(c.label);
+  // where the head wraps, a band (1001–2000 %) stays in one piece
+  if (stat.method === "vocab_profile") return c.label.replace("–", "–\u2060").replace(/ %$/, "\u00a0%");
   return c.label;
 }
 
@@ -108,7 +113,7 @@ export function StatTable({
   const numbered = !stat.columns.some((c) => c.key === "rank");
 
   return (
-    <table className={`tbl mid stat-tbl ${stat.method === "text_metrics" ? "many" : ""}`}>
+    <table className={`tbl mid stat-tbl ${stat.method === "text_metrics" || stat.method === "vocab_profile" ? "many" : ""}`}>
       <thead>
         <tr>
           {numbered && <th className="stat-rank">#</th>}

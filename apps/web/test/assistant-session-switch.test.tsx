@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorText, type AgentSession, type AgentSessionDetail } from "../src/api";
 import { pageKey } from "../src/components/shell/shell";
 import AssistantPanel from "../src/features/assistant/AssistantPanel";
-import { useAgentChat, type ChatItem } from "../src/features/assistant/useAgentChat";
+import { useAgentChat, useSessions, type ChatItem } from "../src/features/assistant/useAgentChat";
 
 // jsdom has no scrolling
 Element.prototype.scrollTo = () => {};
@@ -146,10 +146,12 @@ describe("regenerate names the reply it replaces", () => {
   });
 });
 
-/** The assistant page as the shell mounts it (one panel across conversations); the project comes from the address. */
+/** The assistant page as the shell mounts it (one panel across conversations, the list beside it); the project comes
+ * from the address. */
 function Page() {
   const { projectId = "", sessionId } = useParams();
   const navigate = useNavigate();
+  useSessions(projectId);
   return (
     <AssistantPanel
       projectId={projectId}
@@ -292,9 +294,10 @@ describe("a new conversation starts with its first question in one request", () 
     stream.push("start", { message_id: "s9-a" });
     await waitFor(() => expect(page.path()).toBe("/p/p6/assistant/s9"));
     expect(page.posts).toHaveLength(1);
-    page.state.s9 = { ...s9Running, state: "idle" };
+    const answered = { ...s9Running.messages[1], content: "回答。", parts: [{ type: "text" as const, text: "回答。" }] };
+    page.state.s9 = { ...s9Running, state: "idle", messages: [s9Running.messages[0], answered] };
     stream.push("text", { delta: "回答。", part: 0 });
-    stream.push("done", { message: { ...s9Running.messages[1], content: "回答。", parts: [{ type: "text", text: "回答。" }] } });
+    stream.push("done", { message: answered });
     stream.end();
     await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeTruthy());
     expect([...page.log().querySelectorAll(".msg-user")].map((e) => e.textContent)).toEqual(["新对话的问题"]);

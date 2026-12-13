@@ -14,11 +14,20 @@ import { describeScope, useCorpora, useProjectId, useSubcorpora } from "../../li
 import { dayGroup, fmt, fmtCount, fmtRelative, fmtShortTime } from "../../lib/format";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
 import { knowledgeHref } from "../knowledge/data";
+import { searchTo, type SearchLink, type SearchOrder } from "../search/links";
 import "./assistant.css";
 import AssistantPanel, { HealthNotice, useRangeText } from "./AssistantPanel";
+import { resultText } from "./chain";
 import { detailKey, useSessions, type AgentPageContext, type ChatItem } from "./useAgentChat";
 
-export function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {
+/** A search as corpus.search was asked for it, on the range of its turn where it names none. */
+function citedSearch(projectId: string, args: ToolCall["args"], turn: Scope | null | undefined) {
+  const { sort, sort_mode, seed, context: _, ...asked } = args as SearchLink & SearchOrder & { context?: unknown };
+  const scope = asked.scope ?? turn;
+  return searchTo(projectId, { ...asked, ...(scope ? { scope } : {}) }, { sort, sort_mode, seed });
+}
+
+function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {
   if (!ref) return null;
   switch (ref.kind) {
     case "stat":
@@ -33,8 +42,6 @@ export function refLink(projectId: string, ref: ToolCall["result_ref"]): string 
       return routes.corpora(projectId);
     case "query":
       return routes.savedQuery(projectId, ref.id);
-    case "search":
-      return routes.search(projectId);
     case "note":
     case "kb_document":
     case "document":
@@ -189,7 +196,7 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
   const corpora = useCorpora(projectId);
   const subs = useSubcorpora(projectId);
   const info = describeScope(scope, corpora.data?.items ?? [], subs.data?.items ?? []);
-  const calls = items.flatMap((i) => (i.kind === "ai" ? i.m.tools : []));
+  const calls = items.flatMap((i) => (i.kind === "ai" ? i.m.tools.map((c) => ({ ...c, turn: i.scope })) : []));
   const cited = calls.filter((c) => c.state === "succeeded" && c.result_ref);
   const stats = info.subcorpus?.stats ?? info.corpus?.stats;
   return (
@@ -232,6 +239,8 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
         {cited.length === 0 && <div className="muted sm">暂无</div>}
         {cited.map((c, i) => {
           const href = refLink(projectId, c.result_ref);
+          const link = c.name === "corpus.search" ? citedSearch(projectId, c.args, c.turn) : href && { to: href };
+          const result = resultText(c);
           return (
             <div className="ev" key={c.id}>
               <span className="cite">{i + 1}</span>
@@ -239,7 +248,7 @@ function Rail({ projectId, scope, items }: { projectId: string; scope: Scope | n
                 <div className="small muted row" style={{ gap: 4 }}>
                   <Icon name={TOOL_VIEW[c.name]?.icon ?? "tool"} size={12} /> {TOOL_VIEW[c.name]?.title ?? c.name}
                 </div>
-                <div className="ellipsis">{href ? <Link to={href}>{c.result_summary || "打开"}</Link> : c.result_summary}</div>
+                <div className="ellipsis">{link ? <Link {...link}>{result || "打开"}</Link> : result}</div>
               </div>
             </div>
           );

@@ -12,7 +12,7 @@ import { useLayers } from "../annotate/data";
 import { HelpButton } from "../help/HelpButton";
 import { TEXT_METRICS } from "./columns";
 import { type Body, cloneFormValues, fieldLabel, type MethodDraft, ParamsCard, type ParamsFold, POS_OPTIONS, queryErrorOf, queryHelp, queryRule, scopeRule, toScope, useNotReady } from "./formParts";
-import { defaultLabel, olderSearch } from "./conditions";
+import { olderSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import { baseOf } from "../search/definition";
 import { queryExample } from "../search/examples";
@@ -24,6 +24,16 @@ interface CompareDraft {
   label?: string;
   scope?: Scope;
   search?: SearchDraft;
+}
+
+/** What the items are called: by their label, else by their query; one query on several ranges has its range with it. */
+function itemNames(items: CompareDraft[], rangeName: (s: SearchScope) => string): string[] {
+  const queries = items.map((it) => it?.search?.query?.trim() ?? "");
+  return items.map((it, i) => {
+    const q = queries[i];
+    const several = queries.filter((x) => x === q).length > 1;
+    return (it?.label?.trim() || (q && several && it.scope ? `${q} · ${rangeName(it.scope)}` : q)).slice(0, 100);
+  });
 }
 
 /** Methods added in P10 (contracts/p10.md §一、§二、§四、§五); their forms and results live in P10Forms / P10Results. */
@@ -70,7 +80,7 @@ export function p10Values(stat: StatResult): Body {
       items: Array.isArray(p.items)
         ? (p.items as (Body & { search?: StatSearch })[]).map((it) => {
             const search = it.search?.definition ?? olderSearch(it);
-            return { label: it.label, scope: search.scope && baseOf(search.scope), search };
+            return { label: it.label === search.query ? undefined : it.label, scope: search.scope && baseOf(search.scope), search };
           })
         : undefined,
       by: p.by,
@@ -115,6 +125,7 @@ export function P10MethodForm({
   const formScope = Form.useWatch("scope", form) as SearchScope | undefined;
   const items = (Form.useWatch("items", form) as CompareDraft[] | undefined) ?? [];
   const searchRanges = useRanges(projectId);
+  const names = itemNames(items, searchRanges.nameOf);
   // compare: the first item's corpus offers the fields
   const fieldScope = isCompare ? (items[0]?.scope ?? null) : (formScope ?? null);
   const corpus = describeScope(fieldScope, corpora.data?.items ?? [], subs.data?.items ?? []).corpus;
@@ -170,8 +181,7 @@ export function P10MethodForm({
   useEffect(() => {
     if (isCompare && !form.getFieldValue("items")) {
       const base = scope && ("subcorpus_id" in scope ? { subcorpus_id: scope.subcorpus_id } : "corpus_id" in scope ? { corpus_id: scope.corpus_id } : undefined);
-      const defItems = [0, 1].map((i) => ({ label: defaultLabel(i), scope: base }));
-      form.setFieldValue("items", defItems);
+      form.setFieldValue("items", [{ scope: base }, { scope: base }]);
       syncFromForm();
     }
   }, [isCompare]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -219,7 +229,7 @@ export function P10MethodForm({
     if (method === "vocab_profile") Object.assign(body, { scope: effectiveRange, list_id: v.list_id, by: v.by ?? "corpus" });
     if (isCompare)
       Object.assign(body, {
-        items: ((v.items as CompareDraft[]) ?? []).map((it) => ({ label: s(it.label), search: requestSearch(it.search!, it.scope!, searchRanges, layers.data ?? []) })),
+        items: ((v.items as CompareDraft[]) ?? []).map((it, i, all) => ({ label: itemNames(all, searchRanges.nameOf)[i], search: requestSearch(it.search!, it.scope!, searchRanges, layers.data ?? []) })),
         by: v.by || null,
         test: v.test ?? "none",
       });
@@ -313,8 +323,8 @@ export function P10MethodForm({
                 <div className="cmp-items">
                   {rows.map((row, i) => (
                     <div className="cmp-item" key={row.key}>
-                      <Form.Item name={[row.name, "label"]} label={i === 0 ? "标签" : undefined} rules={required("请输入标签")}>
-                        <Input style={{ width: 110 }} maxLength={40} aria-label={`第 ${i + 1} 项标签`} />
+                      <Form.Item name={[row.name, "label"]} label={i === 0 ? "标签" : undefined}>
+                        <Input style={{ width: 110 }} maxLength={40} placeholder={names[i] || "同查询式"} aria-label={`第 ${i + 1} 项标签`} />
                       </Form.Item>
                       <Form.Item name={[row.name, "scope"]} label={i === 0 ? "范围" : undefined} rules={scopeRule()}>
                         <ScopeSelect projectId={projectId} value={items[i]?.scope} onChange={() => {}} width={200} />
@@ -359,7 +369,7 @@ export function P10MethodForm({
                     type="button"
                     disabled={rows.length >= MAX_ITEMS}
                     onClick={() => {
-                      add({ label: defaultLabel(rows.length), scope: items[rows.length - 1]?.scope ?? baseValue });
+                      add({ scope: items[rows.length - 1]?.scope ?? baseValue });
                       draft.editedOnVisit = true;
                       syncFromForm();
                     }}

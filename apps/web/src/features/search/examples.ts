@@ -27,6 +27,19 @@ export const queryExamples = (corpus: CorpusLike): string[] => EXAMPLES[exampleL
 /** The one shown in an empty query box. */
 export const queryExample = (corpus: CorpusLike): string => queryExamples(corpus)[0];
 
+const SENTENCES: Record<string, string> = {
+  zh: "我喜欢读书",
+  en: "I like reading",
+  ja: "私は本を読むのが好きです",
+  fr: "J'aime lire",
+  de: "Ich lese gern",
+  es: "Me gusta leer",
+  ru: "Я люблю читать",
+};
+
+/** A sentence for 语义检索. */
+export const sentenceExample = (corpus: CorpusLike): string => SENTENCES[exampleLanguage(corpus)];
+
 /** The same as one plain word. */
 export const wordExample = (corpus: CorpusLike): string =>
   exampleLanguage(corpus) === "en" ? "waste" : exampleLanguage(corpus) === "zh" ? "文化" : queryExample(corpus).replace(/\/.*/, "");

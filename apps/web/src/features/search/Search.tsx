@@ -1549,7 +1549,7 @@ export default function Search() {
   }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, JSON.stringify(order), selected, corpora.data, subcorpora.data]);
 
   /* ---------- rows ---------- */
-  const terms = conditionTerms(result?.parse.conditions);
+  const terms = conditionTerms(result?.parse.conditions, result?.definition.collocate);
   // the rows' source names the range of the search they came from, not the range picked since
   const corpusName = shownReq ? (describeScope(shownReq.scope, allCorpora, allSubs).corpus?.name ?? "") : "";
   const alignedRefused =
@@ -2152,6 +2152,7 @@ export default function Search() {
                       onSelect={setSelected}
                       expanded={expanded}
                       onExpand={setExpanded}
+                      icons={shell.assistantOpen}
                       marks={markLayer ? rowMarks : undefined}
                       extraActions={
                         allowTerm

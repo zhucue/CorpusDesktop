@@ -7,6 +7,7 @@ import { Icon } from "../../components/Icon";
 import { corpusBlock } from "../../lib/corpusReady";
 import { fmt } from "../../lib/format";
 import ContextInspector, { hitEvidence } from "./ContextInspector";
+import { sentenceExample } from "./examples";
 import { SemanticIndexPanel } from "./SemanticIndexPanel";
 import { SEMANTIC_MAX_TEXT, useSemanticIndex, type SemanticHit, type SemanticRequest, type SemanticResult } from "./semantic";
 
@@ -130,7 +131,7 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
               maxLength={SEMANTIC_MAX_TEXT}
               onChange={(e) => setText(e.target.value)}
               autoComplete="off"
-              placeholder="我喜欢读书"
+              placeholder={sentenceExample(corpus)}
             />
             {length > 0 && (
               <span className="sem-count num" aria-label={`${length} / ${SEMANTIC_MAX_TEXT} 字`}>

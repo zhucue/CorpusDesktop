@@ -160,6 +160,7 @@ function MemberDrawer({ onClose }: { onClose: () => void }) {
         projectId={shell.projectId}
         sessionId={sessionId}
         onSessionCreated={(s) => open(s.id)}
+        onSessionGone={() => open(null)}
         scope={scope}
         context={context}
         prefill={shell.assistantPrefill ?? undefined}

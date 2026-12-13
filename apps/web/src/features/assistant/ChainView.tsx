@@ -9,7 +9,7 @@ import { DemoGuard } from "../demo/demo";
 import { Icon } from "../../components/Icon";
 import { TOOL_VIEW } from "../../components/global/tools";
 import { reducedMotion } from "../../theme/motion";
-import { answerParts, fmtChars, hasContent, isThinking, pendingCalls, plainText, scrubIds, thinkingChars, thinkingText, toolNamesToTitles, type ChainMessage } from "./chain";
+import { answerParts, fmtChars, hasContent, isThinking, pendingCalls, plainText, resultText, scrubIds, thinkingChars, thinkingText, toolNamesToTitles, type ChainMessage } from "./chain";
 import { Markdown } from "./Markdown";
 
 const UiBlock = lazy(() => import("../../openui/UiBlock"));
@@ -60,7 +60,7 @@ const STATE_CLASS: Record<ToolCall["state"], string> = {
 function Step({ call, detail }: { call: ToolCall; detail?: boolean }) {
   const view = TOOL_VIEW[call.name];
   const cls = STATE_CLASS[call.state] ?? "done";
-  const res = scrubIds(call.state === "failed" ? call.error_message || "失败" : (STATE_TEXT[call.state] ?? call.result_summary));
+  const res = scrubIds(call.state === "failed" ? call.error_message || "失败" : (STATE_TEXT[call.state] ?? resultText(call)));
   const args = scrubIds(call.args_summary ?? "");
   return (
     <li className={`step ${cls} ${detail ? "full" : ""}`} data-state={call.state}>
@@ -287,6 +287,16 @@ function resultOf(call?: ToolCall): "已执行" | "执行失败" | "已取消" |
   return call?.state === "succeeded" ? "已执行" : "未执行";
 }
 
+/** The start of a note in the confirm card, read as text: without the marks of headings, lists and emphasis. It comes
+ * as one line, where the dash between two numbers is no list. */
+const withoutMarks = (markdown: string) =>
+  markdown
+    .replace(/(\d) - (?=\d)/g, "$1 – ")
+    .replace(/(^|\s)(#{1,6}|[-*+>])(?=\s)/g, "$1")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /**
  * Confirm card for the write tools the assistant proposed (contracts/p2.md 第十二节). Buttons only on the latest
  * message (`onConfirm` given); older cards show what happened, item by item, from the run that executed them
@@ -357,7 +367,7 @@ export function ConfirmCard({
             {t.confirm!.lines.length > 0 && (
               <ul className="cc-lines">
                 {t.confirm!.lines.map((l, i) => (
-                  <li key={i}>{scrubIds(l)}</li>
+                  <li key={i}>{scrubIds(t.name === "kb.save" ? withoutMarks(l) : l)}</li>
                 ))}
               </ul>
             )}

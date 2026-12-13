@@ -1683,6 +1683,10 @@ function chartOffReason(stat: StatResult | undefined): string | null {
   return null;
 }
 
+/** The queries on a parameter card: one, or those of 对比. */
+const cardSearches = (values: Body): SearchDraft[] =>
+  [values.search, ...((values.items as { search?: SearchDraft }[] | undefined) ?? []).map((it) => it?.search)].filter((s): s is SearchDraft => !!(s as SearchDraft | undefined)?.query?.trim());
+
 export default function Stats() {
   const projectId = useProjectId();
   const qc = useQueryClient();
@@ -2086,7 +2090,7 @@ export default function Stats() {
           {tab === "frequency" && alignLayers.length > 0 && <AlignmentStatsCard projectId={projectId} layers={alignLayers} />}
         </div>
       </div>
-      <TidyExportDialog open={tidyOpen} onClose={() => setTidyOpen(false)} projectId={projectId} scope={shell.scope} />
+      <TidyExportDialog open={tidyOpen} onClose={() => setTidyOpen(false)} projectId={projectId} scope={shell.scope} current={cardSearches(view.draft.values)} />
     </>
   );
 }
