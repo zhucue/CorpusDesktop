@@ -342,6 +342,7 @@ class PairSide(BaseModel):
     file: int = Field(ge=0)
     column: int | None = Field(default=None, ge=0)
     language: str | None = Field(default=None, max_length=20)
+    zh_script: str | None = Field(default=None, max_length=20)
 
 
 class FilePair(BaseModel):
@@ -396,6 +397,15 @@ def _pairs(raw, files, *, preview=False):
                     )
             elif not preview:
                 raise ApiError(422, "INVALID_PAIRS", "请选择语言")
+            if side.zh_script is not None:
+                if side.language != "zh":
+                    raise ApiError(
+                        422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
+                    )
+                if side.zh_script not in ZH_SCRIPTS:
+                    raise ApiError(
+                        422, "VALIDATION_ERROR", "中文用字请选择自动、简体或繁体"
+                    )
         if len(indexes) == 1 and a.column is not None and a.column == b.column:
             raise ApiError(422, "INVALID_PAIRS", "请选择不同的原文列和译文列")
     for i, f in enumerate(files):
@@ -423,7 +433,8 @@ def align_check(
     try:
         report, _ = lines.check(item, data)
     except ParseError as e:
-        raise ApiError(422, "PARSE_ERROR", str(e)) from e
+        details = {"sheets": e.sheets} if e.sheets is not None else None
+        raise ApiError(422, "PARSE_ERROR", str(e), details) from e
     return report
 
 
@@ -611,7 +622,7 @@ def preview_table(
     sheet: Annotated[str | None, Form(max_length=200)] = None,
 ):
     """Header, first rows and default field mapping of a CSV/TSV/JSONL (or its first PREVIEW_BYTES) or of an
-    XLSX (whole file, `sheet` or the first sheet; the response adds `sheets`). A plain def: FastAPI runs it
+    XLSX (whole file, `sheet` or the first non-empty sheet; the response adds `sheets`). A plain def: FastAPI runs it
     in its thread pool, so reading a large XLSX does not block the event loop."""
     from engine.parsers import ParseError, table
 
@@ -634,7 +645,8 @@ def preview_table(
     try:
         return table.preview(data, name, partial=partial, sheet=sheet or None)
     except ParseError as e:
-        raise ApiError(422, "PARSE_ERROR", str(e)) from e
+        details = {"sheets": e.sheets} if e.sheets is not None else None
+        raise ApiError(422, "PARSE_ERROR", str(e), details) from e
 
 
 @router.get("/corpora/{corpus_id}/documents")

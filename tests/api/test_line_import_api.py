@@ -294,7 +294,7 @@ def test_check_limits_and_language(owner, monkeypatch):
     assert (
         report["problems"][0]["message"] == "第 1 行原文有 10,001 字，请按段或按句分行"
     )
-    assert "两侧都是英文，请确认没有选错文件" in [
+    assert "两侧都是英语，请确认没有选错文件" in [
         w["message"] for w in report["warnings"]
     ]
     assert (
@@ -313,3 +313,107 @@ def test_check_limits_and_language(owner, monkeypatch):
         check(owner, TXT).json()["problems"][0]["message"]
         == "一对文件不超过 50 MB，请拆成几份"
     )
+
+
+def test_pair_summaries(owner, project):
+    c = _corpus(owner, project)
+    for n in (1, 12):
+        files = [
+            ("files", (name, data)) for _ in range(n) for name, data in TXT.items()
+        ]
+        pairs = [
+            {
+                "source": {"file": i * 2, "language": "en"},
+                "target": {"file": i * 2 + 1, "language": "zh"},
+            }
+            for i in range(n)
+        ]
+        r = owner.post(
+            f"/api/corpora/{c['id']}/documents",
+            files=files,
+            data={"pairs": json.dumps(pairs)},
+        )
+        assert r.status_code == 200, r.text
+        expected = "lines-en.txt、lines-zh.txt" if n == 1 else "lines-en.txt 等 12 对"
+        assert r.json()["summary"] == "导入：" + expected
+
+
+def test_xlsx_selects_body_and_reports_sheets(owner):
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.title = "空白"
+    wb.create_sheet("封面").append(["书名"])
+    wb.create_sheet("仅列名").append(["英语", "中文"])
+    ws = wb.create_sheet("正文")
+    ws.append(["英文", "中文"])
+    ws.append(["Hello.", "你好。"])
+    buf = BytesIO()
+    wb.save(buf)
+    files = {"a.xlsx": buf.getvalue()}
+    r = check(owner, files, TABLE)
+    assert r.status_code == 200, r.text
+    report = r.json()
+    assert report["sheets"] == wb.sheetnames
+    assert report["sheet"] == "正文" and report["header"] and report["aligned"] == 1
+    for name in ("空白", "封面", "不存在"):
+        r = check(owner, files, {**TABLE, "sheet": name})
+        error(r, 422, "PARSE_ERROR")
+        assert r.json()["error"]["details"]["sheets"] == wb.sheetnames
+    url = "/api/imports/preview"
+    form = {"file": ("a.xlsx", buf.getvalue())}
+    r = owner.post(url, files=form)
+    assert r.status_code == 200 and r.json()["sheets"] == wb.sheetnames
+    assert r.json()["defaults"]["sheet"] == "封面"
+    r = owner.post(url, files=form, data={"sheet": "空白"})
+    error(r, 422, "PARSE_ERROR")
+    assert r.json()["error"]["details"]["sheets"] == wb.sheetnames
+
+
+def test_pair_scripts_follow_chinese_side(owner, project, monkeypatch):
+    from services.api.db import session
+    from services.api.models import Document
+
+    real(monkeypatch)
+    c = _corpus(owner, project)
+    pairs = [
+        {**PAIR, "target": {**PAIR["target"], "zh_script": "hant"}},
+        {
+            "source": {"file": 2, "language": "zh", "zh_script": "hans"},
+            "target": {"file": 3, "language": "en"},
+        },
+    ]
+    files = {
+        "a.txt": b"Energy.",
+        "b.txt": "能源。".encode(),
+        "c.txt": "文化。".encode(),
+        "d.txt": b"Culture.",
+    }
+    result = _send(owner, c, files, pairs=json.dumps(pairs))
+    assert result["state"] == "succeeded", result
+    with session() as db:
+        settings = {
+            d.title: d.import_settings
+            for d in db.scalars(
+                select(Document).where(Document.corpus_id == UUID(c["id"]))
+            )
+        }
+        for title, script in (("b.txt", "hant"), ("c.txt", "hans")):
+            assert settings[title]["zh_script"] == settings[title]["zh_dict"] == script
+        assert settings["a.txt"] == settings["d.txt"] == {"format": "lines"}
+    error(
+        check(owner, TXT, {**PAIR, "source": {**PAIR["source"], "zh_script": "hant"}}),
+        422,
+        "SEGMENTATION_UNSUPPORTED",
+    )
+
+
+@pytest.mark.parametrize("heading", ["英文", "英语"])
+def test_english_heading_and_warning(owner, heading):
+    file = {"two.csv": f"{heading},英语\nHello.,Goodbye.".encode()}
+    pair = {**TABLE, "target": {**TABLE["target"], "language": "en"}}
+    report = check(owner, file, pair).json()
+    assert report["header"] and report["rows"] == [["Hello.", "Goodbye."]]
+    assert report["warnings"][0]["message"] == "两侧都是英语，请确认没有选错文件"

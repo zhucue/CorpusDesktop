@@ -4,7 +4,7 @@ Field mapping (per upload batch, stored in the import job's params):
   {"text": [col] or [col, col], "title": col|None, "language": col|None, "metadata": [col…]|None,
    "sheet": name|None}
 Columns are the header row of CSV / TSV / XLSX and the keys of the JSONL objects (in order of first
-appearance; nested objects give dotted keys such as meta.year, arrays become JSON text). XLSX reads `sheet`, else the first sheet;
+appearance; nested objects give dotted keys such as meta.year, arrays become JSON text). XLSX reads `sheet`, else the first non-empty sheet;
 cells are read as values (formulas as their cached result), whole numbers as integers, dates as ISO text.
 Two text columns are joined by a blank line ("headline\n\nabstract"). `metadata` None = every column
 not used as text/title/language, found in each file as it is read (a JSONL key on its last line
@@ -143,11 +143,14 @@ def _xlsx_rows(wb, name: str, sheet: str | None):
     sheets = wb.sheetnames
     if sheet and sheet not in sheets:
         raise ParseError(f"{name} 没有工作表：{sheet}")
-    ws = wb[sheet or sheets[0]]
-    it = ws.iter_rows(values_only=True)
-    raw = next((r for r in it if any(_text(v) for v in r)), None)
-    if raw is None:
-        raise ParseError(f"{name} 工作表 {ws.title} 没有数据")
+    for title in [sheet] if sheet else sheets:
+        ws = wb[title]
+        it = ws.iter_rows(values_only=True)
+        raw = next((r for r in it if any(_text(v) for v in r)), None)
+        if raw is not None:
+            break
+    else:
+        raise ParseError(f"{name} 工作表 {sheet or sheets[0]} 没有数据")
     columns = _header(raw)
 
     def rows():
@@ -255,7 +258,11 @@ def preview(
     extra = {}
     if kind == "xlsx":
         wb = _workbook(io.BytesIO(data), name)
-        columns, rows, sheets, read = _xlsx_rows(wb, name, sheet)
+        try:
+            columns, rows, sheets, read = _xlsx_rows(wb, name, sheet)
+        except ParseError as e:
+            e.sheets = wb.sheetnames
+            raise
         extra = {"sheets": sheets}
     else:
         text = decode(data, name, partial=partial)

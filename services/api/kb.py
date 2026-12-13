@@ -595,7 +595,12 @@ def _resolve_ref(db, note, kind, ref):
             if ev.ref.get("search_query"):
                 ref["search_query"] = ev.ref["search_query"]
             if ev.ref.get("search"):
-                ref["search"] = {"definition": ev.ref["search"]["definition"]}
+                search = ev.ref["search"]
+                ref["search"] = {
+                    "definition": search
+                    if ev.kind == "stat_row"
+                    else search["definition"]
+                }
         if not isinstance(ref.get("text"), str) or not ref["text"].strip():
             raise ApiError(422, "VALIDATION_ERROR", "请选择证据或填写引用文字")
     elif kind == "stat" and ref.get("stat_id"):

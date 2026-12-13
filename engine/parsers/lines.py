@@ -12,7 +12,7 @@ from engine.parsers import ParseError, content_hash, decode_with_encoding, table
 PAIR_BYTES = 50 * 1024 * 1024
 LANGUAGES = {
     "zh": "中文",
-    "en": "英文",
+    "en": "英语",
     "ja": "日语",
     "fr": "法语",
     "es": "西班牙语",
@@ -30,6 +30,7 @@ HEADINGS = {
     "target",
     "translation",
     "english",
+    "英文",
     "chinese",
     *LANGUAGES,
     *LANGUAGES.values(),
@@ -75,6 +76,21 @@ def shifts(a, b):
     return [{"from": i, "to": j} for i, j in zip(gaps[::2], gaps[1::2])]
 
 
+def _has_body(rows, header):
+    columns = set()
+    for i, row in enumerate(rows):
+        if i == 0 and (
+            header
+            if header is not None
+            else all(v.lower() in HEADINGS for v in row if v)
+        ):
+            continue
+        columns.update(j for j, value in enumerate(row) if value)
+        if len(columns) >= 2:
+            return True
+    return False
+
+
 def _table(name, data, pair, report):
     ext = Path(name).suffix.lower()
     sheets = []
@@ -83,13 +99,20 @@ def _table(name, data, pair, report):
         wb = table._workbook(io.BytesIO(data), name)
         try:
             sheets = wb.sheetnames
-            sheet = pair.get("sheet") or sheets[0]
-            if sheet not in sheets:
+            report["sheets"] = sheets
+            sheet = pair.get("sheet")
+            if sheet and sheet not in sheets:
                 raise ParseError(f"{name} 没有工作表：{sheet}")
-            rows = [
-                [table._text(table._cell(v)) for v in r]
-                for r in wb[sheet].iter_rows(values_only=True)
-            ]
+            for title in [sheet] if sheet else sheets:
+                rows = [
+                    [table._text(table._cell(v)) for v in r]
+                    for r in wb[title].iter_rows(values_only=True)
+                ]
+                if sheet or _has_body(rows, pair.get("header")):
+                    report["sheet"] = title
+                    break
+            else:
+                raise ParseError(f"{name} 没有包含两列正文的工作表")
         except ParseError:
             raise
         except Exception as e:
@@ -197,7 +220,11 @@ def check(pair, files, metadata=None):
         issue(problems, "PAIR_TOO_LARGE", "一对文件不超过 50 MB，请拆成几份")
         return report, []
     if len(files) == 1:
-        values = _table(*next(iter(files.values())), pair, report)
+        try:
+            values = _table(*next(iter(files.values())), pair, report)
+        except ParseError as e:
+            e.sheets = report.get("sheets")
+            raise
         while values[0][0] and not (values[0][0][-1] or values[1][0][-1]):
             for rows, _, _ in values:
                 rows.pop()
@@ -241,7 +268,10 @@ def check(pair, files, metadata=None):
                     [n for n, _ in over],
                 )
         report[key]["language"] = language
-        docs.append(_document(name, language, lines, col, metadata or {}))
+        doc = _document(name, language, lines, col, metadata or {})
+        if language == "zh" and side.get("zh_script"):
+            doc.import_settings["zh_script"] = side["zh_script"]
+        docs.append(doc)
     a, b = numbered
     n, m = len(a), len(b)
     if n != m:

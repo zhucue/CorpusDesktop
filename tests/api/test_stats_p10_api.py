@@ -367,6 +367,17 @@ def test_word_sketch_english_system_dependencies(owner, en, project):
     assert by[("object", "decision")]["group"] == "common"
     assert by[("object", "mistakes")]["group"] == "a"
     assert by[("object", "notes")]["group"] == "b"
+    for row in diff["rows"]:
+        links = owner.get(
+            f"/api/stats/{diff['id']}/rows/search", params={"key": row["key"]}
+        ).json()
+        assert links == {k: row[k] for k in ("search", "search_b")}
+        for key, freq in [("search", "freq_a"), ("search_b", "freq_b")]:
+            count = row["values"][freq]
+            if count:
+                assert search(owner, row[key])["hits"] == count
+            else:
+                assert row[key] is None
     error(
         owner.post(
             "/api/stats/sketch_diff",
@@ -503,3 +514,28 @@ def test_excel_safe():
     assert (
         excel_safe("a=b") == "a=b" and excel_safe(-3) == -3 and excel_safe(None) is None
     )
+
+
+def test_diff_drops_extra_same_sentence_matches(real, owner, project):
+    # The second "plans" depends on take. A different token in that sentence is make.
+    c = make_corpus(
+        owner,
+        project,
+        "句内同形",
+        "en",
+        {"d.txt": ("I make plans\nWe take plans make", {})},
+    )
+    diff = run_stat(
+        owner,
+        "sketch_diff",
+        {
+            "scope": {"corpus_id": c["id"]},
+            "lemma_a": "make",
+            "lemma_b": "take",
+            "min_freq": 1,
+        },
+    )
+    row = next(r for r in diff["rows"] if r["key"] == "object\tplans")
+    assert row["values"]["freq_a"] == row["values"]["freq_b"] == 1
+    assert row["search"] is None
+    assert search(owner, row["search_b"])["hits"] == 1

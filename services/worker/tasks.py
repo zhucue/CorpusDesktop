@@ -459,11 +459,13 @@ def run_import(run):
     conllu = {id(d) for d in documents if _tokenized(d)}
     for d in todo:
         if nlp.lang_code(d.language) == "zh":
+            settings = getattr(d, "import_settings", {})
+            script = settings.get("zh_script", zh_script)
             d.import_settings = {
-                **getattr(d, "import_settings", {}),
+                **settings,
                 "segmentation": segmentation,
-                "zh_script": zh_script,
-                "zh_dict": nlp.zh_dict_for(d.text, zh_script),
+                "zh_script": script,
+                "zh_dict": nlp.zh_dict_for(d.text, script),
             }
     done = chars - sum(len(d.text) for d in todo)
     report(0)

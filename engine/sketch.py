@@ -292,7 +292,7 @@ def diff(
                             "diff": d,
                             "group": g,
                         },
-                        qa or qb,
+                        qa,
                         **extra,
                     )
                 )

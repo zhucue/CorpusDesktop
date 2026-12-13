@@ -210,6 +210,8 @@ def test_dispersion_keywords_collocations_and_exports(owner, corpus, project):
         owner, "keywords", {**pair, "items": ["science", "absent"], "min_freq": 50}
     )
     assert [r["key"] for r in items["rows"]] == ["science", "absent"]
+    assert items["params"]["sort"] == "items"
+    assert ratio["params"]["sort"] == neg["params"]["sort"] == "likelihood"
     r = owner.post(
         "/api/stats/keywords", json={**pair, "items": [f"w{i}" for i in range(51)]}
     )
@@ -490,3 +492,51 @@ def test_filter_display(owner, project, corpus):
     )
     md = appendix(owner, project, searches=[ref])
     assert "文档位置" in md and "临时筛选" not in md
+
+
+def test_evidence_searches_reopen_from_notes(owner, project, corpus):
+    from tests.api.test_kb import create_note
+    from tests.api.test_p15_consistency import appendix, reference
+
+    scope = {"corpus_id": corpus["id"]}
+    stat = run_stat(owner, "frequency", {"scope": scope})
+    row = stat["rows"][0]
+    hit, page = reference(owner, {"scope": scope, "query": "language"})
+    note = create_note(owner, project, "记录")
+    url = f"/api/kb/documents/{note['id']}"
+    for kind, fields, expected, count in [
+        ("hit", {"search": hit}, hit["definition"], page["counts"]["hits"]),
+        (
+            "stat_row",
+            {"stat_id": stat["id"], "row_key": row["key"]},
+            row["search"],
+            row["values"]["freq"],
+        ),
+    ]:
+        ev = owner.post(
+            f"/api/projects/{project['id']}/evidence",
+            json={"kind": kind, "ref": fields, "text": "例句", "source": "作文"},
+        ).json()
+        r = owner.post(
+            url + "/refs", json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}}
+        )
+        assert r.status_code == 200, r.text
+        saved = next(
+            x for x in owner.get(url).json()["refs"] if x["id"] == r.json()["id"]
+        )
+        assert saved["ref"]["search"] == {"definition": expected}
+        assert (
+            reference(owner, saved["ref"]["search"]["definition"])[1]["counts"]["hits"]
+            == count
+        )
+    md = appendix(owner, project, evidence=True)
+    assert "## 3 检索" in md and "### 4.1 频次" in md
+
+
+def test_document_condition(owner, project, corpus):
+    from tests.api.test_p15_consistency import appendix, reference
+    from tests.api.test_p15_layers import document
+
+    scope = {"corpus_id": corpus["id"], "document_id": document(owner, corpus, "a")}
+    hit, _ = reference(owner, {"scope": scope, "query": "language"})
+    assert "文档 = a" in appendix(owner, project, searches=[hit])

@@ -20,7 +20,7 @@ from engine.model import Alignment, Document
 
 
 class ParseError(ValueError):
-    pass
+    sheets: list[str] | None = None
 
 
 def content_hash(text: str, *, preserve_lines: bool = False) -> str:

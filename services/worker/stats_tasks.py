@@ -19,7 +19,7 @@ from openpyxl.styles import Font
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import aliased
 
-from engine import antconc, nlp, query, stats
+from engine import antconc, cwb, nlp, query, stats
 from engine.methods import local_time
 from services.api import effective, reference_wordlists
 from services.api.db import session, transaction
@@ -741,6 +741,29 @@ def _sketch(reader, run, side, params):
         table = sketch.sketch(docs, p["lemma"].strip(), *options)
     else:
         table = sketch.diff(docs, p["lemma_a"].strip(), p["lemma_b"].strip(), *options)
+        # A dependency edge can only be approximated by a same-sentence search.
+        # Check each distinct query once before publishing either frequency link.
+        counts = {}
+        for row in table.rows:
+            for field, freq in (
+                ("search_query", "freq_a"),
+                ("search_query_b", "freq_b"),
+            ):
+                text = row[field]
+                if not text:
+                    continue
+                if text not in counts:
+                    definition = {"scope": p["scope"], "query": text}
+                    if dep:
+                        definition["layers"] = row["search_layers"]
+                    try:
+                        counts[text] = len(
+                            reader.hits(reader.plan({"definition": definition}))
+                        )
+                    except (ApiError, ValueError, cwb.TooManyHits):
+                        counts[text] = None
+                if counts[text] != row["values"][freq]:
+                    row[field] = None
     table.totals = {**stats.totals(side.seq), **table.totals}
     return table
 

@@ -176,9 +176,18 @@ def job_summary(db, j) -> str:
     p = j.params or {}
     if j.kind == "import":
         files = p.get("files") or []
-        names = "、".join(files[:3])
-        if len(files) > 3:
-            names += f" 等 {len(files)} 个文件"
+        if pairs := p.get("pairs"):
+            first = pairs[0]
+            indexes = [first[k]["file"] for k in ("source", "target")]
+            names = files[indexes[0]].rsplit("/", 1)[-1]
+            if len(pairs) > 1:
+                names += f" 等 {len(pairs)} 对"
+            elif indexes[0] != indexes[1]:
+                names += "、" + files[indexes[1]].rsplit("/", 1)[-1]
+        else:
+            names = "、".join(files[:3])
+            if len(files) > 3:
+                names += f" 等 {len(files)} 个文件"
         return f"{_name(db, Corpus, p.get('corpus_id'))}：{names}"
     if j.kind == "index":
         return _name(db, Corpus, p.get("corpus_id"))
@@ -306,6 +315,11 @@ def stat_view(s, rows=None):
         "row_count": s.row_count,
         "outdated": stat_outdated(s),
     }
+    if s.method == "keywords":
+        view["params"] = {
+            **s.params,
+            "sort": "items" if s.params.get("items") is not None else "likelihood",
+        }
     if rows is not None:
         view["rows"] = rows
     return view

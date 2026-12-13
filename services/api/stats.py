@@ -849,6 +849,13 @@ def compact_row(method, params, row):
             if k in SearchDefinition.model_fields and v != base.get(k)
         }
 
+    if method == "sketch_diff":
+        other = {"search_query": row.pop("search_query_b", None)}
+        if "search_layers" in row:
+            other["search_layers"] = row["search_layers"]
+        row["search"] = delta(row)
+        row["search_b"] = delta(other)
+        return row
     if method == "compare" and "searches" in row:
         row.pop("search_query", None)
         row["searches"] = [delta(one, i) for i, one in enumerate(row["searches"])]
@@ -867,6 +874,11 @@ def expand_row(stat, row):
             return None
         return {**_base(params, method, index), **delta}
 
+    if method == "sketch_diff":
+        # Older results used a single unverified query for either side.
+        if "search_b" not in row:
+            row["search"] = None
+        row["search_b"] = full(row.get("search_b"))
     if "searches" in row:
         row["searches"] = [
             {"label": params["items"][i]["label"], "search": full(d, i)}
@@ -887,8 +899,11 @@ def row_search(stat, key):
             for row in rows:
                 if row["key"] == key:
                     row = expand_row(stat, row)
-                    name = "searches" if "searches" in row else "search"
-                    return {name: row[name]}
+                    return {
+                        k: row[k]
+                        for k in ("search", "search_b", "searches")
+                        if k in row
+                    }
     except FileNotFoundError:
         raise not_found("统计结果文件") from None
     raise not_found("统计行")
