@@ -238,6 +238,10 @@ def position_label(k, bins):
     return f"{_pct(100 * k / bins)}–{_pct(100 * (k + 1) / bins)}%"
 
 
+def plot_rate(hits, tokens):
+    return hits / tokens * 1e6 if tokens else 0.0
+
+
 def plot(seq, hits, query_text, titles):
     """Plot segments count from 1. The final word contributes to f but not to a segment."""
     counts = Counter()
@@ -282,6 +286,7 @@ def plot(seq, hits, query_text, titles):
         _col("per_million", "每百万词"),
         _col("dispersion", "离散度"),
     ]
+    total = sum(counts.values())
     return Table(
         columns,
         rows,
@@ -289,7 +294,8 @@ def plot(seq, hits, query_text, titles):
         {
             "tokens": seq.tokens,
             "documents": seq.docs,
-            "hits": sum(counts.values()),
+            "hits": total,
+            "per_million": plot_rate(total, seq.tokens),
             "documents_hit": len(rows),
         },
     )

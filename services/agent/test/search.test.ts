@@ -100,7 +100,7 @@ test('P15-A: the page carries all search conditions and a reusable reference', (
   const search = { definition, search_id: 's', index_version: 'v' };
   const line = describeContext({ page: 'search', label: '筛选', scope: definition.scope, search });
   assert.ok(line.includes(JSON.stringify(search)));
-  assert.equal(conditionText(definition), '区分大小写 · 不跨句、不跨标点 · 简繁通查 · 搭配词「Cat/n」· 左 0 — 右 1 · 文档位置 10–20%');
+  assert.equal(conditionText(definition), '区分大小写 · 不跨句、不跨标点 · 简繁通查 · 右 1–1 含 Cat/n · 文档位置 10–20%');
   assert.ok(Value.Check(SearchRefArg, search));
   for (const field of Object.keys(search)) {
     assert.equal(Value.Check(SearchRefArg, { ...search, [field]: undefined }), false);
@@ -273,7 +273,7 @@ test('P15-C: export and typed note references keep the complete search; only exp
   assert.ok(Value.Check(exp.parameters, args));
   assert.ok(!Value.Check(exp.parameters, { target: 'search', format: 'xlsx', ...definition }));
   assert.deepEqual(await exp.confirm!(args, undefined), { title: '导出检索结果（XLSX）',
-    lines: ['查询式：energy', '译文含 能源 · 搭配词「clean」· 左 1 — 右 0', '范围：能源报道（临时筛选：年份 2020）'] });
+    lines: ['查询式：energy', '译文含 能源 · 左 1–1 含 clean', '范围：能源报道（临时筛选：年份 2020）'] });
   await runConfirmed(ctx, 'export.create', args);
   assert.deepEqual(calls.at(-1), ['/search/export', { ...definition, ...order, format: 'xlsx', search_id: 's', project_id: 'p' }]);
   const note = { body: '笔记', refs: [{ kind: 'search', ref: { search } }, { kind: 'stat', ref: { stat_id: 'a', row_key: 'r' } },
@@ -406,4 +406,40 @@ test('P15-C review: invalid second reference stops before note creation or appen
 test('文档表与子库共用条件文字', () => {
   const { filters } = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p19/api.json', import.meta.url), 'utf8'));
   for (const { filter, text } of filters) assert.equal(filterText(filter), text);
+});
+
+test('P21: the same sample passes through search, save, list and export', async () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p21/api.json', import.meta.url), 'utf8'));
+  const { search, scope } = fixture.search_context;
+  const { sample, sort, sort_mode, definition, search_id } = search;
+  const projectId = fixture.save.response.project_id;
+  const api = {
+    get: async (path: string) => path.includes('/queries?') ? fixture.queries.response : { name: '英文' },
+    post: async (path: string, body: unknown) => {
+      if (path === '/search') {
+        assert.deepEqual(body, { ...fixture.chain.request, page_size: 20 });
+        return fixture.chain.response;
+      }
+      const example = path.endsWith('/queries') ? fixture.save : fixture.export;
+      assert.deepEqual(JSON.parse(JSON.stringify(body)), example.request);
+      return example.response;
+    },
+  } as unknown as ApiClient;
+  const ctx = { api, projectId, scope, jobWaitMs: 1, jobPollMs: 1 };
+  const result = async (tool: string, args: unknown) => (await runConfirmed(ctx, tool, args)).data as any;
+  const found = await result('corpus.search', fixture.chain.request);
+  assert.deepEqual(found.sample, sample);
+  assert.equal(found.sampled, 3);
+  assert.equal(found.counts.hits, 12);
+  const saved = await result('queries.save', { name: '供水', definition, search_id, sample, sort, sort_mode });
+  assert.deepEqual(saved.sample, sample);
+  assert.deepEqual((await result('queries.list', {})).items[0].sample, sample);
+  const exp = toolSpecs(ctx).find(t => t.name === 'export.create')!;
+  const args = { target: 'search', format: 'csv', search };
+  assert.ok(Value.Check(exp.parameters, args));
+  assert.match(JSON.stringify(await exp.confirm!(args, undefined)), /右 1–5 含 supply · 抽样 3 条 · 种子 42/);
+  await result('export.create', args);
+  assert.match(describeContext(fixture.word_context), /一词概览.*词：water/);
+  assert.match(describeContext(fixture.search_context), /抽样 3 条 · 种子 42/);
+  assert.equal(conditionText({ ...definition, collocate: { word: 'take', unit: 'lemma', window_left: 5, window_right: 2 } }), '不跨句、不跨标点 · 左 1–5、右 1–2 含词元 take');
 });

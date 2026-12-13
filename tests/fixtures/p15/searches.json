@@ -14,7 +14,7 @@
     {"name":"word","definition":{"scope":{"corpus_id":"zh"},"query":"语言"},"hits":2,"conditions":""},
     {"name":"substring","definition":{"scope":{"corpus_id":"zh"},"query":"语言","match":"substring"},"hits":5,"conditions":"按字符匹配"},
     {"name":"variants","definition":{"scope":{"corpus_id":"zh"},"query":"语言","script_variants":true},"hits":3,"conditions":"简繁通查"},
-    {"name":"collocate","definition":{"scope":{"corpus_id":"zh"},"query":"语言","collocate":{"word":"研究","window_left":1,"window_right":0}},"hits":1,"conditions":"搭配词「研究」· 左 1 — 右 0"},
+    {"name":"collocate","definition":{"scope":{"corpus_id":"zh"},"query":"语言","collocate":{"word":"研究","window_left":1,"window_right":0}},"hits":1,"conditions":"左 1–1 含 研究"},
     {"name":"cross","definition":{"scope":{"corpus_id":"zh"},"query":"语言 語言"},"hits":1,"conditions":""},
     {"name":"pos","definition":{"scope":{"corpus_id":"en"},"query":"The{pos=DET}","layers":{"pos":"pos"},"no_cross":true},"hits":1,"conditions":"不跨句、不跨标点 · 标注层：词性「人工校对」"},
     {"name":"aligned","definition":{"scope":{"corpus_id":"parallel"},"query":"meaning","aligned":{"op":"+","query":"意思"}},"hits":2,"conditions":"不跨句、不跨标点 · 译文含 意思"},

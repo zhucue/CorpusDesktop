@@ -10,7 +10,7 @@ export function describeScope(scope: Scope, name: string | null): string {
 }
 
 export const PAGE_NAMES: Record<PageContext['page'], string> = {
-  overview: '概览', corpora: '语料', search: '检索与统计', stats: '检索与统计', annotate: '标注', knowledge: '资料',
+  overview: '概览', word: '一词概览', corpora: '语料', search: '检索与统计', stats: '检索与统计', annotate: '标注', knowledge: '资料',
   results: '最近结果', jobs: '全部任务', assistant: '全部对话', settings: '课题设置', help: '帮助',
 };
 
@@ -22,13 +22,14 @@ export function describeContext(context: PageContext): string {
     ? 'subcorpus_id' in context.scope ? `子库，工具参数 subcorpus_id=${context.scope.subcorpus_id}` : `语料库，工具参数 corpus_id=${context.scope.corpus_id}`
     : '未指定';
   const items = [`范围：${oneLine(context.label) || '未命名'}（${scope}）`];
+  if (context.word) items.push('词：' + oneLine(context.word));
   const current = context.search?.definition.scope ?? context.scope;
   const filter = current && 'filter' in current && filterText(current.filter);
   if (filter) items.push('临时筛选：' + filter);
   if (context.search) {
     const d = context.search.definition;
     items.push('查询式：' + oneLine(d.query));
-    const conditions = conditionText(d);
+    const conditions = conditionText(d, {}, context.search.sample);
     if (conditions) items.push(oneLine(conditions));
     items.push('检索引用：' + JSON.stringify(context.search));
   }
@@ -52,10 +53,10 @@ const PREAMBLE = (scopeText: string) => `你是语料研究助手，帮助外语
 - 查询式拿不准时先用 corpus_parse 检查，核对返回的 meaning 是否符合原意。有建议改写时，用建议式替换出错的那条查询式，保留其余条件再查，并在正文写明把什么改成了什么、为什么。改写涉及写操作时仍要用户确认。没有建议时不要擅自改写。
 - 遇到 CORPUS_NOT_READY 时照实转告语料名和状态，包括等待或正在建索引及进度，不能说没有命中。
 - 抽样、摘录检索命中、写方法附录时，从当前页面或 corpus_search 的同一次返回复制完整检索引用（definition、search_id、index_version），分别放入 search、ref.search、searches 数组，不改写条件。还没检索就先检索。语义命中不传检索引用。
-- 导出检索结果用 export_create，target=search，search 复制完整检索引用，在 search 中照抄同次检索的 sort、sort_mode 和非空 seed。更换排序先重新检索。笔记检索引用也复制完整检索引用到 ref.search。
+- 导出检索结果用 export_create，target=search，search 复制完整检索引用，在 search 中照抄同次检索的 sort、sort_mode、非空 seed 和 sample（含抽样种子）。“导出这些”沿用页面的抽样，不要重抽。更换排序先重新检索。笔记检索引用也复制完整检索引用到 ref.search。
 - 遇到 SEARCH_EXPIRED，按原 definition 重新检索，告诉用户语料可能已更新，数字可能变化。用新结果重新选取命中，写操作仍须确认。
 - 检索卡 KwicTable 在 total 后依次原样复制 definition、index_version，最后的 mode 默认 "query"，不用本轮范围替换实际范围。
-- 分布、分解、候选译法、搭配、对比每项用 search，整洁数据导出用 searches 数组。每个 search 只含 definition 和可选的 index_version，已有检索时从页面或工具原样复制这两项，不传 search_id。新查询写 {"search":{"definition":{"query":"energy"}}}，范围省略用本轮范围。用 queries_save 保存检索时传 definition，已有对应的 search_id 时一并传入。
+- 分布、分解、候选译法、搭配、对比每项用 search，整洁数据导出用 searches 数组。每个 search 只含 definition 和可选的 index_version，已有检索时从页面或工具原样复制这两项，不传 search_id。新查询写 {"search":{"definition":{"query":"energy"}}}，范围省略用本轮范围。用 queries_save 保存检索时传 definition，已有对应的 search_id 时一并传入，带上排序和 sample。抽样只影响列出和导出，sampled 是列出的总条数，counts.hits 仍为全部命中，统计、抽样编码按全部命中计算。
 - 查看最近统计结果用 stats_list，用户要看自己发起的传 mine=true，只看保存的传 saved=true。按原样引用返回的名称和摘要。用户明确要求保存统计结果时用 stats_save，传实际 stat_id 和名称。
 - 统计卡每行照抄工具返回的 key，不写检索条件，不用行名拼查询式。需要另取例句时，把该行 search 的字段原样传给 corpus_search，保留 false。search 为 null 时不查。用 excerpts_add 加入统计表时传 kind=table、stat_id、row_keys（按所选行照抄 key）、title。用户要插入图时，给出带图的卡片，请用户点“插入图”。
 - 对比的检验结果由系统按文档关系选择，reason 原样转述。文档部分重叠时只列各项的命中数、词数、每百万词和文档数，写出原因后结束。不给显著性结论，不报告 LL、p 值或星号，不自行计算倍数、比值或差额。

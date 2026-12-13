@@ -56,6 +56,7 @@ from services.api.search import (
     condition_text,
     enrich,
     plan_request,
+    sample_rows,
     search_context,
 )
 from services.api.storage import (
@@ -1052,6 +1053,11 @@ def _export_head(db, corpus, plan, req, counts: cwb.Counts, at):
     parts += [f"排序：{sort}", f"语境：{context}"]
     parts += [f"命中：{counts.hits}", f"句：{counts.sentences}"]
     parts.append(f"文档：{counts.documents}")
+    if req.sample:
+        size = min(req.sample.size, counts.hits)
+        parts.append(
+            f"抽样：{size} 条，种子 {req.sample.seed}，全部命中 {counts.hits:,}"
+        )
     parts.append(f"导出时间：{local_time(at)}")
     parts.append(f"索引版本：{corpus.index_version or '—'}")
     return "；".join(parts)
@@ -1107,6 +1113,8 @@ def _export_hits(run, reader, req, tmp_path) -> tuple[int, int]:
             cancel=run.cancel,
         )
     counts = cwb.count_rows(rows)
+    if req.sample:
+        rows = cwb.RowSet.of(sample_rows(rows, req.sample))
     meta_keys = _hit_meta_keys(db, rows)
     header = [title for _, title in FIXED_COLUMNS] + meta_keys
     head = _export_head(db, corpus, plan, req, counts, datetime.now(UTC))
@@ -1121,7 +1129,7 @@ def _export_hits(run, reader, req, tmp_path) -> tuple[int, int]:
             yield [_item_export_row(item, meta_keys) for item in hits]
 
     written = _write_search_export_tmp(
-        run, req.format, tmp_path, header, batches(), counts.hits, notice
+        run, req.format, tmp_path, header, batches(), len(rows), notice
     )
     return written, counts.hits
 

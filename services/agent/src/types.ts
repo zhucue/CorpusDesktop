@@ -33,8 +33,9 @@ export interface ToolCall {
 
 /** The page the drawer was opened on (contracts/p7.md §三): given to the model before the question, not shown. */
 export interface PageContext {
-  page: 'overview' | 'corpora' | 'search' | 'stats' | 'annotate' | 'knowledge' | 'results' | 'jobs' | 'assistant' | 'settings' | 'help';
+  page: 'word' | 'overview' | 'corpora' | 'search' | 'stats' | 'annotate' | 'knowledge' | 'results' | 'jobs' | 'assistant' | 'settings' | 'help';
   label: string;
+  word?: string;
   search?: SearchRef;
   /** At most 20. */
   hit_ids?: string[];

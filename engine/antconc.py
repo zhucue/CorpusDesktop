@@ -1491,23 +1491,92 @@ class CwbWordSequence(WordSequence):
                 forms.setdefault(k, Counter())[form] += int(f)
         return freqs, forms
 
-    def _ngram_scan(self, grams: Grams, attr: str, *more):
+    def ngram_types(self, grams: Grams) -> int:
+        """Count distinct types before the contains filter. A key packs n big-endian
+        lexicon ids, without decoding spellings, counting frequencies or keeping documents."""
+        if not self.ranges:
+            return 0
+        n = grams.n
+        data = self.home / "data"
+        attr = grams.unit.attr
+        with (
+            self._mapped(data / f"{attr}.corpus") as ids,
+            contextlib.ExitStack() as stack,
+        ):
+            # Words may run across punctuation and sentences. Lemmas and POS
+            # patterns use the same boundaries as the constrained CWB scan.
+            tags = [(i, t) for i, t in enumerate(grams.tags) if t]
+            if grams.inside:
+                (pos, punct) = stack.enter_context(self.attributes("pos", "punct"))
+                with self._reading():
+                    lex = (data / f"{attr}.lexicon").read_bytes().split(b"\0")
+                missing = lex.index(b"_") if b"_" in lex else None
+                unpack = struct.Struct(f">{n}I").unpack_from
+            seen = set()
+            spill = None
+            for d, (_, first, count) in enumerate(self.entries):
+                bounds = self.sentence_words(d) if grams.inside else [0, count]
+                for a, b in itertools.pairwise(bounds):
+                    for p in stats._checked(range(first + a, first + b - n + 1)):
+                        if grams.inside:
+                            if any(punct(p + i) != "0" for i in range(1, n)):
+                                continue
+                            if any(pos(p + i) not in t for i, t in tags):
+                                continue
+                            if missing is not None and missing in unpack(ids, p * 4):
+                                continue
+                        seen.add(ids[p * 4 : (p + n) * 4])
+                        if len(seen) >= 4 * NGRAM_SPILL_TYPES:
+                            if spill is None:
+                                spill = stack.enter_context(
+                                    contextlib.closing(sqlite3.connect(""))
+                                )
+                                spill.execute(
+                                    "CREATE TABLE types (k BLOB PRIMARY KEY) WITHOUT ROWID"
+                                )
+                            spill.executemany(
+                                "INSERT OR IGNORE INTO types VALUES (?)",
+                                ((k,) for k in seen),
+                            )
+                            seen.clear()
+            if spill is None:
+                return len(seen)
+            spill.executemany(
+                "INSERT OR IGNORE INTO types VALUES (?)", ((k,) for k in seen)
+            )
+            return spill.execute("SELECT count(*) FROM types").fetchone()[0]
+
+    def _ngram_scan(self, grams: Grams, attr: str, *more, contains=None):
         n = grams.n
         keys = [attr if i == 0 else f"{attr}+{i}" for i in range(n)]
         ranges = [(a, a + cnt - 1) for _, a, cnt in self.entries if cnt >= n]
         keys += [*more, *grams.limits]
-        for f, *values in self._scan(keys, ranges, within=grams.within):
-            if stats.MISSING not in values[:n]:
-                yield " ".join(query.restored(v) for v in values[:n]), int(f)
+        # Anchor the window at each possible position of the requested item.
+        # Its *first* occurrence owns the window, even for "very very".
+        anchors = [[]]
+        if contains:
+            term = query.cqp_literal(query.stored(contains))
+            anchors = []
+            earlier = []
+            for i in range(n):
+                field = "?" + grams.unit.attr + (f"+{i}" if i else "")
+                anchors.append([f"{field}=/{term}/", *earlier])
+                earlier.append(f"{field}!=/{term}/")
+        for anchor in anchors:
+            for f, *values in self._scan(keys + anchor, ranges, within=grams.within):
+                if stats.MISSING not in values[:n]:
+                    yield " ".join(query.restored(v) for v in values[:n]), int(f)
 
-    def iter_ngram_doc_counts(self, grams: Grams):
-        yield from self._ngram_scan(grams, grams.unit.attr, "doc_id")
+    def iter_ngram_doc_counts(self, grams: Grams, contains=None):
+        yield from self._ngram_scan(grams, grams.unit.attr, "doc_id", contains=contains)
 
-    def collect_ngram_forms(self, grams: Grams, wanted: set[str]) -> dict[str, Counter]:
+    def collect_ngram_forms(
+        self, grams: Grams, wanted: set[str], contains=None
+    ) -> dict[str, Counter]:
         forms: dict[str, Counter] = {}
         if not wanted or not grams.unit.spelled:
             return forms
-        for sp, f in self._ngram_scan(grams, grams.unit.spelled):
+        for sp, f in self._ngram_scan(grams, grams.unit.spelled, contains=contains):
             if (k := sp.lower()) in wanted:
                 forms.setdefault(k, Counter())[sp] += f
         return forms
@@ -2314,7 +2383,12 @@ def _aggregate_ngrams(
     try:
         spilled = False
         cancel = stats.cancel_event()
-        for checked, (k, df) in enumerate(seq.iter_ngram_doc_counts(grams), 1):
+        counts = (
+            seq.iter_ngram_doc_counts(grams, want)
+            if want and isinstance(seq, CwbWordSequence)
+            else seq.iter_ngram_doc_counts(grams)
+        )
+        for checked, (k, df) in enumerate(counts, 1):
             if (checked & 4095) == 0 and cancel is not None and cancel.is_set():
                 raise cwb.Cancelled("检索已取消")
             if not spilled:
@@ -2499,7 +2573,12 @@ def ngrams(
         total_types, rows_total, hidden, top_items = _aggregate_ngrams(
             seq, grams, min_freq, min_range, want, stop
         )
-        forms = seq.collect_ngram_forms(grams, {k for k, _, _ in top_items})
+        wanted = {k for k, _, _ in top_items}
+        if want and isinstance(seq, CwbWordSequence):
+            total_types = seq.ngram_types(grams)
+            forms = seq.collect_ngram_forms(grams, wanted, want)
+        else:
+            forms = seq.collect_ngram_forms(grams, wanted)
         rows, rank, prev = [], 0, None
         for i, (k, f, r) in enumerate(top_items):
             if f != prev:

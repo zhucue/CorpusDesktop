@@ -323,6 +323,7 @@ def saved_query_view(q):
         "sort": params.get("sort") or "right3",
         "sort_mode": params.get("sort_mode") or "freq",
         "seed": params.get("seed"),
+        "sample": params.get("sample"),
         "outdated": outdated,
         "created_at": q.created_at,
     }
@@ -415,6 +416,18 @@ def stat_view(s, rows=None, *, user, role, creator=None):
         "row_count": s.row_count,
         "outdated": stat_outdated(s),
     }
+    if (
+        s.method == "distribution"
+        and s.params.get("by") == "document"
+        and "per_million" not in s.totals
+        and not view["outdated"]
+    ):
+        from engine.stats import plot_rate
+
+        view["totals"] = {
+            **s.totals,
+            "per_million": plot_rate(s.totals["hits"], s.totals["tokens"]),
+        }
     if s.method in ("word_sketch", "sketch_diff"):
         view["totals"] = {**s.totals, "examples": "sentence"}
     if s.method == "keywords":

@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import secrets
 import shutil
@@ -12,6 +13,7 @@ from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from operator import attrgetter
 from threading import Event, Lock
 from typing import Annotated, Literal
 from uuid import UUID
@@ -220,7 +222,31 @@ class SearchRef(StrictInput):
     index_version: str | None = None
 
 
+class Sample(StrictInput):
+    size: int = Field(ge=1, le=500)
+    seed: int | None = Field(default=None, ge=0, lt=2**31)
+
+    @model_validator(mode="after")
+    def fix_seed(self):
+        if self.seed is None:
+            self.seed = secrets.randbelow(2**31)
+        return self
+
+
+def sample_rows(rows, sample: Sample, *, draw_order=False):
+    """Draw from corpus order for both coding and display. Display keeps the
+    original row order (including pattern frequencies from all hits)."""
+    hits = list(rows)
+    order = attrgetter("match", "matchend", "start", "end", "doc_id")
+    positions = sorted(range(len(hits)), key=lambda i: order(hits[i]))
+    picked = random.Random(sample.seed).sample(positions, min(sample.size, len(hits)))
+    if not draw_order:
+        picked.sort()
+    return [hits[i] for i in picked]
+
+
 class Order(StrictInput):
+    sample: Sample | None = None
     sort: Literal["right3", "left3", "position", "random"] = "right3"
     sort_mode: Literal["freq", "alpha"] = "freq"  # right3, left3
     seed: int | None = None  # random
@@ -794,6 +820,17 @@ def resolve_scope(db, scope: Scope, user, position=False):
     return corpus
 
 
+def window_text(c: CollocateInput) -> str:
+    sides = "、".join(
+        f"{side} 1–{size}"
+        for side, size in (("左", c.window_left), ("右", c.window_right))
+        if size
+    )
+    unit = "词元" if c.unit == "lemma" else ""
+    pos = f"/{c.pos}" if c.pos else ""
+    return f"{sides} 含{unit} {c.word}{pos}"
+
+
 def scope_text(db, sc: Scope, name=None):
     """Display one scope, including the document and position if selected."""
     if sc.subcorpus_id:
@@ -822,7 +859,13 @@ def scope_text(db, sc: Scope, name=None):
 
 
 def condition_text(
-    db, definition: dict, searched=None, *, collocations=False, scope_name=None
+    db,
+    definition: dict,
+    searched=None,
+    *,
+    collocations=False,
+    sample=None,
+    scope_name=None,
 ):
     """The same conditions in exported results, excerpts and method appendices."""
     req = SearchDefinition.model_validate(definition)
@@ -851,10 +894,9 @@ def condition_text(
             )
         parts.append(f"标注层：{'、'.join(names)}")
     if c := req.collocate:
-        words = c.word + (f"/{c.pos}" if c.pos else "")
-        if c.unit == "lemma":
-            words = f"词元 {words}"
-        parts.append(f"搭配条件：{words}（左 {c.window_left} / 右 {c.window_right}）")
+        parts.append(f"左右窗口：{window_text(c)}")
+    if sample:
+        parts.append(f"抽样 {sample['size']} 条 · 种子 {sample['seed']}")
     return "；".join(parts)
 
 
@@ -1057,6 +1099,13 @@ class SearchCache:
         seed = None
         if req.sort == "random":
             seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
+        if record is not None:
+            record.update(
+                sort=req.sort,
+                sort_mode=req.sort_mode,
+                seed=seed,
+                sample=req.sample.model_dump() if req.sample else None,
+            )
         entry = {
             "sid": secrets.token_hex(8),
             "key": key,
@@ -1273,7 +1322,8 @@ def page_hits(db, user, entry, corpus, plan: HitPlan, seq, req: SearchInput):
         except cwb.TooManyHits as e:
             searches.fail(entry, too_many_text(e))
         else:
-            hits = seq.hits(rows[lo:hi], None, ctx)
+            shown = sample_rows(rows, req.sample) if req.sample else rows
+            hits = seq.hits(shown[lo:hi], None, ctx)
             searches.finish(entry, rows, counts)
             return hits, counts, True
     with searches.lock:
@@ -1281,7 +1331,11 @@ def page_hits(db, user, entry, corpus, plan: HitPlan, seq, req: SearchInput):
         partial, cut = entry["partial"], entry["cut"]
     if state == "done":
         try:
-            rows = cwb.read_rows(path, lo, hi)
+            rows = (
+                sample_rows(cwb.read_row_set(path), req.sample)[lo:hi]
+                if req.sample
+                else cwb.read_rows(path, lo, hi)
+            )
         except FileNotFoundError:
             raise expired() from None
         return seq.hits(rows, None, ctx), counts, True
@@ -1586,6 +1640,10 @@ def search(body: SearchInput, user: CurrentUser, db: Db):
         "seed": entry["seed"],
         "counts": counts,
         "other_script": other_script,
+        "sample": body.sample,
+        "sampled": min(body.sample.size, counts["hits"])
+        if body.sample and counts["complete"]
+        else None,
         "sort_applied": sort_applied,
         "items": items,
         "page": body.page,
@@ -1748,6 +1806,7 @@ def export(body: ExportInput, user: CurrentUser, db: Db):
             "sort_mode": body.sort_mode,
             "search_id": body.search_id,
             "seed": seed,
+            **({"sample": body.sample.model_dump()} if body.sample else {}),
             "format": body.format,
         },
     }
@@ -1812,6 +1871,7 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
             "sort": body.sort,
             "sort_mode": body.sort_mode,
             "seed": body.seed,
+            **({"sample": body.sample.model_dump()} if body.sample else {}),
         },
         created_by=user.id,
     )

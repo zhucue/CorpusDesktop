@@ -1350,3 +1350,78 @@ def test_cwb_search_propagates_cqp_errors_and_detects_version_switch(
     assert [r.doc_id for r in rem_rows] == ["d1"]
     assert [r.doc_id for r in rem_seq.prefix_rows(query.parse("cat"), 5)] == ["d1"]
     assert rem_seq.substring_hits(query.parse("生")) == 1
+
+
+@pytest.mark.cwb
+@pytest.mark.parametrize("n", [2, 3, 4])
+@pytest.mark.parametrize(
+    "kind,case,pattern",
+    [
+        ("word", False, False),
+        ("word", True, False),
+        ("word", False, True),
+        ("lemma", False, False),
+        ("lemma", True, True),
+    ],
+)
+def test_ngram_contains_matches_complete_list(
+    tmp_path, n, kind, case, pattern, monkeypatch
+):
+    def doc(text):
+        sentences = []
+        for start in (0, text.index(". ") + 2):
+            end = text.index(".", start) + 1
+            tokens = []
+            at = start
+            for w in text[start : end - 1].replace(",", "").split():
+                i = text.index(w, at)
+                at = i + len(w)
+                tokens.append(
+                    Token(
+                        i,
+                        at,
+                        w,
+                        "ADV" if w.lower() == "very" else "NOUN",
+                        "cat" if w == "cats" else w,
+                    )
+                )
+            sentences.append(Sentence(start, end, tokens))
+        return project(Document("d", "en", text, {}, sentences), "text")
+
+    docs = [
+        doc("Very very very cats, dogs very. very very cats very very."),
+        doc("very cats very cats. Very cats very very very."),
+    ]
+    cwb.build(tmp_path, "Ctest", docs, ["d1", "d2"])
+    seq = antconc.word_sequence(tmp_path, "Ctest")
+    opts = {
+        "n": n,
+        "unit": antconc.Unit.of(kind, None, "upos", case),
+        "pos_pattern": ["ADV"] + [None] * (n - 1) if pattern else None,
+        "stopwords": {"cat"},
+    }
+    full = antconc.ngrams(seq, **opts)
+    for want in ["very", "cat", "missing"]:
+        selected = [r for r in full.rows if want in r["key"].split()]
+        prev = None
+        for i, r in enumerate(selected, 1):
+            if r["values"]["freq"] != prev:
+                rank = i
+                prev = r["values"]["freq"]
+            r["values"]["rank"] = rank
+            r["order"] = i
+        if want == "missing":
+            monkeypatch.setattr(antconc, "NGRAM_SPILL_TYPES", 1)
+        actual = antconc.ngrams(seq, contains=want, **opts)
+        assert actual.rows == selected
+        assert actual.totals == {
+            **full.totals,
+            "rows_total": len(selected),
+            "rows_visible": sum(not r["hidden"] for r in selected),
+            "hidden": sum(r["hidden"] for r in selected),
+        }
+        if n == 2 and want == "very" and not case and not pattern and kind == "word":
+            assert (
+                next(r for r in selected if r["key"] == "very very")["values"]["freq"]
+                == 7
+            )  # five in d1 (including the sentence boundary), two in d2

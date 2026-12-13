@@ -2054,3 +2054,22 @@ test('P15-C review: current sort reaches the model and invalid orders stay out',
   await response.text();
   assert.ok(JSON.stringify(model.requests[0].body.messages).includes(JSON.stringify(JSON.stringify(search)).slice(1, -1)));
 });
+
+test('P21: word overview and sampled search pass through message validation', async () => {
+  const { model, call, createSession } = await setup([{ text: '概览。' }, { text: '抽样。' }]);
+  const session = await createSession();
+  const scope = { corpus_id: CORPUS };
+  const search = { definition: { query: 'water', scope }, search_id: 'r', index_version: 'v', sort: 'random', seed: 3 };
+  const send = (context: object) => call('POST', `/agent/sessions/${session.id}/messages`, {
+    content: '看看这个词', context: { label: '英文维基', scope, ...context },
+  });
+  assert.equal((await send({ page: 'search', search: { ...search, sample: { size: 501 } } })).status, 422);
+  assert.equal((await send({ page: 'word', word: 1 })).status, 422);
+  for (const context of [{ page: 'word', word: 'water' }, { page: 'search', search: { ...search, sample: { size: 100, seed: 42 } } }]) {
+    const r = await send(context);
+    assert.equal(r.status, 200);
+    await r.text();
+  }
+  assert.match(JSON.stringify(model.requests[0].body.messages), /一词概览.*词：water/);
+  assert.match(JSON.stringify(model.requests[1].body.messages), /抽样 100 条 · 种子 42/);
+});

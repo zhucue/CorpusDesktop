@@ -41,7 +41,12 @@ export const StatSearchArg = Type.Object({
   definition: DefinitionArg,
   index_version: Type.Optional(Type.String({ minLength: 1 })),
 }, { ...strict, description: '已有检索时原样复制 definition 和 index_version，不传 search_id。新查询只需 definition.query，省略范围用本轮范围。' });
+const SampleArg = Type.Object({
+  size: Type.Integer({ minimum: 1, maximum: 500 }),
+  seed: Type.Optional(Type.Union([Type.Integer({ minimum: 0, maximum: 2147483647 }), Type.Null()])),
+}, { ...strict, description: '从全部命中抽取 size 条，省略 seed 时由服务端生成。抽样只影响列表和导出，统计仍按全部命中。' });
 export const SortArgs = {
+  sample: Type.Optional(Type.Union([SampleArg, Type.Null()])),
   sort: Type.Optional(Type.Union(['right3', 'left3', 'position', 'random'].map(k => Type.Literal(k)))),
   sort_mode: Type.Optional(Type.Union([Type.Literal('freq'), Type.Literal('alpha')])),
   seed: Type.Optional(Type.Integer()),
@@ -52,12 +57,12 @@ export const SearchRefArg = Type.Object({
   definition: Type.Object({ ...SearchArgs, scope: SearchScope }, strict),
   search_id: id,
   index_version: Type.String({ minLength: 1 }),
-}, { ...strict, description: '从 corpus_search 结果或当前页面原样复制 definition、search_id、index_version 和排序 sort、sort_mode、非空 seed，不改写条件' });
+}, { ...strict, description: '从 corpus_search 结果或当前页面原样复制 definition、search_id、index_version 和排序 sort、sort_mode、非空 seed、抽样 sample（含实际种子），不改写条件' });
 export type SearchRef = Static<typeof SearchRefArg>;
 export type SearchDefinition = SearchRef['definition'];
 
 /** Conditions shown after the original query, in the order of P15-A §2.1. */
-export function conditionText(d: SearchDefinition, names: Record<string, string> = {}): string {
+export function conditionText(d: SearchDefinition, names: Record<string, string> = {}, sample?: SearchRef['sample']): string {
   const parts = [];
   if (d.match === 'substring') parts.push('按字符匹配');
   if (d.case_sensitive) parts.push('区分大小写');
@@ -71,13 +76,17 @@ export function conditionText(d: SearchDefinition, names: Record<string, string>
   }
   if (layers.length) parts.push('标注层：' + layers.join('、'));
   const c = d.collocate;
-  if (c) parts.push(`搭配${c.unit === 'lemma' ? '词元' : '词'}「${c.word}${c.pos ? '/' + c.pos : ''}」· 左 ${c.window_left} — 右 ${c.window_right}`);
+  if (c) {
+    const sides = [c.window_left && `左 1–${c.window_left}`, c.window_right && `右 1–${c.window_right}`].filter(Boolean);
+    parts.push(`${sides.join('、')} 含${c.unit === 'lemma' ? '词元' : ''} ${c.word}${c.pos ? '/' + c.pos : ''}`);
+  }
   if (d.scope.document_id) parts.push('文档 = ' + (names[d.scope.document_id] ?? d.scope.document_id));
   const p = d.scope.position;
   if (p) {
     const pct = (n: number) => Number((100 * n / p.bins).toPrecision(6));
     parts.push(`文档位置 ${pct(p.bin)}–${pct(p.bin + 1)}%`);
   }
+  if (sample) parts.push(`抽样 ${sample.size} 条 · 种子 ${sample.seed ?? '随机'}`);
   return parts.join(' · ');
 }
 

@@ -15,7 +15,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import and_, literal, select, union_all
+from sqlalchemy import Text, and_, cast, literal, or_, select, union_all
 
 from engine import query
 from engine.methods import OUTDATED
@@ -32,7 +32,7 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.metadata import field_types
-from services.api.models import Document, SavedQuery, StatResult, Subcorpus, User
+from services.api.models import Document, Job, SavedQuery, StatResult, Subcorpus, User
 from services.api.search import (
     LayersInput,
     ResultName,
@@ -194,6 +194,7 @@ class FrequencyInput(WordInput):
 
 
 class NgramsInput(WordInput):
+    origin: Literal["stats", "search", "overview"] = "stats"
     scope: Scope
     n: int = Field(default=2, ge=2, le=4)
     unit: Unit = "word"
@@ -211,6 +212,7 @@ class NgramsInput(WordInput):
 
 
 class CollocationsInput(ListInput):
+    origin: Literal["stats", "search", "overview"] = "stats"
     search: StatSearch
     window_left: int = Field(default=5, ge=0, le=10)
     window_right: int = Field(default=5, ge=0, le=10)
@@ -272,6 +274,7 @@ class BreakdownInput(PagedInput):
 
 
 class DistributionInput(StatsInput):
+    origin: Literal["stats", "search", "overview"] = "stats"
     search: StatSearch
     by: str = Field(
         default="document", pattern=r"^(document|position|meta:.+)$", max_length=210
@@ -334,8 +337,62 @@ def _scope_project_for(db, user, scope, project_id):
     return project_id
 
 
+def _overview_job(db, owner_id, project_id, params, version):
+    """Only the requesting researcher's work. Old jobs may omit the search version:
+    the result itself records the index actually read."""
+    # Serialize simultaneous submits from two tabs through the short enqueue transaction.
+    db.scalar(select(User.id).where(User.id == owner_id).with_for_update())
+    match = {k: v for k, v in params.items() if k not in {"origin", "index_version"}}
+    stored = Job.params.delete_path(["origin"]).delete_path(["index_version"])
+    if "search" in match:
+        match["search"] = {"definition": match["search"]["definition"]}
+        stored = stored.delete_path(["search", "index_version"])
+    active = and_(
+        Job.state.in_(("queued", "running")),
+        Job.params["index_version"].astext == version,
+    )
+    completed = and_(
+        Job.state == "succeeded",
+        StatResult.index_version == version,
+        StatResult.created_by == owner_id,
+        StatResult.project_id == project_id,
+        StatResult.method == params["method"],
+    )
+    stmt = (
+        select(Job, StatResult)
+        .outerjoin(
+            StatResult, cast(StatResult.id, Text) == Job.result["stat_id"].astext
+        )
+        .where(
+            Job.kind == "stats",
+            Job.owner_id == owner_id,
+            Job.project_id == project_id,
+            stored == match,
+            or_(active, completed),
+        )
+        .order_by((Job.state == "succeeded").desc(), Job.created_at.desc())
+    )
+    for job, stat in db.execute(stmt):
+        if job.state != "succeeded" or (
+            not stat_outdated(stat)
+            and Path(stat.rows_path).is_file()
+            and _idx_path(Path(stat.rows_path)).is_file()
+        ):
+            return job
+    return None
+
+
 def _submit(
-    db, user, method, body, scope, extra=None, exclude=(), others=(), message=None
+    db,
+    user,
+    method,
+    body,
+    scope,
+    extra=None,
+    exclude=(),
+    others=(),
+    message=None,
+    version=None,
 ):
     """Queue a stats job; a stoplist_id becomes the snapshot params.stoplist (contracts/p13.md §5.2)."""
     project_id = _project_for(db, user, scope, body.project_id, others, message)
@@ -354,6 +411,12 @@ def _submit(
             db, body.stoplist_id, project_id, user
         )
     params.update(extra or {})
+    if version:
+        params["index_version"] = version
+        if params["origin"] == "overview":
+            existing = _overview_job(db, user.id, project_id, params, version)
+            if existing:
+                return job_view(existing)
     job = enqueue(db, "stats", params, user.id, project_id)
     db.commit()
     return job_view(job)
@@ -397,14 +460,21 @@ def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
 def ngrams(body: NgramsInput, user: CurrentUser, db: Db):
     corpus = resolve_scope(db, body.scope, user)
     _check_pos(corpus, *(body.pos_pattern or []))
-    return _submit(db, user, "ngrams", body, body.scope)
+    return _submit(db, user, "ngrams", body, body.scope, version=corpus.index_version)
 
 
 @router.post("/stats/collocations")
 def collocations(body: CollocationsInput, user: CurrentUser, db: Db):
     corpus = body.search.freeze(db, user, "collocations")
     _check_pos(corpus, body.pos)
-    return _submit(db, user, "collocations", body, body.search.definition.scope)
+    return _submit(
+        db,
+        user,
+        "collocations",
+        body,
+        body.search.definition.scope,
+        version=corpus.index_version,
+    )
 
 
 def _scope_project(db, user, scope):
@@ -463,7 +533,14 @@ def distribution(body: DistributionInput, user: CurrentUser, db: Db):
     corpus = body.search.freeze(db, user, "distribution")
     if body.by.startswith("meta:"):
         _check_field(db, corpus, body.by[5:])
-    return _submit(db, user, "distribution", body, body.search.definition.scope)
+    return _submit(
+        db,
+        user,
+        "distribution",
+        body,
+        body.search.definition.scope,
+        version=corpus.index_version,
+    )
 
 
 # ---------------------------------------------------------------- P10 (contracts/p10.md §一~§五)
@@ -1085,6 +1162,7 @@ def list_saved(
             actions = stat_actions(stat, current, role)
         return {
             "kind": "query" if q else "stat",
+            **({"sample": q.params.get("sample")} if q else {}),
             "id": (q or stat).id,
             "name": (q or stat).name,
             "method": None if q else stat.method,

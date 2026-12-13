@@ -1473,3 +1473,380 @@ def test_note_search_and_stat_refs(owner, project, examples):
     assert stored["search"] == row["search"]
     data["ref"]["row_key"] = "missing-key"
     assert owner.post(url, json=data).status_code == 404
+
+
+def check_word_overview(client, at, words):
+    """P21 §7.1. Use the frequency row as the independent count for each word."""
+    frequency = run_stat(client, "frequency", {"scope": at})
+    values = {row["key"]: row["values"] for row in frequency["rows"]}
+    page_no = 1
+    while not values.keys() >= set(words) and len(values) < frequency["row_count"]:
+        page_no += 1
+        more = client.get(
+            f"/api/stats/{frequency['id']}",
+            params={"page": page_no, "show_hidden": "true"},
+        ).json()["rows"]
+        assert more
+        values.update({r["key"]: r["values"] for r in more})
+    for word in words:
+        ref, page = reference(client, {"scope": at, "query": word}, page_size=10)
+        search = {k: ref[k] for k in ("definition", "index_version")}
+        node = {"origin": "overview", "search": search}
+        dist = run_stat(client, "distribution", {**node, "by": "document"})
+        coll = run_stat(client, "collocations", node)
+        gram = run_stat(
+            client, "ngrams", {"origin": "overview", "scope": at, "contains": word}
+        )
+        for stat, defaults in [
+            (dist, {"by": "document", "bins": 10}),
+            (
+                coll,
+                {
+                    "window_left": 5,
+                    "window_right": 5,
+                    "unit": "word",
+                    "pos": None,
+                    "likelihood": "ll4",
+                    "threshold": "p05_bonf",
+                    "effect": "mi",
+                    "min_freq": 1,
+                    "min_range": 1,
+                    "stoplist": None,
+                },
+            ),
+            (
+                gram,
+                {
+                    "n": 2,
+                    "unit": "word",
+                    "pos_pattern": None,
+                    "case_sensitive": False,
+                    "min_freq": 1,
+                    "min_range": 1,
+                    "stoplist": None,
+                },
+            ),
+        ]:
+            assert stat["origin"] == "overview"
+            assert {k: stat["params"][k] for k in defaults} == defaults
+        v = values[word]
+        totals = dist["totals"]
+        assert (
+            v["freq"]
+            == page["counts"]["hits"]
+            == totals["hits"]
+            == coll["totals"]["node_hits"]
+            > 0
+        )
+        assert v["range"] == page["counts"]["documents"] == totals["documents_hit"]
+        assert v["per_million"] == totals["per_million"]
+        assert (
+            totals["tokens"]
+            == coll["totals"]["tokens"]
+            == gram["totals"]["tokens"]
+            == frequency["totals"]["tokens"]
+        )
+
+
+def test_word_overview(owner, project, examples):
+    zh = examples["cross"]["definition"]["scope"]
+    check_word_overview(owner, zh, ["语言学", "研究", "语言", "不同", "也"])
+    english = {"corpus_id": examples["document"]["definition"]["scope"]["corpus_id"]}
+    check_word_overview(owner, english, ["the", "cat", "saw", "then", "dog"])
+    check_word_overview(
+        owner,
+        examples["aligned"]["definition"]["scope"],
+        ["meaning", "matters", "life", "sense", "意思"],
+    )
+    sub = owner.post(
+        f"/api/projects/{project['id']}/subcorpora",
+        json={**english, "name": "筛选", "filter": {}},
+    ).json()
+    check_word_overview(owner, {"subcorpus_id": sub["id"]}, ["cat"])
+
+
+def test_overview_reuse(owner, project, member, indexed):
+    from services.api.db import transaction
+    from services.api.models import Job, StatResult
+
+    url = "/api/stats/distribution"
+    body = {
+        "origin": "overview",
+        "search": {"definition": {"scope": scope(indexed), "query": "one"}},
+    }
+
+    def submit(client=owner, **extra):
+        r = client.post(url, json={**body, **extra})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    first = submit(origin="stats")
+    assert submit()["id"] == first["id"]
+    drain()
+    stored = submit()
+    assert stored["state"] == "succeeded" and stored["id"] == first["id"]
+    sid = stored["result"]["stat_id"]
+    with transaction() as db:
+        stat = db.get(StatResult, UUID(sid))
+        stat.totals = {k: v for k, v in stat.totals.items() if k != "per_million"}
+        job = db.get(Job, UUID(first["id"]))
+        job.params = {k: v for k, v in job.params.items() if k != "index_version"}
+    assert submit()["id"] == first["id"]
+    assert owner.get("/api/stats/" + sid).json()["totals"]["per_million"] == 1 / 5 * 1e6
+    assert submit(member("viewer"))["id"] != first["id"]
+    assert submit(by="position")["id"] != first["id"]
+    assert owner.delete("/api/stats/" + sid).status_code == 204
+    queued = submit()
+    assert queued["state"] == "queued" and queued["id"] != first["id"]
+    assert owner.post(f"/api/jobs/{queued['id']}/cancel").status_code == 200
+    retry = submit()
+    assert retry["id"] != queued["id"]
+    assert submit(origin="stats")["id"] != retry["id"]
+    drain()
+    upload(owner, indexed["id"], {"plus.txt": "one"})
+    drain()
+    assert submit()["state"] == "queued"
+    assert (
+        owner.post(
+            "/api/stats/frequency", json={"origin": "overview", "scope": scope(indexed)}
+        ).status_code
+        == 422
+    )
+
+
+def test_chain_sample_order_and_coding(owner, project, examples):
+    body = examples["substring"]["definition"]
+    sample = {"size": 3, "seed": 42}
+    hit_ids = None
+    for order in [
+        {"sort": "right3"},
+        {"sort": "left3", "sort_mode": "alpha"},
+        {"sort": "position"},
+        {"sort": "random", "seed": 11},
+    ]:
+        _, full = reference(owner, body, **order)
+        assert full["sample"] is None and full["sampled"] is None
+        ref, page = reference(owner, body, sample=sample, **order)
+        assert page["counts"] == full["counts"] and page["sampled"] == 3
+        assert page["sample"] == sample
+        ids = {h["hit_id"] for h in page["items"]}
+        if hit_ids is None:
+            hit_ids = ids
+        assert hit_ids == ids
+        assert page["items"] == [h for h in full["items"] if h["hit_id"] in ids]
+        for _ in range(2):
+            assert (
+                reference(owner, body, sample=sample, **order)[1]["items"]
+                == page["items"]
+            )
+        _, second = reference(
+            owner,
+            body,
+            **order,
+            sample=sample,
+            search_id=ref["search_id"],
+            page=2,
+            page_size=2,
+        )
+        assert second["items"] == page["items"][2:]
+    drawn = draw(owner, project, ref, n=3).json()
+    assert drawn["total"] == 5
+    codes = owner.get(f"/api/layers/{drawn['layer_id']}/sample-items").json()["items"]
+    assert {i["span"]["start_cp"] for i in codes} == {
+        h["start_cp"] for h in page["items"]
+    }
+    _, all_rows = reference(owner, body, sample={"size": 500})
+    assert all_rows["sampled"] == 5
+    for bad in [
+        {"size": 0},
+        {"size": 501},
+        {"size": 5, "seed": -1},
+        {"size": 2, "unknown": 1},
+    ]:
+        assert (
+            owner.post("/api/search", json={**body, "sample": bad}).status_code == 422
+        )
+
+
+def test_chain_saved_and_export(owner, project):
+    import csv
+    import io
+
+    from openpyxl import load_workbook
+
+    from tests.api.test_p15_stats_api import download
+
+    corpus = make_corpus(
+        owner,
+        project,
+        "水",
+        {
+            "water.txt": "water supply\nwater clean supply\nwater other\nwater supply here\nwater supply again"
+        },
+    )
+    base = {"scope": scope(corpus), "query": "water"}
+    body = {
+        **base,
+        "collocate": {"word": "supply", "window_left": 0, "window_right": 5},
+    }
+    order = {"sort": "left3", "sort_mode": "alpha"}
+    _, all_rows = reference(owner, base, **order)
+    ref, page = reference(owner, body, **order, sample={"size": 2, "seed": None})
+    sample = page["sample"]
+    assert 0 <= sample["seed"] < 2**31
+    assert page["counts"]["hits"] == sum(
+        "supply" in h["right"].split()[:5] for h in all_rows["items"]
+    )
+    ids = [h["hit_id"] for h in page["items"]]
+    assert len(ids) == 2
+    new = {**order, "sample": sample, "search_id": ref["search_id"]}
+    url = f"/api/projects/{project['id']}"
+    saved = owner.post(
+        url + "/queries", json={**new, "name": "供水", "definition": ref["definition"]}
+    ).json()
+    assert saved["sample"] == sample
+    for path in ["/saved", "/queries"]:
+        assert owner.get(url + path).json()["items"][0]["sample"] == sample
+    assert (
+        reference(owner, saved["definition"], sample=saved["sample"], **order)[1][
+            "items"
+        ]
+        == page["items"]
+    )
+    for fmt in ["csv", "xlsx"]:
+        r = owner.post("/api/search/export", json={**body, **new, "format": fmt})
+        raw = download(owner, r)
+        if fmt == "csv":
+            lines = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+        else:
+            ws = load_workbook(io.BytesIO(raw)).active
+            header = next(row for row in ws.rows if row[0].value == "命中 ID")
+            assert all(
+                c.font.name == "宋体" and c.fill.patternType is None for c in header
+            )
+            lines = list(ws.values)
+        assert "左右窗口：右 1–5 含 supply" in lines[0][0]
+        assert (
+            f"抽样：2 条，种子 {sample['seed']}，全部命中 {page['counts']['hits']}"
+            in lines[0][0]
+        )
+        header = next(i for i, row in enumerate(lines) if row and row[0] == "命中 ID")
+        assert [row[0] for row in lines[header + 1 :]] == ids
+
+
+def test_chain_pending_failure_expired(owner, indexed, fake_engine, monkeypatch):
+    from services.api import search
+
+    body = {"scope": scope(indexed), "query": "one", "sample": {"size": 1, "seed": 0}}
+    gate = fake_engine.hold()
+    try:
+        ref, page = reference(owner, body)
+        assert not page["counts"]["complete"] and page["sampled"] is None
+        assert not page["sort_applied"] and page["sample"] == body["sample"]
+    finally:
+        gate.set()
+    search.searches.clear()
+    assert (
+        owner.post(
+            "/api/search", json={**body, "search_id": ref["search_id"]}
+        ).status_code
+        == 409
+    )
+    fake_engine.delay = 0
+    monkeypatch.setattr(search, "MAX_HITS", 1)
+    _, page = reference(owner, {**body, "query": "one|two"})
+    assert page["counts"]["failed"] and page["sampled"] is None
+
+
+def test_chain_keeps_analysis_population(owner, project, examples):
+    body = examples["aligned"]["definition"]
+    plain, full = reference(owner, body)
+    sample = {"size": 1, "seed": 17}
+    ref, page = reference(owner, body, sample=sample, sort="position")
+    assert page["sampled"] == 1 and page["counts"] == full["counts"]
+    assert len(full["items"]) > 1
+
+    def analysis(r):
+        search = {k: r[k] for k in ("definition", "index_version")}
+        result = []
+        for method in ("distribution", "breakdown", "translations"):
+            table = run_stat(owner, method, {"search": search})
+            result.append((table["rows"], table["totals"]))
+        return result, tidy_rows(owner, body["scope"], [search])
+
+    assert analysis(plain) == analysis(ref)
+    ev = pin_hit(owner, project, page["items"][0], ref).json()
+    record = ev["ref"]["search"]
+    assert record["counts"]["hits"] == full["counts"]["hits"]
+    assert record["sample"] == sample and record["sort"] == "position"
+
+
+def test_window_and_chain_reapply(owner, project):
+    from services.api import search
+    from services.api.db import session
+
+    corpus = make_corpus(
+        owner,
+        project,
+        "水",
+        {
+            "w.txt": "water supply\nwater clean supply\nwater river\nwater town\nwater again"
+        },
+    )
+    base = {"scope": scope(corpus), "query": "water"}
+    definition = {
+        **base,
+        "collocate": {"word": "supply", "window_left": 0, "window_right": 5},
+        "no_cross": True,
+    }
+    sample = {"size": 2, "seed": 42}
+    _, window = reference(owner, definition, sample=sample)
+    _, all_rows = reference(owner, {**base, "no_cross": True}, sample=sample)
+    assert window["counts"]["hits"] == 2
+    assert all_rows["counts"]["hits"] == 5
+    assert window["items"] != all_rows["items"]
+    with session() as db:
+        assert search.condition_text(db, definition, sample=sample).endswith(
+            "左右窗口：右 1–5 含 supply；抽样 2 条 · 种子 42"
+        )
+    for word, unit, pos, expected in [
+        ("place", "word", "n", "左 1–5、右 1–5 含 place/n"),
+        ("take", "lemma", None, "左 1–5、右 1–5 含词元 take"),
+    ]:
+        assert (
+            search.window_text(
+                search.CollocateInput(
+                    word=word, unit=unit, pos=pos, window_left=5, window_right=5
+                )
+            )
+            == expected
+        )
+
+
+@pytest.mark.parametrize("role", ["editor", "annotator", "viewer"])
+def test_overview_reader_permissions(owner, member, indexed, role):
+    client = member(role)
+    ref, page = reference(
+        client,
+        {"scope": scope(indexed), "query": "one"},
+        sample={"size": 2, "seed": 99},
+    )
+    assert page["sampled"] == 1
+    search = {"definition": ref["definition"], "index_version": ref["index_version"]}
+    for method, req in [
+        ("distribution", {"search": search}),
+        ("collocations", {"search": search}),
+        ("ngrams", {"scope": scope(indexed), "contains": "one"}),
+    ]:
+        url = "/api/stats/" + method
+        ordinary = client.post(url, json=req)
+        assert ordinary.status_code == 200, ordinary.text
+        own = client.post(url, json={**req, "origin": "overview"})
+        assert own.status_code == 200
+        assert own.json()["id"] == ordinary.json()["id"]
+        other = owner.post(url, json={**req, "origin": "overview"})
+        assert other.json()["id"] != own.json()["id"]
+        drain()
+        assert (
+            client.get("/api/jobs/" + own.json()["id"]).json()["state"] == "succeeded"
+        )

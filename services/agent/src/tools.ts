@@ -205,13 +205,13 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       '/corpora/' + seg(corpus) + '/documents/' + seg(scope.document_id), signal)).title;
   }
 
-  async function searchLines(d: SearchDefinition, signal?: AbortSignal) {
+  async function searchLines(d: SearchDefinition, signal?: AbortSignal, sample?: Static<typeof SearchRefArg>['sample']) {
     const names: Record<string, string> = {};
     for (const id of Object.values(d.layers ?? {})) {
       if (id) names[id] = (await api.get<{ name: string }>('/layers/' + seg(id), signal)).name;
     }
     if (d.scope.document_id) names[d.scope.document_id] = await documentTitle(d.scope, signal);
-    const conditions = conditionText(d, names);
+    const conditions = conditionText(d, names, sample);
     const scope = await scopeLine(d.scope, signal);
     return ['查询式：' + d.query, ...(conditions ? [conditions] : []), scope];
   }
@@ -589,7 +589,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'corpus.search',
-      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version，以及导出所用的 sort、sort_mode、seed。没有指定 scope 时使用本轮范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
+      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version，以及导出所用的 sort、sort_mode、seed、sample。sampled 为实际抽出条数，计数未完成或未抽样时为空。没有指定 scope 时使用本轮范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
       parameters: Type.Object({
         ...SearchArgs, ...SortArgs,
         context: Type.Optional(Type.Object({
@@ -605,6 +605,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           data: {
             search_id: result.search_id, definition: result.definition, index_version: result.index_version,
             sort: args.sort ?? 'right3', sort_mode: args.sort_mode ?? 'freq', seed: result.seed ?? null,
+            sample: result.sample ?? null, sampled: result.sampled ?? null,
             query: args.query, ...alignedBody(args.aligned), scope, scope_name: await scopeName(scope, signal), counts,
             match: result.match ?? args.match ?? 'word', no_cross: result.no_cross, script_variants: result.script_variants,
             other_script: result.other_script, substring_hits: counts.substring_hits,
@@ -614,7 +615,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
               ...(hit.aligned?.length ? { aligned: hit.aligned.map((a: any) => a.text).join(' / ') } : {}),
             })),
           },
-          summary: `命中 ${counts.hits}，句 ${counts.sentences}，文档 ${counts.documents}${args.aligned ? '（含译文条件）' : ''}${counts.complete === false ? '（计数未完成）' : ''}`,
+          summary: `命中 ${counts.hits}，句 ${counts.sentences}，文档 ${counts.documents}${result.sampled != null ? '，抽样 ' + result.sampled + ' 条' : ''}${args.aligned ? '（含译文条件）' : ''}${counts.complete === false ? '（计数未完成）' : ''}`,
           ref: { kind: 'search', id: result.search_id },
         };
       },
@@ -1096,7 +1097,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'queries.save',
-      description: '将检索条件保存到课题。原样传入 definition 与对应的 search_id（如有），可另存排序与随机种子。',
+      description: '将检索条件保存到课题。原样传入 definition 与对应的 search_id（如有），可另存排序、随机种子与抽样 sample。',
       parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }), definition: DefinitionArg, search_id: Type.Optional(Type.String()), ...SortArgs }, { additionalProperties: false }),
       confirm: async (args, signal) => {
         const d = definition(args.definition);
@@ -1105,7 +1106,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           const parsed = await api.post<{ no_cross_default: boolean | null }>('/search/parse', { query, scope, match, aligned }, signal);
           d.no_cross = parsed.no_cross_default;
         }
-        return { title: '保存为「' + args.name + '」', lines: await searchLines(d, signal) };
+        return { title: '保存为「' + args.name + '」', lines: await searchLines(d, signal, args.sample) };
       },
       run: async (args, signal) => {
         const saved = await api.post<any>(`/projects/${projectId}/queries`, { ...args, definition: definition(args.definition) }, signal);
@@ -1114,7 +1115,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'queries.list',
-      description: '列出课题已保存的检索，definition 为保存的检索条件。',
+      description: '列出课题已保存的检索，definition 为检索条件，sort、sort_mode、seed、sample 为保存的排序和抽样。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/queries${query({ page_size: 200 })}`, signal);
@@ -1123,7 +1124,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'export.create',
-      description: '提交导出任务：target=search 导出检索结果（search 复制完整检索引用，sort、sort_mode、seed 与原检索相同，seed 为空则省略，换排序须先重新检索）；target=stat 导出统计结果（需 stat_id）。返回 job_id。',
+      description: '提交导出任务：target=search 导出检索结果（search 复制完整检索引用，sort、sort_mode、seed、sample 与原检索相同，seed 为空则省略，换排序须先重新检索）；target=stat 导出统计结果（需 stat_id）。返回 job_id。',
       parameters: Type.Object({
         target: Type.Union([Type.Literal('search'), Type.Literal('stat')]),
         format: Type.Union([Type.Literal('csv'), Type.Literal('xlsx')]),
@@ -1138,7 +1139,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           return { title: `导出统计结果（${format}）`, lines: [`${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`, `范围：${stat.scope?.name ?? ''}`] };
         }
         if (!args.search) throw new Error('SEARCH_REQUIRED: 导出检索结果需要完整的检索引用');
-        return { title: `导出检索结果（${format}）`, lines: await searchLines(args.search.definition, signal) };
+        return { title: `导出检索结果（${format}）`, lines: await searchLines(args.search.definition, signal, args.search.sample ?? args.sample) };
       },
       run: async (args, signal) => {
         let job: Job;
@@ -1150,6 +1151,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           job = await api.post<Job>('/search/export', {
             ...args.search.definition, search_id: args.search.search_id, project_id: projectId,
             format: args.format, sort: args.search.sort ?? args.sort,
+            sample: args.search.sample ?? args.sample ?? undefined,
             sort_mode: args.search.sort_mode ?? args.sort_mode, seed: args.search.seed === null ? undefined : args.search.seed ?? args.seed,
           }, signal);
         }

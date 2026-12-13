@@ -45,7 +45,7 @@ function parseContext(value: unknown): PageContext | undefined {
   if (typeof value !== 'object' || Array.isArray(value)) throw bad('context 应为对象');
   const v = value as Record<string, unknown>;
   if (typeof v.page !== 'string' || !Object.hasOwn(PAGE_NAMES, v.page)) throw bad('未知页面');
-  if (Object.keys(v).some(k => !['page', 'label', 'scope', 'search', 'hit_ids'].includes(k))) throw bad('页面上下文包含未知字段');
+  if (Object.keys(v).some(k => !['page', 'label', 'scope', 'search', 'hit_ids', 'word'].includes(k))) throw bad('页面上下文包含未知字段');
   if (typeof v.label !== 'string' || !v.label || v.label.length > 200) throw bad('context.label 应为不超过 200 字的字符串');
   function checkedScope(raw: unknown) {
     if (!Value.Check(SearchScope, raw) || !UUID.test('corpus_id' in raw ? raw.corpus_id : raw.subcorpus_id) ||
@@ -55,6 +55,10 @@ function parseContext(value: unknown): PageContext | undefined {
   const context: PageContext = {
     page: v.page as PageContext['page'], label: v.label, scope: v.scope == null ? null : checkedScope(v.scope),
   };
+  if (v.word !== undefined) {
+    if (v.page !== 'word' || typeof v.word !== 'string' || !v.word.trim() || v.word.length > 200) throw bad('一词概览的词应为不超过 200 字的字符串');
+    context.word = v.word;
+  }
   if (v.search !== undefined) {
     if (!Value.Check(SearchRefArg, v.search)) throw bad('请检查原检索的条件、结果编号、索引版本和排序');
     const { scope, layers, collocate } = v.search.definition;

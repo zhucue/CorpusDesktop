@@ -158,6 +158,7 @@ def test_plot_numbers():
         "documents_hit": 3,
         "tokens": 2431,
         "hits": 83,
+        "per_million": 83 / 2431 * 1e6,
     }
     two, ten, short = table.rows
     assert ten["values"] == {

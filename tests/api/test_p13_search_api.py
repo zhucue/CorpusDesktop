@@ -358,7 +358,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
             )
         )
     )
-    assert "搭配条件：coll（左 2 / 右 2）" in csv_lines[0][0]
+    assert "左右窗口：左 1–2、右 1–2 含 coll" in csv_lines[0][0]
     hidx = next(i for i, r in enumerate(csv_lines) if r and r[0] == "命中 ID")
     assert len(csv_lines) - hidx - 1 == 2
 

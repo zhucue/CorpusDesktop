@@ -1,0 +1,2778 @@
+{
+  "chain": {
+    "method": "POST",
+    "path": "/api/search",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water -air",
+      "collocate": {
+        "word": "supply",
+        "window_left": 0,
+        "window_right": 5
+      },
+      "sort": "right3",
+      "sort_mode": "freq",
+      "sample": {
+        "size": 3,
+        "seed": 42
+      }
+    },
+    "response": {
+      "search_id": "cca7d02725c08267",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water -air",
+        "match": "word",
+        "script_variants": false,
+        "collocate": {
+          "word": "supply",
+          "window_left": 0,
+          "window_right": 5,
+          "unit": "word"
+        },
+        "case_sensitive": false,
+        "no_cross": true
+      },
+      "index_version": "54a68e8f92a5612d",
+      "parse": {
+        "ok": true,
+        "anchor": "water",
+        "conditions": [
+          {
+            "op": "-",
+            "text": "air"
+          }
+        ],
+        "tokens": [
+          {
+            "kind": "word",
+            "text": "water"
+          },
+          {
+            "kind": "cond",
+            "text": "-"
+          },
+          {
+            "kind": "word",
+            "text": "air"
+          }
+        ],
+        "error": null,
+        "no_cross_default": true
+      },
+      "searched_query": "water -air",
+      "script_variants": false,
+      "no_cross": true,
+      "seed": null,
+      "counts": {
+        "hits": 12,
+        "sentences": 12,
+        "documents": 6,
+        "complete": true,
+        "substring_hits": null
+      },
+      "other_script": null,
+      "sort_applied": true,
+      "items": [
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:102-107",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 0,
+          "left": "substantial increase in the lead concentration of the city's ",
+          "match": "water ",
+          "right": "supply. Although catalyzed by the hiring of cost-cutting ",
+          "start_cp": 102,
+          "end_cp": 107,
+          "metadata": {},
+          "sentence_end_index": 0,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 17,
+          "text_map": [
+            [
+              0,
+              41
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:1498-1503",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 9,
+          "left": "to a significant decline in lead levels within Pittsburgh's ",
+          "match": "water ",
+          "right": "supply. As of February 2024, the 90th percentile lead concentration ",
+          "start_cp": 1498,
+          "end_cp": 1503,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 226,
+          "text_map": [
+            [
+              0,
+              1438
+            ]
+          ]
+        },
+        {
+          "hit_id": "d87d3c3e-da55-40eb-8243-01c88fa73602:5729-5734",
+          "document_id": "d87d3c3e-da55-40eb-8243-01c88fa73602",
+          "document_title": "Portarlington, County Laois",
+          "sentence_index": 43,
+          "left": "th century. Next to the spire is the town's ",
+          "match": "water ",
+          "right": "supply reservoir. The reservoir uses the gravity afforded by ",
+          "start_cp": 5729,
+          "end_cp": 5734,
+          "metadata": {},
+          "sentence_end_index": 43,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 946,
+          "text_map": [
+            [
+              0,
+              5685
+            ]
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 50,
+      "sample": {
+        "size": 3,
+        "seed": 42
+      },
+      "sampled": 3
+    }
+  },
+  "random_seed": {
+    "method": "POST",
+    "path": "/api/search",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water",
+      "sort": "left3",
+      "sort_mode": "alpha",
+      "sample": {
+        "size": 3,
+        "seed": null
+      }
+    },
+    "response": {
+      "search_id": "3016df00e23771bf",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water",
+        "match": "word",
+        "script_variants": false,
+        "case_sensitive": false,
+        "no_cross": false
+      },
+      "index_version": "54a68e8f92a5612d",
+      "parse": {
+        "ok": true,
+        "anchor": "water",
+        "conditions": [],
+        "tokens": [
+          {
+            "kind": "word",
+            "text": "water"
+          }
+        ],
+        "error": null,
+        "no_cross_default": false
+      },
+      "searched_query": "water",
+      "script_variants": false,
+      "no_cross": false,
+      "seed": null,
+      "counts": {
+        "hits": 194,
+        "sentences": 178,
+        "documents": 66,
+        "complete": true,
+        "substring_hits": null
+      },
+      "other_script": null,
+      "sort_applied": true,
+      "items": [
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:7347-7352",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 47,
+          "left": "pipe removal. Since they were only required to replace public ",
+          "match": "water ",
+          "right": "lines, private lead lines were left behind. This actually ",
+          "start_cp": 7347,
+          "end_cp": 7352,
+          "metadata": {},
+          "sentence_end_index": 47,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": null,
+          "word_index": 1107,
+          "text_map": [
+            [
+              0,
+              7285
+            ]
+          ]
+        },
+        {
+          "hit_id": "e236976f-e46a-47ec-8588-b668b2acb49d:1980-1985",
+          "document_id": "e236976f-e46a-47ec-8588-b668b2acb49d",
+          "document_title": "Blackwater (waste)",
+          "sentence_index": 20,
+          "left": "the blackwater treatment system is of utmost importance. The treated ",
+          "match": "water ",
+          "right": "must adhere to stringent quality standards to ensure thorough ",
+          "start_cp": 1980,
+          "end_cp": 1985,
+          "metadata": {},
+          "sentence_end_index": 20,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": null,
+          "word_index": 293,
+          "text_map": [
+            [
+              0,
+              1911
+            ]
+          ]
+        },
+        {
+          "hit_id": "8429ff1d-919e-4192-85f1-ced31c98767e:4088-4093",
+          "document_id": "8429ff1d-919e-4192-85f1-ced31c98767e",
+          "document_title": "Joseph Henry Kibbey",
+          "sentence_index": 30,
+          "left": "dispute in which the canal company was accused of treating ",
+          "match": "water ",
+          "right": "from the Salt River as corporate property and delivering ",
+          "start_cp": 4088,
+          "end_cp": 4093,
+          "metadata": {},
+          "sentence_end_index": 30,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": null,
+          "word_index": 649,
+          "text_map": [
+            [
+              0,
+              4029
+            ]
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 50,
+      "sample": {
+        "size": 3,
+        "seed": 81723
+      },
+      "sampled": 3
+    }
+  },
+  "fewer_hits": {
+    "method": "POST",
+    "path": "/api/search",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water",
+      "collocate": {
+        "word": "supply",
+        "window_left": 0,
+        "window_right": 1
+      },
+      "sample": {
+        "size": 100,
+        "seed": 42
+      }
+    },
+    "response": {
+      "search_id": "142d5d61ad5c0fd0",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water",
+        "match": "word",
+        "script_variants": false,
+        "collocate": {
+          "word": "supply",
+          "window_left": 0,
+          "window_right": 1,
+          "unit": "word"
+        },
+        "case_sensitive": false,
+        "no_cross": false
+      },
+      "index_version": "54a68e8f92a5612d",
+      "parse": {
+        "ok": true,
+        "anchor": "water",
+        "conditions": [],
+        "tokens": [
+          {
+            "kind": "word",
+            "text": "water"
+          }
+        ],
+        "error": null,
+        "no_cross_default": false
+      },
+      "searched_query": "water",
+      "script_variants": false,
+      "no_cross": false,
+      "seed": null,
+      "counts": {
+        "hits": 12,
+        "sentences": 12,
+        "documents": 6,
+        "complete": true,
+        "substring_hits": null
+      },
+      "other_script": null,
+      "sort_applied": true,
+      "items": [
+        {
+          "hit_id": "e916097c-83c0-4d96-b330-77dda10e6f88:655-660",
+          "document_id": "e916097c-83c0-4d96-b330-77dda10e6f88",
+          "document_title": "LeeAnne Walters",
+          "sentence_index": 9,
+          "left": "color and to flow brown. After the city tested the ",
+          "match": "water ",
+          "right": "supply in February 2015, Walters started investigating lead contamination and ",
+          "start_cp": 655,
+          "end_cp": 660,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 107,
+          "text_map": [
+            [
+              0,
+              604
+            ]
+          ]
+        },
+        {
+          "hit_id": "c5e25042-10a4-4ace-be8e-3913920a6d90:2977-2982",
+          "document_id": "c5e25042-10a4-4ace-be8e-3913920a6d90",
+          "document_title": "Bayelsa State",
+          "sentence_index": 22,
+          "left": "Bayelsa\" campaign have emerged to push for protecting the local ",
+          "match": "water ",
+          "right": "supply. In 2019, the Bayelsa State government launched the first ",
+          "start_cp": 2977,
+          "end_cp": 2982,
+          "metadata": {},
+          "sentence_end_index": 22,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 487,
+          "text_map": [
+            [
+              0,
+              2913
+            ]
+          ]
+        },
+        {
+          "hit_id": "6fc9341e-41fa-4e5d-a5ff-549aef547ad0:1627-1632",
+          "document_id": "6fc9341e-41fa-4e5d-a5ff-549aef547ad0",
+          "document_title": "Morocco and the World Bank",
+          "sentence_index": 13,
+          "left": "in both rural and urban areas, with a focus on ",
+          "match": "water ",
+          "right": "supply. The plan calls for building an irrigation plant ",
+          "start_cp": 1627,
+          "end_cp": 1632,
+          "metadata": {},
+          "sentence_end_index": 13,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 256,
+          "text_map": [
+            [
+              0,
+              1580
+            ]
+          ]
+        },
+        {
+          "hit_id": "c74a7112-e943-447b-aede-4bd1e9ace6a2:3206-3211",
+          "document_id": "c74a7112-e943-447b-aede-4bd1e9ace6a2",
+          "document_title": "Allensworth, California",
+          "sentence_index": 25,
+          "left": "scheduled for demolition in 1966 when arsenic was found in the ",
+          "match": "water ",
+          "right": "supply. The town was memorialized as a state park ",
+          "start_cp": 3206,
+          "end_cp": 3211,
+          "metadata": {},
+          "sentence_end_index": 25,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 487,
+          "text_map": [
+            [
+              0,
+              3143
+            ],
+            [
+              77,
+              3220
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:102-107",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 0,
+          "left": "substantial increase in the lead concentration of the city's ",
+          "match": "water ",
+          "right": "supply. Although catalyzed by the hiring of cost-cutting ",
+          "start_cp": 102,
+          "end_cp": 107,
+          "metadata": {},
+          "sentence_end_index": 0,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 17,
+          "text_map": [
+            [
+              0,
+              41
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:1498-1503",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 9,
+          "left": "to a significant decline in lead levels within Pittsburgh's ",
+          "match": "water ",
+          "right": "supply. As of February 2024, the 90th percentile lead concentration ",
+          "start_cp": 1498,
+          "end_cp": 1503,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 226,
+          "text_map": [
+            [
+              0,
+              1438
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:2045-2050",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 13,
+          "left": "of Metropolitan Water Agency's Gold Award. While the Pittsburgh ",
+          "match": "water ",
+          "right": "supply has suffered from a variety of contaminants, the ",
+          "start_cp": 2045,
+          "end_cp": 2050,
+          "metadata": {},
+          "sentence_end_index": 13,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 308,
+          "text_map": [
+            [
+              0,
+              1981
+            ],
+            [
+              43,
+              2024
+            ]
+          ]
+        },
+        {
+          "hit_id": "d87d3c3e-da55-40eb-8243-01c88fa73602:5729-5734",
+          "document_id": "d87d3c3e-da55-40eb-8243-01c88fa73602",
+          "document_title": "Portarlington, County Laois",
+          "sentence_index": 43,
+          "left": "th century. Next to the spire is the town's ",
+          "match": "water ",
+          "right": "supply reservoir. The reservoir uses the gravity afforded by ",
+          "start_cp": 5729,
+          "end_cp": 5734,
+          "metadata": {},
+          "sentence_end_index": 43,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 946,
+          "text_map": [
+            [
+              0,
+              5685
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:6989-6994",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 44,
+          "left": "a long term and short-term solution to alleviate the ",
+          "match": "water ",
+          "right": "supply's lead contamination. After a lead test revealed ",
+          "start_cp": 6989,
+          "end_cp": 6994,
+          "metadata": {},
+          "sentence_end_index": 44,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 1049,
+          "text_map": [
+            [
+              0,
+              6936
+            ],
+            [
+              88,
+              7024
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:4620-4625",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 28,
+          "left": "lead levels. About a quarter of PWSA customers receive their ",
+          "match": "water ",
+          "right": "supply through lead pipes, thus putting a significant portion ",
+          "start_cp": 4620,
+          "end_cp": 4625,
+          "metadata": {},
+          "sentence_end_index": 28,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 692,
+          "text_map": [
+            [
+              0,
+              4559
+            ],
+            [
+              13,
+              4572
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:8756-8761",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 55,
+          "left": "mechanism. In April 2019, the city began adding orthophosphate to the ",
+          "match": "water ",
+          "right": "supply. Two of four distribution points for orthophosphate are ",
+          "start_cp": 8756,
+          "end_cp": 8761,
+          "metadata": {},
+          "sentence_end_index": 55,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 1336,
+          "text_map": [
+            [
+              0,
+              8686
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:7064-7069",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 45,
+          "left": "s lead contamination. After a lead test revealed Pittsburgh's ",
+          "match": "water ",
+          "right": "supply was exceeding the federal limit in 2016, the PWSA ",
+          "start_cp": 7064,
+          "end_cp": 7069,
+          "metadata": {},
+          "sentence_end_index": 45,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 1061,
+          "text_map": [
+            [
+              0,
+              7002
+            ],
+            [
+              22,
+              7024
+            ]
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 50,
+      "sample": {
+        "size": 100,
+        "seed": 42
+      },
+      "sampled": 12
+    }
+  },
+  "overview": {
+    "method": "POST",
+    "path": "/api/search",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water",
+      "page_size": 10
+    },
+    "response": {
+      "search_id": "82d4f17302028e04",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water",
+        "match": "word",
+        "script_variants": false,
+        "case_sensitive": false,
+        "no_cross": false
+      },
+      "index_version": "54a68e8f92a5612d",
+      "parse": {
+        "ok": true,
+        "anchor": "water",
+        "conditions": [],
+        "tokens": [
+          {
+            "kind": "word",
+            "text": "water"
+          }
+        ],
+        "error": null,
+        "no_cross_default": false
+      },
+      "searched_query": "water",
+      "script_variants": false,
+      "no_cross": false,
+      "seed": null,
+      "counts": {
+        "hits": 194,
+        "sentences": 178,
+        "documents": 66,
+        "complete": true,
+        "substring_hits": null
+      },
+      "other_script": null,
+      "sort_applied": true,
+      "items": [
+        {
+          "hit_id": "e916097c-83c0-4d96-b330-77dda10e6f88:655-660",
+          "document_id": "e916097c-83c0-4d96-b330-77dda10e6f88",
+          "document_title": "LeeAnne Walters",
+          "sentence_index": 9,
+          "left": "color and to flow brown. After the city tested the ",
+          "match": "water ",
+          "right": "supply in February 2015, Walters started investigating lead contamination and ",
+          "start_cp": 655,
+          "end_cp": 660,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 107,
+          "text_map": [
+            [
+              0,
+              604
+            ]
+          ]
+        },
+        {
+          "hit_id": "c5e25042-10a4-4ace-be8e-3913920a6d90:2977-2982",
+          "document_id": "c5e25042-10a4-4ace-be8e-3913920a6d90",
+          "document_title": "Bayelsa State",
+          "sentence_index": 22,
+          "left": "Bayelsa\" campaign have emerged to push for protecting the local ",
+          "match": "water ",
+          "right": "supply. In 2019, the Bayelsa State government launched the first ",
+          "start_cp": 2977,
+          "end_cp": 2982,
+          "metadata": {},
+          "sentence_end_index": 22,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 487,
+          "text_map": [
+            [
+              0,
+              2913
+            ]
+          ]
+        },
+        {
+          "hit_id": "6fc9341e-41fa-4e5d-a5ff-549aef547ad0:1627-1632",
+          "document_id": "6fc9341e-41fa-4e5d-a5ff-549aef547ad0",
+          "document_title": "Morocco and the World Bank",
+          "sentence_index": 13,
+          "left": "in both rural and urban areas, with a focus on ",
+          "match": "water ",
+          "right": "supply. The plan calls for building an irrigation plant ",
+          "start_cp": 1627,
+          "end_cp": 1632,
+          "metadata": {},
+          "sentence_end_index": 13,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 256,
+          "text_map": [
+            [
+              0,
+              1580
+            ]
+          ]
+        },
+        {
+          "hit_id": "c74a7112-e943-447b-aede-4bd1e9ace6a2:3206-3211",
+          "document_id": "c74a7112-e943-447b-aede-4bd1e9ace6a2",
+          "document_title": "Allensworth, California",
+          "sentence_index": 25,
+          "left": "scheduled for demolition in 1966 when arsenic was found in the ",
+          "match": "water ",
+          "right": "supply. The town was memorialized as a state park ",
+          "start_cp": 3206,
+          "end_cp": 3211,
+          "metadata": {},
+          "sentence_end_index": 25,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 15,
+          "word_index": 487,
+          "text_map": [
+            [
+              0,
+              3143
+            ],
+            [
+              77,
+              3220
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:102-107",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 0,
+          "left": "substantial increase in the lead concentration of the city's ",
+          "match": "water ",
+          "right": "supply. Although catalyzed by the hiring of cost-cutting ",
+          "start_cp": 102,
+          "end_cp": 107,
+          "metadata": {},
+          "sentence_end_index": 0,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 17,
+          "text_map": [
+            [
+              0,
+              41
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:1498-1503",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 9,
+          "left": "to a significant decline in lead levels within Pittsburgh's ",
+          "match": "water ",
+          "right": "supply. As of February 2024, the 90th percentile lead concentration ",
+          "start_cp": 1498,
+          "end_cp": 1503,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 226,
+          "text_map": [
+            [
+              0,
+              1438
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:2045-2050",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 13,
+          "left": "of Metropolitan Water Agency's Gold Award. While the Pittsburgh ",
+          "match": "water ",
+          "right": "supply has suffered from a variety of contaminants, the ",
+          "start_cp": 2045,
+          "end_cp": 2050,
+          "metadata": {},
+          "sentence_end_index": 13,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 308,
+          "text_map": [
+            [
+              0,
+              1981
+            ],
+            [
+              43,
+              2024
+            ]
+          ]
+        },
+        {
+          "hit_id": "d87d3c3e-da55-40eb-8243-01c88fa73602:5729-5734",
+          "document_id": "d87d3c3e-da55-40eb-8243-01c88fa73602",
+          "document_title": "Portarlington, County Laois",
+          "sentence_index": 43,
+          "left": "th century. Next to the spire is the town's ",
+          "match": "water ",
+          "right": "supply reservoir. The reservoir uses the gravity afforded by ",
+          "start_cp": 5729,
+          "end_cp": 5734,
+          "metadata": {},
+          "sentence_end_index": 43,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 946,
+          "text_map": [
+            [
+              0,
+              5685
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:6989-6994",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 44,
+          "left": "a long term and short-term solution to alleviate the ",
+          "match": "water ",
+          "right": "supply's lead contamination. After a lead test revealed ",
+          "start_cp": 6989,
+          "end_cp": 6994,
+          "metadata": {},
+          "sentence_end_index": 44,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 1049,
+          "text_map": [
+            [
+              0,
+              6936
+            ],
+            [
+              88,
+              7024
+            ]
+          ]
+        },
+        {
+          "hit_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea:4620-4625",
+          "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "document_title": "Pittsburgh water crisis",
+          "sentence_index": 28,
+          "left": "lead levels. About a quarter of PWSA customers receive their ",
+          "match": "water ",
+          "right": "supply through lead pipes, thus putting a significant portion ",
+          "start_cp": 4620,
+          "end_cp": 4625,
+          "metadata": {},
+          "sentence_end_index": 28,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": 14,
+          "word_index": 692,
+          "text_map": [
+            [
+              0,
+              4559
+            ],
+            [
+              13,
+              4572
+            ]
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 10,
+      "sample": null,
+      "sampled": null
+    }
+  },
+  "counting": {
+    "method": "POST",
+    "path": "/api/search",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water",
+      "page_size": 1,
+      "sample": {
+        "size": 100,
+        "seed": 42
+      }
+    },
+    "response": {
+      "search_id": "9ad2128eafb317bd",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water",
+        "match": "word",
+        "script_variants": false,
+        "case_sensitive": false,
+        "no_cross": false
+      },
+      "index_version": "54a68e8f92a5612d",
+      "parse": {
+        "ok": true,
+        "anchor": "water",
+        "conditions": [],
+        "tokens": [
+          {
+            "kind": "word",
+            "text": "water"
+          }
+        ],
+        "error": null,
+        "no_cross_default": false
+      },
+      "searched_query": "water",
+      "script_variants": false,
+      "no_cross": false,
+      "seed": null,
+      "counts": {
+        "hits": null,
+        "sentences": null,
+        "documents": null,
+        "complete": false,
+        "substring_hits": null
+      },
+      "other_script": null,
+      "sort_applied": false,
+      "items": [
+        {
+          "hit_id": "e916097c-83c0-4d96-b330-77dda10e6f88:655-660",
+          "document_id": "e916097c-83c0-4d96-b330-77dda10e6f88",
+          "document_title": "LeeAnne Walters",
+          "sentence_index": 9,
+          "left": "color and to flow brown. After the city tested the ",
+          "match": "water ",
+          "right": "supply in February 2015, Walters started investigating lead contamination and ",
+          "start_cp": 655,
+          "end_cp": 660,
+          "metadata": {},
+          "sentence_end_index": 9,
+          "aligned": [],
+          "cross_sentence": false,
+          "kpf": null,
+          "word_index": 107,
+          "text_map": [
+            [
+              0,
+              604
+            ]
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 1,
+      "sample": {
+        "size": 100,
+        "seed": 42
+      },
+      "sampled": null
+    }
+  },
+  "distribution": {
+    "method": "POST",
+    "path": "/api/stats/distribution",
+    "request": {
+      "search": {
+        "definition": {
+          "scope": {
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+          },
+          "query": "water",
+          "match": "word",
+          "script_variants": false,
+          "case_sensitive": false,
+          "no_cross": false
+        },
+        "index_version": "54a68e8f92a5612d"
+      },
+      "by": "document",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "origin": "overview"
+    },
+    "response": {
+      "id": "9533e50e-8bdc-46a1-9b7a-0cfbc4da33a3",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "owner_id": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "owner_email": "owner@example.edu",
+      "summary": "分布 · 维基百科英文 1000 篇",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "stats",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T14:56:09.286987+00:00",
+      "finished_at": null
+    }
+  },
+  "distribution_result": {
+    "method": "GET",
+    "path": "/api/stats/1cc83672-7054-404f-a9c6-2ee4de540cc4",
+    "request": {
+      "page_size": 10
+    },
+    "response": {
+      "name": null,
+      "saved_by": null,
+      "saved_at": null,
+      "origin": "overview",
+      "created_by_name": "owner",
+      "summary": "命中 194 · 66 篇有命中",
+      "actions": [
+        "save",
+        "delete"
+      ],
+      "id": "1cc83672-7054-404f-a9c6-2ee4de540cc4",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "method": "distribution",
+      "params": {
+        "by": "document",
+        "bins": 10,
+        "schema": 2,
+        "search": {
+          "definition": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          },
+          "index_version": "54a68e8f92a5612d"
+        },
+        "snapshot": {
+          "target": {
+            "name": "维基百科英文 1000 篇",
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+            "subcorpus_id": null,
+            "index_version": "54a68e8f92a5612d"
+          }
+        }
+      },
+      "scope": {
+        "name": "维基百科英文 1000 篇",
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+        "subcorpus_id": null
+      },
+      "index_version": "54a68e8f92a5612d",
+      "totals": {
+        "hits": 194,
+        "tokens": 657594,
+        "documents": 1000,
+        "documents_hit": 66,
+        "per_million": 295.0148571915194
+      },
+      "created_by": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "created_at": "2026-12-13T14:56:09.405675+00:00",
+      "columns": [
+        {
+          "key": "document",
+          "type": "string",
+          "label": "文档"
+        },
+        {
+          "key": "hits",
+          "type": "number",
+          "label": "命中"
+        },
+        {
+          "key": "tokens",
+          "type": "number",
+          "label": "词数"
+        },
+        {
+          "key": "per_million",
+          "type": "number",
+          "label": "每百万词"
+        },
+        {
+          "key": "dispersion",
+          "type": "number",
+          "label": "离散度"
+        }
+      ],
+      "row_count": 66,
+      "outdated": false,
+      "rows": [
+        {
+          "key": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea",
+          "values": {
+            "document": "Pittsburgh water crisis",
+            "hits": 33,
+            "tokens": 1351,
+            "per_million": 24426.351,
+            "dispersion": 0.803,
+            "segments": [
+              5,
+              3,
+              6,
+              2,
+              1,
+              7,
+              3,
+              3,
+              1,
+              2
+            ]
+          },
+          "plot": [
+            0,
+            2,
+            3,
+            8,
+            13,
+            22,
+            27,
+            33,
+            44,
+            45,
+            50,
+            54,
+            57,
+            58,
+            66,
+            71,
+            96,
+            102,
+            107,
+            108,
+            112,
+            114,
+            119,
+            120,
+            129,
+            139,
+            152,
+            155,
+            157,
+            163,
+            186,
+            197
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "217ca1fa-c8ed-4045-aceb-2d58b6e956ea"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "e916097c-83c0-4d96-b330-77dda10e6f88",
+          "values": {
+            "document": "LeeAnne Walters",
+            "hits": 10,
+            "tokens": 275,
+            "per_million": 36363.636,
+            "dispersion": 0.789,
+            "segments": [
+              1,
+              0,
+              1,
+              2,
+              1,
+              1,
+              0,
+              2,
+              1,
+              1
+            ]
+          },
+          "plot": [
+            14,
+            41,
+            66,
+            77,
+            87,
+            102,
+            149,
+            154,
+            177,
+            197
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "e916097c-83c0-4d96-b330-77dda10e6f88"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "e236976f-e46a-47ec-8588-b668b2acb49d",
+          "values": {
+            "document": "Blackwater (waste)",
+            "hits": 11,
+            "tokens": 610,
+            "per_million": 18032.787,
+            "dispersion": 0.788,
+            "segments": [
+              0,
+              1,
+              1,
+              2,
+              1,
+              0,
+              1,
+              1,
+              2,
+              2
+            ]
+          },
+          "plot": [
+            36,
+            46,
+            63,
+            65,
+            96,
+            124,
+            158,
+            167,
+            170,
+            188,
+            194
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "e236976f-e46a-47ec-8588-b668b2acb49d"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "8429ff1d-919e-4192-85f1-ced31c98767e",
+          "values": {
+            "document": "Joseph Henry Kibbey",
+            "hits": 16,
+            "tokens": 2360,
+            "per_million": 6779.661,
+            "dispersion": 0.688,
+            "segments": [
+              4,
+              1,
+              3,
+              4,
+              1,
+              2,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "plot": [
+            3,
+            5,
+            6,
+            7,
+            27,
+            55,
+            57,
+            58,
+            60,
+            61,
+            63,
+            79,
+            98,
+            105,
+            111,
+            181
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "8429ff1d-919e-4192-85f1-ced31c98767e"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "b8a8aaed-7db7-4312-b366-1e3ca00309e2",
+          "values": {
+            "document": "Aquasar",
+            "hits": 19,
+            "tokens": 1041,
+            "per_million": 18251.681,
+            "dispersion": 0.682,
+            "segments": [
+              3,
+              0,
+              0,
+              2,
+              1,
+              6,
+              3,
+              3,
+              1,
+              0
+            ]
+          },
+          "plot": [
+            8,
+            10,
+            16,
+            66,
+            73,
+            98,
+            101,
+            104,
+            106,
+            111,
+            113,
+            116,
+            122,
+            124,
+            137,
+            140,
+            150,
+            154,
+            168
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "b8a8aaed-7db7-4312-b366-1e3ca00309e2"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "9d2aa4ce-d161-4eb3-ac0d-8a354b483ec2",
+          "values": {
+            "document": "Mongalla gazelle",
+            "hits": 1,
+            "tokens": 940,
+            "per_million": 1063.83,
+            "dispersion": 0.667,
+            "segments": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "plot": [
+            199
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "9d2aa4ce-d161-4eb3-ac0d-8a354b483ec2"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "c5e25042-10a4-4ace-be8e-3913920a6d90",
+          "values": {
+            "document": "Bayelsa State",
+            "hits": 5,
+            "tokens": 1783,
+            "per_million": 2804.262,
+            "dispersion": 0.667,
+            "segments": [
+              1,
+              0,
+              1,
+              1,
+              1,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "plot": [
+            16,
+            54,
+            66,
+            94,
+            116
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "c5e25042-10a4-4ace-be8e-3913920a6d90"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "3deb49c9-dd74-4104-bb3f-15af83256fa4",
+          "values": {
+            "document": "Calpis",
+            "hits": 4,
+            "tokens": 677,
+            "per_million": 5908.419,
+            "dispersion": 0.592,
+            "segments": [
+              1,
+              1,
+              0,
+              0,
+              1,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "plot": [
+            13,
+            20,
+            85,
+            116
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "3deb49c9-dd74-4104-bb3f-15af83256fa4"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "5d14b71a-7eb2-4078-880c-08c36eec3726",
+          "values": {
+            "document": "2-Iodoxybenzoic acid",
+            "hits": 4,
+            "tokens": 738,
+            "per_million": 5420.054,
+            "dispersion": 0.592,
+            "segments": [
+              0,
+              0,
+              1,
+              0,
+              0,
+              1,
+              0,
+              1,
+              1,
+              0
+            ]
+          },
+          "plot": [
+            40,
+            107,
+            144,
+            170
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "5d14b71a-7eb2-4078-880c-08c36eec3726"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        },
+        {
+          "key": "843eaec9-e5b8-4ae3-8113-d12a73cbb203",
+          "values": {
+            "document": "East Gordon Street Sewerage Works",
+            "hits": 5,
+            "tokens": 1983,
+            "per_million": 2521.432,
+            "dispersion": 0.553,
+            "segments": [
+              1,
+              0,
+              1,
+              0,
+              0,
+              2,
+              1,
+              0,
+              0,
+              0
+            ]
+          },
+          "plot": [
+            17,
+            52,
+            100,
+            101,
+            128
+          ],
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+              "document_id": "843eaec9-e5b8-4ae3-8113-d12a73cbb203"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        }
+      ],
+      "paging": {
+        "page": 1,
+        "page_size": 10,
+        "total": 66,
+        "show_hidden": false
+      }
+    }
+  },
+  "reused": {
+    "method": "POST",
+    "path": "/api/stats/distribution",
+    "request": {
+      "search": {
+        "definition": {
+          "scope": {
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+          },
+          "query": "water",
+          "match": "word",
+          "script_variants": false,
+          "case_sensitive": false,
+          "no_cross": false
+        },
+        "index_version": "54a68e8f92a5612d"
+      },
+      "by": "document",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "origin": "overview"
+    },
+    "response": {
+      "id": "9533e50e-8bdc-46a1-9b7a-0cfbc4da33a3",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "owner_id": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "owner_email": "owner@example.edu",
+      "summary": "分布 · 维基百科英文 1000 篇",
+      "corpus_id": null,
+      "queue_ahead": null,
+      "kind": "stats",
+      "state": "succeeded",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": "计算"
+      },
+      "result": {
+        "stat_id": "1cc83672-7054-404f-a9c6-2ee4de540cc4"
+      },
+      "error": null,
+      "created_at": "2026-12-13T14:56:09.286987+00:00",
+      "finished_at": "2026-12-13T14:56:09.412173+00:00"
+    }
+  },
+  "collocations": {
+    "method": "POST",
+    "path": "/api/stats/collocations",
+    "request": {
+      "search": {
+        "definition": {
+          "scope": {
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+          },
+          "query": "water",
+          "match": "word",
+          "script_variants": false,
+          "case_sensitive": false,
+          "no_cross": false
+        },
+        "index_version": "54a68e8f92a5612d"
+      },
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "origin": "overview"
+    },
+    "response": {
+      "id": "8d030b4f-59c5-4a40-9a1c-8014beac46f0",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "owner_id": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "owner_email": "owner@example.edu",
+      "summary": "搭配 · 维基百科英文 1000 篇",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "stats",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T14:56:09.496367+00:00",
+      "finished_at": null
+    }
+  },
+  "collocations_result": {
+    "method": "GET",
+    "path": "/api/stats/cbfc5347-5541-41e3-8d90-40a785daba90",
+    "request": {
+      "page_size": 10
+    },
+    "response": {
+      "name": null,
+      "saved_by": null,
+      "saved_at": null,
+      "origin": "overview",
+      "created_by_name": "owner",
+      "summary": "35 个搭配词",
+      "actions": [
+        "save",
+        "delete"
+      ],
+      "id": "cbfc5347-5541-41e3-8d90-40a785daba90",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "method": "collocations",
+      "params": {
+        "pos": null,
+        "unit": "word",
+        "effect": "mi",
+        "schema": 2,
+        "search": {
+          "definition": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false
+          },
+          "index_version": "54a68e8f92a5612d"
+        },
+        "min_freq": 1,
+        "snapshot": {
+          "target": {
+            "name": "维基百科英文 1000 篇",
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+            "subcorpus_id": null,
+            "index_version": "54a68e8f92a5612d"
+          }
+        },
+        "stoplist": null,
+        "min_range": 1,
+        "threshold": "p05_bonf",
+        "likelihood": "ll4",
+        "window_left": 5,
+        "window_right": 5
+      },
+      "scope": {
+        "name": "维基百科英文 1000 篇",
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+        "subcorpus_id": null
+      },
+      "index_version": "54a68e8f92a5612d",
+      "totals": {
+        "m": 820,
+        "scale": 10,
+        "effect": "mi",
+        "hidden": 0,
+        "tokens": 657594,
+        "critical": 16.072106055854498,
+        "excluded": 0,
+        "node_hits": 194,
+        "threshold": "p05_bonf",
+        "truncated": false,
+        "likelihood": "ll4",
+        "rows_total": 35,
+        "window_left": 5,
+        "rows_visible": 35,
+        "window_right": 5
+      },
+      "created_by": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "created_at": "2026-12-13T14:56:09.943501+00:00",
+      "columns": [
+        {
+          "key": "rank",
+          "type": "number",
+          "label": "名次"
+        },
+        {
+          "key": "collocate",
+          "type": "string",
+          "label": "搭配词"
+        },
+        {
+          "key": "freq",
+          "type": "number",
+          "label": "共现"
+        },
+        {
+          "key": "freq_left",
+          "type": "number",
+          "label": "左频次"
+        },
+        {
+          "key": "freq_right",
+          "type": "number",
+          "label": "右频次"
+        },
+        {
+          "key": "range",
+          "type": "number",
+          "label": "文档数"
+        },
+        {
+          "key": "freq_scaled",
+          "type": "number",
+          "label": "Freq(Scaled)"
+        },
+        {
+          "key": "likelihood",
+          "type": "number",
+          "label": "似然值（四项式）"
+        },
+        {
+          "key": "effect",
+          "type": "number",
+          "label": "效应量（MI）"
+        }
+      ],
+      "row_count": 35,
+      "outdated": false,
+      "rows": [
+        {
+          "key": "supply",
+          "values": {
+            "rank": 1,
+            "collocate": "supply",
+            "freq": 14,
+            "freq_left": 2,
+            "freq_right": 12,
+            "range": 7,
+            "freq_scaled": 380,
+            "likelihood": 108.00430404435066,
+            "effect": 6.964424081659963
+          },
+          "order": 1,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "supply",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "coolant",
+          "values": {
+            "rank": 2,
+            "collocate": "coolant",
+            "freq": 8,
+            "freq_left": 1,
+            "freq_right": 7,
+            "range": 1,
+            "freq_scaled": 100,
+            "likelihood": 74.38897575054915,
+            "effect": 8.083068578158583
+          },
+          "order": 2,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "coolant",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "pittsburgh",
+          "values": {
+            "rank": 3,
+            "collocate": "Pittsburgh",
+            "freq": 10,
+            "freq_left": 10,
+            "freq_right": 0,
+            "range": 1,
+            "freq_scaled": 600,
+            "likelihood": 61.24841592647141,
+            "effect": 5.820034172324789
+          },
+          "order": 3,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "pittsburgh",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "flint",
+          "values": {
+            "rank": 4,
+            "collocate": "Flint",
+            "freq": 7,
+            "freq_left": 4,
+            "freq_right": 3,
+            "range": 2,
+            "freq_scaled": 170,
+            "likelihood": 55.55375061797186,
+            "effect": 7.12488875385321
+          },
+          "order": 4,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "flint",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "sewer",
+          "values": {
+            "rank": 5,
+            "collocate": "Sewer",
+            "freq": 6,
+            "freq_left": 1,
+            "freq_right": 5,
+            "range": 2,
+            "freq_scaled": 100,
+            "likelihood": 52.22218379718478,
+            "effect": 7.668031078879739
+          },
+          "order": 5,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "sewer",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "hot",
+          "values": {
+            "rank": 6,
+            "collocate": "Hot",
+            "freq": 8,
+            "freq_left": 8,
+            "freq_right": 0,
+            "range": 2,
+            "freq_scaled": 420,
+            "likelihood": 51.11126313892154,
+            "effect": 6.012679250267185
+          },
+          "order": 6,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "hot",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "lead",
+          "values": {
+            "rank": 7,
+            "collocate": "lead",
+            "freq": 12,
+            "freq_left": 5,
+            "freq_right": 7,
+            "range": 1,
+            "freq_scaled": 1910,
+            "likelihood": 50.66797595993146,
+            "effect": 4.412530345731352
+          },
+          "order": 7,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "lead",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "contaminated",
+          "values": {
+            "rank": 8,
+            "collocate": "contaminated",
+            "freq": 4,
+            "freq_left": 2,
+            "freq_right": 2,
+            "range": 1,
+            "freq_scaled": 30,
+            "likelihood": 41.490972782841496,
+            "effect": 8.820034172324789
+          },
+          "order": 8,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "contaminated",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "land",
+          "values": {
+            "rank": 9,
+            "collocate": "land",
+            "freq": 9,
+            "freq_left": 6,
+            "freq_right": 3,
+            "range": 6,
+            "freq_scaled": 1760,
+            "likelihood": 34.46407077149723,
+            "effect": 4.11549005585096
+          },
+          "order": 9,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "land",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        },
+        {
+          "key": "treatment",
+          "values": {
+            "rank": 10,
+            "collocate": "treatment",
+            "freq": 7,
+            "freq_left": 1,
+            "freq_right": 6,
+            "range": 3,
+            "freq_scaled": 790,
+            "likelihood": 34.180980504608826,
+            "effect": 4.908570846926446
+          },
+          "order": 10,
+          "hidden": false,
+          "search": {
+            "match": "word",
+            "query": "water",
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "no_cross": false,
+            "case_sensitive": false,
+            "script_variants": false,
+            "collocate": {
+              "word": "treatment",
+              "window_left": 5,
+              "window_right": 5
+            }
+          }
+        }
+      ],
+      "paging": {
+        "page": 1,
+        "page_size": 10,
+        "total": 35,
+        "show_hidden": false
+      }
+    }
+  },
+  "ngrams": {
+    "method": "POST",
+    "path": "/api/stats/ngrams",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "contains": "water",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "origin": "overview"
+    },
+    "response": {
+      "id": "ffb3b221-fd77-41ec-bc02-444a049f1401",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "owner_id": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "owner_email": "owner@example.edu",
+      "summary": "n-gram · 维基百科英文 1000 篇",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "stats",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T14:56:10.023387+00:00",
+      "finished_at": null
+    }
+  },
+  "ngrams_result": {
+    "method": "GET",
+    "path": "/api/stats/12842f09-03b8-4c69-8a4a-cfa4fa1f7da2",
+    "request": {
+      "page_size": 10
+    },
+    "response": {
+      "name": null,
+      "saved_by": null,
+      "saved_at": null,
+      "origin": "overview",
+      "created_by_name": "owner",
+      "summary": "191 个 n-gram",
+      "actions": [
+        "save",
+        "delete"
+      ],
+      "id": "12842f09-03b8-4c69-8a4a-cfa4fa1f7da2",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "method": "ngrams",
+      "params": {
+        "n": 2,
+        "unit": "word",
+        "scope": {
+          "filter": null,
+          "position": null,
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+          "document_id": null,
+          "subcorpus_id": null
+        },
+        "schema": 2,
+        "contains": "water",
+        "min_freq": 1,
+        "snapshot": {
+          "target": {
+            "name": "维基百科英文 1000 篇",
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+            "subcorpus_id": null,
+            "index_version": "54a68e8f92a5612d"
+          }
+        },
+        "stoplist": null,
+        "min_range": 1,
+        "pos_pattern": null,
+        "case_sensitive": false
+      },
+      "scope": {
+        "name": "维基百科英文 1000 篇",
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+        "subcorpus_id": null
+      },
+      "index_version": "54a68e8f92a5612d",
+      "totals": {
+        "docs": 1000,
+        "types": 328404,
+        "hidden": 0,
+        "tokens": 657594,
+        "truncated": false,
+        "rows_total": 191,
+        "ngram_tokens": 656594,
+        "rows_visible": 191
+      },
+      "created_by": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "created_at": "2026-12-13T14:56:19.094931+00:00",
+      "columns": [
+        {
+          "key": "rank",
+          "type": "number",
+          "label": "名次"
+        },
+        {
+          "key": "ngram",
+          "type": "string",
+          "label": "n-gram"
+        },
+        {
+          "key": "freq",
+          "type": "number",
+          "label": "频次"
+        },
+        {
+          "key": "range",
+          "type": "number",
+          "label": "文档数"
+        },
+        {
+          "key": "per_million",
+          "type": "number",
+          "label": "每百万"
+        },
+        {
+          "key": "norm_range",
+          "type": "number",
+          "label": "NormRange"
+        }
+      ],
+      "row_count": 191,
+      "outdated": false,
+      "rows": [
+        {
+          "key": "the water",
+          "values": {
+            "rank": 1,
+            "ngram": "the water",
+            "freq": 27,
+            "range": 15,
+            "per_million": 41.12130174811223,
+            "norm_range": 0.015
+          },
+          "order": 1,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "the water"
+          }
+        },
+        {
+          "key": "of water",
+          "values": {
+            "rank": 2,
+            "ngram": "of water",
+            "freq": 17,
+            "range": 13,
+            "per_million": 25.891189989552142,
+            "norm_range": 0.013
+          },
+          "order": 2,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "of water"
+          }
+        },
+        {
+          "key": "and water",
+          "values": {
+            "rank": 3,
+            "ngram": "and water",
+            "freq": 15,
+            "range": 10,
+            "per_million": 22.845167637840124,
+            "norm_range": 0.01
+          },
+          "order": 3,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "and water"
+          }
+        },
+        {
+          "key": "water supply",
+          "values": {
+            "rank": 4,
+            "ngram": "water supply",
+            "freq": 12,
+            "range": 6,
+            "per_million": 18.2761341102721,
+            "norm_range": 0.006
+          },
+          "order": 4,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "water supply"
+          }
+        },
+        {
+          "key": "water and",
+          "values": {
+            "rank": 5,
+            "ngram": "Water and",
+            "freq": 11,
+            "range": 7,
+            "per_million": 16.753122934416094,
+            "norm_range": 0.007
+          },
+          "order": 5,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "water and"
+          }
+        },
+        {
+          "key": "hot water",
+          "values": {
+            "rank": 6,
+            "ngram": "hot water",
+            "freq": 8,
+            "range": 2,
+            "per_million": 12.184089406848067,
+            "norm_range": 0.002
+          },
+          "order": 6,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "hot water"
+          }
+        },
+        {
+          "key": "water is",
+          "values": {
+            "rank": 6,
+            "ngram": "water is",
+            "freq": 8,
+            "range": 7,
+            "per_million": 12.184089406848067,
+            "norm_range": 0.007
+          },
+          "order": 7,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "water is"
+          }
+        },
+        {
+          "key": "pittsburgh water",
+          "values": {
+            "rank": 8,
+            "ngram": "Pittsburgh Water",
+            "freq": 7,
+            "range": 1,
+            "per_million": 10.661078230992059,
+            "norm_range": 0.001
+          },
+          "order": 8,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "pittsburgh water"
+          }
+        },
+        {
+          "key": "s water",
+          "values": {
+            "rank": 8,
+            "ngram": "s water",
+            "freq": 7,
+            "range": 2,
+            "per_million": 10.661078230992059,
+            "norm_range": 0.002
+          },
+          "order": 9,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "s water"
+          }
+        },
+        {
+          "key": "water to",
+          "values": {
+            "rank": 8,
+            "ngram": "water to",
+            "freq": 7,
+            "range": 6,
+            "per_million": 10.661078230992059,
+            "norm_range": 0.006
+          },
+          "order": 10,
+          "hidden": false,
+          "search": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "case_sensitive": false,
+            "match": "word",
+            "script_variants": false,
+            "query": "water to"
+          }
+        }
+      ],
+      "paging": {
+        "page": 1,
+        "page_size": 10,
+        "total": 191,
+        "show_hidden": false
+      }
+    }
+  },
+  "save": {
+    "method": "POST",
+    "path": "/api/projects/9c8cca7a-7134-4a2f-9b7b-330b9a9981b3/queries",
+    "request": {
+      "name": "供水",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water -air",
+        "match": "word",
+        "script_variants": false,
+        "collocate": {
+          "word": "supply",
+          "window_left": 0,
+          "window_right": 5,
+          "unit": "word"
+        },
+        "case_sensitive": false,
+        "no_cross": true
+      },
+      "search_id": "cca7d02725c08267",
+      "sort": "right3",
+      "sort_mode": "freq",
+      "sample": {
+        "size": 3,
+        "seed": 42
+      }
+    },
+    "response": {
+      "name": "供水",
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water -air",
+        "match": "word",
+        "script_variants": false,
+        "collocate": {
+          "word": "supply",
+          "window_left": 0,
+          "window_right": 5,
+          "unit": "word"
+        },
+        "case_sensitive": false,
+        "no_cross": true
+      },
+      "sort": "right3",
+      "sort_mode": "freq",
+      "sample": {
+        "size": 3,
+        "seed": 42
+      },
+      "id": "2cbaee92-4878-420e-983d-ca04ac8761cb",
+      "summary": "12 次 · 6 篇",
+      "index_version": "54a68e8f92a5612d",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "seed": null,
+      "outdated": false,
+      "created_at": "2026-12-13T14:56:10.023387+00:00"
+    }
+  },
+  "queries": {
+    "method": "GET",
+    "path": "/api/projects/9c8cca7a-7134-4a2f-9b7b-330b9a9981b3/queries",
+    "request": {
+      "page_size": 10
+    },
+    "response": {
+      "items": [
+        {
+          "name": "供水",
+          "definition": {
+            "scope": {
+              "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+            },
+            "query": "water -air",
+            "match": "word",
+            "script_variants": false,
+            "collocate": {
+              "word": "supply",
+              "window_left": 0,
+              "window_right": 5,
+              "unit": "word"
+            },
+            "case_sensitive": false,
+            "no_cross": true
+          },
+          "sort": "right3",
+          "sort_mode": "freq",
+          "sample": {
+            "size": 3,
+            "seed": 42
+          },
+          "id": "2cbaee92-4878-420e-983d-ca04ac8761cb",
+          "summary": "12 次 · 6 篇",
+          "index_version": "54a68e8f92a5612d",
+          "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+          "seed": null,
+          "outdated": false,
+          "created_at": "2026-12-13T14:56:10.023387+00:00"
+        }
+      ],
+      "total": 1
+    }
+  },
+  "saved": {
+    "method": "GET",
+    "path": "/api/projects/9c8cca7a-7134-4a2f-9b7b-330b9a9981b3/saved",
+    "request": {
+      "page_size": 10
+    },
+    "response": {
+      "items": [
+        {
+          "kind": "query",
+          "id": "2cbaee92-4878-420e-983d-ca04ac8761cb",
+          "name": "供水",
+          "method": null,
+          "scope": {
+            "name": "维基百科英文 1000 篇",
+            "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c",
+            "subcorpus_id": null
+          },
+          "summary": "12 次 · 6 篇",
+          "saved_by": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+          "saved_by_name": "owner",
+          "saved_at": "2026-12-13T14:56:10.023387+00:00",
+          "actions": [
+            "save",
+            "delete"
+          ],
+          "sample": {
+            "size": 3,
+            "seed": 42
+          }
+        }
+      ],
+      "total": 1
+    }
+  },
+  "export": {
+    "method": "POST",
+    "path": "/api/search/export",
+    "request": {
+      "scope": {
+        "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+      },
+      "query": "water -air",
+      "collocate": {
+        "word": "supply",
+        "window_left": 0,
+        "window_right": 5,
+        "unit": "word"
+      },
+      "sort": "right3",
+      "sort_mode": "freq",
+      "sample": {
+        "size": 3,
+        "seed": 42
+      },
+      "search_id": "cca7d02725c08267",
+      "format": "csv",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "match": "word",
+      "script_variants": false,
+      "case_sensitive": false,
+      "no_cross": true
+    },
+    "response": {
+      "id": "41afb213-680c-4724-986a-afa83075628c",
+      "project_id": "9c8cca7a-7134-4a2f-9b7b-330b9a9981b3",
+      "owner_id": "f9b86afa-3b7c-4fe3-b431-9dd72de2c2c1",
+      "owner_email": "owner@example.edu",
+      "summary": "检索 water -air · 维基百科英文 1000 篇 · CSV",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T14:56:10.023387+00:00",
+      "finished_at": null
+    }
+  },
+  "word_context": {
+    "page": "word",
+    "word": "water",
+    "scope": {
+      "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+    },
+    "label": "维基百科英文 1000 篇"
+  },
+  "search_context": {
+    "page": "search",
+    "label": "维基百科英文 1000 篇",
+    "scope": {
+      "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+    },
+    "search": {
+      "definition": {
+        "scope": {
+          "corpus_id": "f005d2ac-7b43-48b4-af2d-eae07b6a0d2c"
+        },
+        "query": "water -air",
+        "match": "word",
+        "script_variants": false,
+        "collocate": {
+          "word": "supply",
+          "window_left": 0,
+          "window_right": 5,
+          "unit": "word"
+        },
+        "case_sensitive": false,
+        "no_cross": true
+      },
+      "search_id": "cca7d02725c08267",
+      "sort": "right3",
+      "sort_mode": "freq",
+      "sample": {
+        "size": 3,
+        "seed": 42
+      },
+      "index_version": "54a68e8f92a5612d",
+      "seed": null
+    }
+  }
+}

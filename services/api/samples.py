@@ -9,11 +9,8 @@ and the estimated hit counts.
 """
 
 import math
-import random
-import secrets
 from collections import Counter
 from datetime import UTC, datetime
-from operator import attrgetter
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -82,15 +79,11 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
     total = record["counts"]["hits"]
     if total == 0:
         raise ApiError(422, "NO_HITS", "没有命中，无法抽样")
-    seed = body.seed if body.seed is not None else secrets.randbelow(2**31)
-    picked = random.Random(seed).sample(range(total), min(body.n, total))
-    # A seed draws the same hits whatever the presentation order.
-    order = attrgetter("match", "matchend", "start", "end", "doc_id")
-    ordered = sorted(rows, key=order)
+    sample = search_api.Sample(size=body.n, seed=body.seed)
+    seed = sample.seed
+    picked = search_api.sample_rows(rows, sample, draw_order=True)
     try:
-        hits = seq.hits(
-            [ordered[i] for i in picked], None, Context(unit="sentence", size=0)
-        )
+        hits = seq.hits(picked, None, Context(unit="sentence", size=0))
     except antconc.IndexChanged:
         raise ApiError(409, "SEARCH_EXPIRED", UPDATED) from None
     now = datetime.now(UTC)
