@@ -598,8 +598,8 @@ def test_scoped_tables(owner, corpus, url):
         owner,
         url,
         [
-            (table, "作文（临时筛选：体裁 = news）"),
-            (figure, "作文（临时筛选：体裁 = news）"),
+            (table, "作文（临时筛选：体裁 news）"),
+            (figure, "作文（临时筛选：体裁 news）"),
             (single, name),
             (kwic, name + "（文档位置 0–100%）"),
         ],
