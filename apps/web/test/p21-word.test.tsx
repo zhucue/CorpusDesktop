@@ -138,7 +138,7 @@ describe("一词概览", () => {
     expect([rows(coll).length, rows(coll)[0]]).toEqual([10, ["supply", "14", "108.004", "6.964"]]);
     expect([rows(ngram).length, rows(ngram)[0]]).toEqual([10, ["the water", "27", "15"]]);
     expect(ex.querySelectorAll(".ex-tbl tbody")).toHaveLength(10);
-    const links = [freq, coll, ngram, ex].map((c) => within(c).getByRole("link"));
+    const links = [freq, coll, ngram, ex].map((c) => within(c).getByRole("link", { name: /中打开$/ }));
     expect(links.map(text)).toEqual(["在分布中打开", "在搭配中打开", "在 n-gram 中打开", "在检索中打开"]);
     expect(links.slice(0, 3).map((l) => l.getAttribute("href"))).toEqual([at("stats?stat=distribution-1"), at("stats?stat=collocations-2"), at("stats?stat=ngrams-3")]);
     expect(new URL(links[3].getAttribute("href")!, "http://x").searchParams.get("q")).toBe("water");
@@ -421,6 +421,9 @@ describe("一词概览", () => {
     const ex = await card("例句");
     expect([...ex.querySelectorAll(".chain .cap")].map(text)).toEqual(["water", "排序 右 3 词 · 频次"]);
     expect(ex.querySelector(".cap-x, .cap-add")).toBeNull();
+    // the name of a text leads to the sentence in it
+    const hit = api.overview.response.items[0];
+    expect(within(ex).getAllByRole("link", { name: hit.document_title })[0].getAttribute("href")).toMatch(new RegExp(`/corpora/${EN}/documents/${hit.document_id}\\?s=${hit.sentence_index}(&|$)`));
     fireEvent.click(within(ex).getByRole("button", { name: "排序 右 3 词 · 频次" }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /左 3 词/ }, WAIT));
     await waitFor(() => expect(s.searches()).toHaveLength(2), WAIT);

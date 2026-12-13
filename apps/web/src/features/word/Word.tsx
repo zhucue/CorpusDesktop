@@ -6,7 +6,7 @@ import { ClipText, Empty, Tip } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/shell/AppShell";
-import { routes } from "../../components/shell/routes";
+import { hitPlace, routes } from "../../components/shell/routes";
 import { useShell } from "../../components/shell/shell";
 import { corpusBlock } from "../../lib/corpusReady";
 import { describeScope, sameScope, useCorpora, useProject, useProjectId, useSubcorpora } from "../../lib/data";
@@ -263,7 +263,7 @@ export default function Word() {
                   {none && page && counts && <OtherSearches page={page} counts={counts} onOpen={openSearch} />}
                 </>
               ) : (
-                <Examples word={view.word} examples={examples} parallel={!!on.corpus?.parallel} order={view.order} onOrder={(order) => (changed ? restart(order) : setView({ ...view, order }))} />
+                <Examples word={view.word} examples={examples} to={on.corpus ? (h) => routes.document(projectId, on.corpus!.id, h.document_id, hitPlace(h)) : undefined} parallel={!!on.corpus?.parallel} order={view.order} onOrder={(order) => (changed ? restart(order) : setView({ ...view, order }))} />
               )}
             </Card>
           </div>

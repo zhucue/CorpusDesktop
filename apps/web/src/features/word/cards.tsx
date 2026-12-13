@@ -1,5 +1,5 @@
 import { Link, type To } from "react-router";
-import type { SearchDefinition, SearchOrder, StatResult, StatRow } from "../../api";
+import type { Hit, SearchDefinition, SearchOrder, StatResult, StatRow } from "../../api";
 import { ClipText, Empty, ErrorAlert, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { Chain } from "../../components/results/Chain";
@@ -242,7 +242,7 @@ export function TopRows({ stat, projectId, keys, tip }: { stat: StatResult; proj
 }
 
 /** The first examples in the order chosen, with the chain of 2.6 above them. */
-export function Examples({ word, examples, parallel, order, onOrder }: { word: string; examples: ReturnType<typeof useExamples>; parallel: boolean; order: SearchOrder; onOrder: (next: SearchOrder) => void }) {
+export function Examples({ word, examples, parallel, order, onOrder, to }: { word: string; examples: ReturnType<typeof useExamples>; parallel: boolean; order: SearchOrder; onOrder: (next: SearchOrder) => void; to?: (hit: Hit) => string }) {
   const { page, error, retry } = examples;
   return (
     <>
@@ -255,7 +255,7 @@ export function Examples({ word, examples, parallel, order, onOrder }: { word: s
         </Failed>
       ) : (
         <div className="wd-exs" data-pairs={parallel || undefined}>
-          {page ? <ExampleTable page={page} terms={conditionTerms(page.parse.conditions, page.definition.collocate)} parallel={parallel} /> : <Waiting rows={10} />}
+          {page ? <ExampleTable page={page} terms={conditionTerms(page.parse.conditions, page.definition.collocate)} parallel={parallel} to={to} /> : <Waiting rows={10} />}
         </div>
       )}
     </>
