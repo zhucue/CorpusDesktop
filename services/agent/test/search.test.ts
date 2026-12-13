@@ -408,6 +408,25 @@ test('文档表与子库共用条件文字', () => {
   for (const { filter, text } of filters) assert.equal(filterText(filter), text);
 });
 
+test('P21: cited searches keep generated sort and sample seeds, including zero', async () => {
+  const api = {
+    get: async () => ({ name: '英文' }),
+    post: async (_path: string, body: any) => ({
+      search_id: 's', counts: { hits: 120, sentences: 110, documents: 20 },
+      seed: body.sort === 'random' ? 0 : null,
+      sample: { size: body.sample.size, seed: body.sort === 'random' ? 81723 : 0 },
+    }),
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 0, jobPollMs: 0 };
+  const args = { query: 'water', sample: { size: 100 } };
+  const random = await runConfirmed(ctx, 'corpus.search', { ...args, sort: 'random' });
+  assert.deepEqual(random.ref, {
+    kind: 'search', id: 's', order: { sort: 'random', sort_mode: 'freq', seed: 0, sample: { size: 100, seed: 81723 } },
+  });
+  const left = await runConfirmed(ctx, 'corpus.search', { ...args, sort: 'left3', sort_mode: 'alpha' });
+  assert.deepEqual(left.ref?.order, { sort: 'left3', sort_mode: 'alpha', sample: { size: 100, seed: 0 } });
+});
+
 test('P21: the same sample passes through search, save, list and export', async () => {
   const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p21/api.json', import.meta.url), 'utf8'));
   const { search, scope } = fixture.search_context;

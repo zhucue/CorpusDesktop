@@ -1,5 +1,6 @@
 /** Wire types from contracts/p2.md §五. */
 
+import type { KwicTable } from './components.ts';
 import type { SearchDefinition, SearchRef } from './search.ts';
 
 export type Scope = { corpus_id: string } | { subcorpus_id: string } | null;
@@ -26,7 +27,7 @@ export interface ToolCall {
   error_message?: string;
   /** Execution calls point to the proposal in the previous message. */
   proposal_id?: string;
-  result_ref?: { kind: string; id: string };
+  result_ref?: { kind: string; id: string; order?: ReturnType<typeof KwicTable.props.parse>['order'] };
   duration_ms: number;
   confirm?: Proposal;
 }

@@ -256,6 +256,7 @@ def job_view(j):
         "corpus_id": (j.params or {}).get("corpus_id"),
         "queue_ahead": _queue_ahead(db, j),
         "kind": j.kind,
+        **({"origin": (j.params or {}).get("origin")} if j.kind == "stats" else {}),
         "state": j.state,
         "progress": j.progress,
         "result": j.result,

@@ -1581,9 +1581,21 @@ def test_overview_reuse(owner, project, member, indexed):
         return r.json()
 
     first = submit(origin="stats")
-    assert submit()["id"] == first["id"]
+    reused = submit()
+    assert reused["id"] == first["id"]
+    detail = owner.get("/api/jobs/" + first["id"]).json()
+    jobs = owner.get(f"/api/projects/{project['id']}/jobs").json()["items"]
+    listed = next(job for job in jobs if job["id"] == first["id"])
+    assert (
+        first["origin"]
+        == reused["origin"]
+        == detail["origin"]
+        == listed["origin"]
+        == "stats"
+    )
     drain()
     stored = submit()
+    assert stored["origin"] == "stats"
     assert stored["state"] == "succeeded" and stored["id"] == first["id"]
     sid = stored["result"]["stat_id"]
     with transaction() as db:
@@ -1598,6 +1610,7 @@ def test_overview_reuse(owner, project, member, indexed):
     assert owner.delete("/api/stats/" + sid).status_code == 204
     queued = submit()
     assert queued["state"] == "queued" and queued["id"] != first["id"]
+    assert queued["origin"] == "overview"
     assert owner.post(f"/api/jobs/{queued['id']}/cancel").status_code == 200
     retry = submit()
     assert retry["id"] != queued["id"]

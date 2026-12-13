@@ -94,7 +94,7 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   assert.deepEqual(names.filter(n => n === 'tool_call' || n === 'tool_result'), ['tool_call', 'tool_result', 'tool_call', 'tool_result']);
   const results = events.filter(e => e.event === 'tool_result').map(e => e.data);
   assert.deepEqual(results.map(r => [r.name, r.state]), [['corpus.search', 'succeeded'], ['stats.collocations', 'succeeded']]);
-  assert.deepEqual(results[0].result_ref, { kind: 'search', id: 'search-1' });
+  assert.deepEqual(results[0].result_ref, { kind: 'search', id: 'search-1', order: { sort: 'right3', sort_mode: 'freq' } });
   assert.deepEqual(results[1].result_ref, { kind: 'stat', id: 'stat-1' });
   assert.equal(events.find(e => e.event === 'tool_call')!.data.state, 'running');
 

@@ -11,7 +11,7 @@ import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
 import { AlignedArg, CorpusScope, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, SortArgs, StatSearchArg, type SearchDefinition } from './search.ts';
-import type { Proposal, Scope } from './types.ts';
+import type { Proposal, Scope, ToolCall } from './types.ts';
 
 export interface ToolContext {
   api: ApiClient;
@@ -24,7 +24,7 @@ export interface ToolContext {
 export interface ToolOutput {
   data: unknown;
   summary: string;
-  ref?: { kind: string; id: string };
+  ref?: ToolCall['result_ref'];
   /** Set when a write tool was only proposed. */
   proposal?: Proposal;
 }
@@ -600,12 +600,13 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       run: async (args, signal) => {
         const scope = args.scope ?? resolveScope(undefined);
         const result = await api.post<any>('/search', { ...args, scope, page_size: MAX_HITS }, signal);
-        const counts = result.counts;
+        const { counts, seed = null, sample = null } = result;
+        const sort = args.sort ?? 'right3';
+        const sort_mode = args.sort_mode ?? 'freq';
         return {
           data: {
             search_id: result.search_id, definition: result.definition, index_version: result.index_version,
-            sort: args.sort ?? 'right3', sort_mode: args.sort_mode ?? 'freq', seed: result.seed ?? null,
-            sample: result.sample ?? null, sampled: result.sampled ?? null,
+            sort, sort_mode, seed, sample, sampled: result.sampled ?? null,
             query: args.query, ...alignedBody(args.aligned), scope, scope_name: await scopeName(scope, signal), counts,
             match: result.match ?? args.match ?? 'word', no_cross: result.no_cross, script_variants: result.script_variants,
             other_script: result.other_script, substring_hits: counts.substring_hits,
@@ -616,7 +617,10 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
             })),
           },
           summary: `命中 ${counts.hits}，句 ${counts.sentences}，文档 ${counts.documents}${result.sampled != null ? '，抽样 ' + result.sampled + ' 条' : ''}${args.aligned ? '（含译文条件）' : ''}${counts.complete === false ? '（计数未完成）' : ''}`,
-          ref: { kind: 'search', id: result.search_id },
+          ref: {
+            kind: 'search', id: result.search_id,
+            order: { sort, sort_mode, ...(seed != null ? { seed } : {}), ...(sample != null ? { sample } : {}) },
+          },
         };
       },
     }),
