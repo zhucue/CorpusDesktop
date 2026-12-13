@@ -1,6 +1,6 @@
 import type { ExcerptInput, Layer, SearchDefinition, SearchResult, StatResult, StatRow } from "../../api";
 import { useLayers } from "../../features/annotate/data";
-import { conditionsOf, useDocumentTitles, type DocumentTitles } from "../../features/search/definition";
+import { captionParts, conditionsOf, useDocumentTitles, type DocumentTitles } from "../../features/search/definition";
 import { fieldLabel } from "../../features/search/fields";
 import { rowName, SKETCHES } from "../../features/stats/columns";
 import { itemText, statSearch } from "../../features/stats/conditions";
@@ -38,7 +38,7 @@ export function tableTitle(stat: StatResult, names: Names = {}): string {
     p.case_sensitive === true && "区分大小写",
     typeof p.pos === "string" && p.pos && `词性 ${p.pos}`,
     stoplist && `停用词表「${stoplist}」`,
-    ...(search ? conditionsOf(search, names).map((c) => c.text) : []),
+    ...(search ? captionParts(conditionsOf(search, names)) : []),
   ];
   switch (stat.method) {
     case "frequency":
@@ -80,7 +80,7 @@ export function tableTitle(stat: StatResult, names: Names = {}): string {
 
 /** The same for a page of hits. */
 export function searchTableTitle(result: Pick<SearchResult, "definition">, names: Names = {}): string {
-  return title(say(result.definition.query, "的索引行"), conditionsOf(result.definition, names).map((c) => c.text));
+  return title(say(result.definition.query, "的索引行"), captionParts(conditionsOf(result.definition, names)));
 }
 
 /** tableTitle with the names of the layers and documents its searches name; "" without a result. */

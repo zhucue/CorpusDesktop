@@ -631,7 +631,7 @@ describe("stats results and the project range", () => {
     mockStats([OLD_FILTERED_NGRAM], posts);
     renderWorkspace("/p/p1/stats?stat=ang-1");
     expect(await screen.findByText("与当前范围「环保中文」不同", {}, WAIT)).toBeTruthy();
-    expect(document.querySelector(".res-basis")!.textContent).toContain("EEB 英文（体裁 = news）");
+    expect(document.querySelector(".res-basis")!.textContent).toContain("EEB 英文（体裁 news）");
     const first = await rerun(posts);
     expect(first.path).toBe("/api/stats/ngrams");
     expect(first).toEqual({ scope: FILTERED, n: 3, contains: "waste", min_freq: 1, min_range: 1, project_id: "p1" });
@@ -677,7 +677,7 @@ describe("stats results and the project range", () => {
     mockStats([OLD_KEYWORDS], posts);
     renderWorkspace("/p/p1/stats?stat=kw-1");
     // the summary names the result's own target with its filter
-    expect(await screen.findByText(/目标 EEB 英文（体裁 = news）/, {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText(/目标 EEB 英文（体裁 news）/, {}, WAIT)).toBeTruthy();
     const sent = await rerun(posts);
     expect(sent.path).toBe("/api/stats/keywords");
     expect(sent).toMatchObject({ likelihood: "ll4", threshold: "p05_bonf", effect: "dice" });
@@ -758,7 +758,7 @@ describe("stats results and the project range", () => {
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-en" }), WAIT);
     shell.setScope({ corpus_id: "c-zh" });
     navigateTo("/p/p1/stats?stat=kw-part");
-    await screen.findByText(/目标 EEB 英文（年份 = 2022）/, {}, WAIT);
+    await screen.findByText(/目标 EEB 英文（年份 2022）/, {}, WAIT);
     fireEvent.click(await screen.findByText("调整参数", {}, WAIT));
     const item = () => [...document.querySelectorAll(".ant-form-item")].find((el) => el.querySelector("label")?.textContent === "参照")!;
     // opened on 环保中文: the card's reference is this result's, not the BE06 of the result before

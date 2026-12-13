@@ -178,7 +178,7 @@ const SHARED: Case[] = fixture.searches.map((s) => {
 /** A condition of §2.1 the shared file has no search for. */
 const MORE: Case[] = [
   { name: "no_cross", definition: { scope: { corpus_id: "en" }, query: "cat the", no_cross: true }, hits: 1, conditions: "不跨句、不跨标点", cross: false },
-  { name: "filter", definition: { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }, hits: 1, conditions: "年份 = 2021", cross: false },
+  { name: "filter", definition: { scope: { corpus_id: "en", filter: { year: 2021 } }, query: "the" }, hits: 1, conditions: "年份 2021", cross: false },
 ];
 const CASES = [...SHARED, ...MORE];
 
@@ -287,7 +287,7 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     await waitFor(() => expect(shell.assistantContext).toMatchObject({ scope: opened, search: { definition: { scope: opened } } }), WAIT);
     // the breadcrumb goes to the corpus of the search; the filter is shown, and cleared in that corpus
     expect(shell.scope).toEqual({ corpus_id: "en" });
-    expect(screen.getByText(/临时筛选 · 年份 = 2020/)).toBeTruthy();
+    expect(screen.getByText(/临时筛选 · 年份 2020/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     await waitFor(() => expect(calls.filter((c) => c.path === "/search")).toHaveLength(2), WAIT);
     expect(calls.filter((c) => c.path === "/search")[1].body.scope).toEqual({ corpus_id: "en" });

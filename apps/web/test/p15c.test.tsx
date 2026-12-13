@@ -287,7 +287,7 @@ describe("what a note cites (contracts/p15-c.md 2.3)", () => {
       />,
       "/p/p1/kb",
     );
-    await waitFor(() => expect(rows()[0].textContent).toBe("检索energy · 译文含 能源 · 标注层：词性「人工校对」 · 搭配词「policy」· 左 5 — 右 5· 86 次"), WAIT);
+    await waitFor(() => expect(rows()[0].textContent).toBe("检索energy · 译文含 能源 · 标注层：词性「人工校对」 · 左 1–5、右 1–5 含 policy· 86 次"), WAIT);
     expect(rows()[1].textContent).toBe("检索意思· 计数未完成");
     // kept before searches were recorded whole: nothing to open
     expect(rows()[2].querySelector("a")).toBeNull();

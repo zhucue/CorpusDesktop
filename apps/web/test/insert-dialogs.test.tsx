@@ -149,7 +149,7 @@ describe("插入表格", () => {
   }, SLOW);
 
   it.each([
-    ["临时筛选", {}, { scope: { corpus_id: "c1", filter: { year: 2021 } } }, "频次 · 作文（临时筛选：年份 = 2021） · 总词数 5,000"],
+    ["临时筛选", {}, { scope: { corpus_id: "c1", filter: { year: 2021 } } }, "频次 · 作文（临时筛选：年份 2021） · 总词数 5,000"],
     ["关键词", { method: "keywords", totals: { target_tokens: 280, ref_tokens: 3931 } }, { target: { corpus_id: "c1" }, reference: { corpus_id: "c2", name: "乙" } }, "关键词 · 作文（280 词）；参照：乙（3,931 词）"],
     ["对比", { method: "compare", totals: {} }, { items: [1, 2, 3].map((i) => ({ label: `${i}`, search: { definition: { query: "a", scope: { corpus_id: `c${i}` } } } })), item_scopes: ["作文", "作文", "新闻"] }, "对比 · 作文、新闻"],
   ])("the line under the table names the whole range: %s", async (_, over, params, line) => {

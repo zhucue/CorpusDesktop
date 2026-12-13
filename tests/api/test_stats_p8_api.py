@@ -551,7 +551,7 @@ def test_document_condition(owner, project, corpus):
 
     scope = {"corpus_id": corpus["id"], "document_id": document(owner, corpus, "a")}
     hit, _ = reference(owner, {"scope": scope, "query": "language"})
-    assert "文档 = a" in appendix(owner, project, searches=[hit])
+    assert "文档 a" in appendix(owner, project, searches=[hit])
 
 
 def test_translation_stoplist_and_paging(owner, project, real):

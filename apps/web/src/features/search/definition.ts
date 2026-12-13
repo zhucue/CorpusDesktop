@@ -1,8 +1,9 @@
 import { useQueries } from "@tanstack/react-query";
 import { api, errorCode, type Doc, type Filter, type Layer, type SearchDefinition, type SearchRef, type SearchResult, type SearchScope } from "../../api";
+import { filterParts, filterText, windowText } from "../../lib/conditions";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
-import { filterParts, positionText } from "./fields";
+import { positionText } from "./fields";
 import type { SearchOrder } from "./links";
 
 const LAYER_NAMES = { pos: "词性", dep: "依存", span: "片段" } as const;
@@ -56,9 +57,9 @@ export function conditionsOf(
     ["variants", d.script_variants && "简繁通查"],
     ["aligned", d.aligned && `译文${d.aligned.op === "+" ? "含" : "不含"} ${d.aligned.query}`],
     ["layers", named.length > 0 && `标注层：${named.join("、")}`],
-    ["collocate", c && `搭配${c.unit === "lemma" ? "词元" : "词"}「${c.word}${c.pos ? `/${c.pos}` : ""}」· 左 ${c.window_left} — 右 ${c.window_right}`],
+    ["collocate", c && windowText(c)],
     ...filterParts("filter" in d.scope ? d.scope.filter : undefined).map(([field, text]): [Condition["key"], string] => [`filter:${field}`, text]),
-    ["document", d.scope.document_id && `文档 = ${title === null ? "（文档已删除）" : (title ?? "…")}`],
+    ["document", d.scope.document_id && `文档 ${title === null ? "（文档已删除）" : (title ?? "…")}`],
     ["position", d.scope.position && positionText(d.scope.position)],
   ];
   return list.flatMap(([key, text]) => (text ? [{ key, text }] : []));
@@ -66,16 +67,22 @@ export function conditionsOf(
 
 /** A range by its name and what narrows it, as the server writes the source of a table (services/api/search.py scope_text). */
 export function scopeText(scope: SearchScope | undefined, name: string, documents: DocumentTitles = {}): string {
-  const filter = filterParts(scope && "filter" in scope ? scope.filter : undefined).map(([, text]) => text);
+  const filter = filterText(scope && "filter" in scope ? scope.filter : undefined);
   const title = scope?.document_id ? documents[scope.document_id] : undefined;
   return [
     name,
-    filter.length > 0 && `（临时筛选：${filter.join("；")}）`,
-    scope?.document_id && `（文档 = ${title === null ? "（文档已删除）" : (title ?? "…")}）`,
+    filter && `（临时筛选：${filter}）`,
+    scope?.document_id && `（文档 ${title === null ? "（文档已删除）" : (title ?? "…")}）`,
     scope?.position && `（${positionText(scope.position)}）`,
   ]
     .filter(Boolean)
     .join("");
+}
+
+/** The conditions as parts of a caption: those on metadata, which belong together, as one. */
+export function captionParts(conditions: Condition[]): string[] {
+  const onFilter = conditions.filter((c) => c.key.startsWith("filter:"));
+  return conditions.flatMap((c) => (c === onFilter[0] ? [onFilter.map((x) => x.text).join(" · ")] : onFilter.includes(c) ? [] : [c.text]));
 }
 
 /** The conditions in one line. */

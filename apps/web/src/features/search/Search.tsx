@@ -585,7 +585,7 @@ function DistributionRow({
         </div>
         {picked != null && rows[picked] && (
           <span className="filter-chip">
-            {fieldLabel(field)} = {rows[picked].label}
+            {fieldLabel(field)} {rows[picked].label}
             <button type="button" aria-label="清除筛选" disabled={disabled} onClick={() => onPick(null)}>
               <Icon name="x" size={14} />
             </button>

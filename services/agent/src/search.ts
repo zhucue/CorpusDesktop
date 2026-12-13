@@ -80,7 +80,7 @@ export function conditionText(d: SearchDefinition, names: Record<string, string>
     const sides = [c.window_left && `左 1–${c.window_left}`, c.window_right && `右 1–${c.window_right}`].filter(Boolean);
     parts.push(`${sides.join('、')} 含${c.unit === 'lemma' ? '词元' : ''} ${c.word}${c.pos ? '/' + c.pos : ''}`);
   }
-  if (d.scope.document_id) parts.push('文档 = ' + (names[d.scope.document_id] ?? d.scope.document_id));
+  if (d.scope.document_id) parts.push('文档 ' + (names[d.scope.document_id] ?? d.scope.document_id));
   const p = d.scope.position;
   if (p) {
     const pct = (n: number) => Number((100 * n / p.bins).toPrecision(6));

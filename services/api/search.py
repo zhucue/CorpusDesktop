@@ -850,7 +850,7 @@ def scope_text(db, sc: Scope, name=None):
             == doc.corpus_id
             else "（文档已删除）"
         )
-        name += f"（文档 = {title}）"
+        name += f"（文档 {title}）"
     if sc.position:
         name += (
             f"（文档位置 {stats.position_label(sc.position.bin, sc.position.bins)}）"

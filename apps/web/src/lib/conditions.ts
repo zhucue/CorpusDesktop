@@ -1,9 +1,10 @@
-import type { Filter, TableCondition, TableFilter } from "../api";
+import type { CollocateCondition, Filter, TableCondition, TableFilter } from "../api";
 import { fieldLabel } from "../features/search/fields";
 
 /* Conditions on document metadata or term fields as text, in one wording everywhere (contracts/p19.md §2.3): sub-corpus
  * cards, the range menu, a temporary filter, the chips above a table. The assistant (services/agent filterText) and the
- * method appendix (engine filter_text) write the same; all are checked against tests/fixtures/p19/api.json. */
+ * method appendix (engine filter_text) write the same; all are checked against tests/fixtures/p19/api.json, 左右窗口 against
+ * tests/fixtures/p15/searches.json. */
 
 /** How one value reads; 空 for an empty cell. */
 const valueText = (v: string | number | null) => (v === null ? "空" : String(v));
@@ -19,12 +20,21 @@ export function conditionValue(condition: TableCondition, text: (v: string | num
   return `${gte}–${lte}`;
 }
 
-/** One text per field, in the filter's order: ["年份 1990–1999", "体裁 新闻、小说"]. */
-export const filterTexts = (filter: TableFilter | null | undefined): string[] =>
-  Object.entries(filter ?? {}).map(([field, condition]) => `${fieldLabel(field)} ${conditionValue(condition)}`);
+/** Each field with its text, in the filter's order: [["year", "年份 1990–1999"], ["genre", "体裁 新闻、小说"]]. */
+export const filterParts = (filter: TableFilter | null | undefined): [field: string, text: string][] =>
+  Object.entries(filter ?? {}).map(([field, condition]) => [field, `${fieldLabel(field)} ${conditionValue(condition)}`]);
+
+/** The texts alone: ["年份 1990–1999", "体裁 新闻、小说"]. */
+export const filterTexts = (filter: TableFilter | null | undefined): string[] => filterParts(filter).map(([, text]) => text);
 
 /** 年份 1990–1999 · 体裁 新闻、小说; "" without conditions. */
 export const filterText = (filter: TableFilter | null | undefined): string => filterTexts(filter).join(" · ");
+
+/** A word in the window of the hits: 右 1–5 含 supply; 左 1–5、右 1–5 含词元 take; 左 1–3 含 place/n. */
+export function windowText(c: CollocateCondition): string {
+  const sides = [c.window_left > 0 && `左 1–${c.window_left}`, c.window_right > 0 && `右 1–${c.window_right}`].filter(Boolean);
+  return `${sides.join("、")} 含${c.unit === "lemma" ? "词元" : ""} ${c.word}${c.pos ? `/${c.pos}` : ""}`;
+}
 
 /** A sub-corpus takes values and ranges only. The filter to save, or why it cannot be saved; `q` is the title search,
  * which counts as 包含. */

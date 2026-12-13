@@ -12,13 +12,13 @@ import { scopeBlock } from "../../lib/corpusReady";
 import { canEdit, canWriteTerms, useCorpora, useJob, useJobCreated, useMe, useProject, useSubcorpora } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
-import { languageOptions } from "../corpora/CorpusMeta";
+import { languageOptions, languageText } from "../corpora/CorpusMeta";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { setExampleTerm, termPages, termQuery, usePutTerm } from "./data";
 import { SendNotice, useModelHost } from "./SendNotice";
 import TermDomain from "./TermDomain";
 import { TermDrawer } from "./TermDrawer";
-import { FIRST, languageName, TranslationsEditor, type Place } from "./TermTranslations";
+import { FIRST, TranslationsEditor, type Place } from "./TermTranslations";
 
 /* ---------- 抽取术语, 导出 ---------- */
 
@@ -407,7 +407,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
         title: "语言",
         width: 80,
         value: (t) => t.language || null,
-        text: (v) => (v ? languageName(String(v)) : ""),
+        text: (v) => (v ? languageText(String(v)) : ""),
         edit: { type: "select", options: languageOptions },
         filter: { type: "values", options: languageOptions, empty: false },
       },
@@ -432,12 +432,12 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
         width: 104,
         opens: "translations",
         value: (t) => t.translations.map((x) => x.language),
-        text: (v) => [...new Set(v as string[])].map(languageName).join("；"),
+        text: (v) => [...new Set(v as string[])].map(languageText).join("；"),
         render: (_, v) =>
           [...new Set(v as string[])].map((code, i) => (
             <span key={code} onMouseDown={() => (start.current = { line: (v as string[]).indexOf(code), field: "language" })}>
               {i > 0 && "；"}
-              {languageName(code)}
+              {languageText(code)}
             </span>
           )),
         filter: { type: "values", options: languageOptions },

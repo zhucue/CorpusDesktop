@@ -81,7 +81,7 @@ describe("breadcrumb pick on the search page", () => {
       </QueryClientProvider>,
     );
     // from a stats link: the search runs on the temporary range
-    expect(await screen.findByText(/临时筛选 · 体裁 = paper/)).toBeTruthy();
+    expect(await screen.findByText(/临时筛选 · 体裁 paper/)).toBeTruthy();
     await waitFor(() => expect(calls.find((c) => c.path === "/api/search")?.body).toMatchObject({ scope: temp, query: "语言" }));
 
     // the breadcrumb's 语料库 menu, the same corpus again

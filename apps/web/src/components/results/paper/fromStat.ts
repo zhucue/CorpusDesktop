@@ -1,5 +1,5 @@
 import type { Layer, SearchDefinition, StatResult, StatRow } from "../../../api";
-import { type Condition, conditionsOf, type DocumentTitles } from "../../../features/search/definition";
+import { captionParts, type Condition, conditionsOf, type DocumentTitles } from "../../../features/search/definition";
 import { fieldLabel } from "../../../features/search/fields";
 import { distColumns, distRows, findColumn, fmtStat, num, rowLabel, TEXT_METRICS } from "../../../features/stats/columns";
 import { statSearch } from "../../../features/stats/conditions";
@@ -73,16 +73,16 @@ function context(stat: StatResult, options: PaperOptions, params: (string | fals
   const isFilter = (c: Condition) => c.key.startsWith("filter:");
   const reference = stat.method === "keywords" ? (p.reference as SearchDefinition["scope"] & { name?: string }) : null;
   const conditions = [
-    ...shared.filter((c) => reference || !isFilter(c)).map((c) => c.text),
+    ...captionParts(shared.filter((c) => reference || !isFilter(c))),
     ...searches.flatMap((list, i) => {
       const rest = list.filter((c) => !shared.some((x) => x.text === c.text)).map((c) => c.text);
-      return rest.length ? [`${items[i].label}：${rest.join("、")}`] : [];
+      return rest.length ? [`${items[i].label}：${rest.join(" · ")}`] : [];
     }),
   ];
   const stoplist = (p.stoplist as { name?: string } | null | undefined)?.name;
   const inside = [...params, p.case_sensitive === true && "区分大小写", typeof p.pos === "string" && p.pos && `词性 ${p.pos}`, stoplist && `停用词表「${stoplist}」`, ...conditions].filter(Boolean).join("，");
   const scopes = [...new Set((p.item_scopes as string[] | undefined) ?? [stat.scope.name])].join("、");
-  const range = reference ? [`参照语料 ${reference.name ?? ""}`, ...texts({ query: "", scope: reference }).map((c) => c.text)] : [scopes, ...shared.filter(isFilter).map((c) => c.text)];
+  const range = reference ? [`参照语料 ${reference.name ?? ""}`, ...captionParts(texts({ query: "", scope: reference }))] : [scopes, ...captionParts(shared.filter(isFilter))];
   return `（${inside}；${range.join("，")}）`;
 }
 

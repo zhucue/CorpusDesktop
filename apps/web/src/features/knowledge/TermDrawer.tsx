@@ -7,10 +7,10 @@ import { ErrorAlert, Skeleton } from "../../components/common";
 import { useAllExcerpts } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { fmt } from "../../lib/format";
+import { languageText } from "../corpora/CorpusMeta";
 import { DemoGuard } from "../demo/demo";
 import { searchHref } from "../search/links";
 import { placeOf, setExampleTerm } from "./data";
-import { languageName } from "./TermTranslations";
 
 const MAX_EXAMPLES = 50;
 const FULL = `每个术语最多 ${MAX_EXAMPLES} 条例句`;
@@ -132,7 +132,7 @@ export function TermDrawer({
             {term.translations.length
               ? term.translations.map((t, i) => (
                   <div key={i}>
-                    {t.text} <span className="muted">{languageName(t.language)}</span>
+                    {t.text} <span className="muted">{languageText(t.language)}</span>
                   </div>
                 ))
               : "—"}

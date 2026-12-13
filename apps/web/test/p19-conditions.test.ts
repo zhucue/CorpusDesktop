@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TableFilter } from "../src/api";
-import { filterText, filterTexts, meetsCondition, subcorpusFilter } from "../src/lib/conditions";
+import { captionParts, conditionsOf, conditionText, scopeText } from "../src/features/search/definition";
+import { filterText, filterTexts, meetsCondition, subcorpusFilter, windowText } from "../src/lib/conditions";
 import samples from "../../../tests/fixtures/p19/api.json";
 
 describe("条件的文字（contracts/p19.md 2.3）", () => {
@@ -12,6 +13,24 @@ describe("条件的文字（contracts/p19.md 2.3）", () => {
     expect(filterTexts({ genre: ["新闻", null], author: { contains: "王" }, 版次: [null] })).toEqual(["体裁 新闻、空", "作者 包含“王”", "版次 空"]);
     expect(filterText({})).toBe("");
     expect(filterText(undefined)).toBe("");
+  });
+});
+
+describe("检索的条件用同一种写法", () => {
+  const filter = { year: { gte: 1990, lte: 1999 }, genre: ["新闻", "小说"] };
+  const text = "年份 1990–1999 · 体裁 新闻、小说";
+  const search = { query: "water", scope: { corpus_id: "c", filter }, case_sensitive: true };
+
+  it("条件行、范围、图题中的临时筛选", () => {
+    expect(conditionText(search)).toBe(`区分大小写 · ${text}`);
+    expect(scopeText(search.scope, "作文")).toBe(`作文（临时筛选：${text}）`);
+    expect(captionParts(conditionsOf(search, {}))).toEqual(["区分大小写", text]);
+  });
+
+  it("左右窗口：只写有的一边，词元和词性写明", () => {
+    expect(windowText({ word: "supply", window_left: 0, window_right: 5 })).toBe("右 1–5 含 supply");
+    expect(windowText({ word: "take", window_left: 5, window_right: 5, unit: "lemma" })).toBe("左 1–5、右 1–5 含词元 take");
+    expect(windowText({ word: "place", window_left: 3, window_right: 0, pos: "n" })).toBe("左 1–3 含 place/n");
   });
 });
 

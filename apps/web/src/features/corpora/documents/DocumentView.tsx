@@ -5,6 +5,7 @@ import { api, type Doc, type DocSentence, type Page } from "../../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../../components/common";
 import { fmt, fmtCount } from "../../../lib/format";
 import { fieldLabel, rowIndexField } from "../../search/fields";
+import { languageText } from "../CorpusMeta";
 import { documentsPath } from "./data";
 
 const LIMIT = 50;
@@ -23,7 +24,7 @@ function DocumentText({ doc }: { doc: Doc }) {
     <div className="col gap-12">
       <dl className="kv doc-kv">
         <dt>语言</dt>
-        <dd className="mono">{doc.language || "—"}</dd>
+        <dd>{doc.language ? languageText(doc.language) : "—"}</dd>
         <dt>规模</dt>
         <dd className="tnum">
           {fmt(doc.sentences)} 句 · {fmtCount(doc.tokens)} 词
@@ -48,7 +49,7 @@ function DocumentText({ doc }: { doc: Doc }) {
                   {s.text}
                   {s.aligned.map((a, i) => (
                     <span className="ds-a" key={i}>
-                      <b className="mono">{a.language}</b> {a.text}
+                      <b>{languageText(a.language)}</b> {a.text}
                     </span>
                   ))}
                 </span>

@@ -40,6 +40,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { BarLabel } from "../../components/shell/barLabel";
 import { routes } from "../../components/shell/routes";
 import { useShell } from "../../components/shell/shell";
+import { filterText } from "../../lib/conditions";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { canEdit, describeScope, sameNormalizedScope, useCorpora, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { useExportJob } from "../../lib/exportJob";
@@ -68,7 +69,7 @@ import {
 } from "./formParts";
 import { queryExample, wordExample } from "../search/examples";
 import { baseOf, useConditions } from "../search/definition";
-import { filterParts, rowIndexField } from "../search/fields";
+import { rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
 import { CompareChart, compareTitle, notesOf, SketchBody, sketchRows, TestCard, TextMetricsView, VocabView } from "./P10Results";
 import { StoplistSelect, useStoplists } from "./stoplists";
@@ -172,8 +173,8 @@ function resultSearchScope(stat: StatResult): SearchScope | undefined {
  * listed with the conditions of its searches. */
 function resultScopeName(stat: StatResult): string {
   const raw = statSearch(stat) || stat.method === "compare" ? undefined : resultSearchScope(stat);
-  const filter = raw && "filter" in raw ? filterParts(raw.filter as Filter).map(([, text]) => text) : [];
-  return filter.length ? `${stat.scope.name}（${filter.join("、")}）` : scopeNames(stat);
+  const filter = filterText(raw && "filter" in raw ? (raw.filter as Filter) : undefined);
+  return filter ? `${stat.scope.name}（${filter}）` : scopeNames(stat);
 }
 
 /** The plain corpus / subcorpus base of a scope (without metadata filter), for the top shared scope store. */

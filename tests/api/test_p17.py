@@ -593,7 +593,7 @@ def test_scoped_tables(owner, corpus, url):
         note="索引行备注",
     )
     assert kwic["note"] == "索引行备注"
-    name = f"作文（文档 = {doc['title']}）"
+    name = f"作文（文档 {doc['title']}）"
     check_sources(
         owner,
         url,

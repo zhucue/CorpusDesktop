@@ -1,4 +1,4 @@
-import type { Filter, MetadataField, ScopePosition } from "../../api";
+import type { MetadataField, ScopePosition } from "../../api";
 
 /** Chinese names of common document metadata fields (QA Q26 / Q34); other fields keep their own name. */
 const LABELS: Record<string, string> = {
@@ -61,15 +61,6 @@ export function distributionFields(fields: MetadataField[]): string[] {
     return f.type === "number";
   });
   return [...usable.map((f) => f.field).sort((a, b) => rank(a) - rank(b)), "position"];
-}
-
-/** A metadata filter field by field, each with its text: field names in Chinese, plain values. */
-export function filterParts(filter: Filter | null | undefined): [field: string, text: string][] {
-  return Object.entries(filter ?? {}).map(([k, v]) => {
-    if (Array.isArray(v)) return [k, `${fieldLabel(k)} = ${v.join("、")}`];
-    if (typeof v === "object") return [k, `${fieldLabel(k)} ${v.gte ?? ""}–${v.lte ?? ""}`];
-    return [k, `${fieldLabel(k)} = ${v}`];
-  });
 }
 
 /** 文档位置 10–20%. */

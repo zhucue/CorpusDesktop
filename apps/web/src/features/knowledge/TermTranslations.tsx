@@ -14,8 +14,6 @@ export interface Place {
 }
 export const FIRST: Place = { line: 0, field: "text" };
 
-export const languageName = (code: string) => languageOptions.find((o) => o.value === code)?.label.split(" ")[0] ?? code;
-
 /** The translations of a term in one small window, each with its language (contracts/p19.md §2.5). `language`: the term's
  * own. */
 export function TranslationsEditor({ draft, setDraft, language, start }: Pick<EditorProps, "draft" | "setDraft"> & { language: string; start: RefObject<Place> }) {

@@ -161,7 +161,7 @@ describe("sample mode", () => {
   });
 
   it.each([
-    [{ year: 2021 }, "language · 年份 = 2021"],
+    [{ year: 2021 }, "language · 年份 2021"],
     [{}, "language"],
   ])("the title names the temporary filter %j of the sample (B92)", async (filter, title) => {
     renderSample(HALF, { query: "language", scope: { corpus_id: "c1", filter } });
