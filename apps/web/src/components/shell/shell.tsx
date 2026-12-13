@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Scope, SearchRef, SearchScope } from "../../api";
 import { corpusBlock, corpusUsable } from "../../lib/corpusReady";
 import { describeScope, useCorpora, useSubcorpora, type ScopeInfo } from "../../lib/data";
-import { useProjectScope } from "../../lib/scope";
+import { getProjectScope, useProjectScope } from "../../lib/scope";
 
 function onResize(cb: () => void) {
   window.addEventListener("resize", cb);
@@ -122,10 +122,11 @@ export function ShellProvider({
   // Default to the first corpus that can be searched once the list arrives, else to one that soon can.
   const items = corpora.data?.items;
   useEffect(() => {
-    if (scope || !items) return;
+    // the range as it is now: the page inside may just have set the one of its link
+    if (getProjectScope(projectId) || !items) return;
     const first = items.find(corpusUsable) ?? items.find((c) => corpusBlock(c)?.kind === "wait");
     if (first) setScope({ corpus_id: first.id });
-  }, [scope, items, setScope]);
+  }, [projectId, scope, items, setScope]);
 
   // A range that was deleted, here or since the last visit, gives way to the default. One that a link named and is
   // gone stays: the page it opened says so.

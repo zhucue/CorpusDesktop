@@ -1,8 +1,11 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PageHeader } from "../src/components/shell/AppShell";
 import { daysLeft } from "../src/components/shell/ProjectMenu";
 import { clearWorkspace, rememberTool, workspaceHref } from "../src/components/shell/workspace";
+import { useShell } from "../src/components/shell/shell";
+import { useCorpora } from "../src/lib/data";
 import { resetScopeStore } from "../src/lib/scope";
 import { at, corpus, failed, job, layer, mockShellApi, P, renderShell, SAVED, savedItem } from "./shellMock";
 
@@ -232,6 +235,22 @@ describe("顶栏", () => {
     renderShell(at("stats"), <PageHeader title="统计" scope />);
     expect(await screen.findByRole("button", { name: "切换语料：新闻英文" })).toBeTruthy();
     expect(JSON.parse(localStorage.getItem(`scope:${P}`)!)).toEqual({ corpus_id: "c1" });
+  });
+
+  it("新浏览器打开分享的链接，范围是链接里的，不是默认的第一个语料", async () => {
+    mockShellApi({ "/corpora": { items: [corpus(), corpus({ id: "c2", name: "平行小样" })], total: 2 } });
+    /** As the search page does: it waits for the corpora, then takes the range of its address. */
+    function Linked() {
+      const shell = useShell();
+      const listed = !!useCorpora(P).data;
+      useEffect(() => {
+        if (listed) shell.setScope({ corpus_id: "c2" });
+      }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
+      return <PageHeader title="检索" scope />;
+    }
+    renderShell(at("search"), <Linked />);
+    expect(await screen.findByRole("button", { name: "切换语料：平行小样" })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(`scope:${P}`)!)).toEqual({ corpus_id: "c2" });
   });
 
   it("放不下时页面操作收进 ⋯", async () => {
