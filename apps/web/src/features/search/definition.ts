@@ -1,10 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
-import { api, errorCode, type Doc, type Filter, type Layer, type SearchDefinition, type SearchRef, type SearchResult, type SearchScope } from "../../api";
+import { api, errorCode, type Doc, type Filter, type Layer, type SearchDefinition, type SearchOrder, type SearchRef, type SearchResult, type SearchSample, type SearchScope } from "../../api";
 import { filterParts, filterText, windowText } from "../../lib/conditions";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
 import { useLayers } from "../annotate/data";
+import { orderBody, sampleText } from "./chain";
 import { positionText } from "./fields";
-import type { SearchOrder } from "./links";
 
 const LAYER_NAMES = { pos: "词性", dep: "依存", span: "片段" } as const;
 
@@ -15,17 +15,15 @@ export const searchRef = (r: Pick<SearchResult, "definition" | "search_id" | "in
   index_version: r.index_version,
 });
 
-/** The search on screen for the assistant: its hits are those of the search only in the same order. */
+/** The search with the order and the sample its rows are in, as the assistant goes back to it. */
 export const orderedRef = (r: Parameters<typeof searchRef>[0], order: SearchOrder): SearchRef & SearchOrder => ({
   ...searchRef(r),
-  sort: order.sort,
-  ...(order.sort_mode ? { sort_mode: order.sort_mode } : {}),
-  ...(order.seed != null ? { seed: order.seed } : {}),
+  ...orderBody(order),
 });
 
 /** One condition of a search as it reads beside the query. */
 export interface Condition {
-  key: "match" | "case" | "cross" | "variants" | "aligned" | "layers" | "collocate" | "document" | "position" | `filter:${string}`;
+  key: "match" | "case" | "cross" | "variants" | "aligned" | "layers" | "collocate" | "document" | "position" | "sample" | `filter:${string}`;
   text: string;
 }
 
@@ -35,11 +33,12 @@ export type DocumentTitles = Record<string, string | null | undefined>;
 /**
  * The conditions of a search as they stand after its query (contracts/p15-a.md §2.1, contracts/p15-b.md §2.1); what is
  * not set is left out. `layers`: those of the project, undefined while they load. `crossDefault`: 不跨句、不跨标点 of the
- * query when it is left open: given, only a choice that differs from it is named.
+ * query when it is left open: given, only a choice that differs from it is named. `sample`: the rows drawn from its hits,
+ * where those are what is written about.
  */
 export function conditionsOf(
   d: SearchDefinition,
-  { layers, documents, crossDefault }: { layers?: Pick<Layer, "id" | "name">[]; documents?: DocumentTitles; crossDefault?: boolean | null },
+  { layers, documents, crossDefault, sample }: { layers?: Pick<Layer, "id" | "name">[]; documents?: DocumentTitles; crossDefault?: boolean | null; sample?: SearchSample | null },
 ): Condition[] {
   const named = (["pos", "dep", "span"] as const).flatMap((k) => {
     const id = d.layers?.[k];
@@ -47,7 +46,6 @@ export function conditionsOf(
     const name = layers?.find((l) => l.id === id)?.name;
     return [`${LAYER_NAMES[k]}${name ? `「${name}」` : layers ? "（标注层已删除）" : ""}`];
   });
-  const c = d.collocate;
   const cross = d.no_cross != null && (crossDefault === undefined ? d.no_cross : crossDefault != null && d.no_cross !== crossDefault);
   const title = d.scope.document_id ? documents?.[d.scope.document_id] : undefined;
   const list: [Condition["key"], string | false | undefined][] = [
@@ -57,10 +55,11 @@ export function conditionsOf(
     ["variants", d.script_variants && "简繁通查"],
     ["aligned", d.aligned && `译文${d.aligned.op === "+" ? "含" : "不含"} ${d.aligned.query}`],
     ["layers", named.length > 0 && `标注层：${named.join("、")}`],
-    ["collocate", c && windowText(c)],
+    ["collocate", d.collocate && windowText(d.collocate)],
     ...filterParts("filter" in d.scope ? d.scope.filter : undefined).map(([field, text]): [Condition["key"], string] => [`filter:${field}`, text]),
     ["document", d.scope.document_id && `文档 ${title === null ? "（文档已删除）" : (title ?? "…")}`],
     ["position", d.scope.position && positionText(d.scope.position)],
+    ["sample", !!sample && sampleText(sample)],
   ];
   return list.flatMap(([key, text]) => (text ? [{ key, text }] : []));
 }
@@ -86,8 +85,8 @@ export function captionParts(conditions: Condition[]): string[] {
 }
 
 /** The conditions in one line. */
-export const conditionText = (d: SearchDefinition, layers?: Pick<Layer, "id" | "name">[], documents?: DocumentTitles) =>
-  conditionsOf(d, { layers, documents })
+export const conditionText = (d: SearchDefinition, layers?: Pick<Layer, "id" | "name">[], documents?: DocumentTitles, sample?: SearchSample | null) =>
+  conditionsOf(d, { layers, documents, sample })
     .map((c) => c.text)
     .join(" · ");
 
@@ -139,20 +138,20 @@ export function useDocumentTitles(projectId: string, scopes: (SearchScope | null
 }
 
 /** Names the conditions of searches, with the names of their layers and documents. */
-export function useConditions(projectId: string, searches: (SearchDefinition | null | undefined)[]): (d: SearchDefinition) => string[] {
+export function useConditions(projectId: string, searches: (SearchDefinition | null | undefined)[]): (d: SearchDefinition, sample?: SearchSample | null) => string[] {
   const layers = useLayers(searches.some((d) => d?.layers) ? projectId : undefined).data;
   const documents = useDocumentTitles(projectId, searches.map((d) => d?.scope));
-  return (d) => conditionsOf(d, { layers, documents }).map((c) => c.text);
+  return (d, sample) => conditionsOf(d, { layers, documents, sample }).map((c) => c.text);
 }
 
 /** The conditions of searches, each search's in one line. */
-export function useConditionText(projectId: string, searches: (SearchDefinition | null | undefined)[]): (d: SearchDefinition) => string {
+export function useConditionText(projectId: string, searches: (SearchDefinition | null | undefined)[]): (d: SearchDefinition, sample?: SearchSample | null) => string {
   const conditions = useConditions(projectId, searches);
-  return (d) => conditions(d).join(" · ");
+  return (d, sample) => conditions(d, sample).join(" · ");
 }
 
 /** The query of a search and its conditions, in one line. */
-export function useSearchText(projectId: string, d: SearchDefinition | null | undefined): string {
+export function useSearchText(projectId: string, d: SearchDefinition | null | undefined, sample?: SearchSample | null): string {
   const text = useConditionText(projectId, [d]);
-  return d ? [d.query, text(d)].filter(Boolean).join(" · ") : "";
+  return d ? [d.query, text(d, sample)].filter(Boolean).join(" · ") : "";
 }

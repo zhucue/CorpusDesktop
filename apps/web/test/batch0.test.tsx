@@ -816,11 +816,12 @@ describe("search state kept for a return", () => {
     const pages = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="分页"] button')];
     const off = [
       sentence,
-      document.querySelector<HTMLButtonElement>('button[aria-label="排序"]'),
+      ...document.querySelectorAll<HTMLButtonElement>(".chain button"),
       ...pages,
       [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("分析")),
     ];
     expect(pages.length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".chain button").length).toBeGreaterThan(0);
     for (const b of off) {
       expect(b?.disabled).toBe(true);
       fireEvent.click(b!);

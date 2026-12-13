@@ -26,7 +26,7 @@ export function originOf(x: Excerpt): Origin | null {
   const { ref, project_id } = x;
   if (x.state === "deleted") return null;
   if (ref.stat_id) return { label: "回到结果", to: routes.stat(project_id, ref.stat_id), state: { method: ref.method, params: ref.params } };
-  if (ref.search && "definition" in ref.search) return { label: "回到检索", ...searchTo(project_id, ref.search.definition) };
+  if (ref.search && "definition" in ref.search) return { label: "回到检索", ...searchTo(project_id, ref.search.definition, ref.search) };
   if (ref.kb_document_id) return { label: "回到原处", to: knowledgeHref(project_id, { doc: ref.kb_document_id, chunk: ref.chunk_id == null ? undefined : String(ref.chunk_id) }) };
   if (x.kind === "example") {
     const { sentence, match, aligned, document_title, sentence_index } = x.content;

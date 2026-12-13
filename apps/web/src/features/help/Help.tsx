@@ -11,6 +11,7 @@ import { corpusUsable } from "../../lib/corpusReady";
 import { useCorpora } from "../../lib/data";
 import { searchHref } from "../search/links";
 import {
+  CHAIN_RULES,
   ERROR_ROWS,
   FORMAT_ROWS,
   HIT_RULES,
@@ -179,6 +180,8 @@ export function QuerySection() {
         </tbody>
       </table>
       <RuleList rules={QUERY_NOTES} />
+      <h3>筛选、排序与抽样</h3>
+      <RuleList rules={CHAIN_RULES} />
     </>
   );
 }

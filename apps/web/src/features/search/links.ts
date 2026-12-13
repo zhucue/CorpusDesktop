@@ -1,15 +1,11 @@
 import { useNavigate } from "react-router";
-import type { AlignedCondition, CollocateCondition, Filter, FilterValue, SavedQuery, SearchDefinition, SearchScope, SearchSort } from "../../api";
+import type { AlignedCondition, CollocateCondition, Filter, FilterValue, SavedQuery, SearchDefinition, SearchOrder, SearchScope, SearchSort } from "../../api";
+import { byNeighbour, orderOf } from "./chain";
+
+export type { SearchOrder };
 
 /** The annotation layer per kind: null is the index, a kind left out the corpus's default layer. */
 export type LayerChoice = { pos?: string | null; dep?: string | null; span?: string | null };
-
-/** The order of the hits: it goes with a search, but decides none of them. */
-export interface SearchOrder {
-  sort?: SearchSort;
-  sort_mode?: "freq" | "alpha" | null;
-  seed?: number | null;
-}
 
 /** A search to open. One with a range is whole: a layer it does not name is the index. Without one, the query alone is
  * searched in the range chosen. */
@@ -17,7 +13,6 @@ export type SearchLink = Partial<SearchDefinition>;
 
 const LAYER_KINDS = ["pos", "dep", "span"] as const;
 const SORTS: SearchSort[] = ["right3", "left3", "position", "random"];
-const byNeighbour = (s: SearchSort | undefined) => !s || s === "right3" || s === "left3";
 
 /** The kinds of annotation layer a query (with its translation condition) reads: {pos=…}, {dep=…} and [标签]. */
 export function kindsRead(query: string, aligned?: AlignedCondition | null): ("pos" | "dep" | "span")[] {
@@ -77,6 +72,7 @@ function parameters(d: SearchLink, order: SearchOrder = {}): URLSearchParams {
   set("sort", order.sort !== "right3" && order.sort);
   set("sort_mode", byNeighbour(order.sort) && order.sort_mode === "alpha" && "alpha");
   set("seed", order.sort === "random" && order.seed != null && order.seed);
+  set("sample", order.sample && [order.sample.size, order.sample.seed].filter((n) => n != null).join(","));
   return p;
 }
 
@@ -94,7 +90,7 @@ export function searchParams(d: SearchLink, order?: SearchOrder): URLSearchParam
 export const searchHref = (projectId: string, d: SearchLink, order?: SearchOrder) => `/p/${projectId}/search?${searchParams(d, order)}`.replace(/\?$/, "");
 
 /** What a link of the page itself hands over besides the address, which cannot hold every search. */
-export const searchTo = (projectId: string, d: SearchLink, order?: SearchOrder) => ({ to: searchHref(projectId, d, order), state: { search: { definition: d, order } } });
+export const searchTo = (projectId: string, d: SearchLink, order?: SearchOrder) => ({ to: searchHref(projectId, d, order), state: { search: { definition: d, order: orderOf(order) } } });
 
 /** Opens a search on the search page, also one that does not fit into an address. */
 export function useOpenSearch(projectId: string): (d: SearchLink, order?: SearchOrder) => void {
@@ -115,7 +111,7 @@ export function savedQueryParams(s: SavedQuery): URLSearchParams {
 /** The same hits, whatever the order: the same conditions on the same range. */
 export const sameSearch = (a: SearchLink, b: SearchLink) => parameters(a).toString() === parameters(b).toString();
 
-/** The hits in the same order. */
+/** The same rows of the same hits: their order and the sample. */
 export const sameOrder = (a: SearchOrder, b: SearchOrder) => parameters({}, a).toString() === parameters({}, b).toString();
 
 /** What an address asks for. */
@@ -215,6 +211,10 @@ export function readSearch(p: URLSearchParams): ReadSearch {
   const sort = read("sort", oneOf(...SORTS));
   const sort_mode = read("sort_mode", oneOf("alpha", "freq"));
   const seed = read("seed", (s) => (/^\d+$/.test(s) ? Number(s) : null));
+  const sample = read("sample", (s) => {
+    const [, size, drawn] = /^(\d{1,3})(?:,(\d{1,10}))?$/.exec(s) ?? [];
+    return Number(size) >= 1 && Number(size) <= 500 ? { size: Number(size), ...(drawn ? { seed: Number(drawn) } : {}) } : null;
+  });
 
   const saved = read("saved", text);
   const long = read("long", text) != null;
@@ -235,7 +235,7 @@ export function readSearch(p: URLSearchParams): ReadSearch {
         }
       : {}),
   };
-  const order: SearchOrder = { sort: sort ?? "right3", sort_mode: sort_mode ?? "freq", ...(seed !== undefined ? { seed } : {}) };
+  const order: SearchOrder = { sort: sort ?? "right3", sort_mode: sort_mode ?? "freq", ...(seed !== undefined ? { seed } : {}), ...(sample ? { sample } : {}) };
   // conditions belong to a query, and to the range they were searched on
   const conditions = [...p.keys()].some((n) => !/^(q|corpus|sub|doc|part|long|saved|[fn]\..*)$/.test(n));
   if (conditions && !(query && scope)) broken = true;

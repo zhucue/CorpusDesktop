@@ -1,7 +1,8 @@
 import { Select } from "antd";
-import type { StatMethod } from "../../api";
+import type { SearchOrder, StatMethod } from "../../api";
 import { ClipText, Empty, ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
+import { Chain } from "../../components/results/Chain";
 import { conditionTerms } from "../../components/results/Kwic";
 import { hitPlace, routes } from "../../components/shell/routes";
 import { describeScope, useCorpora, useSubcorpora } from "../../lib/data";
@@ -39,6 +40,8 @@ export function SideCard({
   row,
   choice,
   onChoice,
+  order,
+  onOrder,
   scrolled,
   chart,
   onClose,
@@ -52,6 +55,9 @@ export function SideCard({
   /** which of the row's searches */
   choice: number;
   onChoice: (i: number) => void;
+  /** of the examples, whatever row is chosen */
+  order: SearchOrder;
+  onOrder: (next: SearchOrder) => void;
   scrolled: Scrolled;
   /** null: the method has no chart, and the card closes */
   chart: { title: React.ReactNode; extra?: React.ReactNode; body: React.ReactNode } | null;
@@ -61,7 +67,7 @@ export function SideCard({
   const examples = side === "examples";
   const picked = row?.searches[choice] ?? row?.searches[0];
   const search = picked?.search ?? null;
-  const { page, counts, loading, error, retry } = useExamples(examples ? search : null);
+  const { page, counts, loading, error, retry } = useExamples(examples ? search : null, order);
   const found = !search ? null : counts?.complete ? (method === "translations" ? `${fmt(counts.sentences)} 句` : `${fmt(counts.hits)} 次`) : !error && "计算中";
   const corpora = useCorpora(projectId).data?.items ?? [];
   const subs = useSubcorpora(projectId).data?.items ?? [];
@@ -104,6 +110,7 @@ export function SideCard({
           </button>
         )}
       </div>
+      {examples && search && <Chain search={search} order={order} onOrder={onOrder} />}
       <div className="beside-body">
         {chart && (
           <div className="beside-chart" data-off={examples || undefined} aria-hidden={examples || undefined}>
@@ -139,7 +146,7 @@ export function SideCard({
       </div>
       {examples && search && (
         <div className="beside-foot">
-          <button className="btn s ghost" type="button" onClick={() => open(search)}>
+          <button className="btn s ghost" type="button" onClick={() => open(search, order)}>
             <Icon name="external" size={14} />
             在检索中打开
           </button>

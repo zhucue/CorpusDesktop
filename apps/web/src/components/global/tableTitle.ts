@@ -85,8 +85,9 @@ export function tableTitle(stat: StatResult, names: Names = {}): string {
 }
 
 /** The same for a page of hits. */
-export function searchTableTitle(result: Pick<SearchResult, "definition">, names: Names = {}): string {
-  return title(say(quoted(result.definition.query), "的索引行"), captionParts(conditionsOf(result.definition, names)));
+export function searchTableTitle(result: Pick<SearchResult, "definition" | "sample" | "sampled">, names: Names = {}): string {
+  const sample = result.sampled != null ? result.sample : null;
+  return title(say(quoted(result.definition.query), "的索引行"), captionParts(conditionsOf(result.definition, { ...names, sample })));
 }
 
 /** tableTitle with the names of the layers and documents its searches name; "" without a result. */

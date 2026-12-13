@@ -1,7 +1,7 @@
 import type { SearchDefinition, User } from "../../api";
 import { sameSearch, type SearchOrder } from "./links";
 
-/** A search that was run: its definition as the server settled it, and the order of its hits. */
+/** A search that was run: its definition as the server settled it, the order of its hits, and the sample of them. */
 export interface HistoryEntry extends SearchOrder {
   definition: SearchDefinition;
   /** The range's name at the time, for one that is gone since. */

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchRequest } from "../src/api";
-import { refetchOnComplete, SORT_PENDING, sortNote, useCountPoll, type SearchCounts, type SearchPage } from "../src/features/search/countPoll";
+import { pendingNote, refetchOnComplete, useCountPoll, type SearchCounts, type SearchPage } from "../src/features/search/countPoll";
 
 const req: SearchRequest = { scope: { corpus_id: "c1" }, query: "语言", sort: "left3", page: 1, page_size: 2 } as SearchRequest;
 const pending: SearchCounts = { hits: null as unknown as number, sentences: null as unknown as number, documents: null as unknown as number, complete: false };
@@ -24,14 +24,18 @@ function page(o: Partial<SearchPage> = {}): SearchPage {
 
 describe("sort note and refetch rule", () => {
   it("shows the note while the sort waits for the count, not after a failure", () => {
-    expect(sortNote(page(), pending)).toBe(SORT_PENDING);
-    expect(sortNote(page({ sort_applied: true }), pending)).toBeNull();
-    expect(sortNote(page(), { ...pending, failed: true, message: "计数超时（300 秒），请缩小范围或加条件" })).toBeNull();
+    expect(pendingNote(page(), pending)).toBe("排序在计数完成后生效");
+    expect(pendingNote(page({ sort_applied: true }), pending)).toBeNull();
+    const drawn = { sample: { size: 100, seed: 42 }, sampled: null };
+    expect(pendingNote(page(drawn), pending)).toBe("排序和抽样在计数完成后生效");
+    expect(pendingNote(page({ ...drawn, sampled: 5, sort_applied: true }), done)).toBeNull();
+    expect(pendingNote(page(), { ...pending, failed: true, message: "计数超时（300 秒），请缩小范围或加条件" })).toBeNull();
   });
 
   it("refetches an unsorted page, or a short page that is not the last", () => {
     expect(refetchOnComplete(page(), done)).toBe(true);
     expect(refetchOnComplete(page({ sort_applied: true }), done)).toBe(false);
+    expect(refetchOnComplete(page({ sort_applied: true, sample: { size: 100, seed: 42 }, sampled: null }), done)).toBe(true);
     expect(refetchOnComplete(page({ sort_applied: true, items: [{}] as SearchPage["items"] }), done)).toBe(true);
     expect(refetchOnComplete(page({ sort_applied: true, items: [{}] as SearchPage["items"], page: 3 }), done)).toBe(false);
     expect(refetchOnComplete(page(), pending)).toBe(false);

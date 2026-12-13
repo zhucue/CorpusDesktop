@@ -371,7 +371,8 @@ describe("the index changed since the search (contracts/p15-a.md §2.2)", () => 
     expect((await screen.findAllByText(EXPIRED, {}, WAIT)).length).toBeGreaterThan(0);
     await waitFor(() => expect(button("分析").disabled).toBe(true), WAIT);
     expect([button("导出").disabled, button("计算").disabled, pins().disabled]).toEqual([true, true, true]);
-    expect(document.querySelector<HTMLButtonElement>('button[aria-label="排序"]')!.disabled).toBe(true);
+    // 查询式, 排序, + of the capsules
+    expect([...document.querySelectorAll<HTMLButtonElement>(".chain button")].map((b) => b.disabled)).toEqual([true, true, true]);
     expect(await tipOf(button("分析"))).toBe(EXPIRED);
   };
   const menuPick = async (menu: string, item: string) => {

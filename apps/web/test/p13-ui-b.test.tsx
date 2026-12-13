@@ -879,8 +879,8 @@ describe("P13 UI B — the number of a row opens its search", () => {
     fireEvent.click(v.container.querySelector(".stat-tbl .numlink")!);
     await waitFor(() => expect(bodies).toHaveLength(1), WAIT);
     expect(bodies[0]).toMatchObject({ query: "waste", collocate: { word: "food", window_left: 5, window_right: 3 } });
-    // the condition is a clearable chip, the query stays the node
-    expect(await screen.findByText(/左 1–5、右 1–3 含 food/, {}, WAIT)).toBeTruthy();
+    // the condition is a capsule above the hits, the query stays the node
+    expect(await screen.findByText("左 1–5、右 1–3 含 food", { selector: ".chain .clip-text" }, WAIT)).toBeTruthy();
     expect(queryInput().value).toBe("waste");
     await waitFor(() => expect(document.querySelector(".sum-counts")?.textContent).toContain("190次·185句·42篇"), WAIT);
     // the text as returned, spaces included; the space after the hit is not part of it (contracts/p15.md 5.2)
@@ -889,7 +889,7 @@ describe("P13 UI B — the number of a row opens its search", () => {
     expect(screen.getByTestId("kwic-match").textContent).toBe("waste");
     expect(v.container.querySelector(".kwic .rc .rt")?.textContent).toBe("   in estates");
 
-    fireEvent.click(screen.getByRole("button", { name: "清除搭配条件" }));
+    fireEvent.click(screen.getByRole("button", { name: "去掉“左 1–5、右 1–3 含 food”" }));
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
     expect(bodies[1]).toMatchObject({ query: "waste" });
     expect(bodies[1]).not.toHaveProperty("collocate");
@@ -1107,7 +1107,7 @@ describe("P13 UI B — Search", () => {
     expect(matchSeg()).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: /^排序/ }, WAIT));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "左 1 › 左 2 › 左 3" }, WAIT));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "左 3 词（左 1 › 左 2 › 左 3）" }, WAIT));
     await waitFor(() => expect(bodies.at(-1)).toMatchObject({ sort: "left3", sort_mode: "freq" }), WAIT);
     fireEvent.click(screen.getByRole("button", { name: /^排序/ }));
     fireEvent.click(await screen.findByText("按字母", {}, WAIT));
@@ -1402,7 +1402,7 @@ describe("P13 UI B — results bound to the search on screen", () => {
     // the shared range follows the replay without dropping the restored condition
     await waitFor(() => expect(shellStore.scope).toEqual({ corpus_id: "c-zh" }), WAIT);
     await settled();
-    expect(screen.getByText(/左 1–5、右 1–5 含 政策/, { selector: ".filter-chip" })).toBeTruthy();
+    expect(screen.getByText("左 1–5、右 1–5 含 政策", { selector: ".chain .clip-text" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /^检索$/ }));
     await waitFor(() => expect(bodies).toHaveLength(2), WAIT);
@@ -1415,9 +1415,13 @@ describe("P13 UI B — results bound to the search on screen", () => {
     await waitFor(() => expect(saved).toHaveLength(1), WAIT);
     expect(saved[0]).toMatchObject({ definition: { query: "环保", scope: { corpus_id: "c-zh" }, collocate } });
 
-    // the user's own range switch clears the condition
+    // another range of the user's is searched without the condition
     act(() => shell.pickScope({ corpus_id: "c-en" }));
-    await waitFor(() => expect(screen.queryByText(/含 政策/, { selector: ".filter-chip" })).toBeNull(), WAIT);
+    fireEvent.click(await screen.findByRole("button", { name: /^检索$/ }, WAIT));
+    await waitFor(() => expect(bodies).toHaveLength(3), WAIT);
+    expect(bodies[2]).toMatchObject({ query: "环保", scope: { corpus_id: "c-en" } });
+    expect(bodies[2]).not.toHaveProperty("collocate");
+    await waitFor(() => expect(screen.queryByText(/含 政策/, { selector: ".chain .clip-text" })).toBeNull(), WAIT);
   }, SLOW);
 
   it("opens a distribution part's examples under the same conditions and restores the search", async () => {

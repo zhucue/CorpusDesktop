@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type SearchDefinition, type SearchRequest, type StatResult, type StatRow } from "../../api";
+import { api, type SearchDefinition, type SearchOrder, type SearchRequest, type StatResult, type StatRow } from "../../api";
+import { orderBody } from "../search/chain";
 import { type SearchPage, useCountPoll } from "../search/countPoll";
 import { isExpired } from "../search/SearchTools";
 import { num, rowName } from "./columns";
@@ -36,9 +37,9 @@ export function rowExamples(stat: StatResult, row: StatRow): RowExamples {
 /** The examples shown beside a result: as many as fit without turning pages. */
 const SHOWN = 10;
 
-/** The first examples of a search, in the order the search page lists them. Not kept among the recent searches. */
-export function useExamples(search: SearchDefinition | null) {
-  const first: SearchRequest | null = search && { ...search, context: { unit: "word", size: 10 }, sort: "right3", sort_mode: "freq", page: 1, page_size: SHOWN };
+/** The first examples of a search, as the search page lists them in that order. Not kept among the recent searches. */
+export function useExamples(search: SearchDefinition | null, order: SearchOrder) {
+  const first: SearchRequest | null = search && { ...search, context: { unit: "word", size: 10 }, ...orderBody(order), page: 1, page_size: SHOWN };
   const key = JSON.stringify(first);
   // once counted, the page is read again in its order
   const [counted, setCounted] = useState<{ key: string; req: SearchRequest } | null>(null);

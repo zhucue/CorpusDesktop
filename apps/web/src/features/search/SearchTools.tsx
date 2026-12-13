@@ -12,6 +12,7 @@ import {
   type LabelSet,
   type ParseResult,
   type SearchRef,
+  type SearchSample,
   type StatMethod,
   type SearchScope,
 } from "../../api";
@@ -186,6 +187,7 @@ export function AnalyzeMenu({
   off,
   projectId,
   search,
+  hits,
   fields,
   translations,
   sample,
@@ -197,6 +199,8 @@ export function AnalyzeMenu({
   projectId: string;
   /** the search on screen, as the server settled it; null while it runs. A statistic on another index is refused. */
   search: SearchRef | null;
+  /** all hits, where the rows on screen are a sample of them: the statistics count these */
+  hits?: number | null;
   fields: string[];
   translations: boolean;
   /** 抽样编码: off until the count is complete; the title says why or what it does */
@@ -211,6 +215,7 @@ export function AnalyzeMenu({
     return entry(method, text, icon, !search || launch.busy || !!why, why ?? title, extra);
   };
   const items: MenuItem[] = [
+    ...(hits != null ? [{ type: "group" as const, label: `按全部命中 ${fmt(hits)} 次计算` }] : []),
     stat("breakdown", "分解", "table", "命中频次分解，结果在「命中分解」", {
       children: [
         ...BREAKDOWN.map(([k, label]) => ({ key: `by:${k}`, label })),
@@ -337,6 +342,7 @@ export function SampleDialog({
   projectId,
   search,
   hits,
+  sample,
   madeSet,
   onSetMade,
   onExpired,
@@ -347,6 +353,8 @@ export function SampleDialog({
   projectId: string;
   search: SearchRef | null;
   hits: number | null;
+  /** The sample on screen: coding starts from the same hits. */
+  sample?: SearchSample | null;
   /** The label set made for a sample that was then refused: the next try takes it. */
   madeSet?: string;
   onSetMade: (id: string) => void;
@@ -419,7 +427,7 @@ export function SampleDialog({
           form={form}
           layout="vertical"
           requiredMark={false}
-          initialValues={{ n: Math.min(100, hits ?? 100), label_set_id: madeSet, name: `抽样 · ${search.definition.query}`.slice(0, 200) }}
+          initialValues={{ n: Math.min(sample?.size ?? 100, hits ?? 100), seed: sample?.seed, label_set_id: madeSet, name: `抽样 · ${search.definition.query}`.slice(0, 200) }}
           onFinish={(v) => create.mutate(v)}
         >
           <div className="sample-of">

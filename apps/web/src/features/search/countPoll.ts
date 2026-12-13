@@ -7,18 +7,21 @@ export type SearchCounts = Counts & { failed?: boolean; message?: string };
 export type SearchPage = Omit<SearchResult, "counts"> & { counts: SearchCounts };
 
 export const COUNT_POLL_MS = 3000;
-export const SORT_PENDING = "排序在计数完成后生效";
 
-/** Note in the results bar while the chosen sort is not applied yet. */
-export function sortNote(result: SearchPage | undefined, counts: SearchCounts | null): string | null {
-  return result?.sort_applied === false && !counts?.failed ? SORT_PENDING : null;
+/** Rows are asked for from a sample that is drawn once all hits are counted. */
+const undrawn = (r: SearchPage) => !!r.sample && r.sampled == null;
+
+/** Beside the counts while the order or the sample of the chain is not applied yet. */
+export function pendingNote(result: SearchPage | undefined, counts: SearchCounts | null): string | null {
+  if (!result || counts?.failed) return null;
+  return undrawn(result) ? "排序和抽样在计数完成后生效" : result.sort_applied === false ? "排序在计数完成后生效" : null;
 }
 
-/** Once the count completes, the page on screen is fetched again when it was not sorted yet, or when it is
+/** Once the count completes, the page on screen is fetched again when it was not sorted or drawn yet, or when it is
  *  short but not the last page (before the count, same-sentence conditions may have left too few hits). */
 export function refetchOnComplete(shown: SearchPage, counts: SearchCounts): boolean {
   if (!counts.complete) return false;
-  if (shown.sort_applied === false) return true;
+  if (shown.sort_applied === false || undrawn(shown)) return true;
   const pages = Math.max(1, Math.ceil((counts.hits ?? 0) / shown.page_size));
   return shown.items.length < shown.page_size && shown.page < pages;
 }

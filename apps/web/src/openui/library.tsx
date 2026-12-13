@@ -44,6 +44,14 @@ export const KwicTable = defineComponent({
     definition: z.record(z.string(), z.unknown()).optional(),
     index_version: z.string().optional(),
     mode: z.enum(["query", "semantic"]).default("query").optional(),
+    order: z
+      .object({
+        sort: z.enum(["right3", "left3", "position", "random"]),
+        sort_mode: z.enum(["freq", "alpha"]).optional(),
+        seed: z.int().optional(),
+        sample: z.object({ size: z.int().min(1).max(500), seed: z.int().min(0).max(2147483647) }).optional(),
+      })
+      .optional(),
   }),
   component: ({ props }) => <KwicTableCard {...props} />,
 });

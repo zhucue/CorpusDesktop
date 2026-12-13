@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Popconfirm } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, errorCode, errorText, type Excerpt, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchDefinition, type SearchScope } from "../../api";
+import { api, errorCode, errorText, type Excerpt, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchDefinition, type SearchOrder, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, OUTDATED_TEXT, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Markdown } from "../../components/common/Markdown";
 import { useAllExcerpts } from "../../components/global/excerpts";
@@ -24,7 +24,7 @@ const refKindLabel: Record<NoteRef["kind"], string> = { search: "检索", stat: 
 
 /** The search a reference was kept with: for 检索 its whole record (counts as of then), for an example or a row of a
  *  result the definition alone. */
-type KeptSearch = { definition: SearchDefinition; counts?: { hits: number; complete: boolean } };
+type KeptSearch = SearchOrder & { definition: SearchDefinition; counts?: { hits: number; complete: boolean } };
 function keptSearch(r: NoteRef): KeptSearch | undefined {
   const s = r.ref?.search as (Partial<KeptSearch> & Partial<SearchDefinition>) | undefined;
   return s?.definition ? (s as KeptSearch) : s?.query && s.scope ? { definition: s as SearchDefinition } : undefined;
@@ -34,15 +34,16 @@ function keptSearch(r: NoteRef): KeptSearch | undefined {
 export function refLink(projectId: string, r: NoteRef): { to: string; state?: unknown } | null {
   const x = r.ref ?? {};
   const stat = x.stat_id ? { to: `/p/${projectId}/stats?stat=${encodeURIComponent(str(x.stat_id))}` } : null;
-  const found = keptSearch(r)?.definition;
+  const kept = keptSearch(r);
+  const found = kept?.definition;
   switch (r.kind) {
     case "search":
-      return found ? searchTo(projectId, found) : null;
+      return found ? searchTo(projectId, found, kept) : null;
     case "stat":
       return stat;
     case "excerpt": {
       const q = str(x.search_query ?? x.query);
-      return stat ?? (found ? searchTo(projectId, found) : q ? searchTo(projectId, { query: q, scope: x.scope as SearchScope | undefined }) : null);
+      return stat ?? (found ? searchTo(projectId, found, kept) : q ? searchTo(projectId, { query: q, scope: x.scope as SearchScope | undefined }) : null);
     }
     case "chunk":
       return x.document_id ? { to: knowledgeHref(projectId, { doc: str(x.document_id), chunk: str(x.chunk_id) }) } : null;
@@ -111,11 +112,12 @@ function NoteRefs({ projectId, refs }: { projectId: string; refs: NoteRef[] }) {
   const textOf = (r: NoteRef): React.ReactNode => {
     const x = r.ref ?? {};
     if (r.kind === "search") {
-      const found = keptSearch(r)?.definition;
+      const found = keptSearch(r);
+      const text = found && conditions(found.definition, found.sample);
       return (
         <>
-          <QueryChip q={found?.query ?? str(x.search_query ?? x.query)} />
-          {found && conditions(found) && ` · ${conditions(found)}`}
+          <QueryChip q={found?.definition.query ?? str(x.search_query ?? x.query)} />
+          {text && ` · ${text}`}
         </>
       );
     }

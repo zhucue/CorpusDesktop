@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { distributionFields, fieldLabel, internalField } from "../src/features/search/fields";
-import { withCondition } from "../src/features/search/condition";
+import { joinQuery, splitQuery } from "../src/features/search/chain";
 import { convertScript, guessScript } from "../src/features/search/script";
 
 describe("search page helpers (QA 2026-10-28)", () => {
@@ -33,9 +33,25 @@ describe("search page helpers (QA 2026-10-28)", () => {
   });
 });
 
-describe("结果内筛选 (contracts/p11.md §一)", () => {
-  it("adds the term as a same-sentence condition", () => {
-    expect(withCondition("语言 ", "+", " 文化")).toBe("语言 +文化");
-    expect(withCondition("the /n", "-", "not")).toBe("the /n -not");
+describe("同句条件 in the query and as capsules (contracts/p21.md 2.5)", () => {
+  it("adds a term as a same-sentence condition", () => {
+    const { main, conditions } = splitQuery("语言 ");
+    expect(joinQuery(main, [...conditions, { op: "+", text: "文化" }])).toBe("语言 +文化");
+    expect(joinQuery(splitQuery("the /n").main, [{ op: "-", text: "not" }])).toBe("the /n -not");
+  });
+
+  // as POST /search/parse reads them
+  it.each([
+    ["water", "water", []],
+    ['water +climate change -"oil"', "water", ["+climate change", '-"oil"']],
+    ['"the" water +policy|law', '"the" water', ["+policy|law"]],
+    ["语言/n +文化 -研究/v", "语言/n", ["+文化", "-研究/v"]],
+    ["{pos=NOUN, dep=root} +x", "{pos=NOUN, dep=root}", ["+x"]],
+    ["go[时态:k=v, k2=a|b] -z", "go[时态:k=v, k2=a|b]", ["-z"]],
+    ["well-known $2-5 x +a-b", "well-known $2-5 x", ["+a-b"]],
+  ])("splits %s", (query, main, conditions) => {
+    const parts = splitQuery(query);
+    expect([parts.main, parts.conditions.map((c) => c.op + c.text)]).toEqual([main, conditions]);
+    expect(joinQuery(parts.main, parts.conditions)).toBe(query);
   });
 });

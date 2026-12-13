@@ -1,5 +1,5 @@
 import { createParser } from "@openuidev/react-lang";
-import type { JobState, MessagePart, SearchDefinition } from "../../api";
+import type { JobState, MessagePart, SearchDefinition, SearchOrder } from "../../api";
 import { jobStateView } from "../../components/common";
 import { jobKindLabels } from "../../components/global/TaskTray";
 import { alignmentGraphHref } from "../../components/results/annot2Cards";
@@ -53,11 +53,12 @@ export function blockMarkdown(b: Block, projectId: string): string {
     case "KwicTable": {
       // a card without its search (an old conversation, a semantic search) has no result page to open
       const d = p.mode === "semantic" ? undefined : (p.definition as SearchDefinition | undefined);
-      const of = [`\`${s(p.query)}\``, d && conditionText(d), s(p.scope_name)].filter(Boolean).join(" · ");
+      const order = p.order as SearchOrder | undefined;
+      const of = [`\`${s(p.query)}\``, d && conditionText(d, undefined, undefined, order?.sample), s(p.scope_name)].filter(Boolean).join(" · ");
       return `**KWIC** ${of}\n\n${table(
         ["左语境", "命中", "右语境", "出处"],
         rowsOf(p.rows).map((r) => [r.left, r.match, r.right, r.source]),
-      )}${d ? `\n\n[打开完整结果](${searchHref(projectId, d)})` : ""}`;
+      )}${d ? `\n\n[打开完整结果](${searchHref(projectId, d, order)})` : ""}`;
     }
     case "FreqChart":
       return `**${s(p.title) || "频次"}**（${s(p.unit)}）\n\n${table(["项", "值", "每百万"], rowsOf(p.rows).map((r) => [r.label, r.value, r.per_million]))}${statLink}`;

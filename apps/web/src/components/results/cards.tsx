@@ -1,7 +1,7 @@
 import { App } from "antd";
 import { createContext, useContext } from "react";
 import { Link } from "react-router";
-import { api, errorText, type ExcerptInput, type JobKind, type JobState, type Scope, type SearchDefinition, type StatRow } from "../../api";
+import { api, errorText, type ExcerptInput, type JobKind, type JobState, type Scope, type SearchDefinition, type SearchOrder, type StatRow } from "../../api";
 import { useSearchText } from "../../features/search/definition";
 import { searchTo, useOpenSearch } from "../../features/search/links";
 import { rowLabel } from "../../features/stats/columns";
@@ -190,6 +190,8 @@ export interface KwicTableProps {
   /** The search as corpus.search returned it, with its own range; cards of before have none. */
   definition?: Record<string, unknown>;
   index_version?: string;
+  /** Of the rows, as in the search; left out by cards of before. */
+  order?: SearchOrder;
 }
 
 /** Hits of a search of the assistant: opening all of them and inserting one go back to that very search. */
@@ -200,7 +202,7 @@ export function KwicTableCard(p: KwicTableProps) {
   const given = p.definition as SearchDefinition | undefined;
   const definition = !semantic && given?.query && given.scope ? given : undefined;
   const search = definition && { definition, ...(p.search_id ? { search_id: p.search_id } : {}), ...(p.index_version ? { index_version: p.index_version } : {}) };
-  const text = useSearchText(projectId, definition);
+  const text = useSearchText(projectId, definition, p.order?.sample);
   const off = semantic || definition ? undefined : OUTDATED_TEXT;
   return (
     <Card
@@ -216,7 +218,7 @@ export function KwicTableCard(p: KwicTableProps) {
       right={semantic ? `${fmt(rows.length)} 句` : `${fmt(p.counts?.hits ?? p.total)} 命中`}
       foot={
         semantic ? undefined : definition ? (
-          <Link className="btn xs" {...searchTo(projectId, definition)}>
+          <Link className="btn xs" {...searchTo(projectId, definition, p.order)}>
             <Icon name="external" size={14} />
             打开完整结果
           </Link>

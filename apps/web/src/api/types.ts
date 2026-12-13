@@ -229,6 +229,20 @@ export interface CollocateCondition {
 
 export type SearchSort = "right3" | "left3" | "position" | "random";
 
+/** Rows drawn at random from all hits of a search, the same ones for the same seed; without a seed the server gives one. */
+export interface SearchSample {
+  size: number;
+  seed?: number | null;
+}
+
+/** Which of its hits a search lists, and in what order: it goes with a search, but decides none of its hits. */
+export interface SearchOrder {
+  sort?: SearchSort;
+  sort_mode?: "freq" | "alpha" | null;
+  seed?: number | null;
+  sample?: SearchSample | null;
+}
+
 /** The conditions that decide which hits a search finds (contracts/p15-a.md §3.1). */
 export interface SearchDefinition {
   scope: SearchScope;
@@ -260,6 +274,7 @@ export interface SearchRequest extends SearchDefinition {
   sort: SearchSort;
   sort_mode?: "freq" | "alpha";
   seed?: number;
+  sample?: SearchSample;
   page: number;
   page_size: number;
   search_id?: string;
@@ -358,6 +373,10 @@ export interface SearchResult {
   page: number;
   page_size: number;
   seed?: number | null;
+  /** With the seed drawn; `counts` are of all hits, the pages of the rows drawn. */
+  sample?: SearchSample | null;
+  /** How many rows were drawn; null without a sample and until the count is done. */
+  sampled?: number | null;
 }
 
 export interface ContextResult {
@@ -365,14 +384,11 @@ export interface ContextResult {
   sentences: { index: number; text: string; highlight: [number, number] | null }[];
 }
 
-export interface SavedQuery {
+export interface SavedQuery extends SearchOrder {
   id: string;
   project_id: string;
   name: string;
   definition: SearchDefinition;
-  sort?: SearchSort;
-  sort_mode?: "freq" | "alpha" | null;
-  seed?: number | null;
   /** Saved before searches were kept whole: only its query and range are known. */
   outdated?: boolean;
   /** "194 次 · 66 篇"; 未计数 and 语料已更新 without a count of the index in use. */
@@ -932,7 +948,7 @@ export interface ExcerptRef {
   document_id?: string;
   start_cp?: number;
   end_cp?: number;
-  search?: (SearchRef & { counts?: Counts; searched_at?: string }) | SearchDefinition | null;
+  search?: (SearchRef & SearchOrder & { counts?: Counts; searched_at?: string }) | SearchDefinition | null;
   search_query?: string;
   /** Table of search results: the documents of its rows. */
   document_ids?: string[];

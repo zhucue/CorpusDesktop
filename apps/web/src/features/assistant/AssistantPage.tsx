@@ -22,9 +22,9 @@ import { detailKey, useSessions, type AgentPageContext, type ChatItem } from "./
 
 /** A search as corpus.search was asked for it, on the range of its turn where it names none. */
 function citedSearch(projectId: string, args: ToolCall["args"], turn: Scope | null | undefined) {
-  const { sort, sort_mode, seed, context: _, ...asked } = args as SearchLink & SearchOrder & { context?: unknown };
+  const { sort, sort_mode, seed, sample, context: _, ...asked } = args as SearchLink & SearchOrder & { context?: unknown };
   const scope = asked.scope ?? turn;
-  return searchTo(projectId, { ...asked, ...(scope ? { scope } : {}) }, { sort, sort_mode, seed });
+  return searchTo(projectId, { ...asked, ...(scope ? { scope } : {}) }, { sort, sort_mode, seed, sample });
 }
 
 function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null {

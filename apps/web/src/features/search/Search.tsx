@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Checkbox, Input, Popover, Segmented, Select, Space } from "antd";
+import { App, Checkbox, Popover, Segmented, Select } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import {
@@ -21,7 +21,6 @@ import {
   type SearchDefinition,
   type SearchRequest,
   type SearchScope,
-  type SearchSort,
   type Span,
   type StatSearch,
   type TidyExportRequest,
@@ -30,13 +29,13 @@ import { ClipText, ErrorAlert, Empty, IndexPendingNote, OutdatedNote, QueryChip,
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon } from "../../components/Icon";
+import { Chain, type ChainFilters } from "../../components/results/Chain";
 import { conditionTerms, hasPos, KwicTable, shownAt, type KwicMark, type KwicRow } from "../../components/results/Kwic";
 import { labelColor } from "../../components/annot/spans";
 import { useExcerpts } from "../../components/global/excerpts";
 import { InsertTable } from "../../components/global/InsertTable";
 import { SaveControl } from "../../components/results/SaveControl";
 import { PageHeader } from "../../components/shell/AppShell";
-import { BarStepContext } from "../../components/shell/barLabel";
 import { hitPlace, routes } from "../../components/shell/routes";
 import { HelpButton } from "../help/HelpButton";
 import { refreshSaved } from "../results/data";
@@ -65,8 +64,8 @@ import { countedLayers, kindsRead, type LayerChoice, readSearch, sameOrder, same
 import { distributionFields, fieldLabel } from "./fields";
 import { posGroups } from "./posTags";
 import { guessScript, scriptLabel } from "./script";
-import { sortNote, useCountPoll, type SearchCounts, type SearchPage } from "./countPoll";
-import { withCondition } from "./condition";
+import { orderBody, orderOf, splitQuery } from "./chain";
+import { pendingNote, useCountPoll, type SearchCounts, type SearchPage } from "./countPoll";
 import {
   AlignedInput,
   AnalyzeMenu,
@@ -114,19 +113,12 @@ const CHIPS: [string, string, string][] = [
   ["[标签]", "[]", "片段标签：[时态]、词[时态]、[时态:k=v]"],
 ];
 
-const SORTS: [SearchSort, string][] = [
-  ["right3", "右 1 › 右 2 › 右 3"],
-  ["left3", "左 1 › 左 2 › 左 3"],
-  ["position", "出处"],
-  ["random", "随机"],
-];
-
 type CtxMode = "word" | "char" | "sentence" | "paragraph";
 
 /** Why row actions and the hits export are off: the rows are the previous search's page. */
 const PENDING_OFF = "检索完成后可用";
 const COUNT_FAILED = "计数失败，请缩小范围或加条件";
-const CASE_TIP = "查询式、搭配词和“译文含”区分；+、- 条件和“译文不含”不区分";
+const CASE_TIP = "查询式、左右窗口的词和“译文含”区分；+、- 条件和“译文不含”不区分";
 const CHANGED_OFF = "范围或查询式已改，请重新检索";
 
 const DOCUMENT_OFF = "语义检索不能只查一篇文档，请先清除临时筛选";
@@ -136,8 +128,6 @@ const SAVED_GONE = "保存的检索不存在或已删除";
 
 const NOT_SUBSTRING = "按字符匹配只用于单个、不带通配符的中文词";
 
-/** The orders by neighbouring words, which can list the patterns by frequency or alphabet. */
-const byNeighbour = (s: SearchSort) => s === "right3" || s === "left3";
 const contextOf = (m: CtxMode): SearchRequest["context"] => (m === "word" ? { unit: "word", size: 10 } : { unit: m, size: 40 });
 
 type WithLanguages = { language?: string; meta?: { languages?: string[] } } | null | undefined;
@@ -155,8 +145,7 @@ interface Conditions {
   noCross: boolean | null;
   variants: boolean;
   caseSensitive: boolean;
-  sort: SearchSort;
-  sortMode: "freq" | "alpha";
+  order: SearchOrder;
   collocate: CollocateCondition | null;
   aligned: AlignedCondition | null;
 }
@@ -166,8 +155,7 @@ const cardOf = (d: SearchLink, order: SearchOrder): Conditions => ({
   noCross: d.no_cross ?? null,
   variants: !!d.script_variants,
   caseSensitive: !!d.case_sensitive,
-  sort: order.sort ?? "right3",
-  sortMode: order.sort_mode ?? "freq",
+  order: orderOf(order),
   collocate: d.collocate ?? null,
   aligned: d.aligned ?? null,
 });
@@ -305,15 +293,18 @@ export function ParseLine({
 }
 
 /**
- * Counts of the search, one line at the top of the result card: 命中 n 次 · n 句 · n 篇.
+ * Counts of the search, one line at the top of the result card: 命中 n 次 · n 句 · n 篇 · 抽样 n 条.
  * Final values straight away: rolling from the previous search's count read as a wrong number (QA Q24).
  */
 export function SummaryCounts({
   counts,
+  sampled,
   searching,
   note,
 }: {
   counts: SearchCounts | null;
+  /** How many of the hits the sample has. */
+  sampled?: number | null;
   /** A new search is running: the previous counts are not shown. */
   searching?: boolean;
   /** The translation condition, e.g. 译文含 translate. */
@@ -335,6 +326,14 @@ export function SummaryCounts({
           <span className="sum-sep">·</span>
           <b className="num">{fmt(counts!.documents)}</b>
           <span>篇</span>
+          {sampled != null && (
+            <>
+              <span className="sum-sep">·</span>
+              <span>抽样</span>
+              <b className="num">{fmt(sampled)}</b>
+              <span>条</span>
+            </>
+          )}
         </>
       )}
       {note && <span className="tag t-info sum-note">{note}</span>}
@@ -416,9 +415,6 @@ function useWidth() {
   }, []);
   return [ref, width] as const;
 }
-
-/** Below this width the card of the results has no room for the words on 分析, 插入表格 and 导出. */
-const BAR_LABELS = 980;
 
 /** How many syntax chips fit beside the rest of the row, so that the query card keeps to two rows. `full`: the range
  * shows every switch; below 1440 the row then keeps no chips and, where it fits, to one line (`tight`). */
@@ -698,9 +694,9 @@ function HistoryPanel({
             >
               <QueryChip q={h.definition.query} />
               <span className="num">{h.hits != null ? `${fmt(h.hits)} 次` : ""}</span>
-              {text(h.definition) && (
+              {text(h.definition, h.sample) && (
                 <span className="meta cond">
-                  <ClipText>{text(h.definition)}</ClipText>
+                  <ClipText>{text(h.definition, h.sample)}</ClipText>
                 </span>
               )}
               <span className="meta">
@@ -763,13 +759,9 @@ interface SearchView {
   tempScope: SearchScope | null;
   collocate: CollocateCondition | null;
   ctxPick: CtxMode | null;
-  sort: SearchSort;
-  sortMode: "freq" | "alpha";
+  order: SearchOrder;
   req: SearchRequest | null;
   runId: number;
-  within: string;
-  withinOp: "+" | "-";
-  withinBase: string | null;
   posOn: boolean;
   distBase: SearchDefinition | null;
   picked: number | null;
@@ -806,11 +798,11 @@ export default function Search() {
   const shellScopeKey = `${JSON.stringify(shell.scope ?? null)}#${shell.scopePicks ?? 0}`;
   const navigation = useNavigationType();
   // Back on 检索 without a link (nav, palette), or with the browser's 后退: the search as it was left in this project. A
-  // range switched elsewhere since clears its temporary filter and collocate, as a switch on this page does.
+  // range switched elsewhere since clears its temporary filter, as a switch on this page does.
   const [restored] = useState<SearchView | undefined>(() => {
     const v = keptView<SearchView>(qc, projectId, "search");
     if (params.toString()) return navigation === "POP" && v?.params === params.toString() && v.shellScopeKey === shellScopeKey && !v.linkNote ? v : undefined;
-    return v && v.shellScopeKey !== shellScopeKey ? { ...v, tempScope: null, collocate: null } : v;
+    return v && v.shellScopeKey !== shellScopeKey ? { ...v, tempScope: null } : v;
   });
 
   const [match, setMatch] = useState<"word" | "substring">(restored?.match ?? "word");
@@ -821,11 +813,11 @@ export default function Search() {
   const [query, setQuery] = useState(restored?.query ?? "");
   const [mode, setMode] = useState<"query" | "semantic">(restored?.mode ?? "query");
   const [tempScope, setTempScope] = useState<SearchScope | null>(restored?.tempScope ?? null); // the range narrowed by a link: a filter, one document, a part of each
+  // the window filter, the order and the sample of the last search: the next one takes them, see submit
   const [collocate, setCollocate] = useState<CollocateCondition | null>(restored?.collocate ?? null);
   // null: the default of the corpus searched, 整句 for parallel corpora and 10 词 for the others
   const [ctxPick, setCtxPick] = useState<CtxMode | null>(restored?.ctxPick ?? null);
-  const [sort, setSort] = useState<SearchSort>(restored?.sort ?? "right3");
-  const [sortMode, setSortMode] = useState<"freq" | "alpha">(restored?.sortMode ?? "freq");
+  const [order, setOrder] = useState<SearchOrder>(restored?.order ?? orderOf());
   const [req, setReq] = useState<SearchRequest | null>(restored?.req ?? null);
   // part of the results' cache key: a restored search shows the page it left without searching again
   const [runId, setRunId] = useState(restored?.runId ?? 0);
@@ -845,10 +837,6 @@ export default function Search() {
     savedNow.current = id;
     setSavedFrom(id);
   };
-  const [within, setWithin] = useState(restored?.within ?? "");
-  const [withinOp, setWithinOp] = useState<"+" | "-">(restored?.withinOp ?? "+");
-  // the query before 结果内筛选 added its condition; restored when the filter is cleared
-  const [withinBase, setWithinBase] = useState<string | null>(restored?.withinBase ?? null);
   const [posOn, setPosOn] = useState(restored?.posOn ?? false);
   const [histOpen, setHistOpen] = useState(false);
   // history per account and project (contracts/p12.md §7.1)
@@ -912,8 +900,6 @@ export default function Search() {
   const layersSet = layerKinds.some((k) => pickLayer(k) !== (defaultLayer(allLayers, info.corpus?.id, k)?.id ?? null));
   const showLayers = layerKinds.length > 0 && (layersOpen || layersSet);
   const layersFolded = layerKinds.length > 0 && !showLayers;
-  const [resultsRef, resultsWidth] = useWidth();
-  const barTight = resultsWidth < BAR_LABELS;
   const chips = useChipsShown(
     ROW_WIDTH.base + (caseShown ? ROW_WIDTH.cased : 0) + (zh ? ROW_WIDTH.chinese : 0) + (layersFolded ? ROW_WIDTH.layers : 0),
     zh && caseShown,
@@ -1006,7 +992,6 @@ export default function Search() {
       rangeKey(scope) !== rangeKey(base.scope) ||
       alignedText !== (base.aligned?.query ?? "").trim() ||
       (!!alignedText && alignedOp !== base.aligned?.op) ||
-      JSON.stringify(collocate ?? null) !== JSON.stringify(base.collocate ?? null) ||
       (!!held &&
         ((zhCorpus(corpusOf(base.scope)) && (match !== held.match || variants !== held.variants)) ||
           caseSensitive !== held.caseSensitive ||
@@ -1024,7 +1009,7 @@ export default function Search() {
     if (notReady && block) setReq(null);
   }, [notReady, block]);
 
-  // Poll the background count; once done, the page on screen is fetched again when it was unsorted or short.
+  // Poll the background count; once done, the page on screen is fetched again when it was unsorted, not drawn or short.
   const { counts, error: pollError } = useCountPoll({
     req,
     result,
@@ -1062,7 +1047,15 @@ export default function Search() {
   // distribution part as the range its examples are from.
   useEffect(() => {
     if (!req || !resultFresh) return;
-    const order: SearchOrder = { sort: req.sort, sort_mode: req.sort_mode, seed: req.sort === "random" ? (result.seed ?? req.seed) : null };
+    // a sample asked for without a seed keeps the one the server drew it with
+    if (req.sample && req.sample.seed == null && result.sample) {
+      const drawn = { ...req, sample: result.sample };
+      qc.setQueryData(["search", runId, drawn], result);
+      setReq(drawn);
+      setOrder(orderOf(drawn));
+      return;
+    }
+    const order = orderOf({ ...req, seed: result.seed ?? req.seed });
     writeAddress(result.definition, order);
     setHistory(
       pushHistory(me, projectId, {
@@ -1127,10 +1120,8 @@ export default function Search() {
     pick?: LayerPick;
     layers?: SearchRequest["layers"];
     ctxMode?: CtxMode;
-    seed?: number | null;
-    /** another view of the same search (order, context, a distribution part): its distribution and link stay */
+    /** another view of the same search (order, sample, context, a distribution part): its distribution and link stay */
     sameSearch?: boolean;
-    keepWithin?: boolean;
     /** a restored search opens on the page it was left on */
     page?: number;
   };
@@ -1171,13 +1162,12 @@ export default function Search() {
       setReq(null);
       return;
     }
-    const order = opts.sort ?? sort;
+    const to = opts.order ?? order;
+    const by = to.sort === "random" && to.seed == null ? { ...to, seed: Math.floor(Math.random() * 1e9) } : to;
     const next: SearchRequest = {
       ...definition,
       context: contextOf(opts.ctxMode ?? ctxOf(definition.scope)),
-      sort: order,
-      ...(byNeighbour(order) ? { sort_mode: opts.sortMode ?? sortMode } : {}),
-      ...(order === "random" ? { seed: opts.seed ?? Math.floor(Math.random() * 1e9) } : {}),
+      ...orderBody(by),
       page: opts.page ?? 1,
       page_size: PAGE_SIZE,
       include_tokens: true,
@@ -1185,14 +1175,12 @@ export default function Search() {
 
     setExpired(null);
     setHeld(null);
+    setOrder(by);
+    setCollocate(definition.collocate ?? null);
     setRunId((n) => n + 1);
     setReq(next);
     setSelected(null);
     setExpanded(null);
-    if (!opts.keepWithin) {
-      setWithin("");
-      setWithinBase(null);
-    }
     if (!opts.sameSearch) {
       distOrigin.current = null;
       setPicked(null);
@@ -1202,18 +1190,41 @@ export default function Search() {
   }
 
   /** The user's own search of what is on the card: a new query takes the corpus's default layers where a link asked for
-   * the index. */
+   * the index. The window filter and the sample were added to the word and range searched before: another one goes
+   * without them. */
   function submit(opts?: RunOptions) {
-    const pick = (opts?.query ?? query).trim() === base?.query ? layerPick : ownPick();
+    const q = (opts?.query ?? query).trim();
+    const pick = q === base?.query ? layerPick : ownPick();
     replayedCross.current = null;
     if (pick !== layerPick) setLayerPick(pick);
-    run({ ...opts, pick });
+    const other = !!base && (splitQuery(q).main !== splitQuery(base.query).main || rangeKey(scope) !== rangeKey(base.scope));
+    run({ ...opts, pick, ...(other ? { collocate: null, order: { ...order, sample: null } } : {}) });
   }
 
   /** A condition changed on the search on screen: the same query is searched with it (an open distribution part closes). */
   function rerun(opts: RunOptions) {
     if (!base) return;
-    run({ query: base.query, scope: base.scope, aligned: base.aligned ?? null, collocate: base.collocate ?? null, keepWithin: true, ...opts });
+    run({ query: base.query, scope: base.scope, aligned: base.aligned ?? null, collocate: base.collocate ?? null, ...opts });
+  }
+
+  /** The search on screen in another order, sample or context (an open distribution part stays). */
+  function show(opts: Pick<RunOptions, "order"> = {}) {
+    if (!req) return;
+    run({ ...switchesOf(req), query: req.query, scope: req.scope, aligned: req.aligned ?? null, collocate: req.collocate ?? null, sameSearch: true, ...opts });
+  }
+  const switchesOf = (r: SearchRequest): RunOptions => ({ match: r.match, noCross, variants: !!r.script_variants, caseSensitive: !!r.case_sensitive });
+
+  /** Why a filter of the chain cannot be searched, in the words of the server; null when it can. */
+  async function refuse({ query: q, collocate: near }: ChainFilters): Promise<string | null> {
+    const { match, scope, aligned } = base!;
+    const asked: ParseBody[] = [{ query: q, match, scope, ...(aligned ? { aligned } : {}) }];
+    if (near) asked.push({ query: near.pos ? `${near.word}/${near.pos}` : near.word, match: "word", scope });
+    try {
+      const read = await Promise.all(asked.map((body) => qc.fetchQuery(parseOptions(body))));
+      return read.find((r) => r.error)?.error?.message ?? null;
+    } catch (e) {
+      return errorText(e);
+    }
   }
 
   /** A condition switch on the card. The results on screen are searched again with it, unless the query or range on
@@ -1230,8 +1241,7 @@ export default function Search() {
     setNoCross(c.noCross);
     setVariants(c.variants);
     setCaseSensitive(c.caseSensitive);
-    setSort(c.sort);
-    setSortMode(c.sortMode);
+    setOrder(c.order);
     setCollocate(c.collocate);
     setAlignedOp(c.aligned?.op ?? "+");
     setAlignedQuery(c.aligned?.query ?? "");
@@ -1263,7 +1273,7 @@ export default function Search() {
     const c = cardOf(d, order);
     fill(c);
     replayedCross.current = c.noCross != null ? d.query.trim() : null;
-    if (search && target) run({ ...c, query: d.query, scope: target, pick, seed: order.seed });
+    if (search && target) run({ ...c, query: d.query, scope: target, pick });
     else setReq(null);
   }
 
@@ -1315,13 +1325,9 @@ export default function Search() {
     tempScope,
     collocate,
     ctxPick,
-    sort,
-    sortMode,
+    order,
     req,
     runId,
-    within,
-    withinOp,
-    withinBase,
     posOn,
     distBase,
     picked,
@@ -1351,7 +1357,7 @@ export default function Search() {
   }, [landing.saved]);
 
   // The project scope changed elsewhere, or was picked again in the breadcrumb or palette: a temporary filter no longer applies.
-  // Only the user's own range switch clears them; a replay sets the range together with its conditions.
+  // Only the user's own range switch clears it; a replay sets the range together with its conditions.
   const lastShellScope = useRef(shellScopeKey);
   useEffect(() => {
     if (lastShellScope.current === shellScopeKey) return;
@@ -1360,48 +1366,22 @@ export default function Search() {
     replayScope.current = null;
     if (replay) return;
     setTempScope(null);
-    setCollocate(null);
   }, [shellScopeKey]);
 
-  // Re-run when context length, sort, sort mode or the chosen annotation layers change on the active search, and once the
-  // layers have arrived. A layer made meanwhile (抽样编码 makes one and leaves the page) does not search again.
+  // Re-run when the context length or the chosen annotation layers change on the active search, and once the layers have
+  // arrived. A layer made meanwhile (抽样编码 makes one and leaves the page) does not search again.
   useEffect(() => {
     if (!req || block || stale) return;
-    const sameCtx = req.context.unit === ctxOf(req.scope);
-    const sameSort = req.sort === sort && (!byNeighbour(sort) || (req.sort_mode ?? "freq") === sortMode);
     // layers not loaded yet (a restored search on return): nothing to compare until they arrive
     const sameLayers = !layersQ.data || JSON.stringify(req.layers ?? null) === JSON.stringify(layersFor(req.scope) ?? null);
-    if (sameCtx && sameSort && sameLayers) return;
-    // a random order keeps its seed when only the context changes
-    const seed = sameSort && req.sort === "random" ? req.seed : undefined;
-    const same = { match: req.match, noCross, variants: !!req.script_variants, caseSensitive: !!req.case_sensitive, seed };
     // another layer finds other hits: a search of its own
-    if (!sameLayers) {
-      rerun(same);
-      return;
-    }
-    run({ ...same, query: req.query, scope: req.scope, aligned: req.aligned ?? null, collocate: req.collocate ?? null, sameSearch: true, keepWithin: true });
+    if (!sameLayers) rerun(switchesOf(req));
+    else if (req.context.unit !== ctxOf(req.scope)) show();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxPick, sort, sortMode, layerPick, !!layersQ.data]);
-
-  /** 结果内筛选: the term becomes a same-sentence condition and the search runs again over all hits. */
-  function applyWithin(term: string) {
-    if (!req) return;
-    const base = withinBase ?? req.query;
-    if (!term.trim()) {
-      if (withinBase == null) return;
-      setQuery(base);
-      run({ query: base, scope: req.scope, aligned: req.aligned ?? null, collocate: req.collocate ?? null });
-      return;
-    }
-    const q = withCondition(base, withinOp, term);
-    setQuery(q);
-    run({ query: q, scope: req.scope, aligned: req.aligned ?? null, collocate: req.collocate ?? null, keepWithin: true });
-    setWithinBase(base);
-  }
+  }, [ctxPick, layerPick, !!layersQ.data]);
 
   // A part opens the search its row was given with, so the examples are the hits it counts.
-  // Clearing the pick restores the search it replaced: conditions, context, order, seed and page.
+  // Clearing the pick restores the search it replaced: conditions, context, order, sample and page.
   function pickDist(i: number | null) {
     setPicked(i);
     if (!distBase) return;
@@ -1413,7 +1393,7 @@ export default function Search() {
       return;
     }
     if (!distOrigin.current && req) distOrigin.current = req;
-    run({ ...cardOf(part, { sort, sort_mode: sortMode }), query: part.query, scope: part.scope, layers: distBase.layers, sameSearch: true, keepWithin: true });
+    run({ ...cardOf(part, order), query: part.query, scope: part.scope, layers: distBase.layers, sameSearch: true });
   }
 
   function restoreSearch(o: SearchRequest) {
@@ -1421,7 +1401,7 @@ export default function Search() {
     const c = { ...cardOf(o, o), noCross };
     fill(c);
     if (unit !== ctxOf(o.scope)) setCtxPick(unit);
-    run({ ...c, ctxMode: unit, seed: o.seed, query: o.query, scope: o.scope, layers: o.layers, page: o.page, sameSearch: true, keepWithin: true });
+    run({ ...c, ctxMode: unit, query: o.query, scope: o.scope, layers: o.layers, page: o.page, sameSearch: true });
   }
 
   function changePage(page: number) {
@@ -1495,16 +1475,14 @@ export default function Search() {
   };
 
   // 保存 keeps the search on screen as the server settled it, in the order its rows are in
-  const order: SearchOrder | null = result && req ? { sort: req.sort, sort_mode: req.sort_mode, seed: req.sort === "random" ? (result.seed ?? req.seed) : null } : null;
+  const shownOrder = result && req ? orderOf({ ...req, seed: result.seed ?? req.seed }) : null;
   const savedAs = savedFrom ? savedQueries.data?.items.find((x) => x.id === savedFrom) : undefined;
-  const isSaved = !!savedAs && !savedAs.outdated && !!result && sameSearch(result.definition, savedAs.definition) && sameOrder(order!, savedAs);
+  const isSaved = !!savedAs && !savedAs.outdated && !!result && sameSearch(result.definition, savedAs.definition) && sameOrder(shownOrder!, savedAs);
   const saveSearch = async (name: string) => {
     const s = await api.post<SavedQuery>(`/projects/${projectId}/queries`, {
       name,
       definition: requested(result!.definition),
-      sort: order!.sort,
-      ...(order!.sort_mode ? { sort_mode: order!.sort_mode } : {}),
-      ...(order!.seed != null ? { seed: order!.seed } : {}),
+      ...orderBody(shownOrder!),
       search_id: result!.search_id,
     });
     qc.setQueryData<Page<SavedQuery>>(["queries", projectId], (old) => old && { ...old, items: [s, ...old.items], total: old.total + 1 });
@@ -1547,7 +1525,7 @@ export default function Search() {
   // the search on screen counts while the page is on its range: after a switch of the corpus the old one is not sent
   const onRange = !!base && rangeKey(scope) === rangeKey(base.scope);
   useEffect(() => {
-    const search = onRange && resultFresh ? orderedRef(result, order!) : undefined;
+    const search = onRange && resultFresh ? orderedRef(result, shownOrder!) : undefined;
     const sc = search?.definition.scope ?? scope;
     setAssistantContext(
       sc
@@ -1561,7 +1539,7 @@ export default function Search() {
     );
     return () => setAssistantContext(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, JSON.stringify(order), selected, corpora.data, subcorpora.data]);
+  }, [counts?.complete, counts?.hits, onRange, resultFresh, scopeStr, result?.search_id, JSON.stringify(shownOrder), selected, corpora.data, subcorpora.data]);
 
   /* ---------- rows ---------- */
   const terms = conditionTerms(result?.parse.conditions, result?.definition.collocate);
@@ -1643,7 +1621,7 @@ export default function Search() {
   // the summary and the page footer read the same count: a finished count stays (it counts the rows shown); one
   // stopped by the search expiring is 未完成
   const shownCounts = expired && counts && !counts.complete ? { ...counts, failed: true } : counts;
-  const total = shownCounts?.complete ? shownCounts.hits : null;
+  const total = shownCounts?.complete ? (result?.sampled ?? shownCounts.hits) : null;
   const pages = result ? (total != null ? Math.max(1, Math.ceil(total / result.page_size)) : result.page + (result.items.length === result.page_size ? 1 : 0)) : 1;
   const from = result ? (result.page - 1) * result.page_size + 1 : 0;
   const posShown = posOn && posAvailable;
@@ -1665,13 +1643,10 @@ export default function Search() {
     if (its && noCross === crossDefault) setNoCross(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crossDefault, queryText]);
-  // what narrows the range, and 搭配词, as the results name them
-  const cardText = conditionsOf({ query: queryText, scope: tempScope ?? ({} as SearchScope), collocate: collocate ?? undefined }, { documents: useDocumentTitles(projectId, [tempScope]) });
-  const narrowed = (part: "scope" | "collocate") =>
-    cardText
-      .filter((c) => (c.key === "collocate") === (part === "collocate"))
-      .map((c) => c.text)
-      .join(" · ");
+  // what narrows the range, as the results name it
+  const narrowed = conditionsOf({ query: queryText, scope: tempScope ?? ({} as SearchScope) }, { documents: useDocumentTitles(projectId, [tempScope]) })
+    .map((c) => c.text)
+    .join(" · ");
   // 简繁通查: the query as searched, shown while it is the one typed
   const searchedText = effVariants && asTyped && req!.script_variants && result.searched_query !== queryText ? result.searched_query : null;
   const otherScript = resultFresh && counts?.complete ? result.other_script : null;
@@ -1927,38 +1902,21 @@ export default function Search() {
             </div>
           )}
           {!block && <IndexPendingNote corpus={info.corpus} />}
-          {(tempScope || collocate) && (
+          {tempScope && (
             <div className="row wrap" style={{ gap: 8 }}>
-              {tempScope && (
-                <span className="filter-chip">
-                  临时筛选 · {narrowed("scope")}
-                  <button
-                    type="button"
-                    aria-label="清除筛选"
-                    onClick={() => {
-                      setTempScope(null);
-                      if (!stale && req && shell.scope) run({ query: req.query, scope: shell.scope });
-                    }}
-                  >
-                    <Icon name="x" size={14} />
-                  </button>
-                </span>
-              )}
-              {collocate && (
-                <span className="filter-chip">
-                  {narrowed("collocate")}
-                  <button
-                    type="button"
-                    aria-label="清除搭配条件"
-                    onClick={() => {
-                      setCollocate(null);
-                      if (!stale && req) run({ query: req.query, scope: req.scope, collocate: null });
-                    }}
-                  >
-                    <Icon name="x" size={14} />
-                  </button>
-                </span>
-              )}
+              <span className="filter-chip">
+                临时筛选 · {narrowed}
+                <button
+                  type="button"
+                  aria-label="清除筛选"
+                  onClick={() => {
+                    setTempScope(null);
+                    if (!stale && req && shell.scope) run({ query: req.query, scope: shell.scope });
+                  }}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </span>
             </div>
           )}
           {linkNote && <OutdatedNote text={linkNote} />}
@@ -1978,14 +1936,20 @@ export default function Search() {
         {!block && (result || shownSearchError || expired || search.isFetching) && (
           // also a query with a syntax error greys out the previous results (QA Q23)
           <section className={`results-row insp-host ${resultsOff || parseBad ? "res-off" : ""}`}>
-            <div className="card grow" style={{ display: "flex", flexDirection: "column" }} ref={resultsRef}>
+            <div className="card grow" style={{ display: "flex", flexDirection: "column" }}>
               {(result || search.isFetching) && (
                 <div className="res-sum">
                   <SummaryCounts
                     counts={shownCounts}
+                    sampled={result?.sampled}
                     searching={search.isFetching && search.isPlaceholderData && !req?.search_id}
                     note={req?.aligned ? `译文${req.aligned.op === "+" ? "含" : "不含"} ${req.aligned.query}` : undefined}
                   />
+                  {resultFresh && pendingNote(result, shownCounts) && (
+                    <span className="small muted" role="status">
+                      {pendingNote(result, shownCounts)}
+                    </span>
+                  )}
                   {result && distBase && (
                     <DistributionPick
                       fields={distFields}
@@ -2020,86 +1984,66 @@ export default function Search() {
               {distField && (result || picked != null) && (
                 <DistributionRow field={distField} rows={dRows} running={dist.running} error={isExpired(dist.error) ? null : dist.error} picked={picked} onPick={pickDist} disabled={!!resultsOff} />
               )}
-              <BarStepContext value={barTight ? 2 : 0}>
-                <div className={`card-head kwic-head ${barTight ? "tight" : ""}`}>
-                  <SegmentedCtx value={ctxShown} onChange={setCtxPick} disabled={!!resultsOff} />
-                  <SortMenu value={sort} sortMode={sortMode} onChange={setSort} onSortModeChange={setSortMode} off={resultsOff} />
-                  <Space.Compact size="small" className="within" role="group" aria-label="结果内筛选">
-                    <Select
-                      size="small"
-                      value={withinOp}
-                      onChange={setWithinOp}
-                      disabled={!!resultsOff}
-                      style={{ width: 72 }}
-                      aria-label="筛选方式"
-                      options={[
-                        { value: "+", label: "含" },
-                        { value: "-", label: "不含" },
-                      ]}
+              <div className="card-head kwic-head">
+                <SegmentedCtx value={ctxShown} onChange={setCtxPick} disabled={!!resultsOff} />
+                <span className="pos-toggle">
+                  <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
+                    <button
+                      className="switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={posShown}
+                      aria-label="词性着色"
+                      disabled={!posAvailable || !!resultsOff}
+                      onClick={() => setPosOn((o) => !o)}
                     />
-                    <Tip title="作为同句条件重新检索全部结果，回车生效">
-                      <Input
-                        size="small"
-                        placeholder="结果内筛选"
-                        value={within}
-                        onChange={(e) => {
-                          setWithin(e.target.value);
-                          if (!e.target.value && withinBase != null) applyWithin("");
-                        }}
-                        onPressEnter={() => applyWithin(within)}
-                        style={{ width: 128 }}
-                        disabled={!!resultsOff}
-                        allowClear
-                      />
-                    </Tip>
-                  </Space.Compact>
-                  <span className="pos-toggle">
-                    <Tip title={posAvailable ? "词性着色（P）" : "当前结果不含词性"}>
-                      <button
-                        className="switch"
-                        type="button"
-                        role="switch"
-                        aria-checked={posShown}
-                        aria-label="词性着色"
-                        disabled={!posAvailable || !!resultsOff}
-                        onClick={() => setPosOn((o) => !o)}
-                      />
-                    </Tip>
-                    <span>词性</span>
-                  </span>
-                  <div className="grow" />
-                  {sortNote(result, counts) && (
-                    <span className="muted sort-note" role="status" title={sortNote(result, counts) ?? undefined}>
-                      {sortNote(result, counts)}
-                    </span>
-                  )}
-                  <div className="kwic-acts">
-                    <DemoGuard action="analyze">
-                      <AnalyzeMenu
-                        off={resultsOff}
-                        projectId={projectId}
-                        search={resultFresh ? searchRef(result) : null}
-                        fields={distFields}
-                        translations={parallel || !!req?.aligned}
-                        sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
-                        onSample={() => setSampling(true)}
-                        onExpired={expire}
-                      />
-                    </DemoGuard>
-                    <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
-                    <DemoGuard action="export">
-                      <ExportMenu
-                        busy={exporter.busy}
-                        off={!req}
-                        offTip={resultsOff}
-                        itemsOff={exportOff}
-                        onHits={exportAs}
-                        onTidy={tidyExport}
-                      />
-                    </DemoGuard>
-                  </div>
+                  </Tip>
+                  <span>词性</span>
+                </span>
+                <div className="grow" />
+                <div className="kwic-acts">
+                  <DemoGuard action="analyze">
+                    <AnalyzeMenu
+                      off={resultsOff}
+                      projectId={projectId}
+                      search={resultFresh ? searchRef(result) : null}
+                      hits={req?.sample && counts?.complete ? counts.hits : null}
+                      fields={distFields}
+                      translations={parallel || !!req?.aligned}
+                      sample={{ disabled: !!sampleOff, title: sampleOff ?? "从全部命中中抽样并逐条编码" }}
+                      onSample={() => setSampling(true)}
+                      onExpired={expire}
+                    />
+                  </DemoGuard>
+                  <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
+                  <DemoGuard action="export">
+                    <ExportMenu
+                      busy={exporter.busy}
+                      off={!req}
+                      offTip={resultsOff}
+                      itemsOff={exportOff}
+                      onHits={exportAs}
+                      onTidy={tidyExport}
+                    />
+                  </DemoGuard>
                 </div>
-              </BarStepContext>
+              </div>
+              {result && req && (
+                <Chain
+                  search={resultFresh ? result.definition : req}
+                  order={orderOf(req)}
+                  onOrder={(next) => show({ order: next })}
+                  edit={{
+                    onQuery: () => inputRef.current?.focus(),
+                    refuse,
+                    onFilters: ({ query: q, collocate: near }) => {
+                      setQuery(q);
+                      rerun({ query: q, collocate: near ?? null });
+                    },
+                  }}
+                  off={resultsOff}
+                />
+              )}
               {posShown && result && result.items.length > 0 && (
                 <div className="pos-legend-row legend-list" aria-label="词性颜色">
                   {posLegend.map(([c, label]) => (
@@ -2246,6 +2190,7 @@ export default function Search() {
         projectId={projectId}
         search={result ? searchRef(result) : null}
         hits={counts?.complete ? counts.hits : null}
+        sample={req?.sample}
         madeSet={sampleSet}
         onSetMade={setSampleSet}
         onExpired={expire}
@@ -2295,76 +2240,5 @@ function SegmentedCtx({ value, onChange, disabled }: { value: CtxMode; onChange:
         </button>
       ))}
     </div>
-  );
-}
-
-function SortMenu({
-  value,
-  sortMode,
-  onChange,
-  onSortModeChange,
-  off,
-}: {
-  value: SearchSort;
-  sortMode: "freq" | "alpha";
-  onChange: (v: SearchSort) => void;
-  onSortModeChange: (m: "freq" | "alpha") => void;
-  /** why the order cannot be changed now, shown on hover; else null */
-  off?: string | null;
-}) {
-  const [open, setOpen] = useState(false);
-  const currentLabel = SORTS.find(([k]) => k === value)![1];
-  const suffix = byNeighbour(value) && sortMode === "alpha" ? "（按字母）" : "";
-  const button = (
-    <button className="btn s" type="button" aria-label="排序" aria-haspopup="dialog" aria-expanded={open} disabled={!!off}>
-      <span>
-        排序：{currentLabel}
-        {suffix}
-      </span>
-      <Icon name="down" size={12} />
-    </button>
-  );
-  if (off) return <OffTip why={off}>{button}</OffTip>;
-  return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      trigger="click"
-      placement="bottomLeft"
-      content={
-        <div className="sort-pop" role="menu" aria-label="排序选项">
-          {SORTS.map(([k, label]) => (
-            <button
-              key={k}
-              className={`sort-pop-item ${value === k ? "on" : ""}`}
-              type="button"
-              role="menuitemradio"
-              aria-checked={value === k}
-              onClick={() => {
-                onChange(k);
-                setOpen(false);
-              }}
-            >
-              <span>{label}</span>
-              {value === k && <Icon name="check" size={14} />}
-            </button>
-          ))}
-          <div className="sort-pop-foot">
-            <Segmented
-              size="small"
-              block
-              value={sortMode}
-              options={[
-                { value: "freq", label: "按模式频次" },
-                { value: "alpha", label: "按字母" },
-              ]}
-              onChange={(v) => onSortModeChange(v as "freq" | "alpha")}
-            />
-          </div>
-        </div>
-      }
-    >
-      {button}
-    </Popover>
   );
 }

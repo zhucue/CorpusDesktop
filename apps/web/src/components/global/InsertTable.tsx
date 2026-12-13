@@ -36,9 +36,9 @@ export type TableSource =
       showHidden?: boolean;
     }
   | {
-      /** The page of hits on screen, and the context and order it was asked for with. */
+      /** The page of hits on screen, and the context, order and sample it was asked for with. */
       result: SearchResult;
-      request: Pick<SearchRequest, "context" | "sort" | "sort_mode" | "seed">;
+      request: Pick<SearchRequest, "context" | "sort" | "sort_mode" | "seed" | "sample">;
     }
   | {
       /** The summary of a layer of 抽样编码. */
@@ -326,6 +326,7 @@ function HitsDialog({ source: { result, request }, onClose }: { source: Extract<
           sort: request.sort,
           sort_mode: request.sort_mode,
           seed: request.sort === "random" ? (result.seed ?? request.seed) : undefined,
+          sample: request.sample,
           page: result.page,
           page_size: result.page_size,
         },

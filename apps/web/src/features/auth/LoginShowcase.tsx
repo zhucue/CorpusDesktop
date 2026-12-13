@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { Icon } from "../../components/Icon";
+import "../../components/results/chain.css";
 
 /**
  * Login page, left side: a still of the search page (no API calls), drawn with the app's own classes so it follows
@@ -167,14 +168,6 @@ export function LoginShowcase() {
                 <button type="button">整句</button>
                 <button type="button">整段</button>
               </span>
-              <span className="btn s">
-                排序：右 1 › 右 2 › 右 3
-                <Icon name="down" size={12} />
-              </span>
-              <span className="ss-within">
-                <Sel width={72}>含</Sel>
-                <span className="ss-filter">结果内筛选</span>
-              </span>
               <span className="pos-toggle">
                 <button className="switch" type="button" role="switch" aria-checked={false} />
                 <span>词性</span>
@@ -190,6 +183,16 @@ export function LoginShowcase() {
                   导出
                   <Icon name="down" size={14} />
                 </span>
+              </span>
+            </div>
+            <div className="chain">
+              <span className="cap cap-q">{"{lemma=make}"}</span>
+              <Icon name="right" size={12} />
+              <span className="cap">
+                <span className="cap-t">排序 右 3 词 · 频次</span>
+              </span>
+              <span className="cap-add">
+                <Icon name="plus" size={14} />
               </span>
             </div>
             <table className="ss-kwic">

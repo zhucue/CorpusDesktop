@@ -16,6 +16,7 @@ import {
   type Page,
   type Scope,
   type SearchDefinition,
+  type SearchOrder,
   type SearchScope,
   type StatListItem,
   type StatMethod,
@@ -68,6 +69,7 @@ import {
   useNotReady,
 } from "./formParts";
 import { queryExample, wordExample } from "../search/examples";
+import { orderOf } from "../search/chain";
 import { baseOf, useConditions } from "../search/definition";
 import { rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
@@ -967,6 +969,8 @@ interface ResultLeft {
   showHidden: boolean;
   picked: RowExamples | null;
   choice: number;
+  /** of the examples */
+  order: SearchOrder;
   side: Side;
   view: "network" | "bar";
   /** of the box plot; undefined: the first */
@@ -980,6 +984,7 @@ const untouched = (statId: string): ResultLeft => ({
   showHidden: false,
   picked: null,
   choice: 0,
+  order: orderOf(),
   side: "chart",
   view: "network",
   sort: { key: "dispersion", desc: true },
@@ -1548,6 +1553,11 @@ function ResultView({
       onChoice={(choice) => {
         delete scrolled.examples;
         change({ choice });
+      }}
+      order={ui.order}
+      onOrder={(order) => {
+        delete scrolled.examples;
+        change({ order });
       }}
       scrolled={scrolled}
       chart={chart}
