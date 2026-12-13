@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from engine.kb import embed
+from engine.version import platform_version
 from services.api.access import require_admin
 from services.api.auth import CurrentUser
 from services.api.db import data_dir, engine
@@ -59,7 +60,7 @@ def info(_: CurrentUser):
     base, model_id = _env("MODEL_BASE_URL"), _env("MODEL_ID")
     remote = embed.remote()
     return {
-        "version": _env("APP_VERSION") or "dev",
+        "version": platform_version(),
         "model": {
             "configured": bool(base and model_id),
             "host": host_of(base),

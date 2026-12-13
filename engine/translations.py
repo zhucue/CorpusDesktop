@@ -15,9 +15,9 @@ spelling. case_sensitive counts them as spelled and also applies to the translat
 
 from collections import Counter
 
-from engine import query
+from engine import antconc, query
 from engine.antconc import WORDS, Unit
-from engine.stats import Table, _col, _ll2x2, _rank, _row
+from engine.stats import Table, _col, _ll2x2, _rank
 
 MEASURES = ("dice", "ll")
 
@@ -68,7 +68,7 @@ def table(
     unit: Unit = WORDS,
     tagset="mixed",
     measure="dice",
-    top=100,
+    stopwords=None,
     min_freq=2,
     totals: dict | None = None,
     spellings: dict | None = None,
@@ -76,7 +76,7 @@ def table(
     """spellings: {merged value: its spellings, most frequent first} when case variants were merged."""
     spellings = spellings or {}
     if measure not in MEASURES:
-        raise ValueError(f"未知译法指标：{measure}")
+        raise ValueError(f"未知候选译法指标：{measure}")
     stats = {}
     for w in candidates(a, min_freq):
         o = a[w]
@@ -96,17 +96,27 @@ def table(
         key=lambda w: (-_rank(stats[w][measure]), -stats[w]["cooc"], stats[w]["item"]),
     )
     rows = []
-    for w in items[:top]:
+    totals = dict(totals or {})
+    for i, w, hidden in antconc.listed_words(items, stopwords, totals):
         item = stats[w]["item"]
         q = unit.slot(w, tagset)
         if q and unit.name == "word":
             q = query.literal_word(q, script_variants)
         cond = {"op": "+", "query": q} if q else None
-        row = _row(item, stats[w], query_text if cond else None, search_aligned=cond)
-        row["search_no_cross"] = no_cross
-        if unit.case_sensitive:
-            row["search_case_sensitive"] = True
+        row = antconc._row(
+            item,
+            stats[w],
+            i + 1,
+            hidden,
+            query_text if cond else None,
+            unit.case_sensitive,
+        )
+        row.update(search_aligned=cond, search_no_cross=no_cross)
         rows.append(row)
+    last = items[antconc.ROW_LIMIT - 1] if len(items) > antconc.ROW_LIMIT else None
+    antconc._cut(
+        totals, len(items), last and {measure: stats[last][measure], "key": last}
+    )
     columns = [
         _col("item", "译文词", "string"),
         _col("cooc", "共现句数"),
@@ -115,4 +125,4 @@ def table(
         _col("dice", "Dice"),
         _col("ll", "LL"),
     ]
-    return Table(columns, rows, len(items), dict(totals or {}))
+    return Table(columns, rows, len(items), totals)

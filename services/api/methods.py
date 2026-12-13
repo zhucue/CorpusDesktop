@@ -1,7 +1,7 @@
 """Method appendix (contracts/p8.md §六): collect statistics results, searches, annotation layers and evidence of a
 project, then write the appendix with engine.methods. JSON {markdown, citations}, or ?format=docx (synchronous)."""
 
-import os
+import re
 from datetime import datetime
 from importlib import metadata as pkg
 from types import SimpleNamespace
@@ -11,11 +11,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from engine import methods as em
 from engine.docx_markdown import to_docx
-from engine.nlp import lang_code
 from services.api import agreement as agreement_api
 from services.api import search as search_api
 from services.api import spans as spans_api
@@ -23,7 +22,7 @@ from services.api.access import require_project
 from services.api.annotators import layer_annotators
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
-from services.api.metadata import subcorpus_stats
+from services.api.metadata import field_types, filter_clause, subcorpus_stats
 from services.api.models import (
     AlignmentAnnotation,
     Annotation,
@@ -37,11 +36,10 @@ from services.api.models import (
     StatResult,
     Subcorpus,
 )
-from services.api.views import evidence_outdated, stat_outdated
+from services.api.views import document_processing, evidence_outdated, stat_outdated
 
 router = APIRouter(prefix="/api")
 
-CWB_VERSION = "3.5.0"  # deploy/Dockerfile.api and Dockerfile.worker install cwb 3.5.0
 LAYER_ROWS = {
     "pos": Annotation,
     "dep": Annotation,
@@ -65,17 +63,17 @@ def _date(iso):
     return iso[:10] if isinstance(iso, str) and len(iso) >= 10 else None
 
 
-def _release_version() -> str | None:
-    """Release version for citations; unset or 'dev' builds carry no version string."""
-    v = (os.environ.get("APP_VERSION") or "").strip()
-    return None if not v or v.lower() == "dev" else v
-
-
-def _version(name):
-    try:
-        return pkg.version(name)
-    except pkg.PackageNotFoundError:
-        return None
+def _uses_dep(definition):
+    return bool(
+        (definition.get("layers") or {}).get("dep")
+        or any(
+            re.search(r"[{,]\s*dep\s*=", text, re.IGNORECASE)
+            for text in (
+                definition["query"],
+                (definition.get("aligned") or {}).get("query", ""),
+            )
+        )
+    )
 
 
 class _Corpora:
@@ -84,6 +82,7 @@ class _Corpora:
     def __init__(self, db):
         self.db = db
         self.items = {}
+        self.selections = {}
 
     def _corpus(self, corpus_id):
         cid = str(corpus_id)
@@ -94,7 +93,20 @@ class _Corpora:
             self.items[cid] = (corpus, {})
         return self.items[cid]
 
-    def scope(self, scope) -> str:
+    def _select(self, corpus, scope, filters, dep, documents):
+        clauses = []
+        if filters:
+            fields = field_types(self.db, corpus.id)
+            if not filters.keys() <= fields.keys():
+                return
+            clauses.append(filter_clause(filters, fields))
+        if scope.get("document_id"):
+            clauses.append(Document.id == UUID(str(scope["document_id"])))
+        if documents is not None:
+            clauses.append(Document.id.in_([UUID(str(d)) for d in documents]))
+        self.selections.setdefault(corpus.id, []).append((and_(True, *clauses), dep))
+
+    def scope(self, scope, *, dep=False, documents=None) -> str:
         """Register a scope dict ({corpus_id} | {subcorpus_id} | {corpus_id, filter}); return its display name."""
         scope = scope or {}
         if scope.get("subcorpus_id"):
@@ -104,6 +116,7 @@ class _Corpora:
             entry = self._corpus(sub.corpus_id)
             if entry is None:
                 return sub.name
+            self._select(entry[0], scope, sub.filter, dep, documents)
             entry[1].setdefault(f"sub:{sub.id}", (sub.name, sub))
             return f"{entry[0].name} / {sub.name}"
         if not scope.get("corpus_id"):
@@ -111,6 +124,7 @@ class _Corpora:
         entry = self._corpus(scope["corpus_id"])
         if entry is None:
             return "（语料库已删除）"
+        self._select(entry[0], scope, scope.get("filter"), dep, documents)
         if scope.get("filter"):
             name = "临时筛选"
             key = f"filter:{em.as_json(scope['filter'])}"
@@ -150,33 +164,40 @@ class _Corpora:
         return out
 
     def tools(self):
-        """Annotation tools by the document languages of the corpora (UD treebanks keep their own annotation)."""
-        ud, auto = False, []
-        for corpus, _ in self.items.values():
-            if "UniversalDependencies" in str(
-                (corpus.meta or {}).get("source_url", "")
-            ):
-                ud = True
-            else:
-                auto.append(corpus.id)
-        langs = set()
-        if auto:
-            rows = self.db.scalars(
-                select(Document.language).where(Document.corpus_id.in_(auto)).distinct()
-            )
-            langs = {lang_code(x) for x in rows}
-            langs |= {
-                lang_code(c.language) for c, _ in self.items.values() if c.id in auto
-            }
-        return {
-            "platform": _release_version(),
-            "jieba": _version("jieba"),
-            "stanza": _version("stanza"),
-            "cwb": CWB_VERSION,
-            "zh": "zh" in langs,
-            "en": "en" in langs,
-            "ud": ud,
+        tools = {
+            "auto": 0,
+            "whitespace": 0,
+            "traditional": 0,
+            "languages": set(),
+            "conllu": [],
+            "zh_dep": False,
         }
+        for corpus, _ in self.items.values():
+            selections = self.selections.get(corpus.id)
+            if not selections:
+                continue
+            where = Document.corpus_id == corpus.id
+            counts = document_processing(
+                self.db, where, or_(*(cond for cond, _ in selections))
+            )
+            if counts["conllu"]:
+                tools["conllu"].append(corpus.name)
+            tools["languages"].update(counts["languages"])
+            for key in ("auto", "whitespace", "traditional"):
+                tools[key] += counts[key]
+            dep = [cond for cond, used in selections if used]
+            if dep and (counts["auto"] or counts["whitespace"]):
+                parsed = (
+                    counts
+                    if len(dep) == len(selections)
+                    else document_processing(self.db, where, or_(*dep))
+                )
+                tools["zh_dep"] |= bool(parsed["auto"] or parsed["whitespace"])
+        if tools["auto"] or tools["whitespace"]:
+            tools["jieba"] = pkg.version("jieba")
+        if tools["languages"] or tools["zh_dep"]:
+            tools["stanza"] = pkg.version("stanza")
+        return tools
 
 
 def _stat_view(stat: StatResult, corpora: _Corpora):
@@ -186,9 +207,21 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
         [p] if "search" in p else p.get("items", []) if stat.method == "compare" else []
     )
     conditions = []
-    if not stat_outdated(stat):
-        for item in searches:
+    columns = [c["key"] for c in stat.columns or []]
+    outdated = stat_outdated(stat)
+    if outdated:
+        scope = corpora.scope(stat.scope)
+    elif not searches:
+        scope = corpora.scope(
+            p.get("scope") or p.get("target") or stat.scope,
+            dep=em.uses_dependencies(stat.method, p, columns),
+        )
+    else:
+        for index, item in enumerate(searches):
             d = item["search"]["definition"]
+            name = corpora.scope(d["scope"], dep=_uses_dep(d))
+            if index == 0:
+                scope = name
             label = item.get("label", "查询式")
             conditions.append(
                 f"{label}：`{d['query']}`；{search_api.condition_text(corpora.db, d)}"
@@ -196,12 +229,12 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
     return {
         "conditions": conditions,
         "method": stat.method,
-        "outdated": stat_outdated(stat),
+        "outdated": outdated,
         "params": p,
-        "scope": corpora.scope(stat.scope),
+        "scope": scope,
         "reference": corpora.scope(reference) if reference else None,
         "totals": stat.totals,
-        "columns": [c["key"] for c in stat.columns or []],
+        "columns": columns,
         "created_at": stat.created_at,
     }
 
@@ -242,7 +275,12 @@ def _sample(db, layer, user):
 
 
 def _layer_view(db, layer, user, corpora):
-    corpora.scope({"corpus_id": layer.corpus_id})
+    if not (layer.meta or {}).get("sample"):
+        corpora.scope(
+            {"corpus_id": layer.corpus_id},
+            dep=layer.kind == "dep",
+            documents=layer.document_ids,
+        )
     if layer.tgt_corpus_id:
         corpora.scope({"corpus_id": layer.tgt_corpus_id})
     label_set = db.get(LabelSet, layer.label_set_id) if layer.label_set_id else None
@@ -284,7 +322,7 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
             return versions[totals]
         number = versions.pop(None, None)
         definition = record["definition"]
-        corpora.scope(definition["scope"])
+        corpora.scope(definition["scope"], dep=_uses_dep(definition))
         item = {
             "query": definition["query"],
             "conditions": search_api.condition_text(db, definition),

@@ -654,7 +654,11 @@ def _plan_aligned(db, corpus, user, body: SearchDefinition, layers, indexed) -> 
     )
 
 
-TAGSET_NAMES = {"upos": "UPOS", "jieba": "jieba（北大标注）", "mixed": "UPOS + jieba"}
+TAGSET_NAMES = {
+    "upos": "UD 通用词性",
+    "jieba": "北大词性",
+    "mixed": "UD 通用词性、北大词性",
+}
 
 
 def corpus_info(db, corpus, user, tagset):

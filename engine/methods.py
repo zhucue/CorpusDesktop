@@ -5,7 +5,7 @@ build(data, style) → {"markdown", "citations"}; only the parts present in `dat
 data = {
   "corpora": [{name, language, documents, sentences, tokens, indexed_at (YYYY-MM-DD), meta: {license, attribution,
                source_url, version}, builtin: bool, subcorpora: [{name, filter, documents, sentences, tokens}]}],
-  "tools": {platform (None: no release version, nothing written), jieba?, stanza?, cwb?, zh: bool, en: bool, ud: bool},
+  "tools": {auto, whitespace, traditional, zh_dep, languages, conllu, jieba?, stanza?},
   "searches": [{query, conditions, counts?: {hits, sentences, documents, complete},
                 searched_at?, error?}],
   "stats": [{method, params, scope, reference?, totals, columns: [key], created_at}],
@@ -25,6 +25,7 @@ import re
 from datetime import datetime
 
 from engine.metrics import LABELS
+from engine.version import platform_version
 
 STYLES = ("gbt7714", "apa")
 OUTDATED = "旧版本结果，请重新检索或重算"
@@ -237,20 +238,6 @@ REFERENCES = {
             "2004."
         ),
         "Krippendorff, K. (2004). Content analysis: An introduction to its methodology (2nd ed.). Sage.",
-    ),
-    "evert2011": (
-        "Evert 2011",
-        "Evert & Hardie 2011",
-        (
-            "EVERT S, HARDIE A. Twenty-first century Corpus Workbench: updating a query architecture for the new "
-            "millennium[C]//Proceedings of the Corpus Linguistics 2011 Conference. Birmingham: University of "
-            "Birmingham, 2011."
-        ),
-        (
-            "Evert, S., & Hardie, A. (2011). Twenty-first century Corpus Workbench: Updating a query architecture "
-            "for the new millennium. In Proceedings of the Corpus Linguistics 2011 Conference. University of "
-            "Birmingham."
-        ),
     ),
     "qi2020": (
         "Qi 2020",
@@ -611,10 +598,10 @@ METRICS = {
     "word_sketch": (
         "词汇画像",
         (
-            "按 UD 依存关系（主语、宾语、修饰、并列、介词短语等）分栏列出搭配词元；"
+            "按依存关系分组，强度为 logDice（Rychlý 2008）；"
             "logDice = 14 + log₂(2O / (f节点 + f搭配词))，在各关系内计算"
         ),
-        ("kilgarriff2004", "kilgarriff2014", "rychly2008"),
+        ("kilgarriff2004", "kilgarriff2014"),
     ),
     "logdice_diff": (
         "logDice 差",
@@ -639,13 +626,13 @@ METHODS = {
     "collocations": "搭配",
     "keywords": "关键词",
     "distribution": "分布",
-    "breakdown": "命中频次分解",
-    "translations": "译法",
+    "breakdown": "命中分解",
+    "translations": "候选译法",
     "text_metrics": "文本指标",
-    "vocab_profile": "词汇等级画像",
-    "compare": "多项对比",
+    "vocab_profile": "词汇等级",
+    "compare": "对比",
     "word_sketch": "词汇画像",
-    "sketch_diff": "近义词对比（sketch diff）",
+    "sketch_diff": "近义词对比",
 }
 UNITS = {
     "word": "词形",
@@ -734,7 +721,7 @@ SKIP_PARAMS = {
 }
 # how the words of a query or of the rows are chosen by their annotations
 _ANNOTATED = re.compile(r"[/{]")
-WORD_RULE = "连续的字母（含汉字）为一个词，撇号、连字符处断开；标点、数字不计入总词数"
+WORD_RULE = "总词数的数法：连续的字母（含汉字）为一个词，中文、日文在分词结果内取，其他语言按原文取，撇号、连字符处断开；不分大小写；标点、数字和符号不算词，不计入总词数。"
 ANNOTATION_RULE = "词性、词元和依存取该词第一个字所在分词的标注"
 DEPENDENCY_RULE = "支配词为数字或符号的依存不计"
 VOCAB_BY = {"corpus": "全部范围", "document": "每篇文档"}
@@ -1002,43 +989,60 @@ def _corpus_lines(c):
         if s.get("temporary"):
             lines.append(f"  - 临时筛选：{filter_text(s['filter'])}；{size}")
         else:
-            lines.append(
-                f"  - 子库「{s['name']}」：筛选条件 `{as_json(s.get('filter') or {})}`；{size}"
-            )
+            description = filter_text(s.get("filter") or {})
+            rule = f"筛选条件 {description}；" if description else ""
+            lines.append(f"  - 子库「{s['name']}」：{rule}{size}")
     return lines
 
 
-def _tool_lines(t, refs):
+LANGUAGES = {
+    "en": "英文",
+    "ja": "日文",
+    "fr": "法文",
+    "de": "德文",
+    "es": "西班牙文",
+    "ru": "俄文",
+}
+
+
+def _tool_lines(t, refs, version):
     lines = []
-    if t.get("ud"):
+    auto, kept = t.get("auto"), t.get("whitespace")
+    if auto:
+        label = f"中文，自动分词 {auto} 篇" if kept else "中文分词、词性"
+        text = f"- {label}：jieba {t['jieba']}，默认词典，关闭新词发现"
+        if traditional := t.get("traditional"):
+            text += f"；繁体 {traditional} 篇用繁体词典"
+        lines.append(text)
+    if kept:
+        label = f"中文，沿用原有分词 {kept} 篇：" if auto else "中文沿用原有分词；"
         lines.append(
-            "- Universal Dependencies 语料沿用其人工分词、词性、词元与依存标注"
+            f"- {label}词性按 jieba {t['jieba']} 的词典标注，词典中没有的词标 x"
         )
-    if t.get("zh"):
+    if t.get("zh_dep"):
         lines.append(
-            f"- 中文分词与词性：jieba {t.get('jieba') or '—'}（默认词典，关闭 HMM 新词发现）"
+            f"- 中文依存：Stanza {t['stanza']} zh-hans 模型，在上述分词上分析（{refs.cite('qi2020')}）"
         )
+    models = [code for code in LANGUAGES if code in t.get("languages", ())]
+    if models:
+        names = "、".join(LANGUAGES[code] for code in models)
         lines.append(
-            f"- 中文依存预标注：Stanza {t.get('stanza') or '—'} zh-hans 模型，在 jieba 分词结果上分析"
-            f"（{refs.cite('qi2020')}）"
+            f"- {names}分词、词性、词元与依存：Stanza {t['stanza']} {'、'.join(models)} 模型（{refs.cite('qi2020')}）"
         )
-    if t.get("en"):
-        lines.append(
-            f"- 英文分词、词性（UPOS）、词元与依存：Stanza {t.get('stanza') or '—'} en 模型（{refs.cite('qi2020')}）"
-        )
-    if t.get("cwb"):
-        lines.append(
-            f"- 检索与统计索引：IMS Open Corpus Workbench（CWB）{t['cwb']}（{refs.cite('evert2011')}）"
-        )
-    version = f" {t['platform']}" if t.get("platform") else ""
-    lines.append(f"- 平台：{PLATFORM_NAME}{version}")
+    for name in t.get("conllu", ()):
+        lines.append(f"- 「{name}」沿用文件中的分词与标注")
+    lines.append(f"- 检索与统计：{PLATFORM_NAME} {version}")
     return lines
 
 
 def _search_line(i, s):
     if s.get("outdated"):
         return f"{i}. 旧版本结果 {_n(s['count'])} 条，请重新检索或重算"
-    parts = [f"{i}. 查询式：{s['query']}"]
+    return f"{i}. " + "；".join(search_details(s))
+
+
+def search_details(s):
+    parts = [f"查询式：{s['query']}"]
     if s.get("conditions"):
         parts.append(s["conditions"])
     c = s.get("counts")
@@ -1054,7 +1058,7 @@ def _search_line(i, s):
         parts.append(f"检索时间：{local_time(s['searched_at'])}")
     if s.get("changed"):
         parts.append("语料此后有变动")
-    return "；".join(parts)
+    return parts
 
 
 def _totals(totals):
@@ -1100,21 +1104,27 @@ def _annotated(method, p: dict, columns) -> bool:
     return any(_ANNOTATED.search(q) for q in queries if q)
 
 
+def uses_dependencies(method, p, columns):
+    return (
+        method in ("word_sketch", "sketch_diff")
+        or (method == "frequency" and p.get("unit") == "deprel")
+        or "mean_dependency_distance" in columns
+    )
+
+
 def _counting_lines(method, s, p, totals, refs) -> list[str]:
     """How the words of a result were counted (contracts/p15.md §6.3, contracts/p13.md §八)."""
     columns = s.get("columns") or []
-    rules = [WORD_RULE]
+    rules = []
     if method == "ngrams":
         rules.append("n-gram 在文档内连续取，跨句、跨标点，不跨文档")
     if _annotated(method, p, columns):
         rules.append(ANNOTATION_RULE)
-    if (
-        method in ("word_sketch", "sketch_diff")
-        or (method == "frequency" and p.get("unit") == "deprel")
-        or "mean_dependency_distance" in columns
-    ):
+    if uses_dependencies(method, p, columns):
         rules.append(DEPENDENCY_RULE)
-    lines = [f"- 词：{'；'.join(rules)}"]
+    lines = [f"- 词：{'；'.join(rules)}"] if rules else []
+    if method == "translations":
+        lines.append("- 按对齐句内共现排序，不是逐词对应的译文")
     if method == "keywords" and (p.get("reference") or {}).get("wordlist") == "be06":
         lines.append(
             f"- 参照词表：沿用 AntConc（{refs.cite('antconc')}）内置 BE06 的计数"
@@ -1144,6 +1154,8 @@ def _counting_lines(method, s, p, totals, refs) -> list[str]:
             if method == "ngrams"
             else "只隐藏命中停用词的行，不改变总词数、检验词型数 m、似然值、效应量与名次"
         )
+        if method == "translations":
+            rule = "只隐藏命中停用词的行，不改变共现句数、Dice 与 LL"
         lines.append(f"- 停用词：{'，'.join(parts)}；{rule}")
     return lines
 
@@ -1212,6 +1224,8 @@ def _stat_lines(sec, i, s, refs):
             name, formula, keys = METRICS[m]
             if m in ("wilcoxon", "mann_whitney", "spearman"):
                 formula = _test_formula(m, totals["test"])
+            if m == "word_sketch":
+                refs.cite("rychly2008")
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")
@@ -1344,12 +1358,9 @@ def _corpus_citation(c, style):
 
 
 def _platform_citation(version, style):
-    """Without a release version (a development build) the entry carries none."""
     if style == "gbt7714":
-        v = f". 版本 {version}" if version else ""
-        return f"{PLATFORM_NAME}[CP/OL]{v}. {PLATFORM_URL}."
-    v = f" (Version {version})" if version else ""
-    return f"{PLATFORM_NAME}{v} [Computer software]. {PLATFORM_URL}"
+        return f"{PLATFORM_NAME}[CP/OL]. 版本 {version}. {PLATFORM_URL}."
+    return f"{PLATFORM_NAME} (Version {version}) [Computer software]. {PLATFORM_URL}"
 
 
 def build(data: dict, style: str = "gbt7714") -> dict:
@@ -1365,12 +1376,14 @@ def build(data: dict, style: str = "gbt7714") -> dict:
         md += [f"## {section} 语料", ""]
         for c in corpora:
             md += _corpus_lines(c)
-        md.append("")
+        md.extend(["- " + WORD_RULE, ""])
 
+    version = platform_version()
     tools = data.get("tools") or {}
     section += 1
-    md += [f"## {section} 处理工具", "", *_tool_lines(tools, refs), ""]
+    md += [f"## {section} 处理工具", "", *_tool_lines(tools, refs, version), ""]
 
+    first_result = len(md)
     searches = data.get("searches") or []
     if searches:
         section += 1
@@ -1392,12 +1405,15 @@ def build(data: dict, style: str = "gbt7714") -> dict:
         for i, layer in enumerate(layers, 1):
             md += _layer_lines(section, i, layer, refs)
 
+    if not corpora and first_result < len(md):
+        md.insert(first_result + 2, "- " + WORD_RULE)
+
     keys = sorted(refs.keys, key=lambda k: REFERENCES[k][0].lower())
     citations = [reference(k, style) for k in keys]
     citations += [
         x for c in corpora if c.get("builtin") and (x := _corpus_citation(c, style))
     ]
-    citations.append(_platform_citation(tools.get("platform"), style))
+    citations.append(_platform_citation(version, style))
     section += 1
     md += [f"## {section} 参考文献", ""]
     md += [f"{i}. {c}" for i, c in enumerate(citations, 1)]

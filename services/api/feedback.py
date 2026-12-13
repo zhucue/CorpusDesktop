@@ -1,7 +1,6 @@
 """In-app feedback (contracts/p9.md §六): signed-in users send text with the page route and app version;
 platform admins list it and mark it handled."""
 
-import os
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -10,6 +9,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from engine.version import platform_version
 from services.api.access import Paging, human_only, project_role, require_admin
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
@@ -61,7 +61,7 @@ def send_feedback(body: FeedbackInput, user: CurrentUser, db: Db):
         user_id=user.id,
         project_id=project_id,
         page=body.page.strip(),
-        app_version=(os.environ.get("APP_VERSION") or "dev").strip(),
+        app_version=platform_version(),
         text=text,
     )
     db.add(f)

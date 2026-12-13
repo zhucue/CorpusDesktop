@@ -137,7 +137,7 @@ def _import(db, user, list_id: str, raw: bytes, files: int) -> dict:
     diff = differences(spec, rows, files)
     current = db.get(ReferenceWordlist, list_id)
     if diff:
-        message = f"{spec['name']} 词表与 AntConc 计数不一致：" + "；".join(diff)
+        message = f"{spec['name']} 词表与预期计数不一致：" + "；".join(diff)
         if current is None or current.status != "ready":  # a usable list stays as it is
             if current is None:
                 current = ReferenceWordlist(id=list_id)

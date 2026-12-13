@@ -756,7 +756,9 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
         f"/api/kb/documents/{note['id']}/refs",
         json={
             "kind": "search",
-            "ref": {"query": "make /n", "scope": {"corpus_id": "x"}},
+            "ref": {
+                "search": {"definition": {"query": "make /n", "scope": scope(corpus)}}
+            },
         },
     )
     assert stat.status_code == 200
@@ -792,12 +794,16 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
     assert "" not in text
     assert "出处：作文 / a" in text and '查询式："language"' in text
     assert "2. [检索] 查询式：make /n" in text
+    assert "命中 0 次，0 句，0 篇文档" in text
+    assert any("范围：作文" in line for line in text)
+    assert any(line.startswith("检索时间：") for line in text)
     assert doc.styles["Normal"].font.name == "宋体"
     job = owner.post(
         f"/api/kb/documents/{note['id']}/export", json={"format": "md"}
     ).json()
     drain()
     md = owner.get(f"/api/jobs/{job['id']}/download").content.decode()
+    assert "范围：作文" in md and "命中 0 次" in md and "检索时间：" in md
     assert (
         md.startswith("# 搭配研究") and "## 引用" in md and "   - 出处：作文 / a" in md
     )

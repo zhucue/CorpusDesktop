@@ -160,7 +160,8 @@ def test_jieba_pos():
     assert cqp("翻译/v", "jieba") == '[lower="翻译" & pos="v|vd|vg|vi|vn|vq"]'
     with pytest.raises(QueryError) as e:
         parse("语言/zz", "jieba")
-    assert e.value.position == 3 and "jieba" in e.value.message
+    assert e.value.position == 3 and "北大词性标记（如 nr、vn）" in e.value.message
+    assert "jieba" not in e.value.message
 
 
 def test_attributes():

@@ -3,6 +3,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import object_session
 
+from engine.methods import METHODS
+
 SCHEMA = 2  # statistics, saved queries and statistic evidence (contracts/p15.md §7.2)
 SEARCH_SCHEMA = (
     3  # a search recorded in a sample layer or pinned hit (contracts/p15-a.md)
@@ -44,33 +46,47 @@ def _corpus_updating(c) -> bool:
     return has_active_job(db, c.id, ["import", "index"])
 
 
-def _corpus_segmentation(c) -> dict | None:
-    """Chinese segmentation summary over non-CoNLL-U Chinese documents (contracts/p13.md §3.2):
-    {mode: auto | whitespace | mixed, auto: int, whitespace: int}, or None when the corpus has none."""
+def document_processing(db, *where):
+    """Group once per language and import setting, including documents reached by several scopes."""
     from engine.nlp import lang_code
+    from services.api.models import Document
+
+    rows = db.execute(
+        select(Document.language, Document.import_settings, func.count())
+        .where(*where)
+        .group_by(Document.language, Document.import_settings)
+    )
+    result = {
+        "auto": 0,
+        "whitespace": 0,
+        "traditional": 0,
+        "languages": set(),
+        "conllu": False,
+    }
+    for language, settings, n in rows:
+        settings = settings or {}
+        lang = lang_code(language)
+        if settings.get("format") == "conllu":
+            result["conllu"] = True
+        elif lang != "zh":
+            result["languages"].add(lang)
+        elif settings.get("segmentation") == "whitespace":
+            result["whitespace"] += n
+        else:
+            result["auto"] += n
+            if settings.get("zh_dict") == "hant":
+                result["traditional"] += n
+    return result
+
+
+def _corpus_segmentation(c) -> dict | None:
     from services.api.models import Document
 
     db = object_session(c)
     if db is None:
         return None
-    rows = db.execute(
-        select(
-            Document.language,
-            Document.import_settings,
-            func.count(),
-        )
-        .where(Document.corpus_id == c.id)
-        .group_by(Document.language, Document.import_settings)
-    ).all()
-    auto = whitespace = 0
-    for lang, settings, n in rows:
-        settings = settings or {}
-        if settings.get("format") == "conllu" or lang_code(lang) != "zh":
-            continue
-        if settings.get("segmentation") == "whitespace":
-            whitespace += int(n)
-        else:
-            auto += int(n)
+    summary = document_processing(db, Document.corpus_id == c.id)
+    auto, whitespace = summary["auto"], summary["whitespace"]
     if not auto and not whitespace:
         return None
     if auto and whitespace:
@@ -123,21 +139,6 @@ def document_view(d):
     }
 
 
-# the names the statistics page shows (apps/web/src/features/stats/methodLabels.ts)
-METHOD_NAMES = {
-    "frequency": "频次",
-    "ngrams": "n-gram",
-    "collocations": "搭配",
-    "keywords": "关键词",
-    "distribution": "分布",
-    "breakdown": "命中分解",
-    "translations": "译法",
-    "text_metrics": "文本指标",
-    "vocab_profile": "词汇等级",
-    "compare": "对比",
-    "word_sketch": "词汇画像",
-    "sketch_diff": "近义词对比",
-}
 EXPORT_SOURCES = {"evidence": "证据篮", "kb_terms": "术语表", "tidy": "整洁数据"}
 
 
@@ -159,7 +160,7 @@ def _scope_name(db, scope):
 
 
 def _stat_summary(db, p):
-    method = METHOD_NAMES.get(p.get("method"), p.get("method") or "")
+    method = METHODS.get(p.get("method"), p.get("method") or "")
     if p.get("method") == "keywords":
         target = _scope_name(db, p.get("target"))
         return f"{method} · {target} 对 {_scope_name(db, p.get('reference'))}"
@@ -211,7 +212,7 @@ def job_summary(db, j) -> str:
         elif source == "stats":
             stat = db.get(StatResult, UUID(p["stat_id"])) if p.get("stat_id") else None
             what = (
-                f"{METHOD_NAMES.get(stat.method, stat.method)} · {(stat.scope or {}).get('name', '')}"
+                f"{METHODS.get(stat.method, stat.method)} · {(stat.scope or {}).get('name', '')}"
                 if stat
                 else "统计 · 已删除"
             )
@@ -286,6 +287,8 @@ def saved_query_view(q):
 
 def stat_outdated(stat):
     p = stat.params or {}
+    if stat.method == "translations" and "top" in p:  # pre-pagination result file
+        return True
     if stat.method == "compare" and (
         not p.get("items") or any(not i.get("search") for i in p["items"])
     ):

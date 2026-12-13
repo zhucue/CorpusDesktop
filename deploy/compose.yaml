@@ -73,7 +73,6 @@ services:
     environment:
       <<: *python-env
       # 设置页与 /system/info 显示的版本号
-      APP_VERSION: ${APP_VERSION:-dev}
       # 只用于 /system/info 显示模型主机与模型名（密钥不进 api）
       MODEL_BASE_URL: ${MODEL_BASE_URL:-}
       MODEL_ID: ${MODEL_ID:-}

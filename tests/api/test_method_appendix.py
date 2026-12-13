@@ -10,6 +10,7 @@ from docx import Document as DocxDocument
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 
+from engine import version
 from tests.api.conftest import drain, upload
 
 TEXT = "Language is a system.\nThe language of science."
@@ -157,7 +158,7 @@ def test_appendix_stat_and_sample_layer(
         and "许可：CC BY 4.0" in md
         and "索引日期：" in md
     )
-    assert "Stanza" in md and "CWB）3.5.0" in md
+    assert "Stanza" in md and "CWB" not in md and "Corpus Workbench" not in md
     # the sampled search: its own section with the three formal counts (hits / sentences / documents)
     assert (
         "## 3 检索" in md
@@ -183,7 +184,9 @@ def test_appendix_stat_and_sample_layer(
     assert not any(
         c.startswith("作文") for c in cites
     )  # project corpora are not cited as data sets
-    assert cites[-1].startswith("语料检索、分析与标注研究平台 [Computer software]")
+    assert cites[-1].startswith(
+        f"语料检索、分析与标注研究平台 (Version {version.platform_version()}) [Computer software]"
+    )
 
     # DOCX: opens with python-docx, headings in 宋体, no shading
     r = owner.post(url, params={"format": "docx"}, json=body)
@@ -218,7 +221,9 @@ def test_appendix_stat_and_sample_layer(
     assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_appendix_index_date_and_platform_version(owner, project, corpus, monkeypatch):
+def test_appendix_index_date_and_platform_version(
+    owner, project, corpus, monkeypatch, tmp_path
+):
     """Readers get the index date and the release version; the internal index hash and "dev" stay out."""
     from services.api.db import transaction
     from services.api.models import Corpus
@@ -230,27 +235,34 @@ def test_appendix_index_date_and_platform_version(owner, project, corpus, monkey
     url = f"/api/projects/{project['id']}/method-appendix"
     body = {"stat_ids": [stat_id], "style": "gbt7714"}
 
-    monkeypatch.delenv("APP_VERSION", raising=False)
+    release = version.platform_version()
     out = owner.post(url, json=body).json()
     md = out["markdown"]
     assert f"索引日期：{indexed_at[:10]}" in md
     # neither the corpus index version nor the statistic's ("v1"; the Stanza DOI holds "/v1/")
     assert "索引版本" not in md and f"：{index_hash}" not in md and "：v1" not in md
     assert "- 计算时间：" in md
-    assert "- 平台：语料检索、分析与标注研究平台\n" in md and "研究平台 dev" not in md
+    assert (
+        f"- 检索与统计：语料检索、分析与标注研究平台 {release}\n" in md
+        and "研究平台 dev" not in md
+    )
     assert (
         out["citations"][-1]
-        == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+        == f"语料检索、分析与标注研究平台[CP/OL]. 版本 {release}. https://github.com/zhucue/CorpusDesktop."
     )
 
-    monkeypatch.setenv("APP_VERSION", "dev")
-    out_dev = owner.post(url, json=body).json()
-    assert "- 平台：语料检索、分析与标注研究平台\n" in out_dev["markdown"]
-    assert "dev" not in out_dev["markdown"] and "dev" not in out_dev["citations"][-1]
-
-    monkeypatch.setenv("APP_VERSION", "1.2.0")
+    path = tmp_path / "pyproject.toml"
+    monkeypatch.setattr(version, "PROJECT_FILE", path)
+    with pytest.raises(FileNotFoundError):
+        version.platform_version()
+    path.write_text('[project]\nversion = "1.2.0"\n')
     out = owner.post(url, json=body).json()
-    assert "- 平台：语料检索、分析与标注研究平台 1.2.0\n" in out["markdown"]
+    assert "- 检索与统计：语料检索、分析与标注研究平台 1.2.0\n" in out["markdown"]
+    assert owner.get("/api/system/info").json()["version"] == "1.2.0"
+    assert (
+        owner.post("/api/feedback", json={"text": "版本核对"}).json()["app_version"]
+        == "1.2.0"
+    )
     assert out["citations"][-1].startswith(
         "语料检索、分析与标注研究平台[CP/OL]. 版本 1.2.0."
     )
@@ -467,3 +479,96 @@ def test_appendix_only_describes_this_project(owner, project, corpus, make_user)
     md = r.json()["markdown"]
     # no corpus, search or statistics section
     assert "## 1 处理工具" in md and "## 2 参考文献" in md
+
+
+def test_processing_by_selected_documents(owner, project, corpus):
+    from importlib.metadata import version as installed
+
+    from sqlalchemy import select
+
+    from services.api.db import transaction
+    from services.api.models import Document, StatResult
+
+    cid = uuid.UUID(corpus["id"])
+    ids = {}
+    with transaction() as db:
+        for title, language, settings in [
+            ("auto", "zh", {"segmentation": "auto", "zh_dict": "hant"}),
+            ("kept", "zh", {"segmentation": "whitespace"}),
+            ("french", "fr", {}),
+            ("ud", "en", {"format": "conllu"}),
+        ]:
+            doc = Document(
+                corpus_id=cid,
+                title=title,
+                language=language,
+                text_path="unused",
+                char_count=1,
+                sentence_count=1,
+                token_count=1,
+                meta={"group": title},
+                import_settings=settings,
+            )
+            db.add(doc)
+            db.flush()
+            ids[title] = str(doc.id)
+        ids["english"] = str(
+            db.scalar(
+                select(Document.id).where(
+                    Document.corpus_id == cid,
+                    Document.language == "en",
+                    Document.title != "ud",
+                )
+            )
+        )
+
+    def report(*names, dep=False):
+        stats = []
+        for name in names:
+            stat = make_stat(project, corpus, owner)
+            with transaction() as db:
+                saved = db.get(StatResult, uuid.UUID(str(stat)))
+                selector = (
+                    {"filter": {"group": name}}
+                    if name == "kept"
+                    else {"document_id": ids[name]}
+                )
+                saved.params = {
+                    **saved.params,
+                    "scope": {"corpus_id": str(cid), **selector},
+                    "unit": "deprel" if dep else "word",
+                }
+            stats.append(stat)
+        result = owner.post(
+            f"/api/projects/{project['id']}/method-appendix", json={"stat_ids": stats}
+        )
+        assert result.status_code == 200, result.text
+        return result.json()["markdown"]
+
+    jieba = installed("jieba")
+    stanza = installed("stanza")
+    auto = report("auto")
+    assert (
+        f"中文分词、词性：jieba {jieba}，默认词典，关闭新词发现；繁体 1 篇用繁体词典"
+        in auto
+    )
+    assert "Stanza" not in auto
+    kept = report("kept")
+    assert (
+        f"中文沿用原有分词；词性按 jieba {jieba} 的词典标注，词典中没有的词标 x" in kept
+    )
+    assert "Stanza" not in kept and "默认词典" not in kept
+    mixed = report("auto", "kept", "auto", dep=True)
+    assert (
+        mixed.count("中文，自动分词 1 篇")
+        == mixed.count("中文，沿用原有分词 1 篇")
+        == 1
+    )
+    assert f"中文依存：Stanza {stanza} zh-hans 模型，在上述分词上分析" in mixed
+    assert mixed.count("总词数的数法：") == 1
+    ud = report("ud")
+    assert "「作文」沿用文件中的分词与标注" in ud and "Stanza" not in ud
+    assert f"法文分词、词性、词元与依存：Stanza {stanza} fr 模型" in report("french")
+    assert f"英文、法文分词、词性、词元与依存：Stanza {stanza} en、fr 模型" in report(
+        "french", "english"
+    )

@@ -1,0 +1,176 @@
+{
+  "banned": [
+    "口径",
+    "Sketch Engine",
+    "Word Sketch",
+    "Sketch Diff",
+    "CWB",
+    "CQP",
+    "CQPweb",
+    "LancsBox",
+    "brat",
+    "pandas",
+    "OpenUI",
+    "Pi SDK",
+    "PostgreSQL",
+    "Docker",
+    "MiniLM",
+    "Visio",
+    "INCEpTION",
+    "spaCy",
+    "jieba",
+    "Stanza"
+  ],
+  "allowed": {
+    "AntConc": [
+      "README.md",
+      "apps/web/src/features/help/content.ts",
+      "apps/web/src/features/stats/Stats.tsx",
+      "apps/web/src/features/stats/columns.ts",
+      "services/agent/src/prompt.ts",
+      "services/worker/stats_tasks.py",
+      "engine/methods.py"
+    ],
+    "WordSmith": [],
+    "CCL": [
+      "apps/web/src/features/help/content.ts"
+    ],
+    "BCC": [
+      "apps/web/src/features/help/content.ts"
+    ],
+    "ParaConc": [],
+    "PowerConc": [],
+    "Colligator": [],
+    "SPSS": [
+      "README.md",
+      "engine/methods.py",
+      "engine/compare.py",
+      "services/agent/src/tools.ts"
+    ],
+    "MAXQDA": [],
+    "NVivo": [],
+    "Excel": []
+  },
+  "exempt": [
+    {
+      "file": "engine/antconc.py",
+      "text": "cwb-scan-corpus exited with ",
+      "reason": "索引命令退出状态，内部异常诊断。"
+    },
+    {
+      "file": "engine/cwb.py",
+      "text": " cwb ",
+      "reason": "检索进程的输出识别或协议标记。"
+    },
+    {
+      "file": "engine/cwb.py",
+      "text": "CQP Error",
+      "reason": "检索进程的输出识别或协议标记。"
+    },
+    {
+      "file": "engine/cwb.py",
+      "text": "CQP version",
+      "reason": "检索进程的输出识别或协议标记。"
+    },
+    {
+      "file": "engine/kb/embed.py",
+      "text": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+      "reason": "管理员配置的默认向量模型编号。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "- 中文依存：Stanza ",
+      "reason": "方法附录据实列出分词、标注工具。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "KILGARRIFF A, BAISA V, BUŠTA J, et al. The Sketch Engine: ten years on[J]. Lexicography, 2014, 1(1): 7-36.",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "KILGARRIFF A, RYCHLÝ P, SMRŽ P, et al. The Sketch Engine[C]//WILLIAMS G, VESSIER S. Proceedings of the 11th EURALEX International Congress. Lorient: Université de Bretagne-Sud, 2004: 105-116. https://euralex.org/publications/the-sketch-engine/.",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "Kilgarriff, A., Baisa, V., Bušta, J., Jakubíček, M., Kovář, V., Michelfeit, J., Rychlý, P., & Suchomel, V. (2014). The Sketch Engine: Ten years on. Lexicography, 1(1), 7–36.",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "Kilgarriff, A., Rychlý, P., Smrž, P., & Tugwell, D. (2004). The Sketch Engine. In G. Williams & S. Vessier (Eds.), Proceedings of the 11th EURALEX International Congress (pp. 105–116). Université de Bretagne-Sud. https://euralex.org/publications/the-sketch-engine/",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "QI P, ZHANG Y, ZHANG Y, et al. Stanza: a Python natural language processing toolkit for many human languages[C]//Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics: System Demonstrations. Association for Computational Linguistics, 2020: 101-108.",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "Qi, P., Zhang, Y., Zhang, Y., Bolton, J., & Manning, C. D. (2020). Stanza: A Python natural language processing toolkit for many human languages. In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics: System Demonstrations (pp. 101–108). Association for Computational Linguistics.",
+      "reason": "学术文献原文。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "分词、词性、词元与依存：Stanza ",
+      "reason": "方法附录据实列出分词、标注工具。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "实词数 / 词数；实词为 UPOS NOUN、PROPN、VERB、ADJ、ADV，或 jieba 词性以 n、v、a、d 开头",
+      "reason": "方法附录据实列出分词、标注工具。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "词性按 jieba ",
+      "reason": "方法附录据实列出分词、标注工具。"
+    },
+    {
+      "file": "engine/methods.py",
+      "text": "：jieba ",
+      "reason": "方法附录据实列出分词、标注工具。"
+    },
+    {
+      "file": "engine/nlp.py",
+      "text": "STANZA_MAX_PIPELINES",
+      "reason": "分词模型来源或模型配置环境变量。"
+    },
+    {
+      "file": "engine/nlp.py",
+      "text": "STANZA_RESOURCES_DIR",
+      "reason": "分词模型来源或模型配置环境变量。"
+    },
+    {
+      "file": "engine/nlp.py",
+      "text": "jieba ",
+      "reason": "分词模型来源或模型配置环境变量。"
+    },
+    {
+      "file": "services/api/annotations.py",
+      "text": "jieba ",
+      "reason": "标注层保存的模型来源，沿用原始值。"
+    },
+    {
+      "file": "services/api/annotations.py",
+      "text": "sentence_alignments / MiniLM",
+      "reason": "标注层保存的模型来源，沿用原始值。"
+    },
+    {
+      "file": "services/api/annotations.py",
+      "text": "stanza ",
+      "reason": "标注层保存的模型来源，沿用原始值。"
+    },
+    {
+      "file": "services/worker/annot_tasks.py",
+      "text": "MiniLM",
+      "reason": "对齐层保存的向量模型来源。"
+    },
+    {
+      "file": "services/worker/repair_heads.py",
+      "text": "不由 Stanza 标注",
+      "reason": "维护命令行输出。"
+    }
+  ]
+}

@@ -20,7 +20,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import aliased
 
 from engine import antconc, cwb, nlp, query, stats
-from engine.methods import local_time
+from engine.methods import METHODS, local_time
 from services.api import effective, reference_wordlists
 from services.api.db import session, transaction
 from services.api.errors import ApiError
@@ -58,20 +58,6 @@ from services.worker.reading import Reader, read, search_failures
 PROGRESS_SECONDS = 2.0
 LAYER_DOC_BATCH = 200  # documents per read of a dependency layer's effective tokens
 SIDES = {"target": "目标", "reference": "参照"}
-METHODS = {
-    "frequency": "频次",
-    "keywords": "关键词",
-    "ngrams": "n-gram",
-    "collocations": "搭配",
-    "breakdown": "命中分解",
-    "distribution": "分布",
-    "translations": "译法",
-    "text_metrics": "文本指标",
-    "vocab_profile": "词汇等级",
-    "compare": "多项对比",
-    "word_sketch": "词汇画像",
-    "sketch_diff": "近义词对比",
-}
 UNITS = {
     "word": "词形",
     "lemma": "词元",
@@ -110,7 +96,7 @@ TESTS = {
 }
 WORDS = "不含标点和数字"
 # measures between 0 and 1 in the results that are not paged
-FINE = {"dice", "ttr", "sttr", "lexical_density"}
+FINE = {"ttr", "sttr", "lexical_density"}
 
 
 def scope_info(db, scope: Scope, corpus) -> dict:
@@ -591,7 +577,7 @@ def _translations(reader, run, side, params):
         unit=unit,
         tagset=targets.tagset,
         measure=p["measure"],
-        top=p["top"],
+        stopwords=_stop_words(p),
         min_freq=p["min_freq"],
         totals=totals,
         spellings={k: names.all(k) for k in a},
@@ -982,6 +968,8 @@ def _head(stat, db=None) -> list[str]:
     p, method, totals = stat.params, stat.method, stat.totals or {}
     conditions = "；".join(_conditions(method, p, totals, db))
     head = [f"统计：{METHODS[method]}（{conditions}）"]
+    if method == "translations":
+        head.append("说明：按对齐句内共现排序，需核对例句")
     head += _counted(method, p, stat.scope.get("name", ""), totals)
     if totals.get("excluded"):
         head.append(
@@ -1088,20 +1076,34 @@ def run_export_stats(run):
     keys = [c["key"] for c in columns]
     if method not in PAGED:
         header.append("查询式")
-        if method == "translations":
-            header.append("译文条件")
         data = json.loads(path.read_text(encoding="utf-8"))["rows"]
-        rows = [_plain_row(method, keys, expand_row(stat, r)) for r in data]
+        rows = [_plain_row(keys, expand_row(stat, r)) for r in data]
         _finish_export(run, name, header, rows, notice=notice)
         return
     plot = method == "distribution" and params["by"] == "document"
     if plot:
         header.extend(f"第 {i} 段" for i in range(1, 11))
-    rows = (
-        [r["values"].get(k) for k in keys] + (r["values"]["segments"] if plot else [])
-        for r in iter_visible_rows(path)
-    )
-    places = [_places(params, k) for k in keys] + ([0] * 10 if plot else [])
+    if method == "translations":
+        header.extend(["查询式", "译文条件"])
+
+    def visible_rows():
+        for r in iter_visible_rows(path):
+            values = [r["values"].get(k) for k in keys]
+            if plot:
+                values.extend(r["values"]["segments"])
+            if method == "translations":
+                search = expand_row(stat, r).get("search") or {}
+                condition = search.get("aligned")
+                values.extend(
+                    [
+                        search.get("query"),
+                        condition and f"{condition['op']}{condition['query']}",
+                    ]
+                )
+            yield values
+
+    rows = visible_rows()
+    places = [_places(params, k) for k in keys] + [0] * (len(header) - len(keys))
     fmt = run.params["format"]
     out = export_path(run.id, fmt)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1125,7 +1127,7 @@ def run_export_stats(run):
         run.succeed(db, {"rows": exported, "filename": filename})
 
 
-def _plain_row(method, keys, row) -> list:
+def _plain_row(keys, row) -> list:
     """Values of a row that is not paged, then its query: decimals at 2 places, 4 for FINE."""
     from services.worker.tasks import _cell
 
@@ -1135,9 +1137,6 @@ def _plain_row(method, keys, row) -> list:
         out.append(round(v, 4 if k in FINE else 2) if isinstance(v, float) else v)
     search = row.get("search") or {}
     out.append(search.get("query"))
-    if method == "translations":
-        condition = search.get("aligned")
-        out.append(condition and f"{condition['op']}{condition['query']}")
     return out
 
 

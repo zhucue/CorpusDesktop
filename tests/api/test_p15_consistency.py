@@ -586,10 +586,20 @@ def test_search_uses(owner, project, examples):
     import csv
     import io
 
+    from tests.api.test_kb import create_note
     from tests.api.test_p15_stats_api import download
 
+    note = create_note(owner, project, "逐项核对")
+    url = f"/api/kb/documents/{note['id']}/refs"
     for name, case in examples.items():
         ref, page = reference(owner, case["definition"])
+        saved = owner.post(url, json={"kind": "search", "ref": {"search": ref}})
+        assert saved.status_code == 200, saved.text
+        record = saved.json()["ref"]["search"]
+        assert record["definition"] == ref["definition"]
+        reopened = reference(owner, record["definition"])[1]["counts"]
+        for key in ("hits", "sentences", "documents", "complete"):
+            assert record["counts"][key] == page["counts"][key] == reopened[key]
         csv_data = download(
             owner,
             owner.post(
@@ -706,9 +716,19 @@ def test_pinned_definition_and_expiration(owner, project, examples):
 
 
 def test_incomplete_search(owner, project, indexed, fake_engine):
+    from services.worker.kb_tasks import _ref_lines
+    from tests.api.test_kb import create_note
+
+    note = create_note(owner, project, "计数")
     gate = fake_engine.hold()
     try:
         ref, page = reference(owner, {"scope": scope(indexed), "query": "two"})
+        saved = owner.post(
+            f"/api/kb/documents/{note['id']}/refs",
+            json={"kind": "search", "ref": {"search": ref}},
+        ).json()["ref"]
+        assert not saved["search"]["counts"]["complete"]
+        assert "计数未完成" in _ref_lines("search", saved)[1]
         assert not page["counts"]["complete"]
         r = draw(owner, project, ref)
         assert r.status_code == 409 and r.json()["error"]["code"] == "SEARCH_INCOMPLETE"
@@ -1429,3 +1449,30 @@ def test_missing_layer_message(owner, indexed, kind, name):
     assert err["code"] == "INVALID_LAYER"
     assert err["details"]["field"] == f"search.definition.layers.{kind}"
     assert err["message"] == f"所用的{name}标注层已删除，请重新选择"
+
+
+def test_note_search_and_stat_refs(owner, project, examples):
+    from tests.api.test_kb import create_note
+    from tests.api.test_stats_p8_api import run_stat
+
+    note = create_note(owner, project, "检索记录")
+    url = f"/api/kb/documents/{note['id']}/refs"
+    case = examples["cross"]
+    ref, _ = reference(owner, case["definition"])
+    for bad in ({}, ref["definition"], {"search": {}}, {"search": ref, "query": "x"}):
+        r = owner.post(url, json={"kind": "search", "ref": bad})
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert r.json()["error"]["message"] == "检索引用不完整，请重新检索"
+    r = owner.post(
+        url,
+        json={"kind": "search", "ref": {"search": {**ref, "index_version": "expired"}}},
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SEARCH_EXPIRED"
+    stat = run_stat(owner, "frequency", {"scope": case["definition"]["scope"]})
+    row = stat["rows"][0]
+    data = {"kind": "stat", "ref": {"stat_id": stat["id"], "row_key": row["key"]}}
+    stored = owner.post(url, json=data).json()["ref"]
+    assert stored["search"] == row["search"]
+    data["ref"]["row_key"] = "missing-key"
+    assert owner.post(url, json=data).status_code == 404

@@ -49,7 +49,15 @@ from services.api.views import SCHEMA, job_view, stat_outdated, stat_view
 router = APIRouter(prefix="/api")
 
 # every row is kept and read a page at a time; the other methods keep the first `top` rows
-PAGED = ("frequency", "keywords", "ngrams", "collocations", "breakdown", "distribution")
+PAGED = (
+    "frequency",
+    "keywords",
+    "ngrams",
+    "collocations",
+    "breakdown",
+    "distribution",
+    "translations",
+)
 LABEL_UNITS = ("span_label", "relation_label")
 Unit = Literal["word", "lemma"]
 Likelihood = Literal["ll4", "ll2"]
@@ -260,12 +268,12 @@ class DistributionInput(StatsInput):
     bins: int = Field(default=10, ge=2, le=50)
 
 
-class TranslationsInput(TopInput):
+class TranslationsInput(StatsInput):
     search: StatSearch
     unit: Unit = "word"
     target_language: str | None = Field(default=None, min_length=1, max_length=20)
     measure: Literal["dice", "ll"] = "dice"
-    top: int = Field(default=100, ge=1, le=2000)
+    stoplist_id: UUID | None = None
     min_freq: int = Field(default=2, ge=1)
 
 
@@ -328,7 +336,7 @@ def _submit(
             item.model_dump(mode="json", exclude_none=True) for item in body.items
         ]
     params = {"schema": SCHEMA, "method": method, **dump}
-    if isinstance(body, ListInput):
+    if isinstance(body, (ListInput, TranslationsInput)):
         params["stoplist"] = body.stoplist_id and stoplists.snapshot(
             db, body.stoplist_id, project_id, user
         )
@@ -423,7 +431,7 @@ def breakdown(body: BreakdownInput, user: CurrentUser, db: Db):
 def translations(body: TranslationsInput, user: CurrentUser, db: Db):
     corpus = body.search.freeze(db, user, "translations")
     if not corpus.parallel:
-        raise ApiError(422, "NOT_PARALLEL", "译法统计只能用于平行语料")
+        raise ApiError(422, "NOT_PARALLEL", "候选译法只能用于平行语料")
     if body.target_language is not None:
         languages = db.scalars(
             select(Document.language).where(Document.corpus_id == corpus.id).distinct()

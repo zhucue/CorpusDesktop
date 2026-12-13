@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
-from engine import stats
+from engine import methods, stats
 from engine.docx_markdown import add_markdown, clean, new_document
 from engine.kb import chunk as kbchunk
 from engine.kb import embed
@@ -815,6 +815,19 @@ def _ref_lines(kind, ref):
         "chunk": "知识片段",
         "term": "术语",
     }[kind]
+    if kind == "search" and ref.get("conditions") and ref.get("search"):
+        record = ref["search"]
+        return label, methods.search_details(
+            {
+                "query": record["definition"]["query"],
+                "conditions": ref["conditions"],
+                "counts": record["counts"],
+                "searched_at": record["searched_at"],
+            }
+        )
+    if kind == "stat":
+        name = methods.METHODS.get(ref.get("method"), "统计")
+        return label, [f"{name}：{ref['row_key']}" if ref.get("row_key") else name]
     lines = []
     head = (
         ref.get("title")

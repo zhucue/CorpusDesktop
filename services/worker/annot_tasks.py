@@ -849,8 +849,8 @@ def _span_and_relation_layers(db, layer):
 
 
 EXPORT_SCOPE = {
-    "pos": "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或预标写入的 jieba / Stanza 结果）",
-    "dep": "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或预标写入的 jieba / Stanza 结果）",
+    "pos": "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或自动标注的结果）",
+    "dep": "已确认、已修改的词取人工值；未校对的词取系统层自动值（语料自带，或自动标注的结果）",
     "span": "已确认、已修改的片段；多人层为各标注者一致或已仲裁的片段；未校对的建议不导出",
     "relation": (
         "已确认、已修改的关系及其端点片段；端点片段未确认时随关系导出并标为未确认；"
@@ -990,7 +990,7 @@ def run_export_brat(run, layer_id):
             z.writestr("README.txt", "".join(f"{x}\n" for x in notice).encode("utf-8"))
     _finish(
         run,
-        f"{_safe(name)}-brat-{_stamp()}.zip",
+        f"{_safe(name)}-standoff-{_stamp()}.zip",
         {
             "documents": len(docs),
             "spans": total_spans,

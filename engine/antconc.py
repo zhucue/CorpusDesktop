@@ -2094,6 +2094,18 @@ def _cut(totals, count, last_key):
         totals["truncated_at"] = last_key
 
 
+def listed_words(keys, stopwords, totals):
+    """Mark hidden words without changing order. Totals include rows beyond the storage limit."""
+    stop = set(stopwords or ())
+    hidden = 0
+    for i, key in stats._checked(enumerate(keys)):
+        is_hidden = key.lower() in stop
+        hidden += is_hidden
+        if i < ROW_LIMIT:
+            yield i, key, is_hidden
+    totals.update(rows_total=len(keys), hidden=hidden, rows_visible=len(keys) - hidden)
+
+
 def _itself(key):
     return key
 
@@ -2116,36 +2128,29 @@ def frequency(
     types = wl.types
     keys = [k for k, (f, r) in types.items() if f >= min_freq and r >= min_range]
     keys.sort(key=lambda k: (-types[k][0], k))
-    stop = set(stopwords or ())
     sizes, spread = parts(keys[:ROW_LIMIT]) if parts else ({}, None)
-    rows, hidden, rank, prev = [], 0, 0, None
-    for i, k in stats._checked(enumerate(keys)):
-        f, r = types[k]
-        if f != prev:
-            rank, prev = i + 1, f
-        is_hidden = k.lower() in stop
-        hidden += is_hidden
-        if i < ROW_LIMIT:
-            values = {
-                "rank": rank,
-                "item": wl.shown(k),
-                "freq": f,
-                "range": r,
-                "per_million": f / wl.tokens * 1e6 if wl.tokens else 0.0,
-                "norm_range": r / wl.docs,
-            }
-            if spread is not None:
-                values.update(stats.dispersion_measures(spread[k], sizes))
-            rows.append(_row(k, values, i + 1, is_hidden, link(k), case_sensitive))
     totals = {
         "tokens": wl.tokens,
         "types": len(types),
         "ttr": len(types) / wl.tokens if ttr and wl.tokens else None,
         "docs": wl.docs,
-        "rows_total": len(keys),
-        "hidden": hidden,
-        "rows_visible": len(keys) - hidden,
     }
+    rows, rank, prev = [], 0, None
+    for i, k, is_hidden in listed_words(keys, stopwords, totals):
+        f, r = types[k]
+        if f != prev:
+            rank, prev = i + 1, f
+        values = {
+            "rank": rank,
+            "item": wl.shown(k),
+            "freq": f,
+            "range": r,
+            "per_million": f / wl.tokens * 1e6 if wl.tokens else 0.0,
+            "norm_range": r / wl.docs,
+        }
+        if spread is not None:
+            values.update(stats.dispersion_measures(spread[k], sizes))
+        rows.append(_row(k, values, i + 1, is_hidden, link(k), case_sensitive))
     last = keys[ROW_LIMIT - 1] if len(keys) > ROW_LIMIT else None
     _cut(totals, len(keys), last and {"freq": types[last][0], "key": last})
     columns = [

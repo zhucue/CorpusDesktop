@@ -540,3 +540,66 @@ def test_document_condition(owner, project, corpus):
     scope = {"corpus_id": corpus["id"], "document_id": document(owner, corpus, "a")}
     hit, _ = reference(owner, {"scope": scope, "query": "language"})
     assert "文档 = a" in appendix(owner, project, searches=[hit])
+
+
+def test_translation_stoplist_and_paging(owner, project, real):
+    pairs = [
+        "The meaning\t意思",
+        "the meaning\t意思",
+        "the meaning\t意思",
+        "other\t意思",
+        *(["the\t其他"] * 3),
+        *(["other\t其他"] * 3),
+    ]
+    base = f"/api/projects/{project['id']}"
+    corpus = owner.post(
+        f"{base}/corpora", json={"name": "例句", "language": "zh"}
+    ).json()
+    upload(owner, corpus["id"], {"words.tmx": "\n".join(pairs)})
+    drain()
+    body = {"scope": {"corpus_id": corpus["id"]}, "query": "意思"}
+    assert (
+        owner.post(
+            "/api/stats/translations",
+            json=stat_body("translations", {**body, "top": 10}),
+        ).status_code
+        == 422
+    )
+    original = run_stat(owner, "translations", body)
+    t = original["totals"]
+    assert (t["scope_aligned_sentences"], t["aligned_sentences"]) == (10, 4)
+    meaning, the = original["rows"]
+    assert [r["key"] for r in original["rows"]] == ["meaning", "the"]
+    for row, freq, dice in [(meaning, 3, 6 / 7), (the, 6, 0.600)]:
+        v = row["values"]
+        assert (v["cooc"], v["target_freq"], v["dice"]) == (3, freq, dice)
+        assert search(owner, row["search"])["sentences"] == 3
+
+    stop = owner.post(
+        f"{base}/stoplists", json={"name": "英文功能词", "words": "THE"}
+    ).json()
+    body["stoplist_id"] = stop["id"]
+    result = run_stat(owner, "translations", body)
+    url = f"/api/stats/{result['id']}"
+    assert result["rows"] == [meaning]
+    assert result["totals"] == {**t, "hidden": 1, "rows_visible": 1}
+    assert result["paging"]["total"] == 1 and t["rows_total"] == 2
+    owner.patch(f"/api/stoplists/{stop['id']}", json={"words": "the meaning"})
+    all_hidden = run_stat(owner, "translations", {**body, "unit": "lemma"})
+    assert all_hidden["rows"] == [] and all_hidden["paging"]["total"] == 0
+    assert all_hidden["totals"]["hidden"] == 2
+    owner.delete(f"/api/stoplists/{stop['id']}")
+    page = owner.get(
+        url, params={"page": 2, "page_size": 1, "show_hidden": True}
+    ).json()
+    assert page["params"]["stoplist"]["words"] == ["the"]
+    assert page["paging"]["total"] == 2
+    assert page["rows"] == [{**the, "order": 2, "hidden": True}]
+    job = owner.post(url + "/export", json={"format": "csv"}).json()
+    drain()
+    csv_data = owner.get(f"/api/jobs/{job['id']}/download").content.decode("utf-8-sig")
+    lines = list(csv.reader(io.StringIO(csv_data)))
+    head = next(i for i, r in enumerate(lines) if r and r[0] == "译文词")
+    assert ["说明：按对齐句内共现排序，需核对例句"] in lines[:head]
+    assert ["停用词表「英文功能词」隐藏 1 项，总词数不变"] in lines[:head]
+    assert [r[0] for r in lines[head + 1 :]] == ["meaning"]

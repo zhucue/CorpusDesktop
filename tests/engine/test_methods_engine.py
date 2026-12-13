@@ -28,13 +28,22 @@ CORPUS = {
         }
     ],
 }
+
+
+@pytest.fixture(autouse=True)
+def release(monkeypatch, tmp_path):
+    from engine import version
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text('[project]\nversion = "1.4.0"\n')
+    monkeypatch.setattr(version, "PROJECT_FILE", path)
+
+
 TOOLS = {
-    "platform": "1.4.0",
     "jieba": "0.42.1",
     "stanza": "1.10.1",
-    "cwb": "3.5.0",
-    "zh": True,
-    "en": False,
+    "auto": 2,
+    "zh_dep": True,
 }
 KEYWORDS = {
     "method": "keywords",
@@ -150,22 +159,26 @@ def test_sections_and_metric_formulas():
         and "版本：2026-10-01" in md
         and "索引日期：2026-11-02" in md
     )
-    assert (
-        '子库「新闻」：筛选条件 `{"genre": "news"}`；1 篇文档，600 句，7,000 词' in md
-    )
+    assert "子库「新闻」：筛选条件 体裁 = news；1 篇文档，600 句，7,000 词" in md
     # tool versions
-    assert "jieba 0.42.1" in md and "Stanza 1.10.1 zh-hans" in md and "CWB）3.5.0" in md
-    assert "平台：语料检索、分析与标注研究平台 1.4.0" in md
+    assert (
+        "jieba 0.42.1" in md
+        and "Stanza 1.10.1 zh-hans" in md
+        and "CWB" not in md
+        and "Corpus Workbench" not in md
+    )
+    assert "检索与统计：语料检索、分析与标注研究平台 1.4.0" in md
     assert "英文分词" not in md
     # parameters and only the metrics used
     assert "范围：学习者作文；参照：Tatoeba 中英" in md
     assert "似然公式 二项式对数似然比；显著性门槛 p < 0.05（Bonferroni 校正）" in md
     assert "效应量 Log Ratio；包含负关键词；最低频次 3" in md
     assert "规模：目标词数 1,000；参照词数 15,342" in md
-    # every result says what a word is; the sentence on annotations only where they decide the words
-    rule = "标点、数字不计入总词数"
+    # only the corpus section defines a word; the sentence on annotations only where they decide the words
+    rule = "标点、数字和符号不算词，不计入总词数"
     keywords, frequency = md.split("### 3.1 ")[1].split("### 3.2 ")
-    assert rule in keywords and rule in frequency
+    assert md.count(rule) == 1 and rule in md.split("## 2 处理工具")[0]
+    assert rule not in keywords and rule not in frequency
     annotated = "词性、词元和依存取该词第一个字所在分词的标注"
     assert annotated not in keywords and annotated in frequency
     assert "支配词为数字或符号的依存不计" not in md
@@ -243,7 +256,7 @@ def test_references_apa_and_gbt():
 
 def test_searches_agreement_and_minimal():
     data = {
-        "tools": {"platform": None, "cwb": "3.5.0", "en": True, "stanza": "1.10.1"},
+        "tools": {"languages": ["en"], "stanza": "1.10.1"},
         "searches": [
             {
                 "query": '"翻译"',
@@ -282,7 +295,7 @@ def test_searches_agreement_and_minimal():
         and "Krippendorff α（名义）0.740" in md
         and "比较单元 25 个" in md
     )
-    assert "英文分词、词性（UPOS）、词元与依存：Stanza 1.10.1 en 模型" in md
+    assert "英文分词、词性、词元与依存：Stanza 1.10.1 en 模型" in md
     assert (
         "## 1 处理工具" in md
         and "## 2 检索" in md
@@ -291,16 +304,20 @@ def test_searches_agreement_and_minimal():
     )
     assert any(c.startswith("Cohen, J. (1960).") for c in out["citations"])
     assert any(c.startswith("Krippendorff, K. (2004).") for c in out["citations"])
-    # a build without a release version names none (no "dev")
-    assert "- 平台：语料检索、分析与标注研究平台\n" in md
+    # a report with no corpus uses the same release and defines words at the first result
+    assert (
+        md.count(methods.WORD_RULE) == 1
+        and methods.WORD_RULE in md.split("## 2 检索")[1]
+    )
+    assert "- 检索与统计：语料检索、分析与标注研究平台 1.4.0\n" in md
     assert (
         out["citations"][-1]
-        == "语料检索、分析与标注研究平台 [Computer software]. https://github.com/zhucue/CorpusDesktop"
+        == "语料检索、分析与标注研究平台 (Version 1.4.0) [Computer software]. https://github.com/zhucue/CorpusDesktop"
     )
     gbt = methods.build(data, "gbt7714")["citations"][-1]
     assert (
         gbt
-        == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+        == "语料检索、分析与标注研究平台[CP/OL]. 版本 1.4.0. https://github.com/zhucue/CorpusDesktop."
     )
 
 
@@ -316,7 +333,7 @@ def test_metric_detection_and_bad_style():
     # snapshots and internal hashes never leak into the appendix text
     out = methods.build(
         {
-            "tools": {"platform": None},
+            "tools": {},
             "stats": [
                 {
                     "method": "keywords",
@@ -395,7 +412,7 @@ def test_annotated_queries_say_whose_annotation_a_word_takes():
 def test_ngrams_collocations_breakdown_and_be06_appendix():
     out = methods.build(
         {
-            "tools": {"platform": None},
+            "tools": {},
             "stats": [
                 {
                     "method": "ngrams",
@@ -506,7 +523,7 @@ def test_ngrams_collocations_breakdown_and_be06_appendix():
         "apa",
     )
     md, cites = out["markdown"], out["citations"]
-    assert md.count("标点、数字不计入总词数") == 4
+    assert md.count(methods.WORD_RULE) == 1
     assert "n-gram 在文档内连续取，跨句、跨标点，不跨文档" in md
     assert "左 5、右 5 词窗口" in md and "S = 10 放大" in md and "Evert 2004" in md
     assert "四项式对数似然比" in md and "Dunning 1993" in md

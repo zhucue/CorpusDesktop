@@ -1366,7 +1366,7 @@ test('stats.translations and stats.breakdown: request bodies, first 50 rows with
   const results = events.filter(e => e.event === 'tool_result').map(e => e.data);
   assert.deepEqual(results.map(r => [r.name, r.state]), [['stats.translations', 'succeeded'], ['stats.breakdown', 'succeeded']]);
   assert.deepEqual(results[0].result_ref, { kind: 'stat', id: 'stat-tr' });
-  assert.equal(results[0].result_summary, '译法：55 行');
+  assert.equal(results[0].result_summary, '候选译法：55 行');
   assert.deepEqual(results[1].result_ref, { kind: 'stat', id: 'stat-bd' });
 
   const tr = api.requests.find(r => r.path === '/stats/translations')!;

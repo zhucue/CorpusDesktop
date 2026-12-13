@@ -268,7 +268,7 @@ def test_admin_endpoints_need_admin_session(make_user, owner, project):
             assert r.status_code == 403, (method, path, r.status_code)
 
 
-def test_health_and_system_info(owner, monkeypatch):
+def test_health_and_system_info(owner, monkeypatch, tmp_path):
     from engine.kb import embed
 
     c = client()
@@ -276,7 +276,11 @@ def test_health_and_system_info(owner, monkeypatch):
     assert r.status_code == 200 and r.json() == {"ok": True, "db": True}
     assert c.get("/api/system/info").status_code == 401
 
-    monkeypatch.setenv("APP_VERSION", "1.2.0")
+    from engine import version
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text('[project]\nversion = "1.2.0"\n')
+    monkeypatch.setattr(version, "PROJECT_FILE", path)
     monkeypatch.setenv("MODEL_BASE_URL", "https://user:key@api.example.com:8443/v1")
     monkeypatch.setenv("MODEL_ID", "qwen-plus")
     monkeypatch.setenv("EMBED_PROVIDER", "local")
@@ -349,9 +353,13 @@ def test_worker_health_file(monkeypatch, tmp_path):
     path = tmp_path / "worker-health" / worker.WORKER_ID
     assert time.time() - path.stat().st_mtime < 90
     # the kinds it takes, for 管理 › 系统 (services/api/system.py reads them back)
-    assert json.loads(path.read_text(encoding="utf-8")) == {"kinds": ["export", "stats"]}
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "kinds": ["export", "stats"]
+    }
     old = time.time() - 300
     os.utime(path, (old, old))
     worker.touch_health()  # later rounds only touch
     assert time.time() - path.stat().st_mtime < 90
-    assert json.loads(path.read_text(encoding="utf-8")) == {"kinds": ["export", "stats"]}
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "kinds": ["export", "stats"]
+    }

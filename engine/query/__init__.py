@@ -350,9 +350,9 @@ def _resolve_pos(tag: str, position: int, tagset: str = "upos") -> tuple[str, ..
     if found:
         return tuple(found)
     hint = {
-        "upos": f"{'、'.join(POS_ALIASES)} 或 UPOS 标签",
-        "jieba": f"{'、'.join(JIEBA_ALIASES)}、jieba 标签（如 nr、vn）或 UPOS 标签",
-        "mixed": f"{'、'.join(POS_ALIASES)}、UPOS 或 jieba 标签",
+        "upos": f"{'、'.join(POS_ALIASES)} 或 UD 通用词性",
+        "jieba": f"{'、'.join(JIEBA_ALIASES)}、北大词性标记（如 nr、vn）或 UD 通用词性",
+        "mixed": f"{'、'.join(POS_ALIASES)}、UD 通用词性、北大词性",
     }[tagset]
     raise QueryError(position, f"未知词性 {tag}；可用 {hint}")
 

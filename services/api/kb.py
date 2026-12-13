@@ -41,6 +41,8 @@ from services.api.models import (
     NoteRef,
     StatResult,
 )
+from services.api.search import SearchRef, condition_text, search_hits
+from services.api.stats import row_search
 from services.api.storage import kb_dir
 from services.api.usage import check_quota
 from services.api.views import (
@@ -573,7 +575,7 @@ def _evidence_block(text_, source, search_query=None):
     return quoted + ("\n>\n" + tail if tail else "")
 
 
-def _resolve_ref(db, note, kind, ref):
+def _resolve_ref(db, user, note, kind, ref):
     """Validate a ref against the note's project and capture what an export needs."""
     ref = dict(ref)
     if len(json.dumps(ref, ensure_ascii=False)) > 30000:
@@ -588,6 +590,20 @@ def _resolve_ref(db, note, kind, ref):
             raise not_found(what)
         return obj
 
+    if kind == "search":
+        try:
+            if set(ref) != {"search"}:
+                raise ValueError
+            search = SearchRef.model_validate(ref["search"])
+        except ValueError:
+            raise ApiError(
+                422, "VALIDATION_ERROR", "检索引用不完整，请重新检索"
+            ) from None
+        _, _, _, record = search_hits(db, user, search, note.project_id)
+        return {
+            "search": record,
+            "conditions": condition_text(db, record["definition"]),
+        }
     if kind == "evidence":
         if ref.get("evidence_id"):
             ev = get(Evidence, "evidence_id", "证据")
@@ -603,10 +619,12 @@ def _resolve_ref(db, note, kind, ref):
                 }
         if not isinstance(ref.get("text"), str) or not ref["text"].strip():
             raise ApiError(422, "VALIDATION_ERROR", "请选择证据或填写引用文字")
-    elif kind == "stat" and ref.get("stat_id"):
+    elif kind == "stat":
         stat = get(StatResult, "stat_id", "统计结果")
-        ref.setdefault("method", stat.method)
-        ref.setdefault("scope", stat.scope)
+        key = ref.get("row_key")
+        ref = {"stat_id": str(stat.id), "method": stat.method, "scope": stat.scope}
+        if key is not None:
+            ref.update(row_key=key, **row_search(stat, key))
     elif kind == "chunk" and ref.get("chunk_id"):
         chunk = (
             db.get(KbChunk, int(ref["chunk_id"]))
@@ -638,7 +656,7 @@ def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
     note, _ = load_document(db, note_id, user, EDIT, lock=True)
     if note.kind != "note":
         raise ApiError(422, "NOT_A_NOTE", "只能向笔记添加引用")
-    ref = _resolve_ref(db, note, body.kind, body.ref)
+    ref = _resolve_ref(db, user, note, body.kind, body.ref)
     same = _same_evidence(db, note.id, ref) if body.kind == "evidence" else None
     item = same or NoteRef(note_id=note.id, kind=body.kind, ref=ref)
     if same is None:

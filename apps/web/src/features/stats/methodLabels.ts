@@ -8,7 +8,7 @@ export const methodLabels: Record<StatMethod, string> = {
   keywords: "关键词",
   distribution: "分布",
   breakdown: "命中分解",
-  translations: "译法",
+  translations: "候选译法",
   text_metrics: "文本指标",
   vocab_profile: "词汇等级",
   compare: "对比",
