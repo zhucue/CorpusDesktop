@@ -4,8 +4,9 @@ import * as echarts from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { SVGRenderer } from "echarts/renderers";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { CHART_COLORS } from "../../theme/chartColors";
 import { reducedMotion } from "../../theme/motion";
-import { useTheme } from "../../theme/theme";
+import { type ThemeMode, useTheme } from "../../theme/theme";
 
 echarts.use([BarChart, LineChart, ScatterChart, GraphChart, GridComponent, TooltipComponent, LabelLayout, SVGRenderer]);
 
@@ -38,10 +39,13 @@ export function lightVars(): Read {
 /** Font lists go into SVG `style="…"` attributes: double quotes inside would end the attribute. */
 const attrSafe = (s: string) => s.replace(/"/g, "'");
 
+const pageMode = (): ThemeMode => (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+
 /** Resolved design tokens for chart options (charts cannot read CSS variables). */
-export function chartTokens(read: Read = rootVars()) {
+export function chartTokens(read: Read = rootVars(), mode: ThemeMode = pageMode()) {
   const v = (n: string, fallback: string) => read(n) || fallback;
   return {
+    chart: CHART_COLORS[mode],
     accent: v("--accent", "#1570EF"),
     accentTint: v("--accent-tint", "#EFF8FF"),
     error: v("--error-solid", "#F04438"),
@@ -56,20 +60,9 @@ export function chartTokens(read: Read = rootVars()) {
     font: attrSafe(v("--font", "Inter, sans-serif")),
     mono: attrSafe(v("--mono", "monospace")),
     palette: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--c${i}`, "#5B8DEF")),
-    paletteBg: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--c${i}-bg`, "#EAF1FD")),
-    paletteFg: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--c${i}-fg`, "#1E4F9A")),
   };
 }
 export type ChartTokens = ReturnType<typeof chartTokens>;
-
-/** `a` moved toward `b` by w (0–1); both #RRGGBB. Anything else returns `a`. */
-export function mixColor(a: string, b: string, w: number): string {
-  const rgb = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : null);
-  const x = rgb(a);
-  const y = rgb(b);
-  if (!x || !y) return a;
-  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * w).toString(16).padStart(2, "0")).join("")}`;
-}
 
 export function baseOption(t: ChartTokens): EChartsOption {
   const reduced = reducedMotion();
@@ -100,7 +93,7 @@ export type ChartBuilder = (t: ChartTokens, size?: ChartSize) => EChartsOption;
  * theme, no animation. Rendered server-side style (ssr) so the string is the whole, well-formed document.
  */
 export function chartSvg(build: ChartBuilder, width: number, height: number): string {
-  const t = { ...chartTokens(lightVars()), surface: "#FFFFFF" };
+  const t = { ...chartTokens(lightVars(), "light"), surface: "#FFFFFF" };
   const c = echarts.init(null, undefined, { renderer: "svg", ssr: true, width, height });
   try {
     c.setOption({ ...build(t, { width, height }), animation: false, backgroundColor: "#FFFFFF" });

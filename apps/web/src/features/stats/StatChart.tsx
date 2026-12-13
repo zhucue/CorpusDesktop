@@ -1,11 +1,14 @@
 import { LegendComponent, MarkLineComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { forwardRef, useCallback, useState } from "react";
-import type { StatResult } from "../../api";
-import { baseOption, EChart, mixColor, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
+import type { StatResult, StatRow } from "../../api";
+import { baseOption, EChart, type ChartSize, type ChartTokens, type EChartHandle, type EChartsOption } from "../../components/results/EChart";
+import { longestWord, wrap } from "../../components/results/paper/wrap";
 import { fmtValue } from "../../lib/format";
 import { posCat } from "../../lib/pos";
+import { barColors, nodeColor, outlineOf } from "../../theme/chartColors";
 import { distColumns, distRows, fmtStat, num, rowLabel } from "./columns";
+import { statSearch } from "./conditions";
 import { effectLabel, statEffect } from "./measures";
 
 // EChart registers bar / scatter / graph; the keyword scatter of chosen words adds its legend and the dashed line at 0.
@@ -25,6 +28,7 @@ export function hbarOption(t: ChartTokens, labels: string[], values: number[], v
   const fs = size && size.height > 0 && size.height < 200 ? 11 : 12;
   // Value labels sit right of the bars: leave room for the longest one.
   const right = 16 + Math.max(0, ...values.map((_, i) => textWidth(valueText(i), fs)));
+  const colors = barColors(t.chart, values);
   return {
     ...baseOption(t),
     grid: { left: 8, right, top: 4, bottom: 4, containLabel: true },
@@ -44,11 +48,11 @@ export function hbarOption(t: ChartTokens, labels: string[], values: number[], v
         data: values,
         barMaxWidth: 18,
         barCategoryGap: "28%",
-        itemStyle: { color: t.accent, borderRadius: 4 },
+        itemStyle: { color: (p: { dataIndex: number }) => colors[p.dataIndex], borderRadius: 4 },
         showBackground: true,
         backgroundStyle: { color: t.lineSoft, borderRadius: 4 },
         label: { show: true, position: "right", color: t.text2, fontFamily: t.mono, fontSize: fs, formatter: (p: { dataIndex: number }) => valueText(p.dataIndex) },
-        emphasis: { itemStyle: { color: t.accent, opacity: 0.85 } },
+        emphasis: { itemStyle: { color: "inherit", opacity: 0.85 } },
         animationDelay: (i: number) => i * 60,
       },
     ],
@@ -70,6 +74,7 @@ export function vbarShowValues(values: (number | null)[], key: string): boolean 
 
 export function vbarOption(t: ChartTokens, labels: string[], values: (number | null)[], unit: string, key: string): EChartsOption {
   const showValues = vbarShowValues(values, key);
+  const colors = barColors(t.chart, values);
   return {
     ...baseOption(t),
     grid: { left: 8, right: 8, top: showValues ? 24 : 12, bottom: 4, containLabel: true },
@@ -85,7 +90,7 @@ export function vbarOption(t: ChartTokens, labels: string[], values: (number | n
         type: "bar",
         data: values,
         barMaxWidth: 34,
-        itemStyle: { color: t.accent, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: (p: { dataIndex: number }) => colors[p.dataIndex], borderRadius: [4, 4, 0, 0] },
         label: { show: showValues, position: "top", color: t.text2, fontFamily: t.mono, fontSize: 11, formatter: (p: { value: number }) => fmtStat(key, p.value) },
         // Needs the LabelLayout feature registered in EChart.tsx.
         labelLayout: { hideOverlap: true },
@@ -211,8 +216,8 @@ export function scatterOption(t: ChartTokens, stat: StatResult, size: ChartSize 
       },
     },
     series: chosen
-      ? [...(more.length ? [series(more, "目标多", t.accent, divided)] : []), ...(less.length ? [series(less, "参照多", t.palette[3], false)] : [])]
-      : [series(more, negative ? "负关键词" : "关键词", negative ? t.palette[3] : t.accent, false)],
+      ? [...(more.length ? [series(more, "目标多", t.chart.series[0], divided)] : []), ...(less.length ? [series(less, "参照多", t.chart.series[3], false)] : [])]
+      : [series(more, negative ? "负关键词" : "关键词", negative ? t.chart.series[3] : t.chart.series[0], false)],
   });
   // The words are placed on the pixels of the same chart laid out without them.
   const layout = echarts.init(null, undefined, { renderer: "svg", ssr: true, ...size });
@@ -240,18 +245,16 @@ function boxPush(ax: number, ay: number, ahw: number, ahh: number, bx: number, b
   return [0, ay >= by ? oy : -oy];
 }
 
-/** Collocates around their node: those with a positive effect size, closer and larger the stronger. */
-export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize): EChartsOption {
-  const valKey = "effect";
-  const rows = stat.rows.filter((r) => (num(r.values[valKey]) ?? 0) > 0).slice(0, 12);
-  const node = String((stat.params as { node?: string }).node ?? "节点");
-  const vals = rows.map((r) => num(r.values[valKey]) ?? 0);
+/** Collocates around their node: those with a positive effect size, closer and larger the stronger. The places and
+ * sizes are in pixels of the canvas; the figure for papers draws the same ones (components/results/paper), where the
+ * circle of the node is at least `centerSize` across. */
+export function networkLayout(stat: StatResult, size?: ChartSize, centerSize = 0) {
+  const rows = stat.rows.filter((r) => (num(r.values.effect) ?? 0) > 0).slice(0, 12);
+  const node = statSearch(stat)?.query ?? "节点";
+  const vals = rows.map((r) => num(r.values.effect) ?? 0);
   const max = Math.max(...vals, 1);
   const min = Math.min(...vals, 0);
-  const tagOf = (r: (typeof rows)[number]) => (typeof r.values.pos === "string" && r.values.pos ? r.values.pos : null);
-  // With POS tags the nodes take the POS colours; without, one hue whose fill deepens with the measure, scaled to the
-  // drawn nodes' own range (ΔP values sit within 0.001–0.01); all equal → one shade.
-  const hasPos = rows.some((r) => tagOf(r) != null);
+  // Scaled to the drawn nodes' own range (ΔP values sit within 0.001–0.01); all equal → one shade.
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
   const shade = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
@@ -268,13 +271,20 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
   const labelH = labelFont + 3;
   const labelMaxW = 88;
 
-  // The centre grows to hold the node word (up to a cap). Collocate circles are sized by the measure, not by their
-  // word: the word sits under its circle.
-  const fit = (label: string, fontSize: number, base: number, cap: number) => {
-    const sz = Math.min(cap, Math.max(base, textWidth(label, fontSize) + 12));
-    return { size: sz, label: { fontSize, width: sz - 6, overflow: "truncate" as const, ellipsis: "…" } };
-  };
-  const center = fit(node, Math.round(12 + 2 * scale), Math.round(28 + 24 * scale), Math.round(52 + 24 * scale));
+  // The centre grows to hold the node word (up to a cap); a longer query stands on several lines in a circle of up to
+  // 0.45 of the height, and is cut short only where that is too small. Collocate circles are sized by the measure, not
+  // by their word: the word sits under its circle.
+  const fontSize = Math.round(12 + 2 * scale);
+  const cap = Math.round(52 + 24 * scale);
+  const wanted = textWidth(node, fontSize) + 12;
+  const oneLine = Math.min(cap, Math.max(Math.round(28 + 24 * scale), wanted));
+  const small = (s: string) => textWidth(s, 12);
+  const lines = wrap(node, Math.max(84, longestWord(node, small)), small);
+  const across = Math.ceil(Math.hypot(Math.max(...lines.map(small)), lines.length * 15) + 8);
+  const center =
+    !centerSize && wanted > cap && across <= H * 0.45
+      ? { size: Math.max(oneLine, across), label: { fontSize: 12, lineHeight: 15, formatter: lines.join("\n") } }
+      : { size: Math.max(oneLine, centerSize), label: { fontSize, width: oneLine - 6, overflow: "truncate" as const, ellipsis: "…" } };
   const rc = center.size / 2;
 
   const ryOuter = Math.max(42, Math.min(cy - 11, H - cy - labelDist - labelH - 10));
@@ -376,13 +386,19 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
       clamp(n);
     }
   }
+  return { node, vals, min, max, W, H, center: { x: cx, y: cy, ...center }, collocates: draft, labelFont, labelDist, labelMaxW };
+}
 
+/** The part of speech of a collocate, where the list was counted with one. */
+export const collocatePos = (r: StatRow) => (typeof r.values.pos === "string" && r.values.pos ? r.values.pos : null);
+
+export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize): EChartsOption {
+  const { node, vals, min, max, W, H, center, collocates: draft, labelFont, labelDist, labelMaxW } = networkLayout(stat, size);
+  // With POS tags the nodes take the POS colours; without, one hue whose fill deepens with the measure.
+  const hasPos = draft.some((n) => collocatePos(n.r) != null);
+  const fillOf = (n: (typeof draft)[number]) => nodeColor(t.chart, hasPos ? posCat(collocatePos(n.r)) : null, n.s);
   const collocates = draft.map((n) => {
-    const c = posCat(tagOf(n.r)) - 1;
-    // the word sits outside, so the fill may deepen further with the measure (POS colours: one fill per tag); the
-    // ring fades and thins with it from 60% of the series colour, so it stays visible on the dark surface
-    const fill = hasPos ? mixColor(t.paletteBg[c], t.palette[c], 0.45) : mixColor(t.paletteBg[c], t.palette[c], 0.2 + 0.6 * n.s);
-    const ring = hasPos ? t.palette[c] : mixColor(t.paletteBg[c], t.palette[c], 0.6 + 0.4 * n.s);
+    const fill = fillOf(n);
     return {
       id: `c${n.i}`,
       rowKey: n.r.key,
@@ -390,7 +406,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
       x: n.x,
       y: n.y,
       symbolSize: n.symbolSize,
-      itemStyle: { color: fill, borderColor: ring, borderWidth: hasPos ? 1.5 : 1 + n.s },
+      itemStyle: { color: fill, borderColor: outlineOf(t.chart, fill), borderWidth: hasPos ? 1.5 : 1 + n.s },
       label: {
         position: "bottom" as const,
         distance: labelDist,
@@ -413,7 +429,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
   ].map(([x, y], i) => ({ id: `pad${i}`, name: "", x, y, symbolSize: 0, label: { show: false }, tooltip: { show: false } }));
   // ids, not names, identify graph nodes: a collocate can share the node's word form (the → The).
   const nodes = [
-    { id: "node", name: node, x: cx, y: cy, symbolSize: center.size, fixed: true, itemStyle: { color: t.accent }, label: { ...center.label, color: "#fff", fontWeight: 700 } },
+    { id: "node", name: node, x: center.x, y: center.y, symbolSize: center.size, fixed: true, itemStyle: { color: t.chart.node }, label: { ...center.label, color: "#fff", fontWeight: 700 } },
     ...collocates,
     ...pads,
   ];
@@ -423,7 +439,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
     tooltip: {
       ...(baseOption(t).tooltip as object),
       formatter: (p: { dataType: string; name: string; value?: number }) =>
-        p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat(valKey, p.value, stat)}` : p.name,
+        p.dataType === "node" && p.value != null ? `${p.name} · ${mLabel} ${fmtStat("effect", p.value, stat)}` : p.name,
     },
     series: [
       {
@@ -437,7 +453,7 @@ export function networkOption(t: ChartTokens, stat: StatResult, size?: ChartSize
         data: nodes,
         label: { show: true },
         labelLayout: { hideOverlap: true },
-        links: rows.map((_, i) => ({ source: "node", target: `c${i}`, lineStyle: { width: 1 + ((vals[i] - min) / (max - min || 1)) * 4.5, color: t.accent, opacity: 0.4 } })),
+        links: draft.map((n, i) => ({ source: "node", target: `c${i}`, lineStyle: { width: 1 + ((vals[i] - min) / (max - min || 1)) * 4.5, color: fillOf(n), opacity: 0.6 } })),
         emphasis: { focus: "adjacency", lineStyle: { opacity: 1 } },
         animationDelay: (i: number) => 450 + i * 60,
         animationEasing: "backOut",

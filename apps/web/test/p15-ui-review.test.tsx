@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { setPlatformAPI } from "echarts/core";
 import { describe, expect, it } from "vitest";
 import type { StatResult } from "../src/api";
-import { chartSvg } from "../src/components/results/EChart";
+import { chartSvg } from "./chartSvg";
 import { KwicTable, type KwicRow } from "../src/components/results/Kwic";
 import { KwicTableCard, ResultContext } from "../src/components/results/cards";
 import { statChartOption } from "../src/features/stats/StatChart";

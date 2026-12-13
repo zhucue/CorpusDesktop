@@ -1,10 +1,11 @@
 import { setPlatformAPI } from "echarts/core";
 import { describe, expect, it } from "vitest";
-import { chartSvg } from "../src/components/results/EChart";
+import { chartSvg } from "./chartSvg";
 
 // jsdom has no canvas to measure text with: about 0.62 em per character at 11px.
 setPlatformAPI({ measureText: (text: string) => ({ width: text.length * 7 }) as TextMetrics });
 import type { StatResult } from "../src/api";
+import { chartTokens } from "../src/components/results/EChart";
 import { fmtStat } from "../src/features/stats/columns";
 import { statChartOption, vbarOption, vbarShowValues } from "../src/features/stats/StatChart";
 
@@ -16,7 +17,7 @@ describe("distribution chart value labels", () => {
   it("shows them for 10 bins and drops them for 50", () => {
     expect(vbarShowValues(values(10), "per_million")).toBe(true);
     expect(vbarShowValues(values(50), "per_million")).toBe(false);
-    const t = { mono: "monospace" } as Parameters<typeof vbarOption>[0];
+    const t = chartTokens(() => "");
     expect(series(vbarOption(t, bins(10), values(10), "每百万词", "per_million")).label.show).toBe(true);
     expect(series(vbarOption(t, bins(50), values(50), "每百万词", "per_million")).label.show).toBe(false);
   });
@@ -46,7 +47,7 @@ describe("distribution chart value labels", () => {
 
 // Chart labels read as the table cells beside them: the table prints fmtStat(column key, raw value).
 describe("chart and table show the same value", () => {
-  const t = { mono: "monospace" } as Parameters<typeof statChartOption>[0];
+  const t = chartTokens(() => "");
   type Opt = { series: { label: { formatter: (p: object) => string } }[]; tooltip: { formatter: (p: object) => string } };
   const stat = (method: string, columns: { key: string; label: string; type: string }[], rows: Record<string, unknown>[]) =>
     ({ id: "s", method, params: {}, columns, rows: rows.map((values, i) => ({ key: `r${i}`, values, search: null })), row_count: rows.length }) as unknown as StatResult;

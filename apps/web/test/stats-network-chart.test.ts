@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { StatResult } from "../src/api";
-import { chartTokens, mixColor } from "../src/components/results/EChart";
+import { chartTokens } from "../src/components/results/EChart";
 import { networkOption, textWidth } from "../src/features/stats/StatChart";
+import { nodeColor, outlineOf } from "../src/theme/chartColors";
 
 const t = chartTokens(() => "");
 
@@ -9,7 +10,7 @@ function stat(values: number[]): StatResult {
   return {
     id: "s1",
     method: "collocations",
-    params: { node: "make", effect: "delta_p_node" },
+    params: { search: { definition: { query: "make", scope: { corpus_id: "c1" } } }, effect: "delta_p_node" },
     columns: [
       { key: "collocate", label: "搭配词", type: "string" },
       { key: "freq", label: "共现频次", type: "number" },
@@ -28,14 +29,25 @@ describe("collocation network without POS", () => {
   it("spreads the shades over the drawn nodes' own range, even for small ΔP values", () => {
     const f = fills(networkOption(t, stat([0.009, 0.005, 0.001])));
     expect(new Set(f).size).toBe(3);
-    expect(f[0]).toBe(mixColor(t.paletteBg[0], t.palette[0], 0.8));
-    expect(f[2]).toBe(mixColor(t.paletteBg[0], t.palette[0], 0.2));
+    expect(f[0]).toBe(nodeColor(t.chart, null, 1));
+    expect(f[2]).toBe(nodeColor(t.chart, null, 0));
   });
 
-  it("rings fade and thin with the measure too", () => {
+  it("rings follow their circles and thin with the measure too", () => {
     const s = styles(networkOption(t, stat([0.009, 0.005, 0.001])));
-    expect(s[0]).toMatchObject({ borderColor: mixColor(t.paletteBg[0], t.palette[0], 1), borderWidth: 2 });
-    expect(s[2]).toMatchObject({ borderColor: mixColor(t.paletteBg[0], t.palette[0], 0.6), borderWidth: 1 });
+    expect(s[0]).toMatchObject({ borderColor: outlineOf(t.chart, nodeColor(t.chart, null, 1)), borderWidth: 2 });
+    expect(s[2]).toMatchObject({ borderColor: outlineOf(t.chart, nodeColor(t.chart, null, 0)), borderWidth: 1 });
+  });
+
+  it("writes the query of the search in the centre, a long one on several lines", () => {
+    const search = (query: string) => ({ ...stat([3, 2, 1]), params: { search: { definition: { query, scope: { corpus_id: "c1" } } }, effect: "mi" } }) as unknown as StatResult;
+    const center = (query: string, height: number) =>
+      (networkOption(t, search(query), { width: 380, height }) as { series: { data: { id: string; name: string; symbolSize: number; label: { formatter?: string; overflow?: string } }[] }[] }).series[0].data.find((n) => n.id === "node")!;
+    expect(center("waste", 320)).toMatchObject({ name: "waste", label: { overflow: "truncate" } });
+    expect(center("waste", 320).label.formatter).toBeUndefined();
+    expect(center("make/VERB $1-3 decision", 320)).toMatchObject({ name: "make/VERB $1-3 decision", label: { formatter: "make/VERB\n$1-3\ndecision" } });
+    // a low band has no room for the lines: cut short, in full on hover
+    expect(center("make/VERB $1-3 decision", 152)).toMatchObject({ name: "make/VERB $1-3 decision", label: { overflow: "truncate" } });
   });
 
   it("uses one shade when all values are equal", () => {
@@ -43,13 +55,13 @@ describe("collocation network without POS", () => {
     expect(new Set(f).size).toBe(1);
   });
 
-  it("keeps circles and bottom word labels non-overlapping across 1280, 1440 and 1920 chart boxes", () => {
+  it.each(["翻译", "make/VERB $1-3 decision"])("keeps circles and bottom word labels non-overlapping across 1280, 1440 and 1920 chart boxes (%s)", (query) => {
     const words = ["奥德赛", "英文", "爱因斯坦", "拉丁文", "中文", "著作", "语言", "出版", "世界", "作品", "工作", "香港"];
     const scores = [10.61, 10.55, 10.52, 10.38, 9.94, 9.78, 9.13, 8.87, 8.07, 7.92, 7.91, 7.89];
     const s: StatResult = {
       id: "s2",
       method: "collocations",
-      params: { node: "翻译", effect: "logdice" },
+      params: { search: { definition: { query, scope: { corpus_id: "c1" } } }, effect: "logdice" },
       columns: [
         { key: "collocate", label: "搭配词", type: "string" },
         { key: "freq", label: "共现频次", type: "number" },
