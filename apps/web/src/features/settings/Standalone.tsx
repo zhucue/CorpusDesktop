@@ -8,7 +8,25 @@ import "./settings.css";
  * 账号 and 管理后台 (contracts/p16.md 4.8): pages beside the projects, open also to someone without one. Their sections on
  * the left; ‹ 返回课题 leads back to the page they were opened from, else to the last project or the guide.
  */
-export default function Standalone({ title, sections, current, children }: { title: string; sections: { to: string; label: string }[]; current: string; children: React.ReactNode }) {
+export default function Standalone({
+  title,
+  sections,
+  current,
+  heading = title,
+  actions,
+  fill,
+  children,
+}: {
+  title: string;
+  sections: { to: string; label: string }[];
+  current: string;
+  /** The topbar of a page below a section; else the title. */
+  heading?: React.ReactNode;
+  actions?: React.ReactNode;
+  /** The page takes the height of the window and scrolls inside. */
+  fill?: boolean;
+  children: React.ReactNode;
+}) {
   const back = backTo(useLocation());
   return (
     <div className="app">
@@ -34,9 +52,15 @@ export default function Standalone({ title, sections, current, children }: { tit
       </aside>
       <main className="main">
         <header className="topbar">
-          <h1>{title}</h1>
+          <h1>{heading}</h1>
+          {actions && (
+            <>
+              <div className="grow" />
+              <div className="tb-actions">{actions}</div>
+            </>
+          )}
         </header>
-        <div className="content set-panel">{children}</div>
+        <div className={`content ${fill ? "fill" : "set-panel"}`}>{children}</div>
       </main>
     </div>
   );

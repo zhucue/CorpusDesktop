@@ -25,6 +25,7 @@ export const routes = {
   account: "/account",
   privacy: "/account/privacy",
   admin: (section: AdminSection = "users") => `/admin/${section}`,
+  adminCorpus: (corpusId: string) => `/admin/corpora/${corpusId}`,
 
   overview: (projectId: string) => page(projectId, "overview"),
   corpora: (projectId: string, tab?: "builtin") => page(projectId, "corpora", { tab }),

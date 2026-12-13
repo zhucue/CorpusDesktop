@@ -1,7 +1,9 @@
 import { Dropdown, Input, type InputRef, type MenuProps } from "antd";
 import { useRef, useState } from "react";
 import { corpusState } from "../../lib/corpusReady";
+import { filterText } from "../../lib/conditions";
 import { useCorpora, useSubcorpora } from "../../lib/data";
+import { sizeText } from "../../lib/format";
 import { Icon } from "../Icon";
 import { useShell } from "./shell";
 
@@ -36,7 +38,7 @@ function useScopeItems() {
             { key: ANY_SUB, label: "不限子库", onClick: () => pickScope({ corpus_id: corpusId }) },
             ...(subs.data?.items ?? [])
               .filter((s) => s.corpus_id === corpusId)
-              .map((s) => ({ key: s.id, label: s.name, icon: <Icon name="filter" size={14} />, onClick: () => pickScope({ subcorpus_id: s.id }) })),
+              .map((s) => ({ key: s.id, label: s.name, title: [filterText(s.filter) || "全部文档", sizeText(s.stats)].join("\n"), icon: <Icon name="filter" size={14} />, onClick: () => pickScope({ subcorpus_id: s.id }) })),
           ]
         : []) as Items,
       selected: scopeInfo.subcorpus?.id ?? ANY_SUB,

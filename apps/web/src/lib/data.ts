@@ -142,7 +142,7 @@ export function recordSubmittedJob(jobId: string) {
 /** Call after creating a job so the tray starts polling. */
 export function useJobCreated() {
   const qc = useQueryClient();
-  return (projectId: string, jobId?: string) => {
+  return (projectId: string | undefined, jobId?: string) => {
     if (jobId) recordSubmittedJob(jobId);
     qc.invalidateQueries({ queryKey: ["jobs", projectId] });
     qc.invalidateQueries({ queryKey: ["jobs", "builtin"] });

@@ -1,0 +1,15 @@
+/* the documents page (contracts/p19.md §2.2) */
+.doc-card { flex: 1; min-height: 0; overflow: hidden; }
+.doc-state { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.doc-state .state { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.doc-state .state-msg { font-size: 13px; }
+.doc-size { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.doc-title { color: var(--text); }
+.doc-title:hover { color: var(--accent); }
+.doc-card th .btn.icon { margin: -4px 0 -4px -8px; vertical-align: middle; }
+.add-field { display: flex; flex-direction: column; gap: 8px; width: 240px; }
+/* titles a pasted list names: up to three lines, then they scroll */
+.paste-names { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.paste-names > b { font-weight: 600; }
+.paste-names > span { max-height: 60px; overflow: auto; overflow-wrap: anywhere; }
+.paste-table .ant-table-tbody-virtual .ant-table-cell { display: flex; align-items: center; height: 36px; padding-block: 0; }

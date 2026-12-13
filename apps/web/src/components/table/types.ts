@@ -148,7 +148,7 @@ export interface EditTableProps<T> {
   onRow?: (row: T) => void;
   /** Several lines pasted into a one-line cell: nothing is written there, the page opens its dialog. */
   onPasteLines?: (cell: { row: T; key: string }, text: string) => void;
-  /** Wraps each editable cell and stops it from opening, e.g. in DemoGuard. */
+  /** Wraps what opens a cell (the cell itself, or its pencil) and stops it, e.g. in DemoGuard. */
   guard?: (cell: ReactElement) => ReactElement;
 
   /** Buttons after 已选 n 篇; with it the rows have checkboxes. */

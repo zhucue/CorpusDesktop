@@ -15,6 +15,7 @@ export type DemoAction =
   | "analyze"
   | "excerpt"
   | "upload"
+  | "documents"
   | "statsCompute"
   | "annotate"
   | "knowledge"
@@ -28,6 +29,7 @@ export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   analyze: { title: "登录后可分析检索结果", body: "分解命中、候选译法、抽样编码。" },
   excerpt: { title: "登录后可使用摘录", body: "收集例句、表和图，导出 Word。" },
   upload: { title: "登录后可上传语料", body: "在自己的课题中上传 TXT、DOCX、PDF、CSV、TMX 等语料。" },
+  documents: { title: "登录后可编辑语料", body: "编辑文档元数据，按条件存为子库。" },
   statsCompute: { title: "登录后可重新计算", body: "修改参数并计算新的统计结果。" },
   annotate: { title: "登录后可标注", body: "新建标注层并保存校对结果。" },
   knowledge: { title: "登录后可编辑资料", body: "写研究笔记、上传文献。" },

@@ -139,15 +139,12 @@ export function ShellProvider({
     else if (had.current.scope === scope) setScope(null);
   }, [projectId, scope, read, items, subcorpora.data, setScope]);
 
-  // A finished index build counts the words of documents and subcorpora again.
+  // A finished index build counts the words of subcorpora again.
   const qc = useQueryClient();
   const versions = items?.map((c) => `${c.id}:${c.index_version ?? ""}`).join();
   const seen = useRef(versions);
   useEffect(() => {
-    if (seen.current && versions && seen.current !== versions) {
-      void qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
-      void qc.invalidateQueries({ queryKey: ["documents"] });
-    }
+    if (seen.current && versions && seen.current !== versions) void qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
     seen.current = versions;
   }, [versions, projectId, qc]);
 

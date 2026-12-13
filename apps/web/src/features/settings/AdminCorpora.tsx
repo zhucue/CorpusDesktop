@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Input, Modal, Select, Table } from "antd";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { api, errorText, type Corpus, type CorpusMeta, type Job } from "../../api";
 import { Empty, ErrorAlert, Progress, RelTime, Tip } from "../../components/common";
 import { jobKindLabels, progressText } from "../../components/global/TaskTray";
 import { Icon } from "../../components/Icon";
+import { routes } from "../../components/shell/routes";
 import { isActiveJob, useBuiltinJobs, useCorpora } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import "../corpora/corpora.css";
-import CorpusDrawer from "../corpora/CorpusDrawer";
 import { corpusProfile, languageOptions, metaEntries, metaFromForm } from "../corpora/CorpusMeta";
 import { StatusCell } from "../corpora/StatusCell";
 
@@ -73,14 +74,14 @@ function JobProgress({ job }: { job: Job }) {
   );
 }
 
-/** 内置语料: the corpora every project can use, with their imports and indexes; a row opens the corpus drawer. */
+/** 内置语料: the corpora every project can use, with their imports and indexes; a row opens its documents. */
 export default function AdminCorpora() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { message } = App.useApp();
   const corpora = useCorpora(undefined, true);
   const jobs = useBuiltinJobs(true);
   const [creating, setCreating] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["corpora", undefined] });
     void qc.invalidateQueries({ queryKey: ["jobs", "builtin"] });
@@ -122,7 +123,7 @@ export default function AdminCorpora() {
         dataSource={corpora.data?.items}
         pagination={false}
         locale={{ emptyText: <Empty icon="db" text="还没有内置语料" /> }}
-        onRow={(c) => ({ onClick: () => setOpen(c.id), style: { cursor: "pointer" } })}
+        onRow={(c) => ({ onClick: () => navigate(routes.adminCorpus(c.id)), style: { cursor: "pointer" } })}
         columns={[
           {
             title: "名称",
@@ -191,12 +192,11 @@ export default function AdminCorpora() {
           onCreated={(c) => {
             setCreating(false);
             refresh();
-            // its files are uploaded in the drawer
-            setOpen(c.id);
+            // its files are uploaded there
+            navigate(routes.adminCorpus(c.id));
           }}
         />
       )}
-      <CorpusDrawer corpusId={open} onClose={() => setOpen(null)} />
     </section>
   );
 }

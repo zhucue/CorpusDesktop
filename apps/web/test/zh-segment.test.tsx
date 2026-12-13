@@ -445,24 +445,6 @@ describe("uploading waits for the detection of the whole batch", () => {
     await waitFor(() => expect(server.bodies).toHaveLength(1));
     expect(server.bodies[0].get("segmentation")).toBeNull();
   });
-
-  it("corpus drawer upload tab: the same wait", async () => {
-    const server = mockServer();
-    renderInRouter(<CorpusDrawer corpusId="c1" onClose={() => {}} />, "/p/p1/corpora/c1", "/p/:projectId/corpora/:corpusId");
-    fireEvent.click(await screen.findByText("上传", { selector: ".ant-tabs-tab-btn" }));
-    await pick([csv("a.csv"), csv("b.csv")]);
-    await screen.findByText("列映射");
-    const submit = () => button('.ant-tabs-tabpane-active button[type="submit"]');
-    expect(submit().textContent).toBe("正在识别…");
-    expect(submit().disabled).toBe(true);
-    server.release("b.csv");
-    await waitFor(() => expect(submit().disabled).toBe(false));
-    expect(submit().textContent).toBe("上传");
-    expect(chosen()).toBe("保留原分词（按空格）");
-    fireEvent.click(submit());
-    await waitFor(() => expect(server.bodies).toHaveLength(1));
-    expect(server.bodies[0].get("segmentation")).toBe("whitespace");
-  });
 });
 
 describe("import results", () => {

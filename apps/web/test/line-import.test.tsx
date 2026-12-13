@@ -4,7 +4,6 @@ import { App } from "antd";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AlignCheck, Corpus, ImportPair, Job } from "../src/api";
-import CorpusDrawer from "../src/features/corpora/CorpusDrawer";
 import { allPairedByName, chooseFile, isTwoColumn, matchPairs, newPair, pairKey, readLines, type PairFile } from "../src/features/corpora/linePairs";
 import UploadDialog from "../src/features/corpora/UploadDialog";
 import { importSummary } from "../src/lib/importResult";
@@ -416,18 +415,6 @@ describe("upload dialog: line-aligned texts (§3)", () => {
     await send();
     expect(created).toEqual([{ name: "第一章", language: "auto" }]);
   });
-});
-
-it("corpus drawer upload tab: the same controls", async () => {
-  open(<CorpusDrawer corpusId="c1" onClose={() => {}} />);
-  fireEvent.click(await screen.findByText("上传", { selector: ".ant-tabs-tab-btn" }));
-  await add(EN, ZH);
-  expect(await screen.findByText("两侧各 3 行")).toBeTruthy();
-  const submit = document.querySelector('.ant-tabs-tabpane-active button[type="submit"]') as HTMLButtonElement;
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  fireEvent.click(submit);
-  await waitFor(() => expect(uploads).toHaveLength(1));
-  expect(JSON.parse(String(uploads[0].get("pairs")))).toEqual([{ source: { file: 0, language: "en" }, target: { file: 1, language: "zh" } }]);
 });
 
 it("the import's result names the aligned lines", () => {

@@ -18,7 +18,6 @@
 .sub-item { padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; transition: border-color var(--t-fast), background var(--t-fast); }
 .sub-item:hover { border-color: var(--accent-line); background: var(--surface-2); }
 .sub-item .q { align-self: flex-start; }
-.docs-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .counts-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .counts-row .count { font-size: 22px; }
 .corp-meta { grid-template-columns: 72px 1fr; }

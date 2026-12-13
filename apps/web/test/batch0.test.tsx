@@ -57,7 +57,6 @@ vi.mock("../src/components/shell/AppShell", () => ({
 vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () => <div data-testid="appendix" /> }));
 
 import { ExcerptsProvider } from "../src/components/global/excerpts";
-import CorpusDrawer from "../src/features/corpora/CorpusDrawer";
 import { TableMappingFields, useTableMapping } from "../src/features/corpora/TableMapping";
 import NewLayerDialog from "../src/features/annotate/NewLayerDialog";
 import SpanWorkspace from "../src/features/annotate/SpanWorkspace";
@@ -1114,54 +1113,5 @@ describe("table column mapping", () => {
     await waitFor(() => expect(state()).toMatchObject({ title: "heading", metadata: [], ready: false }), WAIT);
     expect(columns().classList.contains("ant-select-status-error")).toBe(true);
     expect(columns().textContent).toContain("选择列，或改选导入方式");
-  }, SLOW);
-});
-
-/* ------------------------------------------------ review fixes: hidden fields */
-
-describe("editing a document's metadata", () => {
-  it("keeps a hidden row number and refuses a new field of the same name", async () => {
-    const doc = { id: "d1", corpus_id: "c-en", title: "记录", metadata: { idx: 128, genre_index: "keep", genre: "memo" }, sentences: 1, tokens: 2 };
-    const patches: { metadata: Record<string, unknown> }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const p = new URL(String(input), "http://x").pathname;
-      if (p.endsWith("/semantic-index")) return json({ status: "none", can_build: false, sentences: 1, languages: ["en"] });
-      if (p === "/api/corpora/c-en") return json(CORPORA[0]);
-      if (p.endsWith("/documents")) return json({ items: [doc], total: 1 });
-      if (p.endsWith("/documents/d1") && init?.method === "PATCH") {
-        patches.push(JSON.parse(String(init.body)));
-        return json(doc);
-      }
-      return commonGet(p);
-    });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(["me"], OWNER);
-    render(
-      <QueryClientProvider client={qc}>
-        <App>
-          <MemoryRouter initialEntries={["/p/p1/corpora"]}>
-            <Routes>
-              <Route path="/p/:projectId/corpora" element={<CorpusDrawer corpusId="c-en" onClose={() => {}} />} />
-            </Routes>
-          </MemoryRouter>
-        </App>
-      </QueryClientProvider>,
-    );
-    const edit = await screen.findByRole("button", { name: "编辑文档「记录」" }, WAIT);
-    fireEvent.click(edit);
-    await screen.findByLabelText("第 1 行字段", {}, WAIT);
-    const keys = [...document.querySelectorAll<HTMLInputElement>(".meta-row input:first-child")].map((e) => e.value);
-    expect(keys).not.toContain("idx");
-    expect(keys).toContain("genre_index");
-    fireEvent.click(screen.getByText("添加字段", { selector: "button" }));
-    fireEvent.change(screen.getByLabelText("第 3 行字段"), { target: { value: "idx" } });
-    fireEvent.change(screen.getByLabelText("第 3 行值"), { target: { value: "99" } });
-    fireEvent.click(screen.getByText("保存", { selector: "button" }));
-    expect(await screen.findByText("「idx」与文档已有的行号字段重名，请换一个名称", {}, WAIT)).toBeTruthy();
-    expect(patches).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText("第 3 行字段"), { target: { value: "note" } });
-    fireEvent.click(screen.getByText("保存", { selector: "button" }));
-    await waitFor(() => expect(patches).toHaveLength(1), WAIT);
-    expect(patches[0].metadata).toEqual({ idx: 128, genre_index: "keep", genre: "memo", note: 99 });
   }, SLOW);
 });

@@ -28,7 +28,7 @@ export const filterText = (filter: TableFilter | null | undefined): string => fi
 
 /** A sub-corpus takes values and ranges only. The filter to save, or why it cannot be saved; `q` is the title search,
  * which counts as 包含. */
-export function subcorpusFilter(filter: TableFilter, q = ""): { filter: Filter; problem?: undefined } | { problem: string } {
+export function subcorpusFilter(filter: TableFilter, q = ""): { filter: Filter; problem?: undefined } | { filter?: undefined; problem: string } {
   const conditions = Object.values(filter);
   if (q.trim() || conditions.some((c) => typeof c === "object" && "contains" in c)) return { problem: "“包含”条件不能存为子库" };
   if (conditions.some((c) => Array.isArray(c) && (c as unknown[]).includes(null))) return { problem: "“空”条件不能存为子库" };

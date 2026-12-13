@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Table, type TableColumnType } from "antd";
 import { useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, errorText, type Corpus, type Job } from "../../api";
 import { ErrorAlert, RelTime, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
@@ -17,7 +17,6 @@ import { fmt, fmtCount } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "../settings/settings.css";
 import "./corpora.css";
-import CorpusDrawer from "./CorpusDrawer";
 import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
 import { corpusLanguages, metaEntries, scriptLabels, tagsetLabels } from "./CorpusMeta";
 import { StatusCell } from "./StatusCell";
@@ -33,7 +32,6 @@ export const listOrder = (a: Corpus, b: Corpus) =>
 
 export default function Corpora() {
   const projectId = useProjectId();
-  const { corpusId } = useParams();
   const navigate = useNavigate();
   const project = useProject();
   const corpora = useCorpora(projectId);
@@ -54,7 +52,7 @@ export default function Corpora() {
   const own = items.filter((c) => c.project_id !== null).sort(listOrder);
   const builtin = items.filter((c) => c.project_id === null);
   // the tab of the address, or that of the corpus opened
-  const tab = params.get("tab") === "builtin" || builtin.some((c) => c.id === corpusId) ? "builtin" : "own";
+  const tab = params.get("tab") === "builtin" ? "builtin" : "own";
   const tabs: ["own" | "builtin", string, Corpus[]][] = [
     ["own", "课题语料", own],
     ["builtin", "内置语料", builtin],
@@ -317,8 +315,7 @@ export default function Corpora() {
         <Subcorpora corpora={items} editable={editable} canCreate={canSub} creating={creatingSub} setCreating={setCreatingSub} />
       </div>
 
-      <UploadDialog open={uploading} projectId={projectId} corpora={items} corpusId={corpusId} isAdmin={isAdmin} onClose={() => setUploading(false)} />
-      <CorpusDrawer corpusId={corpusId ?? null} onClose={() => navigate(listPath(tab))} />
+      <UploadDialog open={uploading} projectId={projectId} corpora={items} isAdmin={isAdmin} onClose={() => setUploading(false)} />
       <DeleteConfirm target={deleting} pending={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting.id)} onClose={() => setDeleting(null)} />
     </>
   );

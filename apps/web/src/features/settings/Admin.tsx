@@ -1,6 +1,7 @@
 import { Navigate, useParams } from "react-router";
 import { ADMIN_SECTIONS, adminSection, routes, type AdminSection } from "../../components/shell/routes";
 import { useMe } from "../../lib/data";
+import Documents, { type Frame } from "../corpora/documents/Documents";
 import AdminCorpora from "./AdminCorpora";
 import { AdminAudit, AdminFeedback, AdminJobs, AdminProjects, AdminSystemPanel, AdminUsage } from "./AdminPanels";
 import Standalone from "./Standalone";
@@ -18,15 +19,24 @@ const SECTIONS: Record<AdminSection, [label: string, panel: React.ReactNode]> = 
 };
 const NAV = ADMIN_SECTIONS.map((s) => ({ to: routes.admin(s), label: SECTIONS[s][0] }));
 
-/** /admin/{section}, for platform admins; anyone else goes to their project. */
+const TITLE = "管理后台";
+
+const corpusFrame: Frame = ({ title, actions, children }) => (
+  <Standalone title={TITLE} heading={title} actions={actions} sections={NAV} current={routes.admin("corpora")} fill>
+    {children}
+  </Standalone>
+);
+
+/** /admin/{section} and /admin/corpora/{corpusId}, for platform admins; anyone else goes to their project. */
 export default function Admin() {
   const me = useMe();
-  const { section } = useParams();
+  const { section, corpusId } = useParams();
   const current = adminSection(section);
   if (me.data && !me.data.is_admin) return <Navigate to={routes.home} replace />;
+  if (corpusId) return <Documents key={corpusId} corpusId={corpusId} canWrite back={{ to: routes.admin("corpora"), label: "内置语料" }} frame={corpusFrame} />;
   if (section !== current) return <Navigate to={routes.admin(current)} replace />;
   return (
-    <Standalone title="管理后台" sections={NAV} current={routes.admin(current)}>
+    <Standalone title={TITLE} sections={NAV} current={routes.admin(current)}>
       {SECTIONS[current][1]}
     </Standalone>
   );

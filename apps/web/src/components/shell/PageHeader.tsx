@@ -73,7 +73,7 @@ function Members({ projectId, short }: { projectId: string; short: boolean }) {
  * The topbar of every page inside a project (contracts/p16.md 3.3): title, the scope on 检索与统计 (`scope`), the page's
  * own actions, 助手, 成员. `busy` runs the progress line under the bar, as any request of the page does.
  */
-export function PageHeader({ title, scope, actions, busy }: { title: string; scope?: boolean; actions?: React.ReactNode; busy?: boolean }) {
+export function PageHeader({ title, scope, actions, busy }: { title: React.ReactNode; scope?: boolean; actions?: React.ReactNode; busy?: boolean }) {
   const fetching = useIsFetching({ predicate: (q) => !q.meta?.background && q.state.fetchStatus === "fetching" });
   const mutating = useIsMutating();
   const { projectId, assistantOpen, setAssistantOpen } = useShell();

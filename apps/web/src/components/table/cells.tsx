@@ -75,6 +75,20 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
   const open = () => {
     if (!guarded) store.open(id, key);
   };
+  const pencil = edit?.trigger === "pencil" && (
+    <button
+      type="button"
+      className="btn ghost icon xs et-hover et-pencil"
+      aria-label={`修改${columnLabel(column)}「${rowName(row)}」`}
+      tabIndex={-1}
+      onClick={(e) => {
+        e.stopPropagation();
+        open();
+      }}
+    >
+      <Icon name="edit" size={14} />
+    </button>
+  );
   const cell = (
     <div
       ref={box}
@@ -119,26 +133,13 @@ export function Cell<T>({ row, name: key }: { row: T; name: string }) {
       }
     >
       {column.wrap ? content : <ClipText>{content}</ClipText>}
-      {edit?.trigger === "pencil" && (
-        <button
-          type="button"
-          className="btn ghost icon xs et-hover et-pencil"
-          aria-label={`修改${columnLabel(column)}「${rowName(row)}」`}
-          tabIndex={-1}
-          onClick={(e) => {
-            e.stopPropagation();
-            open();
-          }}
-        >
-          <Icon name="edit" size={14} />
-        </button>
-      )}
+      {pencil && (guard ? guard(pencil) : pencil)}
       {mark?.state === "saving" && <span className="spin et-spin" role="status" aria-label="正在保存" />}
     </div>
   );
   return (
     <>
-      {edit && guard ? guard(cell) : cell}
+      {byCell && guard ? guard(cell) : cell}
       {mark?.state === "failed" && <Reason>{mark.reason}</Reason>}
     </>
   );

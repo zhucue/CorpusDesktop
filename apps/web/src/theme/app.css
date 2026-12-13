@@ -180,6 +180,16 @@ a.mi:hover, .mi:hover, .mi:focus-visible { background: var(--fill-hover); color:
 .topbar.busy .topbar-prog { opacity: 1; }
 @keyframes indet { from { left: -40%; } to { left: 100%; } }
 .content { padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; flex: 1; min-width: 0; }
+/* a page that ends at the bottom of the window: its table scrolls inside */
+.content.fill { flex: none; height: calc(100vh - var(--top-h) - var(--banner-h)); min-height: 360px; padding-block: 20px; gap: 12px; }
+/* 语料 › 新闻语料 in place of a title */
+.topbar h1:has(> .title-path) { min-width: 0; }
+.title-path { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.title-path > :is(.ic, .tag) { flex-shrink: 0; }
+.title-path > .ic { color: var(--text-4); }
+.title-path > a { color: var(--text-2); font-weight: 400; }
+.title-path > a:hover { color: var(--accent); }
+.title-path > .name { min-width: 48px; max-width: 320px; }
 .tb-actions { display: flex; align-items: center; gap: 6px; }
 .tb-more { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .tb-div { width: 1px; height: 20px; margin: 0 4px; background: var(--line); flex-shrink: 0; }
@@ -312,6 +322,7 @@ kbd, .kbd { display: inline-grid; place-items: center; min-width: 20px; height: 
 /* forms */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.field-err { font-size: 12px; color: var(--error); }
 .input {
   height: 36px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 12px; font: inherit; color: var(--text); background: var(--surface);
   transition: border-color var(--t-fast), box-shadow var(--t-fast); width: 100%;

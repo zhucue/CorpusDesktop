@@ -5,25 +5,11 @@ import { api, errorText, type Corpus, type Filter, type MetadataField, type Subc
 import { Empty, ErrorAlert, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { useShell } from "../../components/shell/shell";
+import { filterText } from "../../lib/conditions";
 import { useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { rowIndexField } from "../search/fields";
-
-export function filterText(filter: Filter): string {
-  return Object.entries(filter)
-    .map(([k, v]) => {
-      if (Array.isArray(v)) return `${k} ∈ ${v.join("、")}`;
-      if (v && typeof v === "object") {
-        const parts = [];
-        if (v.gte !== undefined) parts.push(`≥ ${v.gte}`);
-        if (v.lte !== undefined) parts.push(`≤ ${v.lte}`);
-        return `${k} ${parts.join(" 且 ")}`;
-      }
-      return `${k} = ${v}`;
-    })
-    .join("；");
-}
 
 export default function Subcorpora({
   corpora,
@@ -104,7 +90,7 @@ export default function Subcorpora({
               <span className="small muted tnum">
                 {names.get(s.corpus_id) ?? s.corpus_id} · {fmt(s.stats.documents)} 篇 · {fmt(s.stats.sentences)} 句 · {fmtCount(s.stats.tokens)} 词
               </span>
-              <code className="q">{Object.keys(s.filter).length ? filterText(s.filter) : "全部文档"}</code>
+              <span className="sm">{filterText(s.filter) || "全部文档"}</span>
             </div>
           ))}
         </div>

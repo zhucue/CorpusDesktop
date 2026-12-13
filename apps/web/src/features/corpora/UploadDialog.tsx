@@ -168,7 +168,7 @@ function mb(n: number): string {
 // an import's outcome (documents, duplicates, warnings) is told per job by the task tray and kept on the jobs page
 export { importSummary } from "../../lib/importResult";
 
-/** File picker shared by the upload dialog and the corpus drawer: duplicates are dropped with a notice. */
+/** File picker: duplicates are dropped with a notice. */
 export function FilePicker({ files, setFiles, hint, list = true }: { files: UploadFile[]; setFiles: (f: UploadFile[]) => void; hint: string; list?: boolean }) {
   const { message } = App.useApp();
   return (
@@ -204,7 +204,8 @@ export default function UploadDialog({
   onClose,
 }: {
   open: boolean;
-  projectId: string;
+  /** Without one (管理后台) files go to a built-in corpus only. */
+  projectId?: string;
   corpora: Corpus[];
   /** The corpus the user is looking at: preselected; otherwise 新建语料库. */
   corpusId?: string;
@@ -291,11 +292,16 @@ export default function UploadDialog({
     },
     onSuccess: (job: Job) => {
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
+      qc.invalidateQueries({ queryKey: ["corpus"] });
       jobCreated(projectId, job.id);
       message.success(
-        <span>
-          已创建导入任务，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
-        </span>,
+        projectId ? (
+          <span>
+            已创建导入任务，<Link to={`/p/${projectId}/jobs`}>查看任务</Link>
+          </span>
+        ) : (
+          "已创建导入任务"
+        ),
       );
       setFiles([]);
       form.resetFields();
@@ -331,7 +337,7 @@ export default function UploadDialog({
         <Form.Item name="corpus" label="导入到">
           <Select
             aria-label="导入到"
-            options={[{ value: NEW, label: "新建语料库" }, ...own.map((c) => ({ value: c.id, label: c.project_id === null ? `${c.name}（内置）` : c.name }))]}
+            options={[...(projectId ? [{ value: NEW, label: "新建语料库" }] : []), ...own.map((c) => ({ value: c.id, label: c.project_id === null ? `${c.name}（内置）` : c.name }))]}
           />
         </Form.Item>
         {target === NEW ? (

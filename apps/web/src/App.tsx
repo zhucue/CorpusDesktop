@@ -12,6 +12,7 @@ import { useMe } from "./lib/data";
 
 const Overview = lazy(() => import("./features/overview/Overview"));
 const Corpora = lazy(() => import("./features/corpora/Corpora"));
+const CorpusPage = lazy(() => import("./features/corpora/documents/CorpusPage"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
@@ -161,6 +162,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/admin/corpora/:corpusId"
+        element={
+          <Member>
+            <Admin />
+          </Member>
+        }
+      />
+      <Route
         path="/help"
         element={
           <RequireAuth>
@@ -183,7 +192,7 @@ function AppRoutes() {
         <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview" element={<Overview />} />
         <Route path="corpora" element={<Corpora />} />
-        <Route path="corpora/:corpusId" element={<Corpora />} />
+        <Route path="corpora/:corpusId" element={<CorpusPage />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
         <Route path="results" element={<Results />} />

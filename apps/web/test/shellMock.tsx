@@ -76,18 +76,19 @@ function Where() {
 function renderIn(path: string, routes: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={qc}>
-      <ThemeProvider>
-        {() => (
-          <App>
-            <MemoryRouter initialEntries={["/password", path]}>
+    // the router outermost, as in main.tsx: messages hold links
+    <MemoryRouter initialEntries={["/password", path]}>
+      <QueryClientProvider client={qc}>
+        <ThemeProvider>
+          {() => (
+            <App>
               <Where />
               {routes}
-            </MemoryRouter>
-          </App>
-        )}
-      </ThemeProvider>
-    </QueryClientProvider>,
+            </App>
+          )}
+        </ThemeProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 }
 
