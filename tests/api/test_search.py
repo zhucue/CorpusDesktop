@@ -26,7 +26,9 @@ def corpus(owner, project):
 
 
 def search(client, scope, query="language", **kw):
-    return client.post("/api/search", json={"scope": scope, "query": query, **kw})
+    """Hits in document order unless asked otherwise."""
+    body = {"scope": scope, "query": query, "sort": "position", **kw}
+    return client.post("/api/search", json=body)
 
 
 def test_parse_endpoint(owner):
@@ -52,12 +54,13 @@ def test_search_hits_counts_and_paging(owner, corpus, fake_engine, member):
         "sentences": 2 + 1,
         "documents": 2,
         "complete": True,
+        "substring_hits": None,
     }
     assert body["parse"]["ok"] and body["page"] == 1 and body["page_size"] == 2
     hit = body["items"][1]
     assert hit["document_title"] == "a" and hit["metadata"] == {"year": 2001}
     assert (
-        hit["match"] == "language"
+        hit["match"] == "language "  # up to the next word
         and hit["sentence_index"] == 1
         and hit["aligned"] == []
     )
@@ -65,9 +68,9 @@ def test_search_hits_counts_and_paging(owner, corpus, fake_engine, member):
 
     assert body["sort_applied"] is True
     call = fake_engine.calls[-1]
-    assert call["restrict"] is None and call["cut"] is None
+    assert call["query"] == "language" and call["sort"] == "position"
     ctx = fake_engine.contexts[-1]
-    assert ctx.unit == "char" and ctx.size == 40
+    assert ctx.unit == "word" and ctx.size == 10
 
     page2 = search(
         owner,
@@ -121,7 +124,7 @@ def test_search_errors(owner, project, corpus, make_user):
     assert r.status_code == 422
 
 
-def test_subcorpus_scope_passes_restrict(owner, project, corpus, fake_engine):
+def test_subcorpus_scope_searches_its_documents(owner, project, corpus):
     sub = owner.post(
         f"/api/projects/{project['id']}/subcorpora",
         json={
@@ -132,8 +135,8 @@ def test_subcorpus_scope_passes_restrict(owner, project, corpus, fake_engine):
     ).json()
     r = search(owner, {"subcorpus_id": sub["id"]})
     assert r.status_code == 200, r.text
-    restrict = fake_engine.calls[-1]["restrict"]
-    assert restrict and "year" in restrict
+    assert r.json()["counts"]["hits"] == 2
+    assert {h["document_title"] for h in r.json()["items"]} == {"a"}
 
 
 def test_parallel_hits_carry_aligned_sentences(owner, project, fake_engine):
@@ -177,6 +180,7 @@ def test_export_csv_and_xlsx(owner, project, corpus, member):
         json={
             "scope": {"corpus_id": corpus["id"]},
             "query": "language",
+            "sort": "position",
             "format": "csv",
         },
     ).json()
@@ -192,7 +196,8 @@ def test_export_csv_and_xlsx(owner, project, corpus, member):
     # the search line (as the source lines), a blank row, then the table (contracts/p11.md §一)
     head = rows[0][0]
     assert head.startswith(
-        "查询式：language；范围：作文；命中：3；句：3；文档：2；排序：按出处"
+        "查询式：language；匹配方式：整词；不跨句、不跨标点：否；简繁通查：否；范围：作文；"
+        "排序：按出处；语境：10 个词；命中：3；句：3；文档：2"
     )
     assert "导出时间：" in head and "索引版本：" in head
     assert rows[1] == []
@@ -268,18 +273,15 @@ def test_include_tokens(owner, corpus):
     items = search(owner, {"corpus_id": corpus["id"]}, include_tokens=True).json()[
         "items"
     ]
-    assert items[0]["tokens"] == [
-        {"part": "match", "form": "Language", "pos": None},
-        {"part": "right", "form": "is", "pos": None},
-        {"part": "right", "form": "a", "pos": None},
-        {"part": "right", "form": "system.", "pos": None},
-    ]
-    assert [(t["part"], t["form"]) for t in items[1]["tokens"]] == [
-        ("left", "The"),
-        ("match", "language"),
-        ("right", "of"),
-        ("right", "science."),
-    ]
+    # ten words on each side reach over both sentences (contracts/p15.md §5.2)
+    forms = ["Language", "is", "a", "system.", "The", "language", "of", "science."]
+    starts = [0, 9, 12, 14, 22, 26, 35, 38]
+    for item in items[:2]:
+        assert item["text_map"][0] == [0, 0]
+        assert item["tokens"] == [
+            {"start_cp": a, "end_cp": a + len(f), "form": f, "pos": None}
+            for a, f in zip(starts, forms)
+        ]
 
 
 def test_parallel_context_and_evidence_stay_in_sentence(owner, project, fake_engine):
@@ -355,21 +357,20 @@ def wait_counts(client, body, timeout=10):
         time.sleep(0.02)
 
 
-def full_calls(fake):
-    return [c for c in fake.calls if c["cut"] is None]
+UNKNOWN = dict.fromkeys(("hits", "sentences", "documents", "substring_hits"))
 
 
 def test_timeout_counts_in_background_once(owner, corpus, fake_engine):
     fake_engine.delay = 50  # > COUNT_TIMEOUT (20 s), < SEARCH_FULL_TIMEOUT (300 s)
     fake_engine.gate = threading.Event()
-    req = {"scope": {"corpus_id": corpus["id"]}, "query": "language", "page_size": 2}
-    first = owner.post("/api/search", json=req).json()
-    assert first["counts"] == {
-        "hits": None,
-        "sentences": None,
-        "documents": None,
-        "complete": False,
+    req = {
+        "scope": {"corpus_id": corpus["id"]},
+        "query": "language",
+        "sort": "position",
+        "page_size": 2,
     }
+    first = owner.post("/api/search", json=req).json()
+    assert first["counts"] == {**UNKNOWN, "complete": False}
     assert first["sort_applied"] is True and len(first["items"]) == 2
     polled = {**req, "search_id": first["search_id"]}
     calls = len(fake_engine.calls)
@@ -385,9 +386,10 @@ def test_timeout_counts_in_background_once(owner, corpus, fake_engine):
         "sentences": 3,
         "documents": 2,
         "complete": True,
+        "substring_hits": None,
     }
     # one foreground attempt (COUNT_TIMEOUT) and exactly one background run
-    assert [c["timeout"] for c in full_calls(fake_engine)] == [20, 300]
+    assert [c["timeout"] for c in fake_engine.calls] == [20, 300]
     page2 = owner.post("/api/search", json={**polled, "page": 2}).json()
     fake_engine.delay = 0
     full = owner.post("/api/search", json={**req, "page_size": 50})
@@ -401,7 +403,8 @@ def test_sort_applies_after_count(owner, corpus, fake_engine):
     req = {
         "scope": {"corpus_id": corpus["id"]},
         "query": "language",
-        "sort": "right",
+        "sort": "right3",
+        "sort_mode": "alpha",
         "page_size": 1,
     }
     first = owner.post("/api/search", json=req).json()
@@ -444,9 +447,7 @@ def test_background_timeout_fails(owner, corpus, fake_engine, monkeypatch):
     first = owner.post("/api/search", json=req).json()
     failed = wait_counts(owner, {**req, "search_id": first["search_id"]})
     assert failed["counts"] == {
-        "hits": None,
-        "sentences": None,
-        "documents": None,
+        **UNKNOWN,
         "complete": False,
         "failed": True,
         "message": "计数超时（30 秒），请缩小范围或加条件",
@@ -460,7 +461,7 @@ def test_new_count_cancels_previous_of_same_user(owner, corpus, fake_engine):
     scope = {"corpus_id": corpus["id"]}
     a = owner.post("/api/search", json={"scope": scope, "query": "language"}).json()
     b = owner.post(
-        "/api/search", json={"scope": scope, "query": "language", "sort": "left"}
+        "/api/search", json={"scope": scope, "query": "language", "sort": "left3"}
     ).json()
     fake_engine.gate.set()
     ra = wait_counts(
@@ -471,7 +472,7 @@ def test_new_count_cancels_previous_of_same_user(owner, corpus, fake_engine):
         {
             "scope": scope,
             "query": "language",
-            "sort": "left",
+            "sort": "left3",
             "search_id": b["search_id"],
         },
     )
@@ -503,11 +504,13 @@ def test_too_many_hits_fail_the_count(owner, corpus, fake_engine, monkeypatch):
     first = owner.post("/api/search", json=req).json()  # within COUNT_TIMEOUT
     assert first["counts"]["failed"] is True
     assert first["counts"]["message"] == "命中超过 2，请缩小范围或加条件"
-    assert len(first["items"]) == 3  # the page still comes from the corpus-order prefix
+    assert (
+        len(first["items"]) == 2
+    )  # the first ones in corpus order, as many as allowed
     fake_engine.delay = 50  # past COUNT_TIMEOUT: the background count hits the limit
-    later = owner.post("/api/search", json={**req, "sort": "left"}).json()
+    later = owner.post("/api/search", json={**req, "sort": "left3"}).json()
     failed = wait_counts(
-        owner, {**req, "sort": "left", "search_id": later["search_id"]}
+        owner, {**req, "sort": "left3", "search_id": later["search_id"]}
     )
     assert failed["counts"]["message"] == "命中超过 2，请缩小范围或加条件"
     monkeypatch.setattr(search_api, "MAX_HITS", 2_000_000)
@@ -515,17 +518,17 @@ def test_too_many_hits_fail_the_count(owner, corpus, fake_engine, monkeypatch):
 
 
 def test_background_error_hides_details(owner, corpus, fake_engine, monkeypatch):
-    from engine import cwb
+    from engine.antconc import CwbWordSequence
 
     fake_engine.delay = 50
-    real = cwb.query_rows
+    real = CwbWordSequence.search_rows
 
     def broken(*args, **kw):
-        if kw.get("timeout") == 300:
+        if kw["timeout"] == 300:
             raise RuntimeError("SELECT secret FROM /data/x")
         return real(*args, **kw)
 
-    monkeypatch.setattr(cwb, "query_rows", broken)
+    monkeypatch.setattr(CwbWordSequence, "search_rows", broken)
     req = {"scope": {"corpus_id": corpus["id"]}, "query": "language"}
     first = owner.post("/api/search", json=req).json()
     failed = wait_counts(owner, {**req, "search_id": first["search_id"]})
@@ -550,14 +553,20 @@ def test_result_sets_kept_under_byte_limit(owner, corpus, monkeypatch):
 
 
 def _cache_entries(cache, n):
-    from types import SimpleNamespace
     from uuid import uuid4
 
     from services.api.search import SearchInput
 
-    corpus = SimpleNamespace(id=uuid4(), index_version="v1")
-    req = SearchInput(scope={"corpus_id": str(corpus.id)}, query="x")
-    return [cache.open(corpus, None, f"q{i}", req)[1] for i in range(n)]
+    req = SearchInput(scope={"corpus_id": str(uuid4())}, query="x")
+    return [cache.open(f"q{i}", req) for i in range(n)]
+
+
+def _one_hit():
+    """What a background count returns: (rows, counts)."""
+    from engine import cwb
+
+    rows = cwb.RowSet.of([cwb.Row(0, 1, "d", 0)])
+    return rows, {"hits": 1, "sentences": 1, "documents": 1, "complete": True}
 
 
 def test_background_counts_run_two_at_a_time():
@@ -574,7 +583,7 @@ def test_background_counts_run_two_at_a_time():
         gate.wait(10)
         with lock:
             active[0] -= 1
-        return [(0, 1, "d", 0)]
+        return _one_hit()
 
     entries = _cache_entries(cache, 3)
     for i, e in enumerate(entries):
@@ -597,7 +606,7 @@ def test_one_background_count_per_user_and_sign_in_kind():
 
     def job(cancel):
         gate.wait(10)
-        return [(0, 1, "d", 0)]
+        return _one_hit()
 
     browser, agent, browser2 = _cache_entries(cache, 3)
     cache.start(browser, ("u", "session"), job)

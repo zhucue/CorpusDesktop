@@ -8,289 +8,332 @@
    "params": {
     "parts": "document"
    },
-   "row_count": 1499,
-   "extra": {
+   "row_count": 1366,
+   "totals": {
+    "tokens": 3931,
+    "types": 1366,
+    "docs": 16,
     "parts": 16
    },
    "rows": [
     {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "freq": 234,
-      "per_million": 51473.82314122305,
-      "doc_freq": 12,
-      "range": 12,
-      "range_pct": 75.0,
-      "dp": 0.288695612936704,
-      "dp_norm": 0.29029202751830485,
-      "juilland_d": 0.7510911332865892
-     }
-    },
-    {
      "key": "the",
      "values": {
+      "rank": 1,
       "item": "the",
-      "freq": 227,
-      "per_million": 49934.00791904971,
-      "doc_freq": 14,
+      "freq": 254,
       "range": 14,
-      "range_pct": 87.5,
-      "dp": 0.18727118384560373,
-      "dp_norm": 0.18830674668482958,
-      "juilland_d": 0.849993259282046
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "item": ".",
-      "freq": 166,
-      "per_million": 36515.6181258249,
-      "doc_freq": 15,
-      "range": 15,
-      "range_pct": 93.75,
-      "dp": 0.11536687886610232,
-      "dp_norm": 0.11600482887089165,
-      "juilland_d": 0.8895895031089128
+      "per_million": 64614.601882472656,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.1613382020963991,
+      "dp_norm": 0.16224621960627905,
+      "juilland_d": 0.8539032477828443
      }
     },
     {
      "key": "of",
      "values": {
+      "rank": 2,
       "item": "of",
-      "freq": 107,
-      "per_million": 23537.175538935327,
-      "doc_freq": 13,
+      "freq": 109,
       "range": 13,
-      "range_pct": 81.25,
-      "dp": 0.20667856305841428,
-      "dp_norm": 0.20782144385391535,
-      "juilland_d": 0.8096219717966529
+      "per_million": 27728.31340625795,
+      "norm_range": 0.8125,
+      "part_range": 13,
+      "part_range_pct": 81.25,
+      "dp": 0.1841070390847626,
+      "dp_norm": 0.1851432004712719,
+      "juilland_d": 0.8150978653711517
      }
     },
     {
      "key": "and",
      "values": {
+      "rank": 3,
       "item": "and",
-      "freq": 96,
-      "per_million": 21117.46590409151,
-      "doc_freq": 13,
-      "range": 13,
-      "range_pct": 81.25,
-      "dp": 0.2423009238891333,
-      "dp_norm": 0.24364078743640788,
-      "juilland_d": 0.7858032933960101
+      "freq": 100,
+      "range": 14,
+      "per_million": 25438.81963876876,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.20766217247519717,
+      "dp_norm": 0.20883090304425686,
+      "juilland_d": 0.8103557568630227
      }
     },
     {
      "key": "to",
      "values": {
+      "rank": 4,
       "item": "to",
-      "freq": 88,
-      "per_million": 19357.67707875055,
-      "doc_freq": 14,
+      "freq": 90,
       "range": 14,
-      "range_pct": 87.5,
-      "dp": 0.17243430788305403,
-      "dp_norm": 0.17338782650660553,
-      "juilland_d": 0.783454955253954
+      "per_million": 22894.937674891884,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.16671189123491337,
+      "dp_norm": 0.16765015207071998,
+      "juilland_d": 0.789260208329223
      }
     },
     {
      "key": "in",
      "values": {
+      "rank": 5,
       "item": "in",
-      "freq": 77,
-      "per_million": 16937.96744390673,
-      "doc_freq": 13,
+      "freq": 79,
       "range": 13,
-      "range_pct": 81.25,
-      "dp": 0.22619857045725938,
-      "dp_norm": 0.22744939201475364,
-      "juilland_d": 0.795095894979222
+      "per_million": 20096.667514627323,
+      "norm_range": 0.8125,
+      "part_range": 13,
+      "part_range_pct": 81.25,
+      "dp": 0.22725238207175036,
+      "dp_norm": 0.22853136708213115,
+      "juilland_d": 0.7877198937470348
      }
     },
     {
      "key": "a",
      "values": {
+      "rank": 6,
       "item": "a",
-      "freq": 72,
-      "per_million": 15838.099428068632,
-      "doc_freq": 14,
+      "freq": 73,
       "range": 14,
-      "range_pct": 87.5,
-      "dp": 0.2231387789020873,
-      "dp_norm": 0.22437268057706014,
-      "juilland_d": 0.820529797957174
+      "per_million": 18570.338336301196,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.2174670602133376,
+      "dp_norm": 0.2186909730618138,
+      "juilland_d": 0.8222863917264153
      }
     },
     {
      "key": "that",
      "values": {
+      "rank": 7,
       "item": "that",
-      "freq": 61,
-      "per_million": 13418.389793224813,
-      "doc_freq": 14,
+      "freq": 62,
       "range": 14,
-      "range_pct": 87.5,
-      "dp": 0.25109085270423287,
-      "dp_norm": 0.2524793223608588,
-      "juilland_d": 0.7821935704483749
-     }
-    },
-    {
-     "key": "-",
-     "values": {
-      "item": "-",
-      "freq": 55,
-      "per_million": 12098.548174219093,
-      "doc_freq": 11,
-      "range": 11,
-      "range_pct": 68.75,
-      "dp": 0.39128904531456227,
-      "dp_norm": 0.39345277593452777,
-      "juilland_d": 0.6704190882402191
+      "per_million": 15772.068176036631,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.23371300087804958,
+      "dp_norm": 0.23502834649567994,
+      "juilland_d": 0.7863882250194755
      }
     },
     {
      "key": "is",
      "values": {
+      "rank": 8,
       "item": "is",
-      "freq": 45,
-      "per_million": 9898.812142542894,
-      "doc_freq": 12,
+      "freq": 46,
       "range": 12,
-      "range_pct": 75.0,
-      "dp": 0.29999022339541476,
-      "dp_norm": 0.3016490943498243,
-      "juilland_d": 0.7449426861910298
-     }
-    },
-    {
-     "key": "\"",
-     "values": {
-      "item": "\"",
-      "freq": 42,
-      "per_million": 9238.891333040036,
-      "doc_freq": 7,
-      "range": 7,
-      "range_pct": 43.75,
-      "dp": 0.34755829300483937,
-      "dp_norm": 0.34948020349480197,
-      "juilland_d": 0.5228952652543399
+      "per_million": 11701.85703383363,
+      "norm_range": 0.75,
+      "part_range": 12,
+      "part_range_pct": 75.0,
+      "dp": 0.29536128654065236,
+      "dp_norm": 0.2970235910440789,
+      "juilland_d": 0.7405062988865405
      }
     },
     {
      "key": "on",
      "values": {
+      "rank": 9,
       "item": "on",
-      "freq": 35,
-      "per_million": 7699.076110866696,
-      "doc_freq": 11,
+      "freq": 41,
       "range": 11,
-      "range_pct": 68.75,
-      "dp": 0.2718936584752687,
-      "dp_norm": 0.27339716244825735,
-      "juilland_d": 0.748041296476019
-     }
-    },
-    {
-     "key": "with",
-     "values": {
-      "item": "with",
-      "freq": 33,
-      "per_million": 7259.128904531456,
-      "doc_freq": 10,
-      "range": 10,
-      "range_pct": 62.5,
-      "dp": 0.3047101014544921,
-      "dp_norm": 0.3063950721548598,
-      "juilland_d": 0.6789687829380397
-     }
-    },
-    {
-     "key": "'s",
-     "values": {
-      "item": "'s",
-      "freq": 31,
-      "per_million": 6819.1816981962165,
-      "doc_freq": 9,
-      "range": 9,
-      "range_pct": 56.25,
-      "dp": 0.37773725217490034,
-      "dp_norm": 0.3798260447660024,
-      "juilland_d": 0.6593886165630944
-     }
-    },
-    {
-     "key": "The",
-     "values": {
-      "item": "The",
-      "freq": 27,
-      "per_million": 5939.2872855257365,
-      "doc_freq": 8,
-      "range": 8,
-      "range_pct": 50.0,
-      "dp": 0.4226263218784116,
-      "dp_norm": 0.4249633398051889,
-      "juilland_d": 0.6818389819286526
-     }
-    },
-    {
-     "key": "have",
-     "values": {
-      "item": "have",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 10,
-      "range": 10,
-      "range_pct": 62.5,
-      "dp": 0.3611526616805983,
-      "dp_norm": 0.36314974563149743,
-      "juilland_d": 0.6217798969622192
-     }
-    },
-    {
-     "key": "was",
-     "values": {
-      "item": "was",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 9,
-      "range": 9,
-      "range_pct": 56.25,
-      "dp": 0.41540695116586007,
-      "dp_norm": 0.41770404777704045,
-      "juilland_d": 0.6654667831263761
-     }
-    },
-    {
-     "key": "al",
-     "values": {
-      "item": "al",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 3,
-      "range": 3,
-      "range_pct": 18.75,
-      "dp": 0.6509784043306107,
-      "dp_norm": 0.6545781521979553,
-      "juilland_d": 0.3378679174108772
+      "per_million": 10429.916051895192,
+      "norm_range": 0.6875,
+      "part_range": 11,
+      "part_range_pct": 68.75,
+      "dp": 0.253519553765876,
+      "dp_norm": 0.25494637141306176,
+      "juilland_d": 0.756646788756245
      }
     },
     {
      "key": "it",
      "values": {
+      "rank": 10,
       "item": "it",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 10,
+      "freq": 38,
+      "range": 14,
+      "per_million": 9666.751462732129,
+      "norm_range": 0.875,
+      "part_range": 14,
+      "part_range_pct": 87.5,
+      "dp": 0.22879540494584208,
+      "dp_norm": 0.2300830741473792,
+      "juilland_d": 0.7630838799055542
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 11,
+      "item": "s",
+      "freq": 36,
       "range": 10,
-      "range_pct": 62.5,
-      "dp": 0.36817842728437805,
-      "dp_norm": 0.3702143619630132,
-      "juilland_d": 0.6648108965097493
+      "per_million": 9157.975069956754,
+      "norm_range": 0.625,
+      "part_range": 10,
+      "part_range_pct": 62.5,
+      "dp": 0.3691314056361118,
+      "dp_norm": 0.37120889116284356,
+      "juilland_d": 0.7181717654343557
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 12,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625,
+      "part_range": 10,
+      "part_range_pct": 62.5,
+      "dp": 0.31401524787431684,
+      "dp_norm": 0.3157825375783933,
+      "juilland_d": 0.6748743790458739
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 13,
+      "item": "have",
+      "freq": 25,
+      "range": 10,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.625,
+      "part_range": 10,
+      "part_range_pct": 62.5,
+      "dp": 0.35711015008903585,
+      "dp_norm": 0.3591199795344078,
+      "juilland_d": 0.6146356580572683
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 13,
+      "item": "he",
+      "freq": 25,
+      "range": 6,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.375,
+      "part_range": 6,
+      "part_range_pct": 37.5,
+      "dp": 0.5809005342152124,
+      "dp_norm": 0.5841698644154515,
+      "juilland_d": 0.5694134436766345
+     }
+    },
+    {
+     "key": "was",
+     "values": {
+      "rank": 13,
+      "item": "was",
+      "freq": 25,
+      "range": 9,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.5625,
+      "part_range": 9,
+      "part_range_pct": 56.25,
+      "dp": 0.4133401170185704,
+      "dp_norm": 0.4156664108467639,
+      "juilland_d": 0.6675075355106934
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 16,
+      "item": "al",
+      "freq": 24,
+      "range": 3,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.1875,
+      "part_range": 3,
+      "part_range_pct": 18.75,
+      "dp": 0.6510323920970067,
+      "dp_norm": 0.654696427048691,
+      "juilland_d": 0.3365597985457295
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "rank": 16,
+      "item": "I",
+      "freq": 24,
+      "range": 10,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.625,
+      "part_range": 10,
+      "part_range_pct": 62.5,
+      "dp": 0.5717162723649623,
+      "dp_norm": 0.5749339131917797,
+      "juilland_d": 0.45850909532013895
+     }
+    },
+    {
+     "key": "this",
+     "values": {
+      "rank": 16,
+      "item": "this",
+      "freq": 24,
+      "range": 11,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.6875,
+      "part_range": 11,
+      "part_range_pct": 68.75,
+      "dp": 0.35865555838209107,
+      "dp_norm": 0.36067408544384755,
+      "juilland_d": 0.7034069691187177
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 19,
+      "item": "as",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 11,
+      "part_range_pct": 68.75,
+      "dp": 0.35756573622256654,
+      "dp_norm": 0.3595781297239471,
+      "juilland_d": 0.6262024027639514
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 19,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 11,
+      "part_range_pct": 68.75,
+      "dp": 0.2683564209893388,
+      "dp_norm": 0.26986674108700204,
+      "juilland_d": 0.6945334365251057
      }
     }
    ]
@@ -301,289 +344,332 @@
    "params": {
     "parts": "segments"
    },
-   "row_count": 1499,
-   "extra": {
+   "row_count": 1366,
+   "totals": {
+    "tokens": 3931,
+    "types": 1366,
+    "docs": 16,
     "parts": 10
    },
    "rows": [
     {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "freq": 234,
-      "per_million": 51473.82314122305,
-      "doc_freq": 12,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.30004399472063353,
-      "dp_norm": 0.33333333333333337,
-      "juilland_d": 0.7205807337565056
-     }
-    },
-    {
      "key": "the",
      "values": {
+      "rank": 1,
       "item": "the",
-      "freq": 227,
-      "per_million": 49934.00791904971,
-      "doc_freq": 14,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.1299559471365639,
-      "dp_norm": 0.14437432445816703,
-      "juilland_d": 0.8845862974321419
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "item": ".",
-      "freq": 166,
-      "per_million": 36515.6181258249,
-      "doc_freq": 15,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.09406389305572488,
-      "dp_norm": 0.1045001118844881,
-      "juilland_d": 0.9127815687063783
+      "freq": 254,
+      "range": 14,
+      "per_million": 64614.601882472656,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.12133615897860134,
+      "dp_norm": 0.1348141438510124,
+      "juilland_d": 0.8929603620613129
      }
     },
     {
      "key": "of",
      "values": {
+      "rank": 2,
       "item": "of",
-      "freq": 107,
-      "per_million": 23537.175538935327,
-      "doc_freq": 13,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.16083565299266891,
-      "dp_norm": 0.17868007783594156,
-      "juilland_d": 0.8669655927588863
+      "freq": 109,
+      "range": 13,
+      "per_million": 27728.31340625795,
+      "norm_range": 0.8125,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.15879191278919152,
+      "dp_norm": 0.17643047178471222,
+      "juilland_d": 0.8575178697726694
      }
     },
     {
      "key": "and",
      "values": {
+      "rank": 3,
       "item": "and",
-      "freq": 96,
-      "per_million": 21117.46590409151,
-      "doc_freq": 13,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.14605330693650095,
-      "dp_norm": 0.16225765721733465,
-      "juilland_d": 0.8834326404871817
+      "freq": 100,
+      "range": 14,
+      "per_million": 25438.81963876876,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.13012719409819384,
+      "dp_norm": 0.14458168456755227,
+      "juilland_d": 0.8934620703955923
      }
     },
     {
      "key": "to",
      "values": {
+      "rank": 4,
       "item": "to",
-      "freq": 88,
-      "per_million": 19357.67707875055,
-      "doc_freq": 14,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.15013198416190057,
-      "dp_norm": 0.16678885630498536,
-      "juilland_d": 0.8755725360543949
+      "freq": 90,
+      "range": 14,
+      "per_million": 22894.937674891884,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.14457163854263827,
+      "dp_norm": 0.16063061365492115,
+      "juilland_d": 0.8876322980986234
      }
     },
     {
      "key": "in",
      "values": {
+      "rank": 5,
       "item": "in",
-      "freq": 77,
-      "per_million": 16937.96744390673,
-      "doc_freq": 13,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.18875163551802354,
-      "dp_norm": 0.20969328813903593,
-      "juilland_d": 0.8460201245432326
+      "freq": 79,
+      "range": 13,
+      "per_million": 20096.667514627323,
+      "norm_range": 0.8125,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.221646181439966,
+      "dp_norm": 0.2462665741211154,
+      "juilland_d": 0.8349468657010963
      }
     },
     {
      "key": "a",
      "values": {
+      "rank": 6,
       "item": "a",
-      "freq": 72,
-      "per_million": 15838.099428068632,
-      "doc_freq": 14,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.16931246028254388,
-      "dp_norm": 0.1880973715651135,
-      "juilland_d": 0.8584200082281318
+      "freq": 73,
+      "range": 14,
+      "per_million": 18570.338336301196,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.18480431275112122,
+      "dp_norm": 0.20533232148803207,
+      "juilland_d": 0.8630419345504649
      }
     },
     {
      "key": "that",
      "values": {
+      "rank": 7,
       "item": "that",
-      "freq": 61,
-      "per_million": 13418.389793224813,
-      "doc_freq": 14,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.20793275298767427,
-      "dp_norm": 0.2310025159046841,
-      "juilland_d": 0.8165729487572709
-     }
-    },
-    {
-     "key": "-",
-     "values": {
-      "item": "-",
-      "freq": 55,
-      "per_million": 12098.548174219093,
-      "doc_freq": 11,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.3637243530776307,
-      "dp_norm": 0.404078912290056,
-      "juilland_d": 0.7217266589119771
+      "freq": 62,
+      "range": 14,
+      "per_million": 15772.068176036631,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.21940571634895495,
+      "dp_norm": 0.24377723882638266,
+      "juilland_d": 0.8049012930445258
      }
     },
     {
      "key": "is",
      "values": {
+      "rank": 8,
       "item": "is",
-      "freq": 45,
-      "per_million": 9898.812142542894,
-      "doc_freq": 12,
-      "range": 10,
-      "range_pct": 100.0,
-      "dp": 0.3,
-      "dp_norm": 0.33328445747800584,
-      "juilland_d": 0.7696836962684773
-     }
-    },
-    {
-     "key": "\"",
-     "values": {
-      "item": "\"",
-      "freq": 42,
-      "per_million": 9238.891333040036,
-      "doc_freq": 7,
-      "range": 7,
-      "range_pct": 70.0,
-      "dp": 0.36199275134602893,
-      "dp_norm": 0.4021551924777731,
-      "juilland_d": 0.6791671505480341
+      "freq": 46,
+      "range": 12,
+      "per_million": 11701.85703383363,
+      "norm_range": 0.75,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.23028214969086305,
+      "dp_norm": 0.25586182318676726,
+      "juilland_d": 0.8132364792366349
      }
     },
     {
      "key": "on",
      "values": {
+      "rank": 9,
       "item": "on",
-      "freq": 35,
-      "per_million": 7699.076110866696,
-      "doc_freq": 11,
-      "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.2714285714285714,
-      "dp_norm": 0.30154308057533863,
-      "juilland_d": 0.7698218937885043
-     }
-    },
-    {
-     "key": "with",
-     "values": {
-      "item": "with",
-      "freq": 33,
-      "per_million": 7259.128904531456,
-      "doc_freq": 10,
-      "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.3484848484848485,
-      "dp_norm": 0.38714861222192604,
-      "juilland_d": 0.7365403048601316
-     }
-    },
-    {
-     "key": "'s",
-     "values": {
-      "item": "'s",
-      "freq": 31,
-      "per_million": 6819.1816981962165,
-      "doc_freq": 9,
-      "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.28060116656968903,
-      "dp_norm": 0.31173335855958123,
-      "juilland_d": 0.7220877718101569
-     }
-    },
-    {
-     "key": "The",
-     "values": {
-      "item": "The",
-      "freq": 27,
-      "per_million": 5939.2872855257365,
-      "doc_freq": 8,
-      "range": 8,
-      "range_pct": 80.0,
-      "dp": 0.38888888888888884,
-      "dp_norm": 0.4320354078418594,
-      "juilland_d": 0.7237388166429938
-     }
-    },
-    {
-     "key": "have",
-     "values": {
-      "item": "have",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 10,
-      "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.26,
-      "dp_norm": 0.2888465298142718,
-      "juilland_d": 0.7829934068141436
-     }
-    },
-    {
-     "key": "was",
-     "values": {
-      "item": "was",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 9,
-      "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.37995600527936646,
-      "dp_norm": 0.42211143695014663,
-      "juilland_d": 0.6362573114942012
-     }
-    },
-    {
-     "key": "al",
-     "values": {
-      "item": "al",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 3,
-      "range": 5,
-      "range_pct": 50.0,
-      "dp": 0.5695212226706708,
-      "dp_norm": 0.632708572400017,
-      "juilland_d": 0.5461352310408096
+      "freq": 41,
+      "range": 11,
+      "per_million": 10429.916051895192,
+      "norm_range": 0.6875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.21201705021374811,
+      "dp_norm": 0.2355678418287857,
+      "juilland_d": 0.824048394315295
      }
     },
     {
      "key": "it",
      "values": {
+      "rank": 10,
       "item": "it",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 10,
+      "freq": 38,
+      "range": 14,
+      "per_million": 9666.751462732129,
+      "norm_range": 0.875,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.18408333221759562,
+      "dp_norm": 0.2045312546487757,
+      "juilland_d": 0.854501476133308
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 11,
+      "item": "s",
+      "freq": 36,
+      "range": 10,
+      "per_million": 9157.975069956754,
+      "norm_range": 0.625,
+      "part_range": 10,
+      "part_range_pct": 100.0,
+      "dp": 0.23873625597105627,
+      "dp_norm": 0.26525500910746813,
+      "juilland_d": 0.7800962551342113
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 12,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.3092435420087417,
+      "dp_norm": 0.34359422375250526,
+      "juilland_d": 0.7830779571066452
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 13,
+      "item": "have",
+      "freq": 25,
+      "range": 10,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.625,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.2598728059018061,
+      "dp_norm": 0.28873940079140753,
+      "juilland_d": 0.7829139121441929
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 13,
+      "item": "he",
+      "freq": 25,
+      "range": 6,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.375,
+      "part_range": 7,
+      "part_range_pct": 70.0,
+      "dp": 0.4401017552785551,
+      "dp_norm": 0.4889881288863765,
+      "juilland_d": 0.6560824008061865
+     }
+    },
+    {
+     "key": "was",
+     "values": {
+      "rank": 13,
+      "item": "was",
+      "freq": 25,
       "range": 9,
-      "range_pct": 90.0,
-      "dp": 0.3084316838501119,
-      "dp_norm": 0.3426516214033746,
-      "juilland_d": 0.7248113372767161
+      "per_million": 6359.70490969219,
+      "norm_range": 0.5625,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.3798219282625286,
+      "dp_norm": 0.4220124364047484,
+      "juilland_d": 0.6359784260156822
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 16,
+      "item": "al",
+      "freq": 24,
+      "range": 3,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.1875,
+      "part_range": 5,
+      "part_range_pct": 50.0,
+      "dp": 0.616742983125583,
+      "dp_norm": 0.6852506123987187,
+      "juilland_d": 0.5101335530958779
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "rank": 16,
+      "item": "I",
+      "freq": 24,
+      "range": 10,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.625,
+      "part_range": 6,
+      "part_range_pct": 60.0,
+      "dp": 0.4748473670821674,
+      "dp_norm": 0.5275932730356133,
+      "juilland_d": 0.6110687981038763
+     }
+    },
+    {
+     "key": "this",
+     "values": {
+      "rank": 16,
+      "item": "this",
+      "freq": 24,
+      "range": 11,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.6875,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.3248219282625286,
+      "dp_norm": 0.36090305257207456,
+      "juilland_d": 0.7425099887411379
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 19,
+      "item": "as",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.23646539164219144,
+      "dp_norm": 0.26273189783647666,
+      "juilland_d": 0.8106988188089118
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 19,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 9,
+      "part_range_pct": 90.0,
+      "dp": 0.27260007862907887,
+      "dp_norm": 0.3028804152320263,
+      "juilland_d": 0.7989921508262691
      }
     }
    ]
@@ -594,289 +680,332 @@
    "params": {
     "parts": "field:part"
    },
-   "row_count": 1499,
-   "extra": {
+   "row_count": 1366,
+   "totals": {
+    "tokens": 3931,
+    "types": 1366,
+    "docs": 16,
     "parts": 2
    },
    "rows": [
     {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "freq": 234,
-      "per_million": 51473.82314122305,
-      "doc_freq": 12,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.029651313637235305,
-      "dp_norm": 0.04307921757586183,
-      "juilland_d": 0.9290505432215399
-     }
-    },
-    {
      "key": "the",
      "values": {
+      "rank": 1,
       "item": "the",
-      "freq": 227,
-      "per_million": 49934.00791904971,
-      "doc_freq": 14,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.01654841066649093,
-      "dp_norm": 0.024042529526963174,
-      "juilland_d": 0.9608651512616789
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "item": ".",
-      "freq": 166,
-      "per_million": 36515.6181258249,
-      "doc_freq": 15,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.04371909105847058,
-      "dp_norm": 0.06351773344576774,
-      "juilland_d": 0.9018766915504268
+      "freq": 254,
+      "range": 14,
+      "per_million": 64614.601882472656,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.02613788641466877,
+      "dp_norm": 0.03829594912264739,
+      "juilland_d": 0.9383291349821117
      }
     },
     {
      "key": "of",
      "values": {
+      "rank": 2,
       "item": "of",
-      "freq": 107,
-      "per_million": 23537.175538935327,
-      "doc_freq": 13,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.05936614709038651,
-      "dp_norm": 0.08625072057299363,
-      "juilland_d": 0.8540408303553828
+      "freq": 109,
+      "range": 13,
+      "per_million": 27728.31340625795,
+      "norm_range": 0.8125,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.06977004707348552,
+      "dp_norm": 0.1022236507811672,
+      "juilland_d": 0.8289534664172059
      }
     },
     {
      "key": "and",
      "values": {
+      "rank": 3,
       "item": "and",
-      "freq": 96,
-      "per_million": 21117.46590409151,
-      "doc_freq": 13,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.042464070978149304,
-      "dp_norm": 0.06169436454671356,
-      "juilland_d": 0.9045922570016475
+      "freq": 100,
+      "range": 14,
+      "per_million": 25438.81963876876,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.05252353090816586,
+      "dp_norm": 0.07695490122996645,
+      "juilland_d": 0.8839371539391214
      }
     },
     {
      "key": "to",
      "values": {
+      "rank": 4,
       "item": "to",
-      "freq": 88,
-      "per_million": 19357.67707875055,
-      "doc_freq": 14,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.074661040675119,
-      "dp_norm": 0.10847206484790378,
-      "juilland_d": 0.836701220312295
+      "freq": 90,
+      "range": 14,
+      "per_million": 22894.937674891884,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.07141241979705473,
+      "dp_norm": 0.10462997473806267,
+      "juilland_d": 0.8445661201513427
      }
     },
     {
      "key": "in",
      "values": {
+      "rank": 5,
       "item": "in",
-      "freq": 77,
-      "per_million": 16937.96744390673,
-      "doc_freq": 13,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.01297272898680732,
-      "dp_norm": 0.018847563430497306,
-      "juilland_d": 0.9701071035949154
+      "freq": 79,
+      "range": 13,
+      "per_million": 20096.667514627323,
+      "norm_range": 0.8125,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.0010207728893024681,
+      "dp_norm": 0.0014955863689332845,
+      "juilland_d": 0.9976425442673668
      }
     },
     {
      "key": "a",
      "values": {
+      "rank": 6,
       "item": "a",
-      "freq": 72,
-      "per_million": 15838.099428068632,
-      "doc_freq": 14,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.04940851542259378,
-      "dp_norm": 0.07178367245481346,
-      "juilland_d": 0.8896380411639461
+      "freq": 73,
+      "range": 14,
+      "per_million": 18570.338336301196,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.05238654460679601,
+      "dp_norm": 0.07675419562031871,
+      "juilland_d": 0.884227063743271
      }
     },
     {
      "key": "that",
      "values": {
+      "rank": 7,
       "item": "that",
-      "freq": 61,
-      "per_million": 13418.389793224813,
-      "doc_freq": 14,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.016620628475402605,
-      "dp_norm": 0.02414745191728355,
-      "juilland_d": 0.9606918373090668
-     }
-    },
-    {
-     "key": "-",
-     "values": {
-      "item": "-",
-      "freq": 55,
-      "per_million": 12098.548174219093,
-      "doc_freq": 11,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.05193376794784629,
-      "dp_norm": 0.07545251169412248,
-      "juilland_d": 0.8842433697347893
+      "freq": 62,
+      "range": 14,
+      "per_million": 15772.068176036631,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.027153888446672853,
+      "dp_norm": 0.03978454546547558,
+      "juilland_d": 0.9358758211731876
      }
     },
     {
      "key": "is",
      "values": {
+      "rank": 8,
       "item": "is",
-      "freq": 45,
-      "per_million": 9898.812142542894,
-      "doc_freq": 12,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.11170259568851737,
-      "dp_norm": 0.1622882710131032,
-      "juilland_d": 0.7113788791633512
-     }
-    },
-    {
-     "key": "\"",
-     "values": {
-      "item": "\"",
-      "freq": 42,
-      "per_million": 9238.891333040036,
-      "doc_freq": 7,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.21646450045042212,
-      "dp_norm": 0.31449268745529524,
-      "juilland_d": 0.3772038214640909
+      "freq": 46,
+      "range": 12,
+      "per_million": 11701.85703383363,
+      "norm_range": 0.75,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.10008516474400807,
+      "dp_norm": 0.1466398742484889,
+      "juilland_d": 0.7477911870453469
      }
     },
     {
      "key": "on",
      "values": {
+      "rank": 9,
       "item": "on",
-      "freq": 35,
-      "per_million": 7699.076110866696,
-      "doc_freq": 11,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.054559738545660236,
-      "dp_norm": 0.07926768022645299,
-      "juilland_d": 0.8664523175853422
-     }
-    },
-    {
-     "key": "with",
-     "values": {
-      "item": "with",
-      "freq": 33,
-      "per_million": 7259.128904531456,
-      "doc_freq": 10,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.05193376794784629,
-      "dp_norm": 0.07545251169412248,
-      "juilland_d": 0.8842433697347893
-     }
-    },
-    {
-     "key": "'s",
-     "values": {
-      "item": "'s",
-      "freq": 31,
-      "per_million": 6819.1816981962165,
-      "doc_freq": 9,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.02138001504335607,
-      "dp_norm": 0.031062175898720578,
-      "juilland_d": 0.9492205275132721
-     }
-    },
-    {
-     "key": "The",
-     "values": {
-      "item": "The",
-      "freq": 27,
-      "per_million": 5939.2872855257365,
-      "doc_freq": 8,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.05244333642925808,
-      "dp_norm": 0.07619284353065107,
-      "juilland_d": 0.8718826503194474
-     }
-    },
-    {
-     "key": "have",
-     "values": {
-      "item": "have",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 10,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.03170259568851733,
-      "dp_norm": 0.04605944391179283,
-      "juilland_d": 0.924001771815478
-     }
-    },
-    {
-     "key": "was",
-     "values": {
-      "item": "was",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 9,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.11170259568851737,
-      "dp_norm": 0.1622882710131032,
-      "juilland_d": 0.7113788791633511
-     }
-    },
-    {
-     "key": "al",
-     "values": {
-      "item": "al",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 3,
-      "range": 1,
-      "range_pct": 50.0,
-      "dp": 0.3117025956885173,
-      "dp_norm": 0.45286033876637893,
-      "juilland_d": 0.0
+      "freq": 41,
+      "range": 11,
+      "per_million": 10429.916051895192,
+      "norm_range": 0.6875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.04918378616500485,
+      "dp_norm": 0.07206167104533509,
+      "juilland_d": 0.8816035129120428
      }
     },
     {
      "key": "it",
      "values": {
+      "rank": 10,
       "item": "it",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 10,
-      "range": 2,
-      "range_pct": 100.0,
-      "dp": 0.036123491268004376,
-      "dp_norm": 0.05248238776105717,
-      "juilland_d": 0.9184004148032925
+      "freq": 38,
+      "range": 14,
+      "per_million": 9666.751462732129,
+      "norm_range": 0.875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.024628794066060583,
+      "dp_norm": 0.036084901033799535,
+      "juilland_d": 0.944324217981507
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 11,
+      "item": "s",
+      "freq": 36,
+      "range": 10,
+      "per_million": 9157.975069956754,
+      "norm_range": 0.625,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.011920913536278555,
+      "dp_norm": 0.01746593779765598,
+      "juilland_d": 0.9722135292276778
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 12,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.04615989454452951,
+      "dp_norm": 0.0676312133636025,
+      "juilland_d": 0.8974727758372714
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 13,
+      "item": "have",
+      "freq": 25,
+      "range": 10,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.625,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.03747646909183411,
+      "dp_norm": 0.05490868430860972,
+      "juilland_d": 0.9107043277973088
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 13,
+      "item": "he",
+      "freq": 25,
+      "range": 6,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.375,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.002523530908165844,
+      "dp_norm": 0.0036973537085351967,
+      "juilland_d": 0.9941893158388004
+     }
+    },
+    {
+     "key": "was",
+     "values": {
+      "rank": 13,
+      "item": "was",
+      "freq": 25,
+      "range": 9,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.5625,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.11747646909183415,
+      "dp_norm": 0.17212076034289975,
+      "juilland_d": 0.6991530944625407
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 16,
+      "item": "al",
+      "freq": 24,
+      "range": 3,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.1875,
+      "part_range": 1,
+      "part_range_pct": 50.0,
+      "dp": 0.31747646909183413,
+      "dp_norm": 0.46515095042862464,
+      "juilland_d": 0.0
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "rank": 16,
+      "item": "I",
+      "freq": 24,
+      "range": 10,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.625,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.3491901975748325,
+      "dp_norm": 0.511616349857125,
+      "juilland_d": 0.3773813123677049
+     }
+    },
+    {
+     "key": "this",
+     "values": {
+      "rank": 16,
+      "item": "this",
+      "freq": 24,
+      "range": 11,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.6875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.025809802425167477,
+      "dp_norm": 0.03781525655360915,
+      "juilland_d": 0.9391204340325524
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 19,
+      "item": "as",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.0007053490899840698,
+      "dp_norm": 0.0010334428895741254,
+      "juilland_d": 0.9983733767099544
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 19,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875,
+      "part_range": 2,
+      "part_range_pct": 100.0,
+      "dp": 0.0007053490899840698,
+      "dp_norm": 0.0010334428895741254,
+      "juilland_d": 0.9983733767099544
      }
     }
    ]
@@ -885,12 +1014,19 @@
    "name": "keywords-positive-pct-diff",
    "method": "keywords",
    "params": {
-    "measure": "pct_diff",
-    "direction": "positive",
+    "effect": "pct_diff",
+    "threshold": "all",
     "min_freq": 3
    },
-   "row_count": 87,
-   "extra": {},
+   "row_count": 84,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 84,
+    "critical": null
+   },
    "rows": [
     {
      "key": "opinion",
@@ -898,55 +1034,66 @@
       "word": "opinion",
       "target_freq": 9,
       "ref_freq": 0,
-      "target_pm": 6351.446718419195,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 7211.538461538462,
       "ref_pm": 0.0,
-      "ll": 20.982703764992543,
-      "log_ratio": 5.312786901765215,
-      "log_ratio_ci_low": 1.2043352957210818,
-      "log_ratio_ci_high": 9.421238507809349,
-      "pct_diff": 3874.7353563867327,
-      "odds_ratio": 39.99502840909091,
-      "significance": "***",
-      "bonferroni": "**",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 20.696767619614263,
+      "effect": 3769.711538461539,
+      "rank": 1
      }
     },
     {
-     "key": "Google",
+     "key": "joined",
+     "values": {
+      "word": "joined",
+      "target_freq": 8,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 6410.25641025641,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 18.392725304525776,
+      "effect": 3339.74358974359,
+      "rank": 2
+     }
+    },
+    {
+     "key": "google",
      "values": {
       "word": "Google",
       "target_freq": 6,
       "ref_freq": 0,
-      "target_pm": 4234.297812279464,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
       "ref_pm": 0.0,
-      "ll": 13.988469176661697,
-      "log_ratio": 4.727824401044059,
-      "log_ratio_ci_low": 0.5656652657385877,
-      "log_ratio_ci_high": 8.889983536349531,
-      "pct_diff": 2549.8235709244886,
-      "odds_ratio": 26.60666194188519,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.787948773021592,
+      "effect": 2479.8076923076924,
+      "rank": 3
      }
     },
     {
-     "key": "Parts",
+     "key": "i",
      "values": {
-      "word": "Parts",
-      "target_freq": 5,
-      "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
-      "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "I",
+      "target_freq": 16,
+      "ref_freq": 8,
+      "target_range": 6,
+      "ref_range": 4,
+      "target_pm": 12820.51282051282,
+      "ref_pm": 2981.736861721953,
+      "target_norm_range": 0.75,
+      "ref_norm_range": 0.5,
+      "likelihood": 12.356964178949625,
+      "effect": 329.96794871794873,
+      "rank": 4
      }
     },
     {
@@ -955,17 +1102,32 @@
       "word": "filed",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 2049.839743589743,
+      "rank": 5
+     }
+    },
+    {
+     "key": "news",
+     "values": {
+      "word": "news",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 2049.839743589743,
+      "rank": 6
      }
     },
     {
@@ -974,131 +1136,168 @@
       "word": "nuclear",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 2049.839743589743,
+      "rank": 7
      }
     },
     {
-     "key": "joined",
+     "key": "parts",
      "values": {
-      "word": "joined",
-      "target_freq": 8,
-      "ref_freq": 1,
-      "target_pm": 5645.7304163726185,
-      "ref_pm": 319.59092361776925,
-      "ll": 13.119383031861567,
-      "log_ratio": 4.142861900322903,
-      "log_ratio_ci_low": 1.14370703851541,
-      "log_ratio_ci_high": 7.142016762130396,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.76011355571327,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": false
+      "word": "Parts",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 2049.839743589743,
+      "rank": 8
      }
     },
     {
-     "key": "BREYER",
+     "key": "two",
+     "values": {
+      "word": "two",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 2049.839743589743,
+      "rank": 9
+     }
+    },
+    {
+     "key": "which",
+     "values": {
+      "word": "which",
+      "target_freq": 12,
+      "ref_freq": 6,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 9615.384615384615,
+      "ref_pm": 2236.302646291465,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 9.252063265313781,
+      "effect": 329.9679487179487,
+      "rank": 10
+     }
+    },
+    {
+     "key": "breyer",
      "values": {
       "word": "BREYER",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 11
      }
     },
     {
-     "key": "GINSBURG",
+     "key": "d",
+     "values": {
+      "word": "D",
+      "target_freq": 4,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 12
+     }
+    },
+    {
+     "key": "ginsburg",
      "values": {
       "word": "GINSBURG",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 13
      }
     },
     {
-     "key": "John",
+     "key": "john",
      "values": {
       "word": "John",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 14
      }
     },
     {
-     "key": "SOUTER",
+     "key": "kennedy",
      "values": {
-      "word": "SOUTER",
+      "word": "KENNEDY",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 15
      }
     },
     {
-     "key": "VI",
+     "key": "post",
      "values": {
-      "word": "VI",
+      "word": "post",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 16
      }
     },
     {
@@ -1107,169 +1306,66 @@
       "word": "read",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 4,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 17
      }
     },
     {
-     "key": "two",
+     "key": "security",
      "values": {
-      "word": "two",
+      "word": "security",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 18
      }
     },
     {
-     "key": "ALITO",
+     "key": "souter",
      "values": {
-      "word": "ALITO",
-      "target_freq": 3,
+      "word": "SOUTER",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 19
      }
     },
     {
-     "key": "D",
+     "key": "use",
      "values": {
-      "word": "D",
-      "target_freq": 3,
+      "word": "use",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Darfur",
-     "values": {
-      "word": "Darfur",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Falluja",
-     "values": {
-      "word": "Falluja",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Government",
-     "values": {
-      "word": "Government",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Iranian",
-     "values": {
-      "word": "Iranian",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "KENNEDY",
-     "values": {
-      "word": "KENNEDY",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 1619.8717948717947,
+      "rank": 20
      }
     }
    ]
@@ -1278,405 +1374,420 @@
    "name": "keywords-negative-log-ratio",
    "method": "keywords",
    "params": {
-    "measure": "log_ratio",
-    "direction": "negative",
-    "min_freq": 3
+    "effect": "log_ratio",
+    "threshold": "all",
+    "show_negative": true,
+    "min_range": 2
    },
-   "row_count": 142,
-   "extra": {},
+   "row_count": 26,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 26,
+    "critical": null
+   },
    "rows": [
     {
-     "key": "al",
+     "key": "of",
      "values": {
-      "word": "al",
-      "target_freq": 0,
-      "ref_freq": 23,
-      "target_pm": 0.0,
-      "ref_pm": 7350.5912432086925,
-      "ll": 17.18257599420589,
-      "log_ratio": -4.380700055734109,
-      "log_ratio_ci_low": -8.422805522306373,
-      "log_ratio_ci_high": -0.33859458916184604,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.047668012093494375,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "of",
+      "target_freq": 27,
+      "ref_freq": 82,
+      "target_range": 7,
+      "ref_range": 6,
+      "target_pm": 21634.615384615383,
+      "ref_pm": 30562.802832650017,
+      "target_norm_range": 0.875,
+      "ref_norm_range": 0.75,
+      "likelihood": 2.631208214026616,
+      "effect": -0.49843538205634186,
+      "log_ratio_ci_low": -1.1258390750229372,
+      "log_ratio_ci_high": 0.1289683109102534,
+      "rank": 1
      }
     },
     {
-     "key": "Qaeda",
+     "key": "is",
      "values": {
-      "word": "Qaeda",
-      "target_freq": 0,
-      "ref_freq": 16,
-      "target_pm": 0.0,
-      "ref_pm": 5113.454777884308,
-      "ll": 11.953096343795403,
-      "log_ratio": -3.857138099677096,
-      "log_ratio_ci_low": -7.918012979472885,
-      "log_ratio_ci_high": 0.20373678011869334,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.06867719731733145,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "is",
+      "target_freq": 10,
+      "ref_freq": 36,
+      "target_range": 5,
+      "ref_range": 7,
+      "target_pm": 8012.820512820513,
+      "ref_pm": 13417.815877748788,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.875,
+      "likelihood": 2.303246360954244,
+      "effect": -0.7437677861566776,
+      "log_ratio_ci_low": -1.7545330196903604,
+      "log_ratio_ci_high": 0.26699744737700515,
+      "rank": 2
      }
     },
     {
-     "key": ";",
+     "key": "his",
      "values": {
-      "word": ";",
-      "target_freq": 0,
-      "ref_freq": 12,
-      "target_pm": 0.0,
-      "ref_pm": 3835.091083413231,
-      "ll": 8.964822257846553,
-      "log_ratio": -3.442100600398252,
-      "log_ratio_ci_low": -7.523433417629228,
-      "log_ratio_ci_high": 0.639232216832724,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.0916872573243911,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "his",
+      "target_freq": 3,
+      "ref_freq": 15,
+      "target_range": 2,
+      "ref_range": 5,
+      "target_pm": 2403.846153846154,
+      "ref_pm": 5590.756615728662,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.625,
+      "likelihood": 2.131341716713176,
+      "effect": -1.2176989744890898,
+      "log_ratio_ci_low": -3.0060494134359015,
+      "log_ratio_ci_high": 0.5706514644577221,
+      "rank": 3
      }
     },
     {
-     "key": "London",
+     "key": "was",
      "values": {
-      "word": "London",
-      "target_freq": 0,
-      "ref_freq": 12,
-      "target_pm": 0.0,
-      "ref_pm": 3835.091083413231,
-      "ll": 8.964822257846553,
-      "log_ratio": -3.442100600398252,
-      "log_ratio_ci_low": -7.523433417629228,
-      "log_ratio_ci_high": 0.639232216832724,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.0916872573243911,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "was",
+      "target_freq": 5,
+      "ref_freq": 20,
+      "target_range": 4,
+      "ref_range": 5,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 7454.342154304883,
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.625,
+      "likelihood": 1.7419123758648443,
+      "effect": -0.8957708796017272,
+      "log_ratio_ci_low": -2.3095860400101813,
+      "log_ratio_ci_high": 0.5180442808067272,
+      "rank": 4
      }
     },
     {
-     "key": "Islamic",
+     "key": "now",
      "values": {
-      "word": "Islamic",
-      "target_freq": 0,
-      "ref_freq": 11,
-      "target_pm": 0.0,
-      "ref_pm": 3515.500159795462,
-      "ll": 8.21775373635934,
-      "log_ratio": -3.316569718314394,
-      "log_ratio_ci_low": -7.405316406900609,
-      "log_ratio_ci_high": 0.7721769702718211,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.1000545518724128,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "now",
+      "target_freq": 2,
+      "ref_freq": 10,
+      "target_range": 2,
+      "ref_range": 6,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 3727.1710771524413,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.75,
+      "likelihood": 1.4189585059270056,
+      "effect": -1.2176989744890907,
+      "log_ratio_ci_low": -3.4079720028400957,
+      "log_ratio_ci_high": 0.9725740538619143,
+      "rank": 5
      }
     },
     {
-     "key": "E17",
+     "key": "war",
      "values": {
-      "word": "E17",
-      "target_freq": 0,
-      "ref_freq": 9,
-      "target_pm": 0.0,
-      "ref_pm": 2876.3183125599235,
-      "ll": 6.723616693384915,
-      "log_ratio": -3.027063101119408,
-      "log_ratio_ci_low": -7.135514707163542,
-      "log_ratio_ci_high": 1.0813885049247256,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.12236733733380398,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "war",
+      "target_freq": 2,
+      "ref_freq": 10,
+      "target_range": 2,
+      "ref_range": 3,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 3727.1710771524413,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.375,
+      "likelihood": 1.4189585059270056,
+      "effect": -1.2176989744890907,
+      "log_ratio_ci_low": -3.4079720028400957,
+      "log_ratio_ci_high": 0.9725740538619143,
+      "rank": 6
      }
     },
     {
-     "key": "Iraq",
+     "key": "at",
      "values": {
-      "word": "Iraq",
-      "target_freq": 0,
-      "ref_freq": 9,
-      "target_pm": 0.0,
-      "ref_pm": 2876.3183125599235,
-      "ll": 6.723616693384915,
-      "log_ratio": -3.027063101119408,
-      "log_ratio_ci_low": -7.135514707163542,
-      "log_ratio_ci_high": 1.0813885049247256,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.12236733733380398,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Laden",
-     "values": {
-      "word": "Laden",
-      "target_freq": 0,
-      "ref_freq": 8,
-      "target_pm": 0.0,
-      "ref_pm": 2556.727388942154,
-      "ll": 5.976548171897702,
-      "log_ratio": -2.857138099677096,
-      "log_ratio_ci_low": -6.979082193949441,
-      "log_ratio_ci_high": 1.2648059945952497,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.1377073773385104,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "group",
-     "values": {
-      "word": "group",
-      "target_freq": 0,
-      "ref_freq": 8,
-      "target_pm": 0.0,
-      "ref_pm": 2556.727388942154,
-      "ll": 5.976548171897702,
-      "log_ratio": -2.857138099677096,
-      "log_ratio_ci_low": -6.979082193949441,
-      "log_ratio_ci_high": 1.2648059945952497,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.1377073773385104,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Bin",
-     "values": {
-      "word": "Bin",
-      "target_freq": 0,
-      "ref_freq": 7,
-      "target_pm": 0.0,
-      "ref_pm": 2237.136465324385,
-      "ll": 5.229479650410491,
-      "log_ratio": -2.6644930217346996,
-      "log_ratio_ci_low": -6.803719976269758,
-      "log_ratio_ci_high": 1.4747339328003592,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.15743028591599012,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Muslim",
-     "values": {
-      "word": "Muslim",
-      "target_freq": 0,
-      "ref_freq": 7,
-      "target_pm": 0.0,
-      "ref_pm": 2237.136465324385,
-      "ll": 5.229479650410491,
-      "log_ratio": -2.6644930217346996,
-      "log_ratio_ci_low": -6.803719976269758,
-      "log_ratio_ci_high": 1.4747339328003592,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.15743028591599012,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "among",
-     "values": {
-      "word": "among",
-      "target_freq": 0,
-      "ref_freq": 7,
-      "target_pm": 0.0,
-      "ref_pm": 2237.136465324385,
-      "ll": 5.229479650410491,
-      "log_ratio": -2.6644930217346996,
-      "log_ratio_ci_low": -6.803719976269758,
-      "log_ratio_ci_high": 1.4747339328003592,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.15743028591599012,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "terrorist",
-     "values": {
-      "word": "terrorist",
-      "target_freq": 0,
-      "ref_freq": 7,
-      "target_pm": 0.0,
-      "ref_pm": 2237.136465324385,
-      "ll": 5.229479650410491,
-      "log_ratio": -2.6644930217346996,
-      "log_ratio_ci_low": -6.803719976269758,
-      "log_ratio_ci_high": 1.4747339328003592,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.15743028591599012,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "had",
-     "values": {
-      "word": "had",
-      "target_freq": 1,
+      "word": "at",
+      "target_freq": 3,
       "ref_freq": 13,
-      "target_pm": 705.7163020465773,
-      "ref_pm": 4154.6820070310005,
-      "ll": 4.838380373550098,
-      "log_ratio": -2.5575778178181885,
-      "log_ratio_ci_low": -5.491948478124231,
-      "log_ratio_ci_high": 0.3767928424878537,
-      "pct_diff": -83.01395146843277,
-      "odds_ratio": 0.16927422859626248,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": false
+      "target_range": 2,
+      "ref_range": 6,
+      "target_pm": 2403.846153846154,
+      "ref_pm": 4845.322400298173,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.75,
+      "likelihood": 1.377639105961518,
+      "effect": -1.0112480970216637,
+      "log_ratio_ci_low": -2.822380988684455,
+      "log_ratio_ci_high": 0.7998847946411278,
+      "rank": 7
      }
     },
     {
-     "key": "Clinton",
+     "key": "could",
      "values": {
-      "word": "Clinton",
-      "target_freq": 0,
+      "word": "could",
+      "target_freq": 2,
+      "ref_freq": 9,
+      "target_range": 2,
+      "ref_range": 3,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 3354.453969437197,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.375,
+      "likelihood": 1.036211386731586,
+      "effect": -1.0656958810440393,
+      "log_ratio_ci_low": -3.276156184329741,
+      "log_ratio_ci_high": 1.1447644222416624,
+      "rank": 8
+     }
+    },
+    {
+     "key": "the",
+     "values": {
+      "word": "the",
+      "target_freq": 74,
+      "ref_freq": 180,
+      "target_range": 7,
+      "ref_range": 7,
+      "target_pm": 59294.8717948718,
+      "ref_pm": 67089.07938874395,
+      "target_norm_range": 0.875,
+      "ref_norm_range": 0.875,
+      "likelihood": 0.8685693533571825,
+      "effect": -0.1781706103024523,
+      "log_ratio_ci_low": -0.5686403436584281,
+      "log_ratio_ci_high": 0.2122991230535235,
+      "rank": 9
+     }
+    },
+    {
+     "key": "are",
+     "values": {
+      "word": "are",
+      "target_freq": 4,
+      "ref_freq": 13,
+      "target_range": 4,
+      "ref_range": 4,
+      "target_pm": 3205.128205128205,
+      "ref_pm": 4845.322400298173,
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.5,
+      "likelihood": 0.5618132541217751,
+      "effect": -0.5962105977428198,
+      "log_ratio_ci_low": -2.2129700877915295,
+      "log_ratio_ci_high": 1.0205488923058899,
+      "rank": 10
+     }
+    },
+    {
+     "key": "or",
+     "values": {
+      "word": "or",
+      "target_freq": 3,
+      "ref_freq": 10,
+      "target_range": 2,
+      "ref_range": 5,
+      "target_pm": 2403.846153846154,
+      "ref_pm": 3727.1710771524413,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.625,
+      "likelihood": 0.47946360848169656,
+      "effect": -0.6327364737679346,
+      "log_ratio_ci_low": -2.4941106257108907,
+      "log_ratio_ci_high": 1.2286376781750215,
+      "rank": 11
+     }
+    },
+    {
+     "key": "on",
+     "values": {
+      "word": "on",
+      "target_freq": 11,
+      "ref_freq": 30,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 8814.102564102564,
+      "ref_pm": 11181.513231457324,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 0.47668349526597176,
+      "effect": -0.3432298565729486,
+      "log_ratio_ci_low": -1.3399140904497422,
+      "log_ratio_ci_high": 0.6534543773038451,
+      "rank": 12
+     }
+    },
+    {
+     "key": "that",
+     "values": {
+      "word": "that",
+      "target_freq": 18,
+      "ref_freq": 44,
+      "target_range": 7,
+      "ref_range": 7,
+      "target_pm": 14423.076923076924,
+      "ref_pm": 16399.552739470742,
+      "target_norm_range": 0.875,
+      "ref_norm_range": 0.875,
+      "likelihood": 0.21777225200430284,
+      "effect": -0.18527749679671235,
+      "log_ratio_ci_low": -0.9764221255813557,
+      "log_ratio_ci_high": 0.605867131987931,
+      "rank": 13
+     }
+    },
+    {
+     "key": "most",
+     "values": {
+      "word": "most",
+      "target_freq": 2,
       "ref_freq": 6,
-      "target_pm": 0.0,
-      "ref_pm": 1917.5455417066155,
-      "ll": 4.482411128923276,
-      "log_ratio": -2.442100600398252,
-      "log_ratio_ci_low": -6.604259735703724,
-      "log_ratio_ci_high": 1.7200585349072197,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.18372749735262972,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
+      "target_range": 2,
+      "ref_range": 4,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 2236.302646291465,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.5,
+      "likelihood": 0.1758860626855261,
+      "effect": -0.48073338032288326,
+      "log_ratio_ci_low": -2.789483869397458,
+      "log_ratio_ci_high": 1.8280171087516917,
+      "rank": 14
      }
     },
     {
-     "key": "Iraqi",
+     "key": "have",
      "values": {
-      "word": "Iraqi",
-      "target_freq": 0,
-      "ref_freq": 6,
-      "target_pm": 0.0,
-      "ref_pm": 1917.5455417066155,
-      "ll": 4.482411128923276,
-      "log_ratio": -2.442100600398252,
-      "log_ratio_ci_low": -6.604259735703724,
-      "log_ratio_ci_high": 1.7200585349072197,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.18372749735262972,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "have",
+      "target_freq": 7,
+      "ref_freq": 18,
+      "target_range": 5,
+      "ref_range": 5,
+      "target_pm": 5608.974358974359,
+      "ref_pm": 6708.907938874394,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.625,
+      "likelihood": 0.1667910953113334,
+      "effect": -0.2583409589864356,
+      "log_ratio_ci_low": -1.517867611004359,
+      "log_ratio_ci_high": 1.0011856930314877,
+      "rank": 15
      }
     },
     {
-     "key": "Mississauga",
+     "key": "not",
      "values": {
-      "word": "Mississauga",
-      "target_freq": 0,
-      "ref_freq": 6,
-      "target_pm": 0.0,
-      "ref_pm": 1917.5455417066155,
-      "ll": 4.482411128923276,
-      "log_ratio": -2.442100600398252,
-      "log_ratio_ci_low": -6.604259735703724,
-      "log_ratio_ci_high": 1.7200585349072197,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.18372749735262972,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "not",
+      "target_freq": 6,
+      "ref_freq": 15,
+      "target_range": 3,
+      "ref_range": 6,
+      "target_pm": 4807.692307692308,
+      "ref_pm": 5590.756615728662,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.75,
+      "likelihood": 0.10016951064334756,
+      "effect": -0.21769897448908893,
+      "log_ratio_ci_low": -1.5835741837526334,
+      "log_ratio_ci_high": 1.1481762347744555,
+      "rank": 16
      }
     },
     {
-     "key": "did",
+     "key": "this",
      "values": {
-      "word": "did",
-      "target_freq": 0,
-      "ref_freq": 6,
-      "target_pm": 0.0,
-      "ref_pm": 1917.5455417066155,
-      "ll": 4.482411128923276,
-      "log_ratio": -2.442100600398252,
-      "log_ratio_ci_low": -6.604259735703724,
-      "log_ratio_ci_high": 1.7200585349072197,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.18372749735262972,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "this",
+      "target_freq": 7,
+      "ref_freq": 17,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 5608.974358974359,
+      "ref_pm": 6336.190831159151,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 0.07536853905242435,
+      "effect": -0.17587879879446255,
+      "log_ratio_ci_low": -1.445735660803149,
+      "log_ratio_ci_high": 1.093978063214224,
+      "rank": 17
      }
     },
     {
-     "key": "so",
+     "key": "we",
      "values": {
-      "word": "so",
-      "target_freq": 0,
-      "ref_freq": 6,
-      "target_pm": 0.0,
-      "ref_pm": 1917.5455417066155,
-      "ll": 4.482411128923276,
-      "log_ratio": -2.442100600398252,
-      "log_ratio_ci_low": -6.604259735703724,
-      "log_ratio_ci_high": 1.7200585349072197,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.18372749735262972,
-      "significance": "*",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "we",
+      "target_freq": 5,
+      "ref_freq": 12,
+      "target_range": 4,
+      "ref_range": 5,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 4472.60529258293,
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.625,
+      "likelihood": 0.04358530569530228,
+      "effect": -0.15880528543552153,
+      "log_ratio_ci_low": -1.6639264595742977,
+      "log_ratio_ci_high": 1.3463158887032547,
+      "rank": 18
      }
     },
     {
-     "key": "Bush",
+     "key": "even",
      "values": {
-      "word": "Bush",
-      "target_freq": 1,
-      "ref_freq": 11,
-      "target_pm": 705.7163020465773,
-      "ref_pm": 3515.500159795462,
-      "ll": 3.665101672455102,
-      "log_ratio": -2.316569718314394,
-      "log_ratio_ci_low": -5.269933267256786,
-      "log_ratio_ci_high": 0.6367938306279979,
-      "pct_diff": -79.9255790081478,
-      "odds_ratio": 0.20017976373908578,
-      "significance": "",
-      "bonferroni": "",
-      "smoothed": false
+      "word": "even",
+      "target_freq": 2,
+      "ref_freq": 5,
+      "target_range": 2,
+      "ref_range": 4,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 1863.5855385762206,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.5,
+      "likelihood": 0.03327295169120825,
+      "effect": -0.2176989744890907,
+      "log_ratio_ci_low": -2.583464233732322,
+      "log_ratio_ci_high": 2.1480662847541407,
+      "rank": 19
+     }
+    },
+    {
+     "key": "its",
+     "values": {
+      "word": "its",
+      "target_freq": 2,
+      "ref_freq": 5,
+      "target_range": 2,
+      "ref_range": 2,
+      "target_pm": 1602.5641025641025,
+      "ref_pm": 1863.5855385762206,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.25,
+      "likelihood": 0.03327295169120825,
+      "effect": -0.2176989744890907,
+      "log_ratio_ci_low": -2.583464233732322,
+      "log_ratio_ci_high": 2.1480662847541407,
+      "rank": 20
      }
     }
    ]
   },
   {
-   "name": "keywords-both-odds-ratio",
+   "name": "keywords-odds-ratio",
    "method": "keywords",
    "params": {
-    "measure": "odds_ratio",
-    "direction": "both",
+    "effect": "odds_ratio",
+    "threshold": "p01",
     "min_freq": 3
    },
-   "row_count": 229,
-   "extra": {},
+   "row_count": 49,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 84,
+    "critical": 6.634896601021216
+   },
    "rows": [
     {
      "key": "opinion",
@@ -1684,55 +1795,66 @@
       "word": "opinion",
       "target_freq": 9,
       "ref_freq": 0,
-      "target_pm": 6351.446718419195,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 7211.538461538462,
       "ref_pm": 0.0,
-      "ll": 20.982703764992543,
-      "log_ratio": 5.312786901765215,
-      "log_ratio_ci_low": 1.2043352957210818,
-      "log_ratio_ci_high": 9.421238507809349,
-      "pct_diff": 3874.7353563867327,
-      "odds_ratio": 39.99502840909091,
-      "significance": "***",
-      "bonferroni": "**",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 20.696767619614263,
+      "effect": 38.97094430992736,
+      "rank": 1
      }
     },
     {
-     "key": "Google",
+     "key": "joined",
+     "values": {
+      "word": "joined",
+      "target_freq": 8,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 6410.25641025641,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 18.392725304525776,
+      "effect": 34.61290322580645,
+      "rank": 2
+     }
+    },
+    {
+     "key": "google",
      "values": {
       "word": "Google",
       "target_freq": 6,
       "ref_freq": 0,
-      "target_pm": 4234.297812279464,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
       "ref_pm": 0.0,
-      "ll": 13.988469176661697,
-      "log_ratio": 4.727824401044059,
-      "log_ratio_ci_low": 0.5656652657385877,
-      "log_ratio_ci_high": 8.889983536349531,
-      "pct_diff": 2549.8235709244886,
-      "odds_ratio": 26.60666194188519,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.787948773021592,
+      "effect": 25.917874396135264,
+      "rank": 3
      }
     },
     {
-     "key": "Parts",
+     "key": "i",
      "values": {
-      "word": "Parts",
-      "target_freq": 5,
-      "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
-      "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "I",
+      "target_freq": 16,
+      "ref_freq": 8,
+      "target_range": 6,
+      "ref_range": 4,
+      "target_pm": 12820.51282051282,
+      "ref_pm": 2981.736861721953,
+      "target_norm_range": 0.75,
+      "ref_norm_range": 0.5,
+      "likelihood": 12.356964178949625,
+      "effect": 4.342532467532467,
+      "rank": 4
      }
     },
     {
@@ -1741,17 +1863,32 @@
       "word": "filed",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 21.58085277554304,
+      "rank": 5
+     }
+    },
+    {
+     "key": "news",
+     "values": {
+      "word": "news",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 21.58085277554304,
+      "rank": 6
      }
     },
     {
@@ -1760,150 +1897,168 @@
       "word": "nuclear",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "log_ratio_ci_low": 0.2707364537486283,
-      "log_ratio_ci_high": 8.658843536671903,
-      "pct_diff": 2108.1863091037403,
-      "odds_ratio": 22.156515580736542,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 21.58085277554304,
+      "rank": 7
      }
     },
     {
-     "key": "al",
+     "key": "parts",
      "values": {
-      "word": "al",
-      "target_freq": 0,
-      "ref_freq": 23,
-      "target_pm": 0.0,
-      "ref_pm": 7350.5912432086925,
-      "ll": 17.18257599420589,
-      "log_ratio": -4.380700055734109,
-      "log_ratio_ci_low": -8.422805522306373,
-      "log_ratio_ci_high": -0.33859458916184604,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.047668012093494375,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "word": "Parts",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 21.58085277554304,
+      "rank": 8
      }
     },
     {
-     "key": "joined",
+     "key": "two",
      "values": {
-      "word": "joined",
-      "target_freq": 8,
-      "ref_freq": 1,
-      "target_pm": 5645.7304163726185,
-      "ref_pm": 319.59092361776925,
-      "ll": 13.119383031861567,
-      "log_ratio": 4.142861900322903,
-      "log_ratio_ci_low": 1.14370703851541,
-      "log_ratio_ci_high": 7.142016762130396,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.76011355571327,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": false
+      "word": "two",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 21.58085277554304,
+      "rank": 9
      }
     },
     {
-     "key": "BREYER",
+     "key": "which",
+     "values": {
+      "word": "which",
+      "target_freq": 12,
+      "ref_freq": 6,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 9615.384615384615,
+      "ref_pm": 2236.302646291465,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 9.252063265313781,
+      "effect": 4.331715210355987,
+      "rank": 10
+     }
+    },
+    {
+     "key": "breyer",
      "values": {
       "word": "BREYER",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 11
      }
     },
     {
-     "key": "GINSBURG",
+     "key": "d",
+     "values": {
+      "word": "D",
+      "target_freq": 4,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 12
+     }
+    },
+    {
+     "key": "ginsburg",
      "values": {
       "word": "GINSBURG",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 13
      }
     },
     {
-     "key": "John",
+     "key": "john",
      "values": {
       "word": "John",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 14
      }
     },
     {
-     "key": "SOUTER",
+     "key": "kennedy",
      "values": {
-      "word": "SOUTER",
+      "word": "KENNEDY",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 15
      }
     },
     {
-     "key": "VI",
+     "key": "post",
      "values": {
-      "word": "VI",
+      "word": "post",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 16
      }
     },
     {
@@ -1912,150 +2067,66 @@
       "word": "read",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 4,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 17
      }
     },
     {
-     "key": "two",
+     "key": "security",
      "values": {
-      "word": "two",
+      "word": "security",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "log_ratio_ci_low": -0.09858358090245911,
-      "log_ratio_ci_high": 8.384307381548268,
-      "pct_diff": 1666.5490472829922,
-      "odds_ratio": 17.712668082094833,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 18
      }
     },
     {
-     "key": "Qaeda",
+     "key": "souter",
      "values": {
-      "word": "Qaeda",
-      "target_freq": 0,
-      "ref_freq": 16,
-      "target_pm": 0.0,
-      "ref_pm": 5113.454777884308,
-      "ll": 11.953096343795403,
-      "log_ratio": -3.857138099677096,
-      "log_ratio_ci_low": -7.918012979472885,
-      "log_ratio_ci_high": 0.20373678011869334,
-      "pct_diff": -100.0,
-      "odds_ratio": 0.06867719731733145,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "ALITO",
-     "values": {
-      "word": "ALITO",
-      "target_freq": 3,
+      "word": "SOUTER",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 19
      }
     },
     {
-     "key": "D",
+     "key": "use",
      "values": {
-      "word": "D",
-      "target_freq": 3,
+      "word": "use",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Darfur",
-     "values": {
-      "word": "Darfur",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Falluja",
-     "values": {
-      "word": "Falluja",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
-     }
-    },
-    {
-     "key": "Government",
-     "values": {
-      "word": "Government",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "log_ratio_ci_low": -0.5914522597878573,
-      "log_ratio_ci_high": 8.047101061875978,
-      "pct_diff": 1224.911785462244,
-      "odds_ratio": 13.275106082036775,
-      "significance": "**",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 17.2508038585209,
+      "rank": 20
      }
     }
    ]
@@ -2064,72 +2135,80 @@
    "name": "keywords-items",
    "method": "keywords",
    "params": {
-    "measure": "ll",
+    "likelihood": "ll2",
+    "effect": "log_ratio",
     "items": [
      "Google",
      "the",
-     "zzz-absent",
+     "zzz",
      "of"
     ]
    },
    "row_count": 4,
-   "extra": {},
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 4,
+    "critical": null
+   },
    "rows": [
     {
-     "key": "Google",
+     "key": "google",
      "values": {
       "word": "Google",
       "target_freq": 6,
       "ref_freq": 0,
-      "target_pm": 4234.297812279464,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
       "ref_pm": 0.0,
-      "ll": 13.988469176661697,
-      "log_ratio": 4.727824401044059,
-      "log_ratio_ci_low": 0.5656652657385877,
-      "log_ratio_ci_high": 8.889983536349531,
-      "pct_diff": 2549.8235709244886,
-      "odds_ratio": 26.60666194188519,
-      "significance": "***",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.768218917909849,
+      "effect": 4.68919162111943,
+      "log_ratio_ci_low": 0.5270324858139572,
+      "log_ratio_ci_high": 8.851350756424903,
+      "rank": 1
      }
     },
     {
      "key": "the",
      "values": {
       "word": "the",
-      "target_freq": 67,
-      "ref_freq": 160,
-      "target_pm": 47282.99223712068,
-      "ref_pm": 51134.54777884308,
-      "ll": 0.2926598473335318,
-      "log_ratio": -0.11297700410668643,
-      "log_ratio_ci_low": -0.5244469939768144,
-      "log_ratio_ci_high": 0.29849298576344147,
-      "pct_diff": -7.532198306280873,
-      "odds_ratio": 0.9209398148148148,
-      "significance": "",
-      "bonferroni": "",
-      "smoothed": false
+      "target_freq": 74,
+      "ref_freq": 180,
+      "target_range": 7,
+      "ref_range": 7,
+      "target_pm": 59294.8717948718,
+      "ref_pm": 67089.07938874395,
+      "target_norm_range": 0.875,
+      "ref_norm_range": 0.875,
+      "likelihood": 0.8133047888094023,
+      "effect": -0.1781706103024523,
+      "log_ratio_ci_low": -0.5686403436584281,
+      "log_ratio_ci_high": 0.2122991230535235,
+      "rank": 2
      }
     },
     {
-     "key": "zzz-absent",
+     "key": "zzz",
      "values": {
-      "word": "zzz-absent",
+      "word": "zzz",
       "target_freq": 0,
       "ref_freq": 0,
+      "target_range": 0,
+      "ref_range": 0,
       "target_pm": 0.0,
       "ref_pm": 0.0,
-      "ll": 0.0,
-      "log_ratio": 1.1428619003229041,
-      "log_ratio_ci_low": -4.512398741310914,
-      "log_ratio_ci_high": 6.798122541956722,
-      "pct_diff": -100.0,
-      "odds_ratio": 2.208612777973879,
-      "significance": "",
-      "bonferroni": "",
-      "smoothed": true
+      "target_norm_range": 0.0,
+      "ref_norm_range": 0.0,
+      "likelihood": 0,
+      "effect": 1.1042291203982728,
+      "log_ratio_ci_low": -4.5510315212355446,
+      "log_ratio_ci_high": 6.75948976203209,
+      "rank": 3
      }
     },
     {
@@ -2137,18 +2216,18 @@
      "values": {
       "word": "of",
       "target_freq": 27,
-      "ref_freq": 80,
-      "target_pm": 19054.340155257585,
-      "ref_pm": 25567.27388942154,
-      "ll": 1.8276747511615685,
-      "log_ratio": -0.42417869240099026,
-      "log_ratio_ci_low": -1.053522036151831,
-      "log_ratio_ci_high": 0.2051646513498503,
-      "pct_diff": -25.47371206774877,
-      "odds_ratio": 0.7403147482014388,
-      "significance": "",
-      "bonferroni": "",
-      "smoothed": false
+      "ref_freq": 82,
+      "target_range": 7,
+      "ref_range": 6,
+      "target_pm": 21634.615384615383,
+      "ref_pm": 30562.802832650017,
+      "target_norm_range": 0.875,
+      "ref_norm_range": 0.75,
+      "likelihood": 2.5614512195949946,
+      "effect": -0.49843538205634186,
+      "log_ratio_ci_low": -1.1258390750229372,
+      "log_ratio_ci_high": 0.1289683109102534,
+      "rank": 4
      }
     }
    ]
@@ -2158,255 +2237,331 @@
    "method": "collocations",
    "params": {
     "node": "the",
-    "window": 5,
-    "measures": [
-     "mi3",
-     "delta_p",
-     "z"
-    ],
+    "effect": "mi3",
+    "threshold": "all",
     "min_freq": 3
    },
-   "row_count": 122,
-   "extra": {},
+   "row_count": 202,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 254,
+    "scale": 10,
+    "critical": null,
+    "excluded": 0
+   },
    "rows": [
     {
      "key": "of",
      "values": {
+      "rank": 1,
       "collocate": "of",
-      "freq": 72,
-      "coll_freq": 107,
-      "mi3": 13.060708991616064,
-      "delta_p_node": 0.025781951031918986,
-      "delta_p_coll": 0.2710048781720224,
-      "z": 4.2840096517364605
+      "freq": 116,
+      "freq_left": 61,
+      "freq_right": 55,
+      "range": 12,
+      "freq_scaled": 1090,
+      "likelihood": 27.593338744854293,
+      "effect": 14.435826527370354
      }
     },
     {
-     "key": "the",
+     "key": "government",
      "values": {
-      "collocate": "the",
-      "freq": 85,
-      "coll_freq": 227,
-      "mi3": 12.694025294812466,
-      "delta_p_node": -0.006990690296115883,
-      "delta_p_coll": -0.03559928315923999,
-      "z": -0.7975054946678722
+      "rank": 2,
+      "collocate": "government",
+      "freq": 13,
+      "freq_left": 5,
+      "freq_right": 8,
+      "range": 3,
+      "freq_scaled": 80,
+      "likelihood": 9.192057047677366,
+      "effect": 8.731387021187842
      }
     },
     {
-     "key": ",",
+     "key": "fallujah",
      "values": {
-      "collocate": ",",
-      "freq": 78,
-      "coll_freq": 234,
-      "mi3": 12.278242910693617,
-      "delta_p_node": -0.01596670298679656,
-      "delta_p_coll": -0.07900432900432902,
-      "z": -1.79404721378296
+      "rank": 3,
+      "collocate": "Fallujah",
+      "freq": 19,
+      "freq_left": 10,
+      "freq_right": 9,
+      "range": 3,
+      "freq_scaled": 140,
+      "likelihood": 9.110770621216805,
+      "effect": 9.566495485037716
      }
     },
     {
-     "key": "in",
+     "key": "media",
      "values": {
-      "collocate": "in",
-      "freq": 39,
-      "coll_freq": 77,
-      "mi3": 10.881821089582122,
-      "delta_p_node": 0.006886536982438149,
-      "delta_p_coll": 0.0999148535510137,
-      "z": 1.3489071968077733
+      "rank": 4,
+      "collocate": "media",
+      "freq": 7,
+      "freq_left": 2,
+      "freq_right": 5,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 8.837484816555797,
+      "effect": 7.467170132216222
      }
     },
     {
-     "key": "to",
+     "key": "msm",
      "values": {
-      "collocate": "to",
-      "freq": 38,
-      "coll_freq": 88,
-      "mi3": 10.576751895383733,
-      "delta_p_node": 0.0018867773362389421,
-      "delta_p_coll": 0.024011990701088948,
-      "z": 0.345705162551761
-     }
-    },
-    {
-     "key": "and",
-     "values": {
-      "collocate": "and",
-      "freq": 37,
-      "coll_freq": 96,
-      "mi3": 10.335798569855971,
-      "delta_p_node": -0.001997740674272528,
-      "delta_p_coll": -0.023347378277153552,
-      "z": -0.35045321277513686
-     }
-    },
-    {
-     "key": "that",
-     "values": {
-      "collocate": "that",
-      "freq": 31,
-      "coll_freq": 61,
-      "mi3": 10.224252567288014,
-      "delta_p_node": 0.0055501698500192275,
-      "delta_p_coll": 0.10128479266041635,
-      "z": 1.2214280987329913
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "collocate": ".",
-      "freq": 42,
-      "coll_freq": 166,
-      "mi3": 10.094313810679633,
-      "delta_p_node": -0.02346734393026535,
-      "delta_p_coll": -0.16114320294878143,
-      "z": -3.1306638936135758
-     }
-    },
-    {
-     "key": "\"",
-     "values": {
-      "collocate": "\"",
-      "freq": 25,
-      "coll_freq": 42,
-      "mi3": 9.83165212023569,
-      "delta_p_node": 0.007150124983976412,
-      "delta_p_coll": 0.1887105641546139,
-      "z": 1.8963370855512272
+      "rank": 5,
+      "collocate": "MSM",
+      "freq": 5,
+      "freq_left": 3,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 20,
+      "likelihood": 6.909433804411021,
+      "effect": 6.595852151426652
      }
     },
     {
      "key": "on",
      "values": {
+      "rank": 6,
       "collocate": "on",
-      "freq": 23,
-      "coll_freq": 35,
-      "mi3": 9.73380382491635,
-      "delta_p_node": 0.007931274836559416,
-      "delta_p_coll": 0.2508027995059695,
-      "z": 2.3042814702811163
+      "freq": 40,
+      "freq_left": 25,
+      "freq_right": 15,
+      "range": 10,
+      "freq_scaled": 410,
+      "likelihood": 6.5061536463362835,
+      "effect": 11.238300146808571
      }
     },
     {
-     "key": "a",
+     "key": "end",
      "values": {
-      "collocate": "a",
-      "freq": 26,
-      "coll_freq": 72,
-      "mi3": 9.22379512667124,
-      "delta_p_node": -0.0030917510575567235,
-      "delta_p_coll": -0.04791883971588934,
-      "z": -0.6262746314312181
+      "rank": 7,
+      "collocate": "end",
+      "freq": 6,
+      "freq_left": 3,
+      "freq_right": 3,
+      "range": 2,
+      "freq_scaled": 30,
+      "likelihood": 6.060823797363501,
+      "effect": 6.7999928682068775
      }
     },
     {
-     "key": "is",
+     "key": "the",
      "values": {
-      "collocate": "is",
-      "freq": 19,
-      "coll_freq": 45,
-      "mi3": 8.544330417691356,
-      "delta_p_node": 0.0005716414562235601,
-      "delta_p_coll": 0.014090695894739436,
-      "z": 0.14646842456605394
+      "rank": 8,
+      "collocate": "the",
+      "freq": 136,
+      "freq_left": 68,
+      "freq_right": 68,
+      "range": 11,
+      "freq_scaled": 2540,
+      "likelihood": 5.805956364848306,
+      "effect": 13.903771703743416
      }
     },
     {
-     "key": "by",
+     "key": "s",
      "values": {
-      "collocate": "by",
-      "freq": 12,
-      "coll_freq": 18,
-      "mi3": 7.877363474411432,
-      "delta_p_node": 0.0042350339700038455,
-      "delta_p_coll": 0.25942285041224966,
-      "z": 1.715723089787726
-     }
-    },
-    {
-     "key": "-",
-     "values": {
-      "collocate": "-",
-      "freq": 17,
-      "coll_freq": 55,
-      "mi3": 7.773429783916633,
-      "delta_p_node": -0.0049669112934239215,
-      "delta_p_coll": -0.10039472885164269,
-      "z": -1.1511491821496482
-     }
-    },
-    {
-     "key": "from",
-     "values": {
-      "collocate": "from",
-      "freq": 11,
-      "coll_freq": 18,
-      "mi3": 7.500770828159856,
-      "delta_p_node": 0.003324493654659659,
-      "delta_p_coll": 0.2036464468001571,
-      "z": 1.3468393796962106
-     }
-    },
-    {
-     "key": "with",
-     "values": {
-      "collocate": "with",
+      "rank": 9,
+      "collocate": "s",
       "freq": 13,
-      "coll_freq": 33,
-      "mi3": 7.3493260087550984,
-      "delta_p_node": -0.00043063389309062894,
-      "delta_p_coll": -0.014436409295704666,
-      "z": -0.12884803162421207
+      "freq_left": 6,
+      "freq_right": 7,
+      "range": 6,
+      "freq_scaled": 360,
+      "likelihood": 5.748906067564686,
+      "effect": 6.561462019745529
      }
     },
     {
-     "key": "as",
+     "key": "americans",
      "values": {
-      "collocate": "as",
-      "freq": 11,
-      "coll_freq": 21,
-      "mi3": 7.278378406823409,
-      "delta_p_node": 0.0022092520189719266,
-      "delta_p_coll": 0.11607471717968959,
-      "z": 0.828632882686713
+      "rank": 10,
+      "collocate": "Americans",
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 3,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 7.052132632937379
      }
     },
     {
-     "key": "US",
+     "key": "city",
      "values": {
-      "collocate": "US",
-      "freq": 9,
-      "coll_freq": 12,
-      "mi3": 7.217213477296056,
-      "delta_p_node": 0.0037338962953467505,
-      "delta_p_coll": 0.34263343625937365,
-      "z": 1.8526704687049176
+      "rank": 10,
+      "collocate": "city",
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 2,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 7.052132632937379
      }
     },
     {
-     "key": "for",
+     "key": "threat",
      "values": {
-      "collocate": "for",
-      "freq": 11,
-      "coll_freq": 22,
-      "mi3": 7.211264210964871,
-      "delta_p_node": 0.0018375048070760156,
-      "delta_p_coll": 0.09217506631299732,
-      "z": 0.673354386677251
+      "rank": 10,
+      "collocate": "threat",
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 1,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 7.052132632937379
      }
     },
     {
-     "key": "was",
+     "key": "he",
      "values": {
-      "collocate": "was",
-      "freq": 11,
-      "coll_freq": 25,
-      "mi3": 7.026839639827443,
-      "delta_p_node": 0.0007222631713882837,
-      "delta_p_coll": 0.031904445919044455,
-      "z": 0.24828587682897935
+      "rank": 13,
+      "collocate": "he",
+      "freq": 8,
+      "freq_left": 2,
+      "freq_right": 6,
+      "range": 4,
+      "freq_scaled": 250,
+      "likelihood": 5.37321166803903,
+      "effect": 4.986211676989841
+     }
+    },
+    {
+     "key": "condemning",
+     "values": {
+      "rank": 14,
+      "collocate": "condemning",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "demonstrates",
+     "values": {
+      "rank": 14,
+      "collocate": "demonstrates",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "gunning",
+     "values": {
+      "rank": 14,
+      "collocate": "gunning",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "iip",
+     "values": {
+      "rank": 14,
+      "collocate": "IIP",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "internationals",
+     "values": {
+      "rank": 14,
+      "collocate": "internationals",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "obvious",
+     "values": {
+      "rank": 14,
+      "collocate": "obvious",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    },
+    {
+     "key": "offing",
+     "values": {
+      "rank": 14,
+      "collocate": "offing",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 5.384955368928034
+     }
+    }
+   ]
+  },
+  {
+   "name": "collocations-the-z",
+   "method": "collocations",
+   "params": {
+    "node": "the",
+    "effect": "z",
+    "threshold": "p001",
+    "min_freq": 3
+   },
+   "row_count": 1,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 254,
+    "scale": 10,
+    "critical": 10.827566170662735,
+    "excluded": 0
+   },
+   "rows": [
+    {
+     "key": "of",
+     "values": {
+      "rank": 1,
+      "collocate": "of",
+      "freq": 116,
+      "freq_left": 61,
+      "freq_right": 55,
+      "range": 12,
+      "freq_scaled": 1090,
+      "likelihood": 27.593338744854293,
+      "effect": 5.430017675208128
      }
     }
    ]
@@ -2416,255 +2571,601 @@
    "method": "collocations",
    "params": {
     "node": "/v",
-    "window": 3,
-    "measures": [
-     "delta_p",
-     "z",
-     "mi"
-    ],
+    "window_left": 3,
+    "window_right": 3,
+    "effect": "delta_p_coll",
+    "threshold": "p05",
     "min_freq": 2
    },
-   "row_count": 272,
-   "extra": {},
+   "row_count": 30,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 432,
+    "scale": 6,
+    "critical": 3.841458820694126,
+    "excluded": 0
+   },
    "rows": [
     {
      "key": "to",
      "values": {
+      "rank": 1,
       "collocate": "to",
-      "freq": 81,
-      "coll_freq": 88,
-      "mi": 1.0112096247072944,
-      "delta_p_node": 0.03618333294329644,
-      "delta_p_coll": 0.472944451241894,
-      "z": 6.438180442527731
-     }
-    },
-    {
-     "key": "that",
-     "values": {
-      "collocate": "that",
-      "freq": 38,
-      "coll_freq": 61,
-      "mi": 0.44798141634066624,
-      "delta_p_node": 0.008992690708541027,
-      "delta_p_coll": 0.1685472522250855,
-      "z": 1.9218551478078107
+      "freq": 132,
+      "freq_left": 57,
+      "freq_right": 75,
+      "range": 14,
+      "freq_scaled": 540,
+      "likelihood": 79.68764832620136,
+      "effect": 0.031491801890487225
      }
     },
     {
      "key": "he",
      "values": {
+      "rank": 2,
       "collocate": "he",
-      "freq": 18,
-      "coll_freq": 21,
-      "mi": 0.908398819123519,
-      "delta_p_node": 0.007455945332428447,
-      "delta_p_coll": 0.40233622730860297,
-      "z": 2.7157449452211213
-     }
-    },
-    {
-     "key": "in",
-     "values": {
-      "collocate": "in",
-      "freq": 43,
-      "coll_freq": 77,
-      "mi": 0.29026945446716357,
-      "delta_p_node": 0.006947727254998324,
-      "delta_p_coll": 0.10352994510524155,
-      "z": 1.3215795527487226
+      "freq": 31,
+      "freq_left": 19,
+      "freq_right": 12,
+      "range": 4,
+      "freq_scaled": 150,
+      "likelihood": 11.857090587504949,
+      "effect": 0.006291590366206923
      }
     },
     {
      "key": "you",
      "values": {
+      "rank": 3,
       "collocate": "you",
-      "freq": 16,
-      "coll_freq": 18,
-      "mi": 0.9608662390176546,
-      "delta_p_node": 0.006897412495222048,
-      "delta_p_coll": 0.43394189242245773,
-      "z": 2.7136001779942993
+      "freq": 28,
+      "freq_left": 19,
+      "freq_right": 9,
+      "range": 6,
+      "freq_scaled": 132,
+      "likelihood": 11.531716307474678,
+      "effect": 0.005848672813043585
      }
     },
     {
-     "key": "have",
+     "key": "of",
      "values": {
-      "collocate": "have",
-      "freq": 19,
-      "coll_freq": 25,
-      "mi": 0.7348625641288278,
-      "delta_p_node": 0.006723066002043794,
-      "delta_p_coll": 0.30501216545012166,
-      "z": 2.244363941841002
+      "rank": 4,
+      "collocate": "of",
+      "freq": 47,
+      "freq_left": 20,
+      "freq_right": 27,
+      "range": 13,
+      "freq_scaled": 654,
+      "likelihood": 11.141197184548787,
+      "effect": -0.010780306719027306
      }
     },
     {
-     "key": "it",
+     "key": "qaeda",
      "values": {
-      "collocate": "it",
-      "freq": 18,
-      "coll_freq": 23,
-      "mi": 0.7771542858452665,
-      "delta_p_node": 0.0066462287332381634,
-      "delta_p_coll": 0.32760095742533335,
-      "z": 2.313168543764926
-     }
-    },
-    {
-     "key": "n't",
-     "values": {
-      "collocate": "n't",
-      "freq": 14,
-      "coll_freq": 15,
-      "mi": 1.0312555669090526,
-      "delta_p_node": 0.0063388796580156484,
-      "delta_p_coll": 0.4782461561097624,
-      "z": 2.731887364854517
-     }
-    },
-    {
-     "key": "a",
-     "values": {
-      "collocate": "a",
-      "freq": 40,
-      "coll_freq": 72,
-      "mi": 0.282794333905017,
-      "delta_p_node": 0.006312357148986293,
-      "delta_p_coll": 0.10048179605622615,
-      "z": 1.2417129970781422
-     }
-    },
-    {
-     "key": "be",
-     "values": {
-      "collocate": "be",
-      "freq": 13,
-      "coll_freq": 15,
-      "mi": 0.9243403629925405,
-      "delta_p_node": 0.0054523257900197354,
-      "delta_p_coll": 0.41135878761127054,
-      "z": 2.3498063914165206
-     }
-    },
-    {
-     "key": "could",
-     "values": {
-      "collocate": "could",
-      "freq": 11,
-      "coll_freq": 11,
-      "mi": 1.130791240459967,
-      "delta_p_node": 0.0052986512524084775,
-      "delta_p_coll": 0.5446527012127894,
-      "z": 2.666643169864447
-     }
-    },
-    {
-     "key": "will",
-     "values": {
-      "collocate": "will",
-      "freq": 11,
-      "coll_freq": 11,
-      "mi": 1.130791240459967,
-      "delta_p_node": 0.0052986512524084775,
-      "delta_p_coll": 0.5446527012127894,
-      "z": 2.666643169864447
-     }
-    },
-    {
-     "key": "has",
-     "values": {
-      "collocate": "has",
-      "freq": 12,
-      "coll_freq": 15,
-      "mi": 0.8088631455726046,
-      "delta_p_node": 0.004565771922023823,
-      "delta_p_coll": 0.3444714191127787,
-      "z": 1.9677254179785244
-     }
-    },
-    {
-     "key": "out",
-     "values": {
-      "collocate": "out",
-      "freq": 10,
-      "coll_freq": 11,
-      "mi": 0.993287716710032,
-      "delta_p_node": 0.004412097384412565,
-      "delta_p_coll": 0.45352310313721556,
-      "z": 2.2204687182559164
-     }
-    },
-    {
-     "key": "would",
-     "values": {
-      "collocate": "would",
-      "freq": 10,
-      "coll_freq": 11,
-      "mi": 0.993287716710032,
-      "delta_p_node": 0.004412097384412565,
-      "delta_p_coll": 0.45352310313721556,
-      "z": 2.2204687182559164
-     }
-    },
-    {
-     "key": "had",
-     "values": {
-      "collocate": "had",
-      "freq": 11,
-      "coll_freq": 14,
-      "mi": 0.7828679370396602,
-      "delta_p_node": 0.004084076353623053,
-      "delta_p_coll": 0.3300655655024587,
-      "z": 1.821905081470457
+      "rank": 5,
+      "collocate": "Qaeda",
+      "freq": 3,
+      "freq_left": 3,
+      "freq_right": 0,
+      "range": 2,
+      "freq_scaled": 96,
+      "likelihood": 8.227948275559463,
+      "effect": -0.003272429688905825
      }
     },
     {
      "key": "we",
      "values": {
+      "rank": 6,
       "collocate": "we",
-      "freq": 9,
-      "coll_freq": 10,
-      "mi": 0.978788147014917,
-      "delta_p_node": 0.003930401816011795,
-      "delta_p_coll": 0.4443121693121693,
-      "z": 2.0745927886585376
+      "freq": 21,
+      "freq_left": 11,
+      "freq_right": 10,
+      "range": 8,
+      "freq_scaled": 102,
+      "likelihood": 7.922909065339354,
+      "effect": 0.004243606638933875
      }
     },
     {
-     "key": "not",
+     "key": "is",
      "values": {
-      "collocate": "not",
-      "freq": 14,
-      "coll_freq": 21,
-      "mi": 0.5458287397388106,
-      "delta_p_node": 0.003909729860444798,
-      "delta_p_coll": 0.21097605893186,
-      "z": 1.4240755038133772
+      "rank": 7,
+      "collocate": "is",
+      "freq": 17,
+      "freq_left": 10,
+      "freq_right": 7,
+      "range": 7,
+      "freq_scaled": 276,
+      "likelihood": 7.766152474475927,
+      "effect": -0.005778216174638962
      }
     },
     {
-     "key": "I",
+     "key": "opinion",
      "values": {
-      "collocate": "I",
+      "rank": 8,
+      "collocate": "opinion",
       "freq": 13,
-      "coll_freq": 20,
-      "mi": 0.5093028637136967,
-      "delta_p_node": 0.003428034292044027,
-      "delta_p_coll": 0.1941891294741494,
-      "z": 1.279458111622363
+      "freq_left": 2,
+      "freq_right": 11,
+      "range": 1,
+      "freq_scaled": 54,
+      "likelihood": 7.372997054300804,
+      "effect": 0.0030624931638316413
      }
     },
     {
-     "key": "\"",
+     "key": "al",
      "values": {
-      "collocate": "\"",
-      "freq": 23,
-      "coll_freq": 42,
-      "mi": 0.2620357737382195,
-      "delta_p_node": 0.003386690380910034,
-      "delta_p_coll": 0.09180199610927858,
-      "z": 0.8722616149976068
+      "rank": 9,
+      "collocate": "al",
+      "freq": 7,
+      "freq_left": 2,
+      "freq_right": 5,
+      "range": 3,
+      "freq_scaled": 144,
+      "likelihood": 6.858501938483407,
+      "effect": -0.00382505671814522
+     }
+    },
+    {
+     "key": "iraqis",
+     "values": {
+      "rank": 10,
+      "collocate": "Iraqis",
+      "freq": 6,
+      "freq_left": 3,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 18,
+      "likelihood": 6.385191150252048,
+      "effect": 0.0017432229314195589
+     }
+    },
+    {
+     "key": "t",
+     "values": {
+      "rank": 11,
+      "collocate": "t",
+      "freq": 18,
+      "freq_left": 18,
+      "freq_right": 0,
+      "range": 6,
+      "freq_scaled": 90,
+      "likelihood": 6.216245368903614,
+      "effect": 0.0035148931440729093
+     }
+    },
+    {
+     "key": "breyer",
+     "values": {
+      "rank": 12,
+      "collocate": "BREYER",
+      "freq": 7,
+      "freq_left": 6,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 24,
+      "likelihood": 5.906968334736712,
+      "effect": 0.0018908621158073382
+     }
+    },
+    {
+     "key": "out",
+     "values": {
+      "rank": 13,
+      "collocate": "out",
+      "freq": 14,
+      "freq_left": 2,
+      "freq_right": 12,
+      "range": 5,
+      "freq_scaled": 66,
+      "likelihood": 5.745915525616333,
+      "effect": 0.0029243364065217924
+     }
+    },
+    {
+     "key": "would",
+     "values": {
+      "rank": 13,
+      "collocate": "would",
+      "freq": 14,
+      "freq_left": 11,
+      "freq_right": 3,
+      "range": 7,
+      "freq_scaled": 66,
+      "likelihood": 5.745915525616333,
+      "effect": 0.0029243364065217924
+     }
+    },
+    {
+     "key": "filed",
+     "values": {
+      "rank": 15,
+      "collocate": "filed",
+      "freq": 8,
+      "freq_left": 5,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 5.6686028091360185,
+      "effect": 0.0020385013001951173
+     }
+    },
+    {
+     "key": "exciting",
+     "values": {
+      "rank": 16,
+      "collocate": "exciting",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.0010145094365585933
+     }
+    },
+    {
+     "key": "hateful",
+     "values": {
+      "rank": 16,
+      "collocate": "hateful",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.0010145094365585933
+     }
+    },
+    {
+     "key": "israel",
+     "values": {
+      "rank": 16,
+      "collocate": "Israel",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.0010145094365585933
+     }
+    },
+    {
+     "key": "quietly",
+     "values": {
+      "rank": 16,
+      "collocate": "quietly",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.0010145094365585933
+     }
+    },
+    {
+     "key": "them",
+     "values": {
+      "rank": 20,
+      "collocate": "them",
+      "freq": 12,
+      "freq_left": 5,
+      "freq_right": 7,
+      "range": 5,
+      "freq_scaled": 54,
+      "likelihood": 5.584087030357134,
+      "effect": 0.002629058037746234
+     }
+    }
+   ]
+  },
+  {
+   "name": "collocations-verb-delta-p-node",
+   "method": "collocations",
+   "params": {
+    "node": "/v",
+    "window_left": 3,
+    "window_right": 3,
+    "effect": "delta_p_node",
+    "threshold": "p05",
+    "min_freq": 2
+   },
+   "row_count": 30,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 432,
+    "scale": 6,
+    "critical": 3.841458820694126,
+    "excluded": 0
+   },
+   "rows": [
+    {
+     "key": "to",
+     "values": {
+      "rank": 1,
+      "collocate": "to",
+      "freq": 132,
+      "freq_left": 57,
+      "freq_right": 75,
+      "range": 14,
+      "freq_scaled": 540,
+      "likelihood": 79.68764832620136,
+      "effect": 0.1377014087766496
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 2,
+      "collocate": "he",
+      "freq": 31,
+      "freq_left": 19,
+      "freq_right": 12,
+      "range": 4,
+      "freq_scaled": 150,
+      "likelihood": 11.857090587504949,
+      "effect": 0.09739033964840416
+     }
+    },
+    {
+     "key": "you",
+     "values": {
+      "rank": 3,
+      "collocate": "you",
+      "freq": 28,
+      "freq_left": 19,
+      "freq_right": 9,
+      "range": 6,
+      "freq_scaled": 132,
+      "likelihood": 11.531716307474678,
+      "effect": 0.10280084032962007
+     }
+    },
+    {
+     "key": "of",
+     "values": {
+      "rank": 4,
+      "collocate": "of",
+      "freq": 47,
+      "freq_left": 20,
+      "freq_right": 27,
+      "range": 13,
+      "freq_scaled": 654,
+      "likelihood": 11.141197184548787,
+      "effect": -0.03911484612664168
+     }
+    },
+    {
+     "key": "qaeda",
+     "values": {
+      "rank": 5,
+      "collocate": "Qaeda",
+      "freq": 3,
+      "freq_left": 3,
+      "freq_right": 0,
+      "range": 2,
+      "freq_scaled": 96,
+      "likelihood": 8.227948275559463,
+      "effect": -0.07896711366538953
+     }
+    },
+    {
+     "key": "we",
+     "values": {
+      "rank": 6,
+      "collocate": "we",
+      "freq": 21,
+      "freq_left": 11,
+      "freq_right": 10,
+      "range": 8,
+      "freq_scaled": 102,
+      "likelihood": 7.922909065339354,
+      "effect": 0.09640355886861642
+     }
+    },
+    {
+     "key": "is",
+     "values": {
+      "rank": 7,
+      "collocate": "is",
+      "freq": 17,
+      "freq_left": 10,
+      "freq_right": 7,
+      "range": 7,
+      "freq_scaled": 276,
+      "likelihood": 7.766152474475927,
+      "effect": -0.048873407569059744
+     }
+    },
+    {
+     "key": "opinion",
+     "values": {
+      "rank": 8,
+      "collocate": "opinion",
+      "freq": 13,
+      "freq_left": 2,
+      "freq_right": 11,
+      "range": 1,
+      "freq_scaled": 54,
+      "likelihood": 7.372997054300804,
+      "effect": 0.13114529623963583
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 9,
+      "collocate": "al",
+      "freq": 7,
+      "freq_left": 2,
+      "freq_right": 5,
+      "range": 3,
+      "freq_scaled": 144,
+      "likelihood": 6.858501938483407,
+      "effect": -0.06166104996729516
+     }
+    },
+    {
+     "key": "iraqis",
+     "values": {
+      "rank": 10,
+      "collocate": "Iraqis",
+      "freq": 6,
+      "freq_left": 3,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 18,
+      "likelihood": 6.385191150252048,
+      "effect": 0.2236082824168364
+     }
+    },
+    {
+     "key": "t",
+     "values": {
+      "rank": 11,
+      "collocate": "t",
+      "freq": 18,
+      "freq_left": 18,
+      "freq_right": 0,
+      "range": 6,
+      "freq_scaled": 90,
+      "likelihood": 6.216245368903614,
+      "effect": 0.0904494382022472
+     }
+    },
+    {
+     "key": "breyer",
+     "values": {
+      "rank": 12,
+      "collocate": "BREYER",
+      "freq": 7,
+      "freq_left": 6,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 24,
+      "likelihood": 5.906968334736712,
+      "effect": 0.1819561157796452
+     }
+    },
+    {
+     "key": "out",
+     "values": {
+      "rank": 13,
+      "collocate": "out",
+      "freq": 14,
+      "freq_left": 2,
+      "freq_right": 12,
+      "range": 5,
+      "freq_scaled": 66,
+      "likelihood": 5.745915525616333,
+      "effect": 0.10251236858379716
+     }
+    },
+    {
+     "key": "would",
+     "values": {
+      "rank": 13,
+      "collocate": "would",
+      "freq": 14,
+      "freq_left": 11,
+      "freq_right": 3,
+      "range": 7,
+      "freq_scaled": 66,
+      "likelihood": 5.745915525616333,
+      "effect": 0.10251236858379716
+     }
+    },
+    {
+     "key": "filed",
+     "values": {
+      "rank": 15,
+      "collocate": "filed",
+      "freq": 8,
+      "freq_left": 5,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 5.6686028091360185,
+      "effect": 0.15697062319578875
+     }
+    },
+    {
+     "key": "exciting",
+     "values": {
+      "rank": 16,
+      "collocate": "exciting",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.3902035623409669
+     }
+    },
+    {
+     "key": "hateful",
+     "values": {
+      "rank": 16,
+      "collocate": "hateful",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.3902035623409669
+     }
+    },
+    {
+     "key": "israel",
+     "values": {
+      "rank": 16,
+      "collocate": "Israel",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.3902035623409669
+     }
+    },
+    {
+     "key": "quietly",
+     "values": {
+      "rank": 16,
+      "collocate": "quietly",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 5.632450672976143,
+      "effect": 0.3902035623409669
+     }
+    },
+    {
+     "key": "them",
+     "values": {
+      "rank": 20,
+      "collocate": "them",
+      "freq": 12,
+      "freq_left": 5,
+      "freq_right": 7,
+      "range": 5,
+      "freq_scaled": 54,
+      "likelihood": 5.584087030357134,
+      "effect": 0.11258428239560314
      }
     }
    ]
@@ -2676,189 +3177,231 @@
     "query": "/v",
     "by": "word"
    },
-   "row_count": 300,
-   "extra": {
-    "hits": 432
+   "row_count": 296,
+   "totals": {
+    "tokens": 3931,
+    "hits": 432,
+    "counted": 432
    },
    "rows": [
     {
      "key": "joined",
      "values": {
+      "rank": 1,
       "item": "joined",
-      "hits": 9,
-      "pct": 2.0833333333333335,
-      "per_million": 1979.762428508579
+      "freq": 9,
+      "range": 2,
+      "per_million": 2289.4937674891885,
+      "pct": 2.0833333333333335
      }
     },
     {
      "key": "have",
      "values": {
+      "rank": 2,
       "item": "have",
-      "hits": 8,
-      "pct": 1.8518518518518519,
-      "per_million": 1759.7888253409592
+      "freq": 8,
+      "range": 7,
+      "per_million": 2035.1055711015008,
+      "pct": 1.8518518518518519
      }
     },
     {
      "key": "said",
      "values": {
+      "rank": 2,
       "item": "said",
-      "hits": 8,
-      "pct": 1.8518518518518519,
-      "per_million": 1759.7888253409592
+      "freq": 8,
+      "range": 5,
+      "per_million": 2035.1055711015008,
+      "pct": 1.8518518518518519
      }
     },
     {
      "key": "need",
      "values": {
+      "rank": 4,
       "item": "need",
-      "hits": 6,
-      "pct": 1.3888888888888888,
-      "per_million": 1319.8416190057194
+      "freq": 6,
+      "range": 4,
+      "per_million": 1526.3291783261257,
+      "pct": 1.3888888888888888
      }
     },
     {
      "key": "believe",
      "values": {
+      "rank": 5,
       "item": "believe",
-      "hits": 5,
-      "pct": 1.1574074074074074,
-      "per_million": 1099.8680158380994
+      "freq": 5,
+      "range": 3,
+      "per_million": 1271.940981938438,
+      "pct": 1.1574074074074074
      }
     },
     {
      "key": "filed",
      "values": {
+      "rank": 5,
       "item": "filed",
-      "hits": 5,
-      "pct": 1.1574074074074074,
-      "per_million": 1099.8680158380994
+      "freq": 5,
+      "range": 1,
+      "per_million": 1271.940981938438,
+      "pct": 1.1574074074074074
      }
     },
     {
      "key": "go",
      "values": {
+      "rank": 5,
       "item": "go",
-      "hits": 5,
-      "pct": 1.1574074074074074,
-      "per_million": 1099.8680158380994
+      "freq": 5,
+      "range": 4,
+      "per_million": 1271.940981938438,
+      "pct": 1.1574074074074074
      }
     },
     {
      "key": "use",
      "values": {
+      "rank": 5,
       "item": "use",
-      "hits": 5,
-      "pct": 1.1574074074074074,
-      "per_million": 1099.8680158380994
+      "freq": 5,
+      "range": 4,
+      "per_million": 1271.940981938438,
+      "pct": 1.1574074074074074
      }
     },
     {
      "key": "had",
      "values": {
+      "rank": 9,
       "item": "had",
-      "hits": 4,
-      "pct": 0.9259259259259259,
-      "per_million": 879.8944126704796
+      "freq": 4,
+      "range": 2,
+      "per_million": 1017.5527855507504,
+      "pct": 0.9259259259259259
      }
     },
     {
      "key": "read",
      "values": {
+      "rank": 9,
       "item": "read",
-      "hits": 4,
-      "pct": 0.9259259259259259,
-      "per_million": 879.8944126704796
+      "freq": 4,
+      "range": 4,
+      "per_million": 1017.5527855507504,
+      "pct": 0.9259259259259259
      }
     },
     {
      "key": "send",
      "values": {
+      "rank": 9,
       "item": "send",
-      "hits": 4,
-      "pct": 0.9259259259259259,
-      "per_million": 879.8944126704796
+      "freq": 4,
+      "range": 2,
+      "per_million": 1017.5527855507504,
+      "pct": 0.9259259259259259
      }
     },
     {
      "key": "want",
      "values": {
+      "rank": 9,
       "item": "want",
-      "hits": 4,
-      "pct": 0.9259259259259259,
-      "per_million": 879.8944126704796
+      "freq": 4,
+      "range": 4,
+      "per_million": 1017.5527855507504,
+      "pct": 0.9259259259259259
      }
     },
     {
      "key": "according",
      "values": {
+      "rank": 13,
       "item": "according",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "calling",
      "values": {
+      "rank": 13,
       "item": "calling",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 3,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "came",
      "values": {
+      "rank": 13,
       "item": "came",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "coming",
      "values": {
+      "rank": 13,
       "item": "coming",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "dissenting",
      "values": {
+      "rank": 13,
       "item": "dissenting",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "found",
      "values": {
+      "rank": 13,
       "item": "found",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "get",
      "values": {
+      "rank": 13,
       "item": "get",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 3,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     },
     {
      "key": "giving",
      "values": {
+      "rank": 13,
       "item": "giving",
-      "hits": 3,
-      "pct": 0.6944444444444444,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 0.6944444444444444
      }
     }
    ]
@@ -2871,188 +3414,230 @@
     "by": "lemma"
    },
    "row_count": 141,
-   "extra": {
-    "hits": 181
+   "totals": {
+    "tokens": 3931,
+    "hits": 184,
+    "counted": 184
    },
    "rows": [
     {
-     "key": "the\tUS",
+     "key": "the us",
      "values": {
-      "item": "the US",
-      "hits": 8,
-      "pct": 4.419889502762431,
-      "per_million": 1759.7888253409592
+      "rank": 1,
+      "item": "the us",
+      "freq": 8,
+      "range": 5,
+      "per_million": 2035.1055711015008,
+      "pct": 4.3478260869565215
      }
     },
     {
-     "key": "the\tattack",
+     "key": "the attack",
      "values": {
+      "rank": 2,
       "item": "the attack",
-      "hits": 4,
-      "pct": 2.2099447513812156,
-      "per_million": 879.8944126704796
+      "freq": 4,
+      "range": 2,
+      "per_million": 1017.5527855507504,
+      "pct": 2.1739130434782608
      }
     },
     {
-     "key": "the\tAmerican",
+     "key": "the al",
      "values": {
-      "item": "the American",
-      "hits": 3,
-      "pct": 1.6574585635359116,
-      "per_million": 659.9208095028597
-     }
-    },
-    {
-     "key": "the\tal",
-     "values": {
+      "rank": 3,
       "item": "the al",
-      "hits": 3,
-      "pct": 1.6574585635359116,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.6304347826086956
      }
     },
     {
-     "key": "the\tcompany",
+     "key": "the american",
      "values": {
+      "rank": 3,
+      "item": "the american",
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.6304347826086956
+     }
+    },
+    {
+     "key": "the company",
+     "values": {
+      "rank": 3,
       "item": "the company",
-      "hits": 3,
-      "pct": 1.6574585635359116,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.6304347826086956
      }
     },
     {
-     "key": "the\tmedia",
+     "key": "the media",
      "values": {
+      "rank": 3,
       "item": "the media",
-      "hits": 3,
-      "pct": 1.6574585635359116,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.6304347826086956
      }
     },
     {
-     "key": "the\tAllawi",
+     "key": "the people",
      "values": {
-      "item": "the Allawi",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "rank": 3,
+      "item": "the people",
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.6304347826086956
      }
     },
     {
-     "key": "the\tAssociation",
+     "key": "the allawi",
      "values": {
-      "item": "the Association",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "rank": 8,
+      "item": "the allawi",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tCIA",
+     "key": "the article",
      "values": {
-      "item": "the CIA",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "the\tGates",
-     "values": {
-      "item": "the Gates",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "the\tMSM",
-     "values": {
-      "item": "the MSM",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "the\tPresident",
-     "values": {
-      "item": "the President",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "the\tTaliban",
-     "values": {
-      "item": "the Taliban",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "the\tarticle",
-     "values": {
+      "rank": 8,
       "item": "the article",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 2,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tassault",
+     "key": "the assault",
      "values": {
+      "rank": 8,
       "item": "the assault",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tcase",
+     "key": "the association",
      "values": {
+      "rank": 8,
+      "item": "the association",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
+     }
+    },
+    {
+     "key": "the case",
+     "values": {
+      "rank": 8,
       "item": "the case",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 2,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tcity",
+     "key": "the cia",
      "values": {
+      "rank": 8,
+      "item": "the cia",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
+     }
+    },
+    {
+     "key": "the city",
+     "values": {
+      "rank": 8,
       "item": "the city",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\telection",
+     "key": "the election",
      "values": {
+      "rank": 8,
       "item": "the election",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tfact",
+     "key": "the fact",
      "values": {
+      "rank": 8,
       "item": "the fact",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 2,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     },
     {
-     "key": "the\tking",
+     "key": "the gates",
      "values": {
+      "rank": 8,
+      "item": "the gates",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
+     }
+    },
+    {
+     "key": "the hijacker",
+     "values": {
+      "rank": 8,
+      "item": "the hijacker",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
+     }
+    },
+    {
+     "key": "the king",
+     "values": {
+      "rank": 8,
       "item": "the king",
-      "hits": 2,
-      "pct": 1.1049723756906078,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
+     }
+    },
+    {
+     "key": "the money",
+     "values": {
+      "rank": 8,
+      "item": "the money",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.0869565217391304
      }
     }
    ]
@@ -3064,81 +3649,88 @@
     "query": "the $1 /n",
     "by": "pos"
    },
-   "row_count": 8,
-   "extra": {
-    "hits": 235
+   "row_count": 7,
+   "totals": {
+    "tokens": 3931,
+    "hits": 235,
+    "counted": 235
    },
    "rows": [
     {
-     "key": "DET\tNOUN",
+     "key": "DET NOUN",
      "values": {
+      "rank": 1,
       "item": "DET NOUN",
-      "hits": 128,
-      "pct": 54.46808510638298,
-      "per_million": 28156.621205455347
+      "freq": 130,
+      "range": 14,
+      "per_million": 33070.465530399386,
+      "pct": 55.319148936170215
      }
     },
     {
-     "key": "DET\tPROPN",
+     "key": "DET PROPN",
      "values": {
+      "rank": 2,
       "item": "DET PROPN",
-      "hits": 53,
-      "pct": 22.5531914893617,
-      "per_million": 11658.600967883855
+      "freq": 54,
+      "range": 12,
+      "per_million": 13736.962604935132,
+      "pct": 22.97872340425532
      }
     },
     {
-     "key": "DET\tADJ\tNOUN",
+     "key": "DET ADJ NOUN",
      "values": {
+      "rank": 3,
       "item": "DET ADJ NOUN",
-      "hits": 35,
-      "pct": 14.893617021276595,
-      "per_million": 7699.076110866696
+      "freq": 35,
+      "range": 10,
+      "per_million": 8903.586873569066,
+      "pct": 14.893617021276595
      }
     },
     {
-     "key": "DET\tADJ\tPROPN",
+     "key": "DET ADJ PROPN",
      "values": {
+      "rank": 4,
       "item": "DET ADJ PROPN",
-      "hits": 13,
-      "pct": 5.531914893617022,
-      "per_million": 2859.6568411790586
+      "freq": 13,
+      "range": 6,
+      "per_million": 3307.0465530399388,
+      "pct": 5.531914893617022
      }
     },
     {
-     "key": "DET\tNUM\tNOUN",
+     "key": "DET DET NOUN",
      "values": {
-      "item": "DET NUM NOUN",
-      "hits": 3,
-      "pct": 1.2765957446808511,
-      "per_million": 659.9208095028597
-     }
-    },
-    {
-     "key": "DET\tDET\tNOUN",
-     "values": {
+      "rank": 5,
       "item": "DET DET NOUN",
-      "hits": 1,
-      "pct": 0.425531914893617,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.425531914893617
      }
     },
     {
-     "key": "DET\tNUM\tPROPN",
+     "key": "DET NUM NOUN",
      "values": {
-      "item": "DET NUM PROPN",
-      "hits": 1,
-      "pct": 0.425531914893617,
-      "per_million": 219.9736031676199
+      "rank": 5,
+      "item": "DET NUM NOUN",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.425531914893617
      }
     },
     {
-     "key": "DET\tVERB\tNOUN",
+     "key": "DET VERB NOUN",
      "values": {
+      "rank": 5,
       "item": "DET VERB NOUN",
-      "hits": 1,
-      "pct": 0.425531914893617,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.425531914893617
      }
     }
    ]
@@ -3150,189 +3742,231 @@
     "query": "of",
     "by": "left1"
    },
-   "row_count": 95,
-   "extra": {
-    "hits": 109
+   "row_count": 98,
+   "totals": {
+    "tokens": 3931,
+    "hits": 109,
+    "counted": 109
    },
    "rows": [
     {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "hits": 3,
-      "pct": 2.7522935779816513,
-      "per_million": 659.9208095028597
-     }
-    },
-    {
      "key": "many",
      "values": {
+      "rank": 1,
       "item": "many",
-      "hits": 3,
-      "pct": 2.7522935779816513,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 3,
+      "per_million": 763.1645891630628,
+      "pct": 2.7522935779816513
      }
     },
     {
      "key": "out",
      "values": {
+      "rank": 1,
       "item": "out",
-      "hits": 3,
-      "pct": 2.7522935779816513,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 3,
+      "per_million": 763.1645891630628,
+      "pct": 2.7522935779816513
      }
     },
     {
-     "key": "Association",
+     "key": "association",
      "values": {
-      "item": "Association",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "rank": 3,
+      "item": "association",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "fall",
      "values": {
+      "rank": 3,
       "item": "fall",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "group",
      "values": {
+      "rank": 3,
       "item": "group",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "most",
      "values": {
+      "rank": 3,
       "item": "most",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "people",
      "values": {
+      "rank": 3,
       "item": "people",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "school",
      "values": {
+      "rank": 3,
       "item": "school",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
      "key": "summer",
      "values": {
+      "rank": 3,
       "item": "summer",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 1.834862385321101
      }
     },
     {
-     "key": "（句首）",
+     "key": "acceptance",
      "values": {
-      "item": "（句首）",
-      "hits": 2,
-      "pct": 1.834862385321101,
-      "per_million": 439.9472063352398
+      "rank": 10,
+      "item": "acceptance",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "\"",
+     "key": "and",
      "values": {
-      "item": "\"",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "and",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "%",
+     "key": "away",
      "values": {
-      "item": "%",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "away",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "February",
+     "key": "banner",
      "values": {
-      "item": "February",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "banner",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "Four",
+     "key": "blogger",
      "values": {
-      "item": "Four",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "blogger",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "Government",
+     "key": "botching",
      "values": {
-      "item": "Government",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "botching",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "Okrent",
+     "key": "boycott",
      "values": {
-      "item": "Okrent",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "boycott",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "One",
+     "key": "brigade",
      "values": {
-      "item": "One",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "brigade",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "Secretary",
+     "key": "capable",
      "values": {
-      "item": "Secretary",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "capable",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     },
     {
-     "key": "Shiites",
+     "key": "case",
      "values": {
-      "item": "Shiites",
-      "hits": 1,
-      "pct": 0.9174311926605505,
-      "per_million": 219.9736031676199
+      "rank": 10,
+      "item": "case",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
+     }
+    },
+    {
+     "key": "choice",
+     "values": {
+      "rank": 10,
+      "item": "choice",
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 0.9174311926605505
      }
     }
    ]
@@ -3344,189 +3978,231 @@
     "query": "the",
     "by": "right1"
    },
-   "row_count": 204,
-   "extra": {
-    "hits": 254
+   "row_count": 199,
+   "totals": {
+    "tokens": 3931,
+    "hits": 254,
+    "counted": 254
    },
    "rows": [
     {
-     "key": "US",
+     "key": "us",
      "values": {
-      "item": "US",
-      "hits": 8,
-      "pct": 3.1496062992125986,
-      "per_million": 1759.7888253409592
+      "rank": 1,
+      "item": "us",
+      "freq": 8,
+      "range": 5,
+      "per_million": 2035.1055711015008,
+      "pct": 3.1496062992125986
      }
     },
     {
-     "key": "United",
+     "key": "united",
      "values": {
-      "item": "United",
-      "hits": 5,
-      "pct": 1.968503937007874,
-      "per_million": 1099.8680158380994
-     }
-    },
-    {
-     "key": "Americans",
-     "values": {
-      "item": "Americans",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
-     }
-    },
-    {
-     "key": "Iranian",
-     "values": {
-      "item": "Iranian",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
-     }
-    },
-    {
-     "key": "Iraqi",
-     "values": {
-      "item": "Iraqi",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "rank": 2,
+      "item": "united",
+      "freq": 5,
+      "range": 3,
+      "per_million": 1271.940981938438,
+      "pct": 1.968503937007874
      }
     },
     {
      "key": "al",
      "values": {
+      "rank": 3,
       "item": "al",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
+     }
+    },
+    {
+     "key": "americans",
+     "values": {
+      "rank": 3,
+      "item": "americans",
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
      "key": "attack",
      "values": {
+      "rank": 3,
       "item": "attack",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
      "key": "company",
      "values": {
+      "rank": 3,
       "item": "company",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
+     }
+    },
+    {
+     "key": "iranian",
+     "values": {
+      "rank": 3,
+      "item": "iranian",
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
+     }
+    },
+    {
+     "key": "iraqi",
+     "values": {
+      "rank": 3,
+      "item": "iraqi",
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
      "key": "media",
      "values": {
+      "rank": 3,
       "item": "media",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 1,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
      "key": "most",
      "values": {
+      "rank": 3,
       "item": "most",
-      "hits": 3,
-      "pct": 1.1811023622047243,
-      "per_million": 659.9208095028597
+      "freq": 3,
+      "range": 3,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
-     "key": "Allawi",
+     "key": "people",
      "values": {
-      "item": "Allawi",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "rank": 3,
+      "item": "people",
+      "freq": 3,
+      "range": 2,
+      "per_million": 763.1645891630628,
+      "pct": 1.1811023622047243
      }
     },
     {
-     "key": "Association",
+     "key": "allawi",
      "values": {
-      "item": "Association",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "rank": 12,
+      "item": "allawi",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     },
     {
-     "key": "CIA",
+     "key": "article",
      "values": {
-      "item": "CIA",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "MSM",
-     "values": {
-      "item": "MSM",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "President",
-     "values": {
-      "item": "President",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
-     }
-    },
-    {
-     "key": "Taliban",
-     "values": {
-      "item": "Taliban",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "rank": 12,
+      "item": "article",
+      "freq": 2,
+      "range": 2,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     },
     {
      "key": "assault",
      "values": {
+      "rank": 12,
       "item": "assault",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
+     }
+    },
+    {
+     "key": "association",
+     "values": {
+      "rank": 12,
+      "item": "association",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     },
     {
      "key": "case",
      "values": {
+      "rank": 12,
       "item": "case",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 2,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
+     }
+    },
+    {
+     "key": "cia",
+     "values": {
+      "rank": 12,
+      "item": "cia",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     },
     {
      "key": "city",
      "values": {
+      "rank": 12,
       "item": "city",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     },
     {
      "key": "early",
      "values": {
+      "rank": 12,
       "item": "early",
-      "hits": 2,
-      "pct": 0.7874015748031497,
-      "per_million": 439.9472063352398
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
+     }
+    },
+    {
+     "key": "elections",
+     "values": {
+      "rank": 12,
+      "item": "elections",
+      "freq": 2,
+      "range": 1,
+      "per_million": 508.7763927753752,
+      "pct": 0.7874015748031497
      }
     }
    ]
@@ -3538,72 +4214,66 @@
     "query": "I +/v -not",
     "by": "left1"
    },
-   "row_count": 7,
-   "extra": {
-    "hits": 17
+   "row_count": 5,
+   "totals": {
+    "tokens": 3931,
+    "hits": 17,
+    "counted": 8
    },
    "rows": [
     {
-     "key": "（句首）",
+     "key": "parts",
      "values": {
-      "item": "（句首）",
-      "hits": 8,
-      "pct": 47.05882352941177,
-      "per_million": 1759.7888253409592
-     }
-    },
-    {
-     "key": "Parts",
-     "values": {
-      "item": "Parts",
-      "hits": 4,
-      "pct": 23.529411764705884,
-      "per_million": 879.8944126704796
-     }
-    },
-    {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "hits": 1,
-      "pct": 5.882352941176471,
-      "per_million": 219.9736031676199
+      "rank": 1,
+      "item": "parts",
+      "freq": 4,
+      "range": 1,
+      "per_million": 1017.5527855507504,
+      "pct": 23.529411764705884
      }
     },
     {
      "key": "and",
      "values": {
+      "rank": 2,
       "item": "and",
-      "hits": 1,
-      "pct": 5.882352941176471,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 5.882352941176471
      }
     },
     {
      "key": "but",
      "values": {
+      "rank": 2,
       "item": "but",
-      "hits": 1,
-      "pct": 5.882352941176471,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 5.882352941176471
      }
     },
     {
      "key": "how",
      "values": {
+      "rank": 2,
       "item": "how",
-      "hits": 1,
-      "pct": 5.882352941176471,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 5.882352941176471
      }
     },
     {
      "key": "when",
      "values": {
+      "rank": 2,
       "item": "when",
-      "hits": 1,
-      "pct": 5.882352941176471,
-      "per_million": 219.9736031676199
+      "freq": 1,
+      "range": 1,
+      "per_million": 254.3881963876876,
+      "pct": 5.882352941176471
      }
     }
    ]
@@ -3616,26 +4286,32 @@
     "by": "meta:part"
    },
    "row_count": 2,
-   "extra": {
-    "hits": 254
+   "totals": {
+    "tokens": 3931,
+    "hits": 254,
+    "counted": 254
    },
    "rows": [
     {
      "key": "b",
      "values": {
+      "rank": 1,
       "item": "b",
-      "hits": 180,
-      "pct": 70.86614173228347,
-      "per_million": 39595.24857017158
+      "freq": 180,
+      "range": 7,
+      "per_million": 45789.87534978377,
+      "pct": 70.86614173228347
      }
     },
     {
      "key": "a",
      "values": {
+      "rank": 2,
       "item": "a",
-      "hits": 74,
-      "pct": 29.133858267716537,
-      "per_million": 16278.046634403872
+      "freq": 74,
+      "range": 7,
+      "per_million": 18824.726532688885,
+      "pct": 29.133858267716537
      }
     }
    ]
@@ -3648,7 +4324,7 @@
     "min_freq": 1
    },
    "row_count": 10,
-   "extra": {
+   "totals": {
     "n": 4,
     "N": 9,
     "b": {
@@ -3795,7 +4471,7 @@
     "min_freq": 2
    },
    "row_count": 3,
-   "extra": {
+   "totals": {
     "n": 4,
     "N": 9,
     "b": {

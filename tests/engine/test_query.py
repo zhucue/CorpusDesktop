@@ -1,15 +1,29 @@
+"""engine.query (contracts/p15.md §5.3): the syntax tree, its CQP, errors other than those of the contract's tables
+(test_p15_query.py), POS tag sets, filters and 简繁通查."""
+
 import pytest
 
-from engine.query import Atom, Gap, QueryError, attrs, compile, compile_filter, parse
+from engine.query import (
+    Atom,
+    Gap,
+    QueryError,
+    match_words,
+    parse,
+    sequence_cqp,
+)
+
+
+def cqp(text, tagset="upos", **kw):
+    return sequence_cqp(parse(text, tagset).anchor, **kw)
 
 
 def test_parse_structure():
     ast = parse('语言|语法 $2-5 文化/n +研究 -"经济"')
     assert ast.anchor.text == "语言|语法 $2-5 文化/n"
     alts, gap, last = ast.anchor.items
-    assert [a.text for a in alts] == ["语言", "语法"] and all(a.cjk for a in alts)
+    assert [a.text for a in alts] == ["语言", "语法"]
     assert gap == Gap(2, 5)
-    assert last == [Atom("string", "文化", ("NOUN", "PROPN"))] and not last[0].cjk
+    assert last == [Atom("string", "文化", ("NOUN", "PROPN"))]
     assert [(c.op, c.query.text) for c in ast.conditions] == [
         ("+", "研究"),
         ("-", '"经济"'),
@@ -33,10 +47,10 @@ def test_parse_atoms():
     assert parse("/v").anchor.items == [[Atom("any", "", ("VERB",))]]
     assert parse("* of").anchor.items[0] == [Atom("any")]
     assert parse("/PROPN").anchor.items[0][0].pos == ("PROPN",)
-    assert parse("e-mail").anchor.items == [
-        [Atom("string", "e-mail")]
-    ]  # '-' inside a word is literal
-    assert parse('"(" x').anchor.items[0] == [Atom("exact", "(")]
+    # + and - are conditions at the start of a chunk only; inside a word they are no letters
+    assert [c.op for c in parse("mail -e +x").conditions] == ["-", "+"]
+    with pytest.raises(QueryError):
+        parse("e-mail")
 
 
 @pytest.mark.parametrize(
@@ -63,7 +77,6 @@ def test_parse_atoms():
         ("语言/zz", 3, "未知词性"),
         ('"语言', 0, "引号"),
         ("语言 +", 3, "缺少条件"),
-        ("一二三四五六七八九", 0, "最长"),
     ],
 )
 def test_parse_errors(q, pos, msg):
@@ -72,46 +85,44 @@ def test_parse_errors(q, pos, msg):
     assert e.value.position == pos and msg in e.value.message
 
 
-def test_compile_tokens():
-    assert compile(parse("the")) == '[word="the" %c]'
-    assert compile(parse('"The"/det')) == '[word="The" & pos="DET"]'
-    assert compile(parse("th?n* $1-2 /v")) == '[word="th.n.*" %c] []{1,2} [pos="VERB"]'
-    assert compile(parse("a|b *")) == '([word="a" %c] | [word="b" %c]) []'
-    assert compile(parse('"a.b"')) == r'[word="a\.b"]'
-    assert compile(parse("语言/n")) == '[word="语言" & pos="NOUN|PROPN"]'
+def test_long_chinese_words_are_queries():
+    assert parse("一二三四五六七八九").anchor.items == [
+        [Atom("string", "一二三四五六七八九")]
+    ]
 
 
-def test_compile_cjk_cross_boundary():
-    lines = compile(parse("语言")).split("\n")
-    assert lines[0] == '([word=".*语言.*"] | [word=".*语"] [word="言.*"])'
-    assert lines[1] == "#span 语言"
-    cqp = compile(parse("语?言"))
-    alts = cqp.split("\n")[0].strip("()").split(" | ")
-    assert len(alts) == 4 and '[word=".*语"] [word="."] [word="言.*"]' in alts
+def test_cqp():
+    assert cqp("the") == cqp("THE") == cqp('"The"') == '[lower="the"]'
+    assert cqp('"The"/det') == '[lower="the" & pos="DET"]'
+    assert cqp("the $1-2 /v") == '[lower="the"] []{1,2} [pos="VERB"]'
+    assert cqp("a|b *") == '[lower="a" | lower="b"] []'
+    assert cqp("语言/n") == '[lower="语言" & pos="NOUN|PROPN"]'
 
 
-def test_compile_conditions_and_edges():
-    lines = compile(parse("语言 $2 the +文化 -/v")).split("\n")
-    assert lines[1] == '+([word=".*文化.*"] | [word=".*文"] [word="化.*"])'
-    assert lines[2] == '-[pos="VERB"]'
-    assert lines[3] == "#lead 语言" and len(lines) == 4
-
-
-def test_compile_filter():
-    f = compile_filter(
-        {"year": {"gte": 1990, "lte": 2000}, "genre": ["news", "a.b"], "年份": 2005},
-        {"year": "number", "genre": "string", "年份": "number"},
+def test_cqp_inside_a_sentence():
+    """no_cross: every word after the first, those in a gap included, has no punctuation before it."""
+    assert cqp("the", no_cross=True) == '[lower="the"]'
+    assert cqp("the $1-2 a|b * /v", no_cross=True) == (
+        '[lower="the"] [punct="0"]{1,2} [(lower="a" | lower="b") & punct="0"]'
+        ' [punct="0"] [pos="VERB" & punct="0"]'
     )
-    assert f == (
-        '(match.doc_meta_year != "" & int(match.doc_meta_year) >= 1990 & int(match.doc_meta_year) <= 2000)'
-        ' & (match.doc_meta_genre = "news" | match.doc_meta_genre = "a\\.b")'
-        ' & (match.doc_meta__e5b9b4e4bbbd = "000000002005")'
-    )
-    assert compile_filter({}, {}) == ""
-    with pytest.raises(ValueError):
-        compile_filter({"x": 1}, {})
-    with pytest.raises(ValueError):
-        compile_filter({"genre": {"gte": 1}}, {"genre": "string"})
+
+
+@pytest.mark.parametrize(
+    "text, words, want",
+    [
+        ("th?n*", "then thin than thinner thn", [(0, 0), (1, 1), (2, 2), (3, 3)]),
+        ("*ing", "ing going gone", [(0, 0), (1, 1)]),
+        ("语?言", "语言 语言言 语文言 语", [(1, 1), (2, 2)]),
+        ("语言", "语言 语言学 语 言", [(0, 0)]),  # whole words
+        ("a $1-2 b", "a b b b", [(0, 2)]),  # the shortest
+        ("a $1 b", "a x x b a b", [(4, 5)]),
+        ("a|c *", "a b c", [(0, 1)]),
+        ("i*", "ice İzmir", [(0, 0)]),
+    ],
+)
+def test_matching_words(text, words, want):
+    assert match_words(parse(text).anchor, words.lower().split()) == want
 
 
 def test_pos_tagsets():
@@ -143,66 +154,39 @@ def test_pos_tagsets():
     assert infer_tagset(["NOUN", "n"]) == "mixed" and infer_tagset([]) == "mixed"
 
 
-def test_compile_jieba_pos():
-    assert (
-        compile(parse("语言/n", "jieba"))
-        == '[word="语言" & pos="n|ng|nr|nrfg|nrt|ns|nt|nz"]'
-    )
-    assert compile(parse("/nr 的/uj", "jieba")) == '[pos="nr"] [word="的" & pos="uj"]'
-    assert compile(parse("翻译/v", "jieba")) == '[word="翻译" & pos="v|vd|vg|vi|vn|vq"]'
+def test_jieba_pos():
+    assert cqp("语言/n", "jieba") == '[lower="语言" & pos="n|ng|nr|nrfg|nrt|ns|nt|nz"]'
+    assert cqp("/nr 的/uj", "jieba") == '[pos="nr"] [lower="的" & pos="uj"]'
+    assert cqp("翻译/v", "jieba") == '[lower="翻译" & pos="v|vd|vg|vi|vn|vq"]'
     with pytest.raises(QueryError) as e:
         parse("语言/zz", "jieba")
     assert e.value.position == 3 and "jieba" in e.value.message
 
 
-def test_attributes_parse_and_compile():
+def test_attributes():
     ast = parse("{dep=nsubj}")
     assert ast.anchor.items == [[Atom("any", attrs={"dep": ("nsubj",)})]]
     assert [(t.kind, t.text) for t in ast.tokens] == [("attr", "{dep=nsubj}")]
-    assert compile(ast).split("\n") == ["[]", "#attr 0 dep=nsubj", "#target 0 @[]"]
+    assert cqp("{dep=nsubj}") == '[deprel="nsubj"]'
 
-    ast = parse(
-        '学生{dep=nsubj} "run"{pos=v} /d{ dep = advmod|amod , lemma=Go }', "jieba"
-    )
+    text = '学生{dep=nsubj} "run"{pos=v} /d{ dep = advmod|amod , lemma=Go }'
+    ast = parse(text, "jieba")
     a, b, c = (item[0] for item in ast.anchor.items)
-    assert (a.kind, a.text, a.attrs, a.cjk) == (
-        "string",
-        "学生",
-        {"dep": ("nsubj",)},
-        False,
-    )
+    assert (a.kind, a.text, a.attrs) == ("string", "学生", {"dep": ("nsubj",)})
     assert b.attrs == {"pos": ("v", "vd", "vg", "vi", "vn", "vq")}
     assert c.kind == "any" and c.pos == ("d", "df", "dg")
     assert c.attrs == {"dep": ("advmod", "amod"), "lemma": ("Go",)}
-    assert [t.kind for t in ast.tokens] == [
-        "word",
-        "attr",
-        "exact",
-        "attr",
-        "pos",
-        "attr",
-    ]
-    lines = compile(ast).split("\n")
-    # attributes make a CJK string one whole token, as /pos does
-    assert lines[0] == '[word="学生"] [word="run"] [pos="d|df|dg"]'
-    assert attrs(compile(ast)) == {
-        0: {"dep": ("nsubj",)},
-        1: {"pos": ("v", "vd", "vg", "vi", "vn", "vq")},
-        2: {"dep": ("advmod", "amod"), "lemma": ("Go",)},
-    }
-    targets = [ln for ln in lines if ln.startswith("#target")]
-    assert targets == [
-        '#target 0 @[word="学生"] [word="run"] [pos="d|df|dg"]',
-        '#target 1 [word="学生"] @[word="run"] [pos="d|df|dg"]',
-        '#target 2 [word="学生"] [word="run"] @[pos="d|df|dg"]',
-    ]
+    kinds = ["word", "attr", "exact", "attr", "pos", "attr"]
+    assert [t.kind for t in ast.tokens] == kinds
+    assert cqp(text, "jieba") == (
+        '[lower="学生" & deprel="nsubj"] [lower="run" & pos="v|vd|vg|vi|vn|vq"]'
+        ' [pos="d|df|dg" & deprel="advmod|amod" & lemma_lower="go"]'
+    )
     # pos values resolve like /pos on the corpus tagset; unknown labels stay literal (project label sets)
     assert parse("{pos=n}").anchor.items[0][0].attrs == {"pos": ("NOUN", "PROPN")}
     assert parse("{pos=VERB|myTag}").anchor.items[0][0].attrs == {
         "pos": ("VERB", "myTag")
     }
-    gap = compile(parse("the $2 {pos=DET}")).split("\n")
-    assert gap[-1] == '#target 1 [word="the" %c] []{0,2} @[]'
 
 
 def test_script_variants_expand_han_terms():

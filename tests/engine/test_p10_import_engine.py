@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from engine_reference import words_of
 
-from engine import cwb, nlp, parsers, query
-from engine.model import Context, Document
+from engine import antconc, nlp, parsers, query
+from engine.model import Document
 from engine.parsers import table
+from tests.engine.searching import Search, build
 
 IMP = Path(__file__).parents[1] / "fixtures" / "import"
 MIGRATION = (
@@ -281,10 +283,12 @@ def test_language_codes():
     )
 
 
-def test_japanese_string_is_character_mode():
-    cqp = query.compile(query.parse("図書館で"))
-    assert '[word=".*図書館"] [word="で.*"]' in cqp and "#span" in cqp
-    assert query.parse("ｺｰﾊﾟｽ").anchor.items[0][0].cjk
+def test_japanese_strings_are_matched_by_character_when_they_hold_a_chinese_character():
+    """contracts/p15.md §5.4: a word as typed, by character on request."""
+    for text in ("図書館で", "ｺｰﾊﾟｽ"):
+        assert query.parse(text).anchor.slots[0][0].plain
+    assert query.suits_substring(query.parse("図書館で"))
+    assert not query.suits_substring(query.parse("ｺｰﾊﾟｽ"))
 
 
 # ---------------------------------------------------------------- pipeline cache
@@ -382,37 +386,14 @@ def test_real_sample_annotated_and_searchable(lang, tmp_path):
         t.pos for t in tokens
     }
     assert all(t.deprel and t.head is not None for t in tokens)
-    info = cwb.build(tmp_path, lang, [doc], ["d1"])
-    assert info.tagset == "upos"
-    r = cwb.search(
-        tmp_path,
-        lang,
-        query.compile(query.parse(q, tagset=info.tagset)),
-        restrict=None,
-        sort="position",
-        seed=None,
-        page=1,
-        page_size=50,
-        context=Context(),
-    )
-    assert r.counts.hits == doc.text.count(match) and r.items
-    for h in r.items:
-        assert h.match == match == doc.text[h.start_cp : h.end_cp]
-        assert doc.text[h.start_cp - len(h.left) : h.start_cp] == h.left
-    nouns = cwb.search(
-        tmp_path,
-        lang,
-        query.compile(query.parse("/NOUN", tagset=info.tagset)),
-        restrict=None,
-        sort="position",
-        seed=None,
-        page=1,
-        page_size=5,
-        context=Context(),
-    )
-    assert nouns.counts.hits and nouns.counts.hits == sum(
-        t.pos == "NOUN" for t in tokens
-    )
+    source = antconc.word_source(lang, None, nlp.lang_code)
+    assert build(tmp_path, [doc], source).tagset == "upos"
+    search = Search(tmp_path)
+    # the Japanese string runs over the end of a word
+    found = search.matches(q, match="substring" if lang == "ja" else "word")
+    assert found == [match] * doc.text.count(match) and found
+    nouns = [w for s in words_of(doc, source) for w in s if w.pos == "NOUN"]
+    assert search.count("/NOUN") == len(nouns) > 0
 
 
 @pytest.mark.nlp

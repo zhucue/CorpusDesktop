@@ -1,5 +1,5 @@
-"""AntConc profile (contracts/p13.md §二, §4.1–4.7): the AntConc word sequence of a corpus, its index, and the
-Word, Keyword, N-Gram, Collocate and Hit Breakdown tools computed on it. No database access.
+"""The word tools computed as AntConc does (contracts/p13.md §二, §4.1–4.7; contracts/p15.md): the search, Word,
+Keyword, N-Gram, Collocate and Hit Breakdown on the words of a corpus index (engine.cwb). No database access.
 
 Words (2.3)
   A word is a maximal run of Unicode letters (str.isalpha, i.e. \\p{L}); digits, punctuation, symbols, spaces and
@@ -11,22 +11,15 @@ Words (2.3)
             follow the platform segmentation.
     text    everything else: the document text.
 
-Index (2.3)
-  A second CWB corpus next to the platform index: registry/<key>_ac → <key>_ac/<version>/ with
-    data/         cwb-encode output: positional attributes word (as written) and lower, structural doc (id)
-    docs.json     [document id, first corpus position, words] of every document, also those without words
-    offsets.bin   int32 (start, end) code points per corpus position, relative to the document text
-                  (multiword-token parts share their token's span); switched in with the version directory
-    info.json     {format, version, tokens, documents}
-  version = sha256 of the word sequence (document ids, forms, offsets), 16 hex digits. It is independent of the
-  platform index version: building or backfilling the word sequence leaves the platform index as it is. CWB
-  normalizes UTF-8 values to NFC; values NFC would change (CJK compatibility ideographs, decomposed Hangul) are
-  stored escaped (ESCAPE), so every count stays that of the text as stored.
+Search
+  WordSequence runs every search: one hit per first word, the shortest; conditions test the sentence of the hit's
+  first word; annotation layers say which words satisfy a POS, dependency or span label.
 
 Word tool (4.2), over the documents of a scope
   freq = occurrences of a type, range = documents with it, N = words in the scope, NormFreq = freq / N × 10⁶,
   NormRange = range / documents in the scope. types = all lower-cased types of the scope; ttr = types / N
-  (None when N = 0). Rows: freq ≥ min_freq and range ≥ min_range, sorted by freq desc then type code points;
+  (None when N = 0). Lemmas, POS tags and dependency relations are listed the same way (p15 §6.2): N stays all
+  words, words without a value form no row, ttr is None. Rows: freq ≥ min_freq and range ≥ min_range, sorted by freq desc then type code points;
   competition rank (1, 1, 3). A row shows the type's most frequent spelling in the scope; when several spellings
   are the most frequent, the lower-cased type.
 
@@ -39,8 +32,17 @@ Keyword tool (4.3)
   lists nothing. Contingency table (Evert 2004): O12 = R1 − O11, O22 = R2 − O21, C1 = O11 + O21, N = R1 + R2,
   Eij = Ri·Cj / N;
     ll4 = 2 Σ Oij ln(Oij / Eij) over the four cells, ll2 = 2 [O11 ln(O11/E11) + O21 ln(O21/E21)]; Oij = 0 → 0
-    dice = 2·O11 / (R1 + C1); log_ratio = log2((O11/R1) / (O21/R2)), O21 = 0 counted as 0.5
+    dice = 2·O11 / (R1 + C1)
+  Further effect sizes (p8 §三; a, b = O11, O21, a zero counted as 0.5; R1, R2 the words of each side):
+    log_ratio = log2((a/R1) / (b/R2)) (Hardie 2014), 95% interval ± 1.959964 · √(1/a + 1/b) / ln 2
+    pct_diff = (O11/R1 − b/R2) / (b/R2) · 100 (Gabrielatos & Marchi 2012)
+    odds_ratio = (a/(R1 − a)) / (b/(R2 − b))
   Rows sort by the likelihood desc, then type code points; rank = row number.
+
+Collocate tool (4.5), p15 §6.2: the table of a collocate scaled by S = window_left + window_right, R1 = node hits · S,
+  C1 = its occurrences in the scope · S, N·S; mi3 = log2(O11³/E11) (Oakes 1998), z = (O11 − E11)/√E11,
+    delta_p_coll = O11/R1 − O21/R2 (the node predicts the collocate), delta_p_node = O11/C1 − O12/C2 (the collocate
+    predicts the node) (Gries 2013)
 
 Stop words (5.2): rows whose lower-cased type is in the list get hidden = true; ranks, totals, m and the
 statistics stay as they are. Results keep at most ROW_LIMIT rows in display order (4.1); totals.rows_total counts
@@ -48,58 +50,48 @@ all rows, totals.truncated marks a cut and totals.truncated_at holds the sort ke
 """
 
 import contextlib
-import hashlib
+import functools
 import heapq
+import itertools
 import json
 import math
 import mmap
-import os
 import random
 import re
-import shutil
 import sqlite3
 import struct
 import subprocess
 import tempfile
 import threading
 import time
-import unicodedata
 import zlib
 from array import array
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import Path
 from statistics import NormalDist
+from typing import Protocol
 
-from engine import cwb, stats
+from engine import cwb, query, stats
 from engine.model import Context, Document, Hit
-from engine.query import antconc as antconc_query
 
-FORMAT = "antconc-words/2"
-# CWB normalizes UTF-8 values to NFC, which would merge words that differ only there (U+F98E 年 and U+5E74 年 are
-# two AntConc types). A value that NFC changes is stored as its code points after this mark, which no word holds.
-ESCAPE = "#"
-SUFFIX = "_ac"
 ROW_LIMIT = 200_000
 SCAN_BATCH_TOKENS = 500_000
 NGRAM_SPILL_TYPES = 250_000
 NGRAM_BUCKETS = 64
 SEARCH_SORTS = ("right3", "left3", "position", "random")
 SEARCH_SORT_MODES = ("freq", "alpha")
-SEARCH_MATCHES = ("word", "substring")
 SEARCH_SPILL_HITS = 16_384
 SEARCH_BUCKETS = 64
 WORD_CONTEXT_SIZE = 10
-WORD_CONTEXT = Context(unit="word", size=WORD_CONTEXT_SIZE)
-SUBSTRING_MESSAGE = "按字符匹配只用于单个、不带通配符、含汉字的查询串"
 SCAN_CMD: tuple[str, ...] = ("cwb-scan-corpus",)
 INDEX_UPDATING_MESSAGE = "语料索引正在更新，请稍后重试"
 SOURCES = ("conllu", "tokens", "text")
 SEGMENTED = ("zh", "ja")  # automatic segmentation: words inside platform tokens
 LIKELIHOODS = ("ll4", "ll2")
-EFFECTS = ("dice", "log_ratio")
-COLLOCATION_EFFECTS = ("mi", "t", "dice", "logdice")
+EFFECTS = ("dice", "log_ratio", "pct_diff", "odds_ratio")
 ALL_COLLOCATION_EFFECTS = (
     "mi",
     "mi2",
@@ -113,12 +105,19 @@ ALL_COLLOCATION_EFFECTS = (
     "mu",
     "rrf",
     "drf",
+    "delta_p_node",
+    "delta_p_coll",
 )
-BREAKDOWN_BY = ("word", "left1", "right1")
+BREAKDOWN_BY = ("word", "lemma", "pos", "left1", "right1")
 ALPHAS = {"p05": 0.05, "p01": 0.01, "p001": 0.001, "p0001": 0.0001}
 THRESHOLDS = ("all", *ALPHAS, *(f"{k}_bonf" for k in ALPHAS))
 LIKELIHOOD_LABELS = {"ll4": "似然值（四项式）", "ll2": "似然值（二项式）"}
-EFFECT_LABELS = {"dice": "效应量（Dice）", "log_ratio": "效应量（Log Ratio）"}
+EFFECT_LABELS = {
+    "dice": "效应量（Dice）",
+    "log_ratio": "效应量（Log Ratio）",
+    "pct_diff": "效应量（%DIFF）",
+    "odds_ratio": "效应量（Odds Ratio）",
+}
 COLLOCATION_EFFECT_LABELS = {
     "mi": "效应量（MI）",
     "mi2": "效应量（MI2）",
@@ -132,7 +131,10 @@ COLLOCATION_EFFECT_LABELS = {
     "mu": "效应量（Mu）",
     "rrf": "效应量（RRF）",
     "drf": "效应量（DRF）",
+    "delta_p_node": "效应量（ΔP 搭配词→节点）",
+    "delta_p_coll": "效应量（ΔP 节点→搭配词）",
 }
+ITEM_LABELS = {"word": "词", "lemma": "词元", "pos": "词性", "deprel": "依存关系"}
 
 # letters, plus the other alphanumerics (², Ⅳ) that are split off below; marks, digits and "_" are \W or excluded
 _CANDIDATE = re.compile(r"[^\W\d_]+")
@@ -223,129 +225,125 @@ def document_words(doc: Document, source: str) -> list[tuple[str, int, int]]:
 # ---------------------------------------------------------------- index
 
 
-@dataclass
-class Info:
-    version: str
-    tokens: int
-    documents: int
+# ---------------------------------------------------------------- what words are counted by
+
+# index attribute with the items of a unit, and the one with their spellings when case variants are merged
+UNIT_ATTRS = {
+    "word": ("lower", "word"),
+    "lemma": ("lemma_lower", "lemma"),
+    "pos": ("pos", None),
+    "deprel": ("deprel", None),
+}
 
 
-def _stored(value: str) -> str:
-    """Index value of a word or its lower case: as is, or escaped when NFC would change it (ESCAPE)."""
-    if unicodedata.is_normalized("NFC", value):
-        return cwb._xml(value)
-    return ESCAPE + ".".join(f"{ord(c):x}" for c in value)
+@dataclass(frozen=True)
+class Unit:
+    """What a statistic counts words by: their form or lemma, lower-cased unless case_sensitive, their POS tag or
+    their dependency relation. pos: only words of this POS, as written in a query; tags: the tags it stands for.
+    layered: the attributes (pos, dep) read from annotation layers instead of the index."""
 
+    name: str = "word"
+    pos: str | None = None
+    tags: tuple[str, ...] = ()
+    case_sensitive: bool = False
+    layered: frozenset[str] = frozenset()
 
-def _read(value: str) -> str:
-    if value.startswith(ESCAPE):
-        return "".join(chr(int(h, 16)) for h in value[1:].split("."))
-    return value
+    @classmethod
+    def of(cls, name, pos, tagset, case_sensitive=False, layered=()) -> "Unit":
+        """Raises query.QueryError for a POS the tagset does not have."""
+        if name not in UNIT_ATTRS:
+            raise ValueError(f"未知统计单位：{name}")
+        tags = query.resolve_pos(pos, tagset) if pos else ()
+        return cls(name, pos or None, tags, case_sensitive, frozenset(layered))
 
+    @property
+    def attr(self) -> str:
+        merged, spelled = UNIT_ATTRS[self.name]
+        return spelled if self.case_sensitive and spelled else merged
 
-def index_key(corpus_key: str) -> str:
-    return cwb._key(corpus_key) + SUFFIX
+    @property
+    def spelled(self) -> str | None:
+        """The attribute with the spellings counted under one item, None when there is only one."""
+        return None if self.case_sensitive else UNIT_ATTRS[self.name][1]
 
+    def limits(self, place: int = 0) -> list[str]:
+        """cwb-scan-corpus keys that leave only the words of these tags at a place of the pattern."""
+        return _tag_limit(self.tags, place)
 
-class Builder:
-    """Writes the AntConc index of a corpus document by document; finish() switches the registry to it and
-    removes older versions. Use build() unless the documents arrive inside another loop."""
-
-    def __init__(self, index_dir: Path, corpus_key: str):
-        self.index_dir = Path(index_dir)
-        self.key = index_key(corpus_key)
-        self.root = self.index_dir / self.key
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.tmp = Path(tempfile.mkdtemp(prefix=".build-", dir=self.root))
-        # open across add() calls; closed by encode() or abort()
-        self._vrt = open(self.tmp / "corpus.vrt", "w", encoding="utf-8", newline="\n")  # noqa: SIM115
-        self._offsets = open(self.tmp / "offsets.bin", "wb")  # noqa: SIM115
-        self.docs: list[list] = []
-        self.tokens = 0
-        self._digest = hashlib.sha256(f"{FORMAT}\n".encode())
-
-    def add(self, doc_id, items: list[tuple[str, int, int]]) -> None:
-        doc_id = str(doc_id)
-        self.docs.append([doc_id, self.tokens, len(items)])
-        self._digest.update(f"\x1d{doc_id}\x1e".encode())
-        if not items:
-            return
-        self._digest.update(
-            "\x1e".join(f"{f}\x1f{a}\x1f{b}" for f, a, b in items).encode()
+    def slot(self, item: str, tagset: str) -> str | None:
+        """The query slot that finds exactly the words counted under an item, None when none does (a tag that is
+        also the prefix of others, punctuation, exact spellings)."""
+        if self.case_sensitive:
+            return None
+        if self.name in ("pos", "deprel"):
+            key = "pos" if self.name == "pos" else "dep"
+            if key == "pos":
+                text = f"{{pos={item}}}" if "pos" in self.layered else f"/{item}"
+            else:
+                text = f"{{dep={item}{f',pos={self.pos}' if self.pos else ''}}}"
+            return text if _slot_value(text, tagset, key) == (item,) else None
+        if self.name == "lemma":
+            text = f"{{lemma={item}{f',pos={self.pos}' if self.pos else ''}}}"
+            found = item.isalpha() or _slot_value(text, tagset, "lemma") == (item,)
+            return text if found else None
+        if not item.isalpha() and _slot_value(item, tagset, None) != item:
+            return None
+        if not self.pos:
+            return item
+        return (
+            f"{item}{{pos={self.pos}}}"
+            if "pos" in self.layered
+            else f"{item}/{self.pos}"
         )
-        lines = [f'<doc id="{cwb._xml(doc_id)}">']
-        lines += [f"{_stored(f)}\t{_stored(f.lower())}" for f, _, _ in items]
-        lines.append("</doc>\n")
-        self._vrt.write("\n".join(lines))
-        self._offsets.write(array("i", [x for _, a, b in items for x in (a, b)]))
-        self.tokens += len(items)
-
-    def encode(self) -> Info:
-        """Encode the words added so far (cwb-encode, cwb-makeall) without touching the registry."""
-        self._vrt.close()
-        self._offsets.close()
-        self.info = Info(self._digest.hexdigest()[:16], self.tokens, len(self.docs))
-        (self.tmp / "docs.json").write_text(json.dumps(self.docs), encoding="utf-8")
-        if self.tokens:
-            (self.tmp / "data").mkdir()
-            (self.tmp / "reg").mkdir()
-            args = ["-f", str(self.tmp / "corpus.vrt"), "-d", str(self.tmp / "data")]
-            args += ["-R", str(self.tmp / "reg" / self.key), "-c", "utf8", "-x", "-s"]
-            args += ["-P", "lower", "-S", "doc:0+id"]
-            cwb._run(["cwb-encode", *args])
-            cwb._run(
-                ["cwb-makeall", "-r", str(self.tmp / "reg"), "-V", self.key.upper()]
-            )
-        (self.tmp / "corpus.vrt").unlink()
-        (self.tmp / "info.json").write_text(
-            json.dumps({"format": FORMAT, **self.info.__dict__}), encoding="utf-8"
-        )
-        return self.info
-
-    def switch(self) -> Info:
-        """Point the registry at the encoded index and remove older versions."""
-        final = self.root / self.info.version
-        if final.exists():  # the same word sequence is built already
-            shutil.rmtree(self.tmp)
-        else:
-            self.tmp.rename(final)
-        _ensure_version_reg(final, self.key)
-        cwb._write_registry(self.index_dir, self.key, final)
-        for p in self.root.iterdir():
-            if p != final and not p.name.startswith(".build-"):
-                shutil.rmtree(p, ignore_errors=True)
-        return self.info
-
-    def finish(self) -> Info:
-        self.encode()
-        return self.switch()
-
-    def abort(self) -> None:
-        for f in (self._vrt, self._offsets):
-            f.close()
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
 
-def build(index_dir: Path, corpus_key: str, documents) -> Info:
-    """documents: (document id, [(form, start, end)]) in corpus order."""
-    builder = Builder(index_dir, corpus_key)
+WORDS = Unit()
+
+
+def _tag_limit(tags, place) -> list[str]:
+    if not tags:
+        return []
+    return [f"?pos{f'+{place}' if place else ''}=/({'|'.join(tags)})/"]
+
+
+def _slot_value(text, tagset, key):
+    """What the one slot of a query asks of an attribute (pos, dep, lemma) or, key None, the word; None when the
+    text is no such query."""
     try:
-        for doc_id, items in documents:
-            builder.add(doc_id, items)
-        return builder.finish()
-    except BaseException:
-        builder.abort()
-        raise
-
-
-def current(index_dir: Path, corpus_key: str) -> dict | None:
-    """{format, version, tokens, documents} of the AntConc index the registry points at; None when there is
-    none."""
-    try:
-        home = cwb._home(Path(index_dir), index_key(corpus_key))
-        return json.loads((home / "info.json").read_text(encoding="utf-8"))
-    except (ValueError, FileNotFoundError):
+        items = query.parse(text, tagset).anchor.items
+    except query.QueryError:
         return None
+    if len(items) != 1 or len(items[0]) != 1:
+        return None
+    atom = items[0][0]
+    if key is None:
+        return atom.low if atom.plain else None
+    return atom.attrs.get(key) or (atom.pos if key == "pos" else None)
+
+
+@dataclass(frozen=True)
+class Grams:
+    """n-grams of items. tags: the tags the word at each place must have (() any). inside: they stay in one sentence
+    and have no punctuation between their words; else they run across both, within the document."""
+
+    n: int = 2
+    unit: Unit = WORDS
+    tags: tuple[tuple[str, ...], ...] = ()
+    inside: bool = False
+
+    @property
+    def within(self) -> str:
+        return "s" if self.inside else "doc"
+
+    @property
+    def unbroken(self) -> list[str]:
+        """cwb-scan-corpus keys against punctuation between the words."""
+        return [f"?punct+{i}=/0/" for i in range(1, self.n)] if self.inside else []
+
+    @property
+    def limits(self) -> list[str]:
+        found = [key for i, t in enumerate(self.tags) for key in _tag_limit(t, i)]
+        return [*found, *self.unbroken]
 
 
 # ---------------------------------------------------------------- word lists
@@ -353,8 +351,9 @@ def current(index_dir: Path, corpus_key: str) -> dict | None:
 
 @dataclass
 class WordList:
-    """Lower-cased types of a scope: types {type: [freq, range]}, tokens (N), docs (documents in the scope),
-    forms {type: Counter{spelling: freq}} (None for an imported word list such as BE06), version of the source."""
+    """Items of a scope: types {item: [freq, range]}, tokens (N, all words of the scope), docs (documents in it),
+    forms {item: Counter{spelling: freq}} (None when an item has one spelling, and for an imported word list such as
+    BE06), version of the source."""
 
     types: dict
     tokens: int
@@ -398,23 +397,6 @@ def _shown_spelling(key: str, counts: Counter | None) -> str:
     return best[0] if len(best) == 1 else key
 
 
-def _ensure_version_reg(home: Path, key: str) -> Path:
-    """Self-contained CWB registry inside `home / 'reg'` pointing directly at `home / 'data'`."""
-    reg = home / "reg"
-    reg.mkdir(exist_ok=True)
-    dest = reg / key
-    want = cwb._reg_text(dest, home)
-    try:
-        have = dest.read_text(encoding="utf-8") if dest.exists() else None
-    except FileNotFoundError:
-        have = None
-    if have != want:
-        tmp = reg / f".{key}.tmp"
-        tmp.write_text(want, encoding="utf-8")
-        os.replace(tmp, dest)
-    return reg
-
-
 def _safe_home(index_dir: Path, key: str) -> Path | None:
     try:
         return cwb._home(index_dir, key)
@@ -427,20 +409,13 @@ def _verify_home(index_dir: Path, key: str, home: Path) -> None:
         raise IndexChanged(key)
 
 
-def _open_version(index_dir: Path, key: str) -> tuple[Path, Path, dict, list]:
-    try:
-        home = cwb._home(index_dir, key)
-        info = json.loads((home / "info.json").read_text(encoding="utf-8"))
-        docs = json.loads((home / "docs.json").read_text(encoding="utf-8"))
-        reg_dir = _ensure_version_reg(home, key)
-        _verify_home(index_dir, key, home)
-        return home, reg_dir, info, docs
-    except ValueError:
-        raise NotBuilt(key) from None
-    except (FileNotFoundError, OSError):
-        if _safe_home(index_dir, key) is None:
-            raise NotBuilt(key) from None
-        raise IndexChanged(key) from None
+def _open_version(index_dir: Path, key: str) -> Path:
+    """Directory of the current index version of a corpus."""
+    home = _safe_home(index_dir, key)
+    if home is None:
+        raise NotBuilt(key)
+    _verify_home(index_dir, key, home)
+    return home
 
 
 def _batch_ranges(ranges: list[tuple[int, int]], max_tokens: int = SCAN_BATCH_TOKENS):
@@ -463,7 +438,7 @@ def _iter_scan(
     ranges: list[tuple[int, int]],
     keys: list[str],
     *,
-    within_doc: bool = False,
+    within: str | None = None,
     index_dir: Path | None = None,
     home: Path | None = None,
 ):
@@ -480,8 +455,8 @@ def _iter_scan(
             rf.write(f"{a}\t{b}\n")
         rng_path = Path(rf.name)
     args = [*SCAN_CMD, "-q", "-r", str(reg_dir), "-R", str(rng_path)]
-    if within_doc:
-        args += ["-w", "doc"]
+    if within:
+        args += ["-w", within]
     args += [key.upper(), *keys]
     with tempfile.TemporaryFile() as err_f:
         try:
@@ -539,48 +514,261 @@ def _iter_scan(
                 raise cwb.CQPError(err or f"cwb-scan-corpus exited with {p.returncode}")
 
 
-def _read_word_list_once(index_dir: Path, key: str, doc_ids) -> WordList:
-    home, reg_dir, info, docs = _open_version(index_dir, key)
-    if doc_ids is not None:
-        want = {str(d) for d in doc_ids}
-        docs = [d for d in docs if d[0] in want]
-    ranges = [(first, first + n - 1) for _, first, n in docs if n]
-    types: dict[str, list[int]] = {}
-    forms: dict[str, Counter] = {}
-    for batch in _batch_ranges(ranges):
-        for f, k, _ in _iter_scan(
-            reg_dir, key, batch, ["lower", "doc_id"], index_dir=index_dir, home=home
-        ):
-            k = _read(k)
-            t = types.get(k)
-            if t is None:
-                t = types[k] = [0, 0]
-            t[0] += int(f)
-            t[1] += 1
-    for batch in _batch_ranges(ranges):
-        for f, form in _iter_scan(
-            reg_dir, key, batch, ["word"], index_dir=index_dir, home=home
-        ):
-            form = _read(form)
-            forms.setdefault(form.lower(), Counter())[form] += int(f)
-    _verify_home(index_dir, key, home)
-    tokens = sum(n for _, _, n in docs)
-    return WordList(types, tokens, len(docs), forms, info.get("version"))
+class _Run:
+    """Time limit and cancel event of one search, and what its main query matched."""
+
+    def __init__(self, timeout: float, cancel: threading.Event | None = None):
+        self.timeout = timeout
+        self.deadline = time.monotonic() + timeout
+        self.cancel = cancel if cancel is not None else stats.cancel_event()
+        self.cut = False  # the main query was stopped at `cut` matches
+
+    def check(self) -> None:
+        if self.cancel is not None and self.cancel.is_set():
+            raise cwb.Cancelled("检索已取消")
+        if time.monotonic() >= self.deadline:
+            raise subprocess.TimeoutExpired("search", self.timeout)
+
+    def left(self) -> float:
+        self.check()
+        return max(0.001, self.deadline - time.monotonic())
 
 
-def word_list(index_dir: Path, corpus_key: str, doc_ids=None) -> WordList:
-    """Word list of the given documents (None: all) from one AntConc index version. Raises IndexChanged if a new
-    version is published mid-read."""
-    return _read_word_list_once(Path(index_dir), index_key(corpus_key), doc_ids)
+@dataclass(frozen=True)
+class CollocateFilter:
+    """Keeps the hits with a word in a window around them (contracts/p13.md §4.5 "回到例句"). unit: word or lemma;
+    tags: the POS tags that word may have (() any)."""
+
+    word: str
+    window_left: int
+    window_right: int
+    unit: str = "word"
+    tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        w = (self.word or "").strip().lower()
+        if not w:
+            raise ValueError("搭配词不能为空")
+        if not (0 <= self.window_left <= 10 and 0 <= self.window_right <= 10):
+            raise ValueError("左右窗口须为 0–10")
+        if self.window_left == 0 and self.window_right == 0:
+            raise ValueError("左右窗口不能都为 0")
+        object.__setattr__(self, "word", w)
+
+
+class LayerSource(Protocol):
+    """Annotation layers a query reads, documents by id (implemented in services.api.effective)."""
+
+    attrs: frozenset[
+        str
+    ]  # the {…} keys answered here instead of by the index: pos, dep
+
+    def tokens(self, atom: query.Atom, keys: set | None = None):
+        """(document, sentence, token number from 1, head or None, None) of the tokens whose effective values satisfy
+        these attributes of atom, among keys (document, sentence, token number) or, None, in the whole scope; a
+        document's tokens together. head: token number of the effective head (0 = root) when atom asks for the
+        dependency."""
+
+    def values(self, kind: str | None, wanted: dict, keys: set | None = None):
+        """Like tokens, for tokens whose effective values satisfy wanted ({key: values}), with the effective value
+        of kind (pos or dep) last; tokens without one are left out."""
+
+    def spans(self, atom: query.Atom):
+        """(document, start, end, sentence of the start) of the effective spans atom names; documents outside the
+        scope are dropped by the caller."""
+
+
+@dataclass(frozen=True)
+class Criteria:
+    """What a search counts in the documents of a word sequence (contracts/p15.md §5.3–§5.6)."""
+
+    ast: query.QueryAST
+    match: str = "word"  # word | substring
+    no_cross: bool = False  # the main query stays in a sentence and between punctuation
+    collocate: CollocateFilter | None = None
+    # translation condition: (op, {(document id, sentence)}) keeps hits beginning in (+) / outside (-) those
+    keep: tuple[str, set] | None = None
+    part: tuple[int, int] | None = None  # (k, n): hits in part k of n equal parts
+    layers: LayerSource | None = None
+    # documents imported 保留原分词: matching by character skips the spaces in them
+    spaced: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.match not in query.MATCHES:
+            raise ValueError(f"未知匹配方式：{self.match}")
+        if self.match == "substring" and not self.ast.can_substring:
+            raise ValueError(query.SUBSTRING_MESSAGE)
+        if self.layers is None and any(a.span for a in self.atoms):
+            raise ValueError("[标签] 需要片段标注层")
+
+    @property
+    def atoms(self) -> list[query.Atom]:
+        return [a for slot in self.ast.anchor.slots for a in slot]
+
+    def layered(self) -> dict[int, query.Atom]:
+        """The slots of the main query a layer takes part in; they have no alternatives."""
+        attrs = self.layers.attrs if self.layers else frozenset()
+        return {
+            n: slot[0]
+            for n, slot in enumerate(self.ast.anchor.slots)
+            if slot[0].span or attrs & set(slot[0].attrs)
+        }
+
+
+_NEWLINES = re.compile(r"[\r\n]+")
+_BLANKS = r"[^\S\r\n]*"
+_RAW_REC = struct.Struct("<3I6i")  # ranks of the three sort words; a hit
+_SORT_REC = struct.Struct(">6I7i")  # sort key; a row (cwb.Row)
+_ROW_REC = struct.Struct(">7i")
+_BE_I32 = struct.Struct(">i")
+_NATIVE_I32_PAIR = struct.Struct("=ii")
+
+
+def _flat_newlines(text: str, at: int) -> tuple[str, list[list[int]]]:
+    """(text with each run of line breaks as one space, [its place, code point] of what follows each of them); at: the
+    code point text begins at."""
+    if "\n" not in text and "\r" not in text:
+        return text, []
+    places, longer = [], 0
+    for m in _NEWLINES.finditer(text):
+        longer += m.end() - m.start() - 1
+        places.append([m.end() - longer, at + m.end()])
+    return _NEWLINES.sub(" ", text), places
+
+
+def _shuffle_rows(arr: array, seed: int | None) -> None:
+    """Fisher–Yates on packed rows, the order random.Random(seed).shuffle gives a list of them."""
+    w = cwb.WIDTH
+    randbelow = random.Random(seed or 0)._randbelow
+    for i in range(len(arr) // w - 1, 0, -1):
+        j = randbelow(i + 1)
+        a, b = slice(i * w, i * w + w), slice(j * w, j * w + w)
+        arr[a], arr[b] = arr[b], arr[a]
+
+
+def _iter_fixed_records(f, rec_size: int):
+    while buf := f.read(rec_size * 1024):
+        for off in range(0, len(buf), rec_size):
+            yield buf[off : off + rec_size]
+
+
+class _HitCollector:
+    """Sorts hits by three neighbouring words (right3, left3). Once more than SEARCH_SPILL_HITS hits are kept they go
+    to SEARCH_BUCKETS temporary files by the first sort word, so that the pattern counts S1, S2, S3 and KPF stay
+    exact within bounded memory."""
+
+    def __init__(self, sort_mode: str, run: _Run):
+        self.sort_mode = sort_mode
+        self.run = run
+        self.buf: list[tuple] = []
+        self.tdir: tempfile.TemporaryDirectory | None = None
+        self.bfiles: list = []
+        self.added = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._close_bfiles()
+        if self.tdir is not None:
+            self.tdir.cleanup()
+
+    def _close_bfiles(self) -> None:
+        for bf in self.bfiles:
+            bf.close()
+        self.bfiles = []
+
+    def add(self, rec: tuple) -> None:
+        """rec: (r1, r2, r3, match, matchend, document number, sentence, start, end)."""
+        self.added += 1
+        if (self.added & 4095) == 0:
+            self.run.check()
+        if self.tdir is None:
+            self.buf.append(rec)
+            if len(self.buf) <= SEARCH_SPILL_HITS:
+                return
+            self.tdir = tempfile.TemporaryDirectory(prefix="kwic_")
+            self.bfiles = [
+                open(Path(self.tdir.name) / f"b{b}", "wb")  # noqa: SIM115 (closed by _close_bfiles)
+                for b in range(SEARCH_BUCKETS)
+            ]
+            recs, self.buf = self.buf, []
+        else:
+            recs = [rec]
+        for r in recs:
+            self.bfiles[r[0] % SEARCH_BUCKETS].write(_RAW_REC.pack(*r))
+
+    def _packed(self, recs) -> list[bytes]:
+        """Sorted _SORT_REC records of the hits recs() iterates over."""
+        freq = self.sort_mode == "freq"
+        c1, c2, c3 = Counter(), Counter(), Counter()
+        if freq:
+            for r1, r2, r3, *_ in recs():
+                c1[r1] += 1
+                c2[(r1, r2)] += 1
+                c3[(r1, r2, r3)] += 1
+        out = []
+        for r1, r2, r3, m, me, doc, sent, start, end in recs():
+            key, kpf = (0, 0, 0), -1
+            if freq:
+                sums = c1[r1], c2[(r1, r2)], c3[(r1, r2, r3)]
+                key, kpf = [0xFFFFFFFF - x for x in sums], sum(sums)
+            row = (m, me, doc, sent, kpf, start, end)
+            out.append(_SORT_REC.pack(*key, r1, r2, r3, *row))
+        out.sort()
+        return out
+
+    def finish(self, docs: list[str]) -> cwb.RowSet:
+        out = array("i")
+        if self.tdir is None:
+            for rec in self._packed(lambda: iter(self.buf)):
+                out.extend(_ROW_REC.unpack_from(rec, 24))
+            return cwb.RowSet(out, docs)
+        self._close_bfiles()
+        paths = [Path(self.tdir.name) / f"b{b}" for b in range(SEARCH_BUCKETS)]
+        for path in paths:
+
+            def recs(path=path):
+                with path.open("rb") as f:
+                    while chunk := f.read(_RAW_REC.size * 4096):
+                        self.run.check()
+                        yield from _RAW_REC.iter_unpack(chunk)
+
+            path.write_bytes(b"".join(self._packed(recs)))
+        with contextlib.ExitStack() as stack:
+            streams = [
+                _iter_fixed_records(stack.enter_context(p.open("rb")), _SORT_REC.size)
+                for p in paths
+            ]
+            for i, rec in enumerate(heapq.merge(*streams)):
+                if (i & 4095) == 0:
+                    self.run.check()
+                out.extend(_ROW_REC.unpack_from(rec, 24))
+        return cwb.RowSet(out, docs)
+
+
+# match, matchend, document number in WordSequence.entries, sentence, start, end (see cwb.Row)
+_Found = tuple[int, int, int, int, int, int]
 
 
 class WordSequence:
-    """Per-document AntConc word sequence of a scope, backed either by in-memory words (from_words) or by the
-    built CWB AntConc index (word_sequence)."""
+    """The words of the documents of a scope, read from the index of a corpus (word_sequence) or, to check the tools
+    without CWB, from memory (from_words, from_documents). A word has a position; `entries` lists the documents
+    in order: (document id, position of the first word, number of words).
+
+    Searches take an engine.query AST and the fields of Criteria as keywords. A hit begins at its first word; per
+    first word there is one, the shortest."""
 
     version: str | None = None
-    tokens: int = 0
-    docs: int = 0
+    tagset: str = "mixed"
+    entries: list[tuple[str, int, int]]
+
+    def _bind(self, entries) -> None:
+        self.entries = entries
+        self.docs = len(entries)
+        self.tokens = sum(n for _, _, n in entries)
+        self._starts = [first for _, first, _ in entries]
+        self._number = {d: i for i, (d, _, _) in enumerate(entries)}
 
     @classmethod
     def from_words(
@@ -617,433 +805,457 @@ class WordSequence:
             spans_map[did] = [(a, b) for _, a, b in toks]
         return MemoryWordSequence(words_list, version, spans=spans_map, texts=texts)
 
-    def word_list(self) -> WordList:
+    # -------------------------------------------------- what the two kinds read their own way
+
+    def word_list(self, unit: Unit = WORDS) -> WordList:
         raise NotImplementedError
 
-    def ngram_tokens_count(self, n: int) -> int:
+    def iter_ngram_doc_counts(self, grams: Grams):
+        """(n-gram, its occurrences in a document) document by document, the items joined by spaces."""
         raise NotImplementedError
 
-    def iter_ngram_doc_counts(self, n: int):
+    def collect_ngram_forms(self, grams: Grams, wanted: set[str]) -> dict[str, Counter]:
         raise NotImplementedError
 
-    def collect_ngram_forms(self, n: int, wanted: set[str]) -> dict[str, Counter]:
+    def freqs_and_forms(
+        self, wanted: set[str], unit: Unit = WORDS
+    ) -> tuple[dict[str, int], dict[str, Counter]]:
         raise NotImplementedError
 
-    def word_freqs_and_forms(self, wanted: set[str]) -> tuple[dict[str, int], dict[str, Counter]]:
+    def _word_hits(self, c: Criteria, run: _Run, cut, max_hits):
+        """_Found of the main query matched word by word, in order, the conditions not applied; the first `cut`."""
         raise NotImplementedError
 
-    def window_counts(
-        self, query: antconc_query.AntConcQuery, window_left: int, window_right: int
-    ) -> tuple[int, Counter, Counter, Counter]:
+    def _word_sentences(self, conditions: list[query.Sequence], run: _Run) -> list[set]:
+        """Per condition {(document number, sentence)} with a match, matched word by word."""
         raise NotImplementedError
 
-    def breakdown_counts(
-        self,
-        query: antconc_query.AntConcQuery,
-        kind: str,
-        doc_meta: dict | None = None,
-        field: str | None = None,
-    ) -> tuple[int, Counter, Counter, dict]:
+    def _items(self, unit: Unit):
+        """Context manager: position → the item its word counts under, None for none."""
         raise NotImplementedError
 
-    def search_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        match: str = "word",
-        sort: str = "right3",
-        sort_mode: str = "freq",
-        seed: int | None = None,
-        collocate: "CollocateFilter | None" = None,
-        timeout: float = 300.0,
-        cancel: threading.Event | None = None,
-        max_hits: int | None = None,
-    ) -> cwb.RowSet:
+    def _crossings(self):
+        """Context manager: (document number, position) → whether a sentence boundary or punctuation stands between
+        its word and the word before."""
         raise NotImplementedError
 
-    def prefix_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        need: int,
-        *,
-        match: str = "word",
-        collocate: "CollocateFilter | None" = None,
-        timeout: float = 60.0,
-        max_hits: int | None = None,
-    ) -> list[cwb.Row]:
+    def _lower_ids(self):
+        """Context manager: (position → id, [lower-cased word by id])."""
         raise NotImplementedError
 
-    def substring_hits(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        collocate: "CollocateFilter | None" = None,
-        timeout: float = 20.0,
-        cancel: threading.Event | None = None,
-    ) -> int:
+    def _offsets(self):
+        """Context manager: position → (start, end) code points."""
         raise NotImplementedError
 
-    def hits(
-        self,
-        rows: list[cwb.Row] | cwb.RowSet,
-        doc_text: cwb.DocText | None,
-        context: Context,
-    ) -> list[Hit]:
+    def _word_starts(self, d: int) -> array:
+        """Start code points of the words of document number d."""
+        raise NotImplementedError
+
+    def _sentence_starts(self, d: int) -> array:
+        raise NotImplementedError
+
+    def _text(self, d: int) -> str:
+        raise NotImplementedError
+
+    def _doc_text(self) -> cwb.DocText:
         raise NotImplementedError
 
     def verify_unchanged(self) -> None:
-        pass
+        """Raises IndexChanged once the index read is no longer the current one."""
 
+    # -------------------------------------------------- hits
 
-@dataclass(frozen=True)
-class CollocateFilter:
-    """Structured collocate drill-down filter for AntConc search (contracts/p13.md §4.5 "回到例句")."""
-
-    word: str
-    window_left: int
-    window_right: int
-
-    def __post_init__(self) -> None:
-        w = (self.word or "").strip().lower()
-        if not w:
-            raise ValueError("搭配词不能为空")
-        if not (0 <= self.window_left <= 10 and 0 <= self.window_right <= 10):
-            raise ValueError("左右窗口须为 0–10")
-        if self.window_left == 0 and self.window_right == 0:
-            raise ValueError("左右窗口不能都为 0")
-        object.__setattr__(self, "word", w)
-
-
-_NEWLINES = re.compile(r"[\r\n]+")
-_RAW_REC = struct.Struct("<iiiIII")
-_SORT_REC = struct.Struct(">IIIIIIIIii")
-_OUT_TAIL = struct.Struct(">iiii")
-_BE_I32 = struct.Struct(">i")
-_NATIVE_I32_PAIR = struct.Struct("=ii")
-
-
-def _flat_newlines(s: str) -> str:
-    return _NEWLINES.sub(" ", s) if ("\n" in s or "\r" in s) else s
-
-
-def _validate_search_args(
-    query: antconc_query.AntConcQuery,
-    match: str,
-    sort: str = "right3",
-    sort_mode: str = "freq",
-) -> None:
-    if match not in SEARCH_MATCHES:
-        raise ValueError(f"未知匹配方式：{match}")
-    if match == "substring" and not query.can_substring:
-        raise ValueError(SUBSTRING_MESSAGE)
-    if sort not in SEARCH_SORTS:
-        raise ValueError(f"未知排序：{sort}")
-    if sort_mode not in SEARCH_SORT_MODES:
-        raise ValueError(f"未知排序方式：{sort_mode}")
-
-
-def _check_stop(
-    cancel: threading.Event | None, deadline: float | None, timeout: float
-) -> None:
-    if cancel is not None and cancel.is_set():
-        raise cwb.Cancelled("检索已取消")
-    if deadline is not None and time.monotonic() >= deadline:
-        raise subprocess.TimeoutExpired("antconc-search", timeout)
-
-
-def _shuffle_packed_rows(arr: array, seed: int | None) -> None:
-    n = len(arr) // 4
-    if n <= 1:
-        return
-    randbelow = random.Random(seed or 0)._randbelow
-    for i in range(n - 1, 0, -1):
-        j = randbelow(i + 1)
-        if i != j:
-            i4, j4 = i * 4, j * 4
-            (
-                arr[i4],
-                arr[i4 + 1],
-                arr[i4 + 2],
-                arr[i4 + 3],
-                arr[j4],
-                arr[j4 + 1],
-                arr[j4 + 2],
-                arr[j4 + 3],
-            ) = (
-                arr[j4],
-                arr[j4 + 1],
-                arr[j4 + 2],
-                arr[j4 + 3],
-                arr[i4],
-                arr[i4 + 1],
-                arr[i4 + 2],
-                arr[i4 + 3],
+    def _hits(self, c: Criteria, run: _Run, cut=None, max_hits=None):
+        """_Found of everything c counts, in corpus order. cut: stop after that many matches of the main query; more
+        than max_hits of them raise cwb.TooManyHits."""
+        if query.pure_span(c.ast):
+            hits = self._span_hits(c, run, max_hits)
+        elif c.match == "substring":
+            hits = self._character_hits(c, run, max_hits)
+        else:
+            hits = self._word_hits(c, run, cut, max_hits)
+        if c.ast.conditions:
+            found = self._condition_sentences(c, run)
+            tests = [(x.op == "+", at) for x, at in zip(c.ast.conditions, found)]
+            hits = (
+                h for h in hits if all(((h[2], h[3]) in at) == yes for yes, at in tests)
             )
+        if c.keep is not None:
+            op, sents = c.keep
+            ids = [d for d, _, _ in self.entries]
+            hits = (h for h in hits if ((ids[h[2]], h[3]) in sents) == (op == "+"))
+        if c.part is not None:
+            hits = (h for h in hits if self._in_part(h, *c.part))
+        return hits if c.collocate is None else self._with_collocate(c.collocate, hits)
 
+    def word_index(self, m: int, me: int, d: int) -> int:
+        """Number in the document (from 0) of the word a hit counts at: its first; for a span without words the one
+        before it, else the first of the document."""
+        return max(min(m, me) - self.entries[d][1], 0)
 
-def _iter_fixed_records(f, rec_size: int):
-    chunk_bytes = rec_size * 1024
-    while buf := f.read(chunk_bytes):
-        for off in range(0, len(buf), rec_size):
-            yield buf[off : off + rec_size]
+    def _in_part(self, hit: _Found, k: int, parts: int) -> bool:
+        m, me, d, *_ = hit
+        return self.word_index(m, me, d) * parts // max(self.entries[d][2], 1) == k
 
-
-class _HitCollector:
-    """Collects (m, me, doc_num, r1, r2, r3) hits for right3/left3 sorting; spills to SEARCH_BUCKETS temp files
-    partitioned by `r1 & (SEARCH_BUCKETS - 1)` once kept hits exceed SEARCH_SPILL_HITS so S1, S2, S3 and KPF remain
-    100% exact within bounded memory."""
-
-    def __init__(
-        self,
-        sort_mode: str,
-        cancel: threading.Event | None,
-        deadline: float | None,
-        timeout: float,
-    ):
-        self.sort_mode = sort_mode
-        self.cancel = cancel
-        self.deadline = deadline
-        self.timeout = timeout
-        self.buf: list[tuple[int, int, int, int, int, int]] = []
-        self.spilled = False
-        self.tdir: tempfile.TemporaryDirectory | None = None
-        self.bfiles: list = []
-        self.bcounts = [0] * SEARCH_BUCKETS
-        self.added = 0
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self._close_bfiles()
-        if self.tdir is not None:
-            self.tdir.cleanup()
-            self.tdir = None
-
-    def _close_bfiles(self) -> None:
-        for bf in self.bfiles:
-            with contextlib.suppress(Exception):
-                bf.close()
-        self.bfiles.clear()
-
-    def add(self, m: int, me: int, doc_num: int, r1: int, r2: int, r3: int) -> None:
-        self.added += 1
-        if (self.added & 4095) == 0:
-            _check_stop(self.cancel, self.deadline, self.timeout)
-        mask = SEARCH_BUCKETS - 1
-        if not self.spilled:
-            if len(self.buf) < SEARCH_SPILL_HITS:
-                self.buf.append((m, me, doc_num, r1, r2, r3))
-                return
-            self.tdir = tempfile.TemporaryDirectory(prefix="ac_kwic_")
-            tpath = Path(self.tdir.name)
-            self.bfiles = [
-                (tpath / f"b{b:02d}.bin").open("wb", buffering=16384)
-                for b in range(SEARCH_BUCKETS)
-            ]
-            pack_raw = _RAW_REC.pack
-            for row in self.buf:
-                b = row[3] & mask
-                self.bfiles[b].write(pack_raw(*row))
-                self.bcounts[b] += 1
-            self.buf.clear()
-            self.spilled = True
-        b = r1 & mask
-        self.bfiles[b].write(_RAW_REC.pack(m, me, doc_num, r1, r2, r3))
-        self.bcounts[b] += 1
-
-    def finish(self, docs: list[str]) -> cwb.RowSet:
-        pack_sort = _SORT_REC.pack
-        unpack_tail = _OUT_TAIL.unpack_from
-        if not self.spilled:
-            if not self.buf:
-                return cwb.RowSet()
-            if self.sort_mode == "freq":
-                c1: Counter = Counter()
-                c2: Counter = Counter()
-                c3: Counter = Counter()
-                for _, _, _, r1, r2, r3 in self.buf:
-                    c1[r1] += 1
-                    c2[(r1 << 32) | r2] += 1
-                    c3[(r1, r2, r3)] += 1
-                recs = [
-                    pack_sort(
-                        0xFFFFFFFF - (s1 := c1[r1]),
-                        0xFFFFFFFF - (s2 := c2[(r1 << 32) | r2]),
-                        0xFFFFFFFF - (s3 := c3[(r1, r2, r3)]),
-                        r1,
-                        r2,
-                        r3,
-                        m,
-                        me,
-                        doc_num,
-                        s1 + s2 + s3,
-                    )
-                    for m, me, doc_num, r1, r2, r3 in self.buf
-                ]
-                c1.clear()
-                c2.clear()
-                c3.clear()
-            else:
-                recs = [
-                    pack_sort(0, 0, 0, r1, r2, r3, m, me, doc_num, -1)
-                    for m, me, doc_num, r1, r2, r3 in self.buf
-                ]
-            self.buf.clear()
-            recs.sort()
-            out = array("i")
-            for rec in recs:
-                out.extend(unpack_tail(rec, 24))
-            return cwb.RowSet(out, docs)
-
-        self._close_bfiles()
-        assert self.tdir is not None
-        tpath = Path(self.tdir.name)
-        sorted_paths: list[Path] = []
-        iter_raw = _RAW_REC.iter_unpack
-        chunk_bytes = _RAW_REC.size * 4096
-        for b in range(SEARCH_BUCKETS):
-            if not self.bcounts[b]:
-                continue
-            _check_stop(self.cancel, self.deadline, self.timeout)
-            bpath = tpath / f"b{b:02d}.bin"
-            recs = []
-            if self.sort_mode == "freq":
-                c1 = Counter()
-                c2 = Counter()
-                c3 = Counter()
-                with bpath.open("rb") as bf:
-                    while chunk := bf.read(chunk_bytes):
-                        _check_stop(self.cancel, self.deadline, self.timeout)
-                        for _, _, _, r1, r2, r3 in iter_raw(chunk):
-                            c1[r1] += 1
-                            c2[(r1 << 32) | r2] += 1
-                            c3[(r1, r2, r3)] += 1
-                with bpath.open("rb") as bf:
-                    while chunk := bf.read(chunk_bytes):
-                        _check_stop(self.cancel, self.deadline, self.timeout)
-                        for m, me, doc_num, r1, r2, r3 in iter_raw(chunk):
-                            s1 = c1[r1]
-                            s2 = c2[(r1 << 32) | r2]
-                            s3 = c3[(r1, r2, r3)]
-                            recs.append(
-                                pack_sort(
-                                    0xFFFFFFFF - s1,
-                                    0xFFFFFFFF - s2,
-                                    0xFFFFFFFF - s3,
-                                    r1,
-                                    r2,
-                                    r3,
-                                    m,
-                                    me,
-                                    doc_num,
-                                    s1 + s2 + s3,
-                                )
-                            )
-                c1.clear()
-                c2.clear()
-                c3.clear()
-            else:
-                with bpath.open("rb") as bf:
-                    while chunk := bf.read(chunk_bytes):
-                        _check_stop(self.cancel, self.deadline, self.timeout)
-                        for m, me, doc_num, r1, r2, r3 in iter_raw(chunk):
-                            recs.append(
-                                pack_sort(0, 0, 0, r1, r2, r3, m, me, doc_num, -1)
-                            )
-            bpath.unlink(missing_ok=True)
-            recs.sort()
-            spath = tpath / f"s{b:02d}.bin"
-            with spath.open("wb", buffering=65536) as sf:
-                sf.writelines(recs)
-            recs.clear()
-            sorted_paths.append(spath)
-
-        out = array("i")
-        with contextlib.ExitStack() as stack:
-            streams = [
-                _iter_fixed_records(
-                    stack.enter_context(sp.open("rb", buffering=65536)), _SORT_REC.size
+    def _with_collocate(self, near: CollocateFilter, hits):
+        with self._items(Unit(near.unit, tags=near.tags)) as at:
+            for hit in hits:
+                m, me, d, *_ = hit
+                _, first, n = self.entries[d]
+                window = (
+                    *range(max(first, m - near.window_left), m),
+                    *range(me + 1, min(first + n, me + 1 + near.window_right)),
                 )
-                for sp in sorted_paths
-            ]
-            for idx, rec in enumerate(heapq.merge(*streams)):
-                if (idx & 4095) == 0:
-                    _check_stop(self.cancel, self.deadline, self.timeout)
-                out.extend(unpack_tail(rec, 24))
-        return cwb.RowSet(out, docs)
+                if any(at(p) == near.word for p in window):
+                    yield hit
 
+    def _condition_sentences(self, c: Criteria, run: _Run) -> list[set]:
+        """Per condition {(document number, sentence)} holding a match of it."""
+        found: list[set | None] = []
+        for x in c.ast.conditions:
+            atoms = x.query.items[0]
+            by_character = c.match == "substring" and query.has_han(atoms[0].text)
+            found.append(
+                {
+                    (d, self._sentence_at(d, start))
+                    for d, start, _ in self._characters(atoms, c.spaced, run)
+                }
+                if by_character
+                else None
+            )
+        rest = [x.query for x, at in zip(c.ast.conditions, found) if at is None]
+        by_word = iter(self._word_sentences(rest, run) if rest else [])
+        return [next(by_word) if at is None else at for at in found]
 
-_MWT_LOOKAHEAD = 16
+    def _sentence_at(self, d: int, cp: int) -> int:
+        return max(bisect_right(self._sentence_starts(d), cp) - 1, 0)
 
+    def _characters(self, atoms: list[query.Atom], spaced, run: _Run):
+        """(document number, start, end) wherever a text has one of the words as a string, from left to right
+        without overlaps, ignoring case."""
 
-def _build_hit(
-    doc_id: str,
-    m: int,
-    me: int,
-    doc_first: int,
-    doc_last: int,
-    kpf_val: int,
-    offset_at,
-    doc_text: cwb.DocText,
-    context: Context,
-    max_loaded_pos: int | None = None,
-) -> Hit:
-    start_cp, _ = offset_at(m)
-    _, end_cp = offset_at(me)
-    kpf = kpf_val if kpf_val >= 0 else None
-    word_index = m - doc_first
-    sentence_index = doc_text.sentence_at(doc_id, start_cp)
-    if context.unit == "word":
-        w_size = WORD_CONTEXT_SIZE
-        doc_len = doc_text.length(doc_id)
-        hi_bound = doc_last if max_loaded_pos is None else min(doc_last, max_loaded_pos)
+        def pattern(gap):
+            # İ is the one letter whose lower case is longer; positions stay those of the text
+            words = [a.text.replace("İ", "i").lower() for a in atoms]
+            return re.compile("|".join(gap.join(map(re.escape, w)) for w in words))
 
-        def next_word_start(after_pos: int, min_cp: int) -> int:
-            for p in range(after_pos + 1, hi_bound + 1):
-                nxt_start, _ = offset_at(p)
-                if nxt_start >= min_cp:
-                    return nxt_start
-            return doc_len if hi_bound >= doc_last else min_cp
+        plain, blanks = pattern(""), pattern(_BLANKS)
+        for d, (doc_id, _, n) in enumerate(self.entries):
+            run.check()
+            if n:
+                text = self._text(d).replace("İ", "i").lower()
+                for m in (blanks if doc_id in spaced else plain).finditer(text):
+                    yield d, m.start(), m.end()
 
-        if m <= doc_first:
-            l_disp = start_cp
+    def _character_hits(self, c: Criteria, run: _Run, max_hits):
+        found = self._characters(c.ast.anchor.items[0], c.spaced, run)
+        for i, (d, start, end) in enumerate(found):
+            if i == max_hits:
+                raise cwb.TooManyHits(max_hits)
+            sentence = self._sentence_at(d, start)
+            if c.no_cross and self._sentence_at(d, end - 1) != sentence:
+                continue
+            first, starts = self.entries[d][1], self._word_starts(d)
+            m, me = (max(bisect_right(starts, cp) - 1, 0) for cp in (start, end - 1))
+            yield first + m, first + me, d, sentence, start, end
+
+    def _span_hits(self, c: Criteria, run: _Run, max_hits):
+        """The spans themselves: from the first to the last word that begins in one; without any, between the words
+        around it (matchend = match - 1)."""
+        spans = [
+            (self._number[doc], start, end, sentence)
+            for doc, start, end, sentence in c.layers.spans(c.atoms[0])
+            if doc in self._number
+        ]
+        if max_hits is not None and len(spans) > max_hits:
+            raise cwb.TooManyHits(max_hits)
+        for d, start, end, sentence in sorted(spans):
+            run.check()
+            first, starts = self.entries[d][1], self._word_starts(d)
+            m, after = bisect_left(starts, start), bisect_left(starts, end)
+            yield first + m, first + after - 1, d, sentence, start, end
+
+    def search_rows(
+        self,
+        ast: query.QueryAST,
+        *,
+        sort: str = "right3",
+        sort_mode: str = "freq",
+        seed: int | None = None,
+        timeout: float = 300.0,
+        cancel: threading.Event | None = None,
+        max_hits: int | None = None,
+        **criteria,
+    ) -> cwb.RowSet:
+        """Every hit. right3 / left3: by the three words after / before its first word (after it: words of the hit
+        itself when it has several), the most frequent pattern first (sort_mode freq, with its KPF) or in alphabetical
+        order (alpha); position: corpus order; random: shuffled with seed. Raises subprocess.TimeoutExpired past
+        timeout seconds, cwb.Cancelled, cwb.TooManyHits when the main query alone has more than max_hits hits,
+        IndexChanged."""
+        c = Criteria(ast, **criteria)
+        if sort not in SEARCH_SORTS:
+            raise ValueError(f"未知排序：{sort}")
+        if sort_mode not in SEARCH_SORT_MODES:
+            raise ValueError(f"未知排序方式：{sort_mode}")
+        run = _Run(timeout, cancel)
+        run.check()
+        self.verify_unchanged()
+        hits = self._hits(c, run, max_hits=max_hits)
+        docs: list[str] = []
+        numbers: dict[int, int] = {}
+
+        def number(d: int) -> int:
+            if d not in numbers:
+                numbers[d] = len(docs)
+                docs.append(self.entries[d][0])
+            return numbers[d]
+
+        if sort in ("right3", "left3"):
+            rows = self._sorted_rows(hits, sort, sort_mode, run, docs, number)
         else:
-            l_first = max(doc_first, m - w_size)
-            l_disp = min(start_cp, offset_at(l_first)[0])
-        hit_disp_end = max(start_cp, next_word_start(me, end_cp))
-        r_cnt = max(0, w_size - (me - m + 1))
-        if r_cnt <= 0 or me >= doc_last or hit_disp_end >= doc_len:
-            r_disp_end = hit_disp_end
-        else:
-            r_last = min(doc_last, me + r_cnt)
-            _, r_last_end = offset_at(r_last)
-            r_disp_end = max(hit_disp_end, next_word_start(r_last, r_last_end))
-        span_text = doc_text.text(doc_id, l_disp, r_disp_end)
-        s0 = start_cp - l_disp
-        s1 = hit_disp_end - l_disp
-        left = _flat_newlines(span_text[:s0])
-        match_text = _flat_newlines(span_text[s0:s1])
-        right = _flat_newlines(span_text[s1:])
-        return Hit(
-            f"{doc_id}:{start_cp}-{end_cp}",
-            doc_id,
-            sentence_index,
-            start_cp,
-            end_cp,
-            left,
-            match_text,
-            right,
-            kpf=kpf,
-            word_index=word_index,
+            arr = array("i")
+            for i, (m, me, d, sentence, start, end) in enumerate(hits):
+                if (i & 4095) == 0:
+                    run.check()
+                arr.extend((m, me, number(d), sentence, -1, start, end))
+            if sort == "random":
+                _shuffle_rows(arr, seed)
+            rows = cwb.RowSet(arr, docs)
+        self.verify_unchanged()
+        return rows
+
+    def _sorted_rows(self, hits, sort, sort_mode, run, docs, number) -> cwb.RowSet:
+        step = 1 if sort == "right3" else -1
+        with (
+            self._lower_ids() as (ids, values),
+            _HitCollector(sort_mode, run) as collector,
+        ):
+            rank = array("I", bytes(4 * len(values)))
+            for r, i in enumerate(sorted(range(len(values)), key=values.__getitem__)):
+                rank[i] = r + 1  # 0: no word there
+            for m, me, d, sentence, start, end in hits:
+                _, first, n = self.entries[d]
+                at = min(m, me) if step > 0 else m  # counted from the first word
+                near = (at + step, at + 2 * step, at + 3 * step)
+                ranks = [rank[ids(p)] if first <= p < first + n else 0 for p in near]
+                collector.add((*ranks, m, me, number(d), sentence, start, end))
+            return collector.finish(docs)
+
+    def prefix_rows(
+        self,
+        ast: query.QueryAST,
+        need: int,
+        *,
+        timeout: float = 60.0,
+        max_hits: int | None = None,
+        **criteria,
+    ) -> list[cwb.Row]:
+        """The first `need` hits in corpus order, fewer when there are fewer or time runs out. The main query is cut
+        at `need` hits, twice as many each time the conditions leave too few."""
+        c = Criteria(ast, **criteria)
+        run = _Run(timeout)
+        self.verify_unchanged()
+        cut = min(need, max_hits or need)
+        rows: list[cwb.Row] = []
+        more = True
+        while more:
+            run.cut, found = False, []
+            try:
+                for m, me, d, sentence, start, end in self._hits(c, run, cut):
+                    doc_id = self.entries[d][0]
+                    found.append(cwb.Row(m, me, doc_id, sentence, -1, start, end))
+                    if len(found) == need:
+                        break
+                more = run.cut and len(found) < need and cut != max_hits
+            except subprocess.TimeoutExpired:
+                more = False
+            rows = max(rows, found, key=len)
+            cut = min(cut * 2, max_hits or cut * 2)
+        self.verify_unchanged()
+        return rows
+
+    def substring_hits(self, ast: query.QueryAST, **criteria) -> int:
+        """Number of hits the same search has when matching by character."""
+        return self.count_hits(ast, **{**criteria, "match": "substring"})
+
+    def count_hits(
+        self,
+        ast: query.QueryAST,
+        *,
+        timeout: float = 20.0,
+        cancel: threading.Event | None = None,
+        **criteria,
+    ) -> int:
+        c = Criteria(ast, **criteria)
+        self.verify_unchanged()
+        total = sum(1 for _ in self._hits(c, _Run(timeout, cancel)))
+        self.verify_unchanged()
+        return total
+
+    def hits(self, rows, doc_text: cwb.DocText | None, context: Context) -> list[Hit]:
+        """Hits (text and context) of rows from search_rows or prefix_rows."""
+        self.verify_unchanged()
+        texts = doc_text if doc_text is not None else self._doc_text()
+        out = []
+        with self._offsets() as offset_at:
+            for row in rows:
+                if row.doc_id not in self._number:
+                    raise ValueError(f"索引中没有文档：{row.doc_id}")
+                out.append(self._hit(row, offset_at, texts, context))
+        self.verify_unchanged()
+        return out
+
+    def _hit(
+        self, row: cwb.Row, offset_at, texts: cwb.DocText, context: Context
+    ) -> Hit:
+        d = self._number[row.doc_id]
+        doc_id, first, n = self.entries[d]
+        last = first + n - 1
+        exact = (
+            row.start >= 0
+        )  # characters or a span: shown as they are, not up to the next word
+        start, end = (
+            (row.start, row.end)
+            if exact
+            else (offset_at(row.match)[0], offset_at(row.matchend)[1])
         )
-    h = doc_text.hit(doc_id, sentence_index, start_cp, end_cp, context)
-    h.kpf = kpf
-    h.word_index = word_index
-    return h
+        if context.unit != "word":
+            hit = texts.hit(doc_id, row.sentence, start, end, context)
+        else:
+            length = texts.length(doc_id)
+
+            def next_start(p: int, at_least: int) -> int:
+                """Start of the first word after p that does not begin before at_least."""
+                for q in range(p + 1, last + 1):
+                    if (cp := offset_at(q)[0]) >= at_least:
+                        return cp
+                return length
+
+            left, right = start, length
+            if n:
+                before = max(first, row.match - context.size)
+                left = min(start, offset_at(before)[0])
+            shown = end if exact else next_start(row.matchend, end)
+            more = context.size - (row.matchend - row.match + 1)
+            if more <= 0:
+                right = shown
+            elif row.matchend < last:
+                after = min(last, row.matchend + more)
+                right = max(shown, next_start(after, offset_at(after)[1]))
+            text = texts.text(doc_id, left, right)
+            columns, places, width = [], [[0, left]], 0
+            for a, b in itertools.pairwise((0, start - left, shown - left, None)):
+                column, found = _flat_newlines(text[a:b], left + a)
+                places += [[width + i, cp] for i, cp in found]
+                columns.append(column)
+                width += len(column)
+            hit = Hit(
+                f"{doc_id}:{start}-{end}", doc_id, row.sentence, start, end, *columns
+            )
+            hit.text_map = places
+        hit.kpf = row.kpf if row.kpf >= 0 else None
+        hit.word_index = self.word_index(row.match, row.matchend, d)
+        return hit
+
+    # -------------------------------------------------- counts around hits
+
+    def ngram_tokens_count(self, grams: Grams) -> int:
+        """All n-grams of the scope, whatever their items and tags."""
+        return sum(max(0, cnt - grams.n + 1) for _, _, cnt in self.entries)
+
+    def window_counts(
+        self,
+        ast: query.QueryAST,
+        window_left: int,
+        window_right: int,
+        unit: Unit = WORDS,
+        **criteria,
+    ) -> tuple[int, Counter, Counter, Counter]:
+        """Hits, and per item its occurrences left and right of them and the documents it occurs near them in."""
+        total, left, right, documents = 0, Counter(), Counter(), Counter()
+        seen: set[str] = set()
+        current = None
+        run = _Run(stats.TIMEOUT)
+        with self._items(unit) as at:
+            for m, me, d, *_ in self._hits(Criteria(ast, **criteria), run):
+                total += 1
+                if d != current:
+                    documents.update(seen)
+                    seen.clear()
+                    current = d
+                _, first, n = self.entries[d]
+                for p in range(max(first, m - window_left), m):
+                    if (w := at(p)) is not None:
+                        left[w] += 1
+                        seen.add(w)
+                for p in range(me + 1, min(first + n, me + 1 + window_right)):
+                    if (w := at(p)) is not None:
+                        right[w] += 1
+                        seen.add(w)
+        documents.update(seen)
+        return total, left, right, documents
+
+    def breakdown_counts(
+        self,
+        ast: query.QueryAST,
+        kind: str,
+        doc_meta: dict | None = None,
+        field: str | None = None,
+        unit: Unit = WORDS,
+        **criteria,
+    ) -> tuple[int, Counter, Counter, dict]:
+        """Hits, and per key the hits and the documents with them. Keys: the items of the hit's words (kind item), of
+        the word before or after it (left1, right1), as tuples with None for a word without one; its document's
+        metadata value (meta). A hit at the edge of its document, or with no_cross of its sentence or at punctuation,
+        has no neighbour there."""
+        total, freq, documents = 0, Counter(), Counter()
+        raw_meta: dict = {}
+        seen: set = set()
+        current = None
+        c = Criteria(ast, **criteria)
+        hits = self._hits(c, _Run(stats.TIMEOUT))
+        if "pos" in unit.layered:
+            hits = list(hits)
+            positions = {p for m, me, *_ in hits for p in range(m, me + 1)}
+            values = self._layer_values("pos", c.layers, positions)
+            reading = contextlib.nullcontext(values.get)
+        else:
+            reading = self._items(unit)
+        beside = kind in ("left1", "right1")
+        crossing = (
+            self._crossings()
+            if beside and c.no_cross
+            else contextlib.nullcontext(lambda d, p: False)
+        )
+        with reading as at, crossing as crosses:
+            for m, me, d, *_ in hits:
+                total += 1
+                if d != current:
+                    documents.update(seen)
+                    seen.clear()
+                    current = d
+                doc_id, first, n = self.entries[d]
+                if kind == "meta":
+                    k, raw = _meta_item(doc_meta, doc_id, field)
+                    if k is not None:
+                        raw_meta[k] = raw
+                elif beside:
+                    p = m - 1 if kind == "left1" else me + 1
+                    if not first <= p < first + n or crosses(d, max(p, m)):
+                        continue
+                    k = (at(p),)
+                else:
+                    k = tuple(at(p) for p in range(m, me + 1))
+                freq[k] += 1
+                seen.add(k)
+        documents.update(seen)
+        return total, freq, documents, raw_meta
 
 
 class MemoryWordSequence(WordSequence):
+    """Words in memory, without annotations: queries of words, wildcards, alternatives and gaps that may cross
+    sentences."""
+
     def __init__(
         self,
         documents: list[tuple[str, list[str]]],
@@ -1054,43 +1266,35 @@ class MemoryWordSequence(WordSequence):
     ):
         self.documents = documents
         self.version = version
-        self.docs = len(documents)
-        self.tokens = sum(len(ws) for _, ws in documents)
         self._wl: WordList | None = None
-        self._spans = spans or {}
-        self._texts = texts or {}
-        self._doc_ranges: dict[str, tuple[int, int]] = {}
+        self._texts = dict(texts or {})
+        self._all_lowers = [w.lower() for _, ws in documents for w in ws]
         self._all_offsets: list[tuple[int, int]] = []
-        self._synth_texts: dict[str, str] = {}
-        pos = 0
+        entries = []
         for doc_id, ws in documents:
-            self._doc_ranges[doc_id] = (pos, len(ws))
-            sp = self._spans.get(doc_id)
-            if sp is not None and len(sp) == len(ws):
-                self._all_offsets.extend(sp)
-            else:
-                cur = 0
-                parts: list[str] = []
-                for idx_w, w in enumerate(ws):
-                    if idx_w:
-                        parts.append(" ")
-                        cur += 1
-                    parts.append(w)
-                    self._all_offsets.append((cur, cur + len(w)))
-                    cur += len(w)
-                if doc_id not in self._texts:
-                    self._synth_texts[doc_id] = "".join(parts)
-            pos += len(ws)
+            entries.append((doc_id, len(self._all_offsets), len(ws)))
+            given = (spans or {}).get(doc_id)
+            if given is None:  # the words with a space between them
+                ends = list(itertools.accumulate(len(w) + 1 for w in ws))
+                given = [(b - len(w) - 1, b - 1) for b, w in zip(ends, ws)]
+                self._texts.setdefault(doc_id, " ".join(ws))
+            self._all_offsets += given
+        self._bind(entries)
 
-    def word_list(self) -> WordList:
+    @staticmethod
+    def _only_words(asked, plain):
+        if asked != plain:
+            raise ValueError("内存中的词没有句子和标注，不支持这些条件")
+
+    def word_list(self, unit: Unit = WORDS) -> WordList:
+        self._only_words(unit, WORDS)
         if self._wl is None:
             self._wl = WordList.from_words(self.documents, self.version)
         return self._wl
 
-    def ngram_tokens_count(self, n: int) -> int:
-        return sum(max(0, len(ws) - n + 1) for _, ws in self.documents)
-
-    def iter_ngram_doc_counts(self, n: int):
+    def iter_ngram_doc_counts(self, grams: Grams):
+        n = grams.n
+        self._only_words(grams, Grams(n))
         for _, ws in stats._checked(self.documents):
             m = len(ws)
             if m < n:
@@ -1099,1209 +1303,625 @@ class MemoryWordSequence(WordSequence):
             doc_counts = Counter(" ".join(lowers[i : i + n]) for i in range(m - n + 1))
             yield from doc_counts.items()
 
-    def collect_ngram_forms(self, n: int, wanted: set[str]) -> dict[str, Counter]:
+    def collect_ngram_forms(self, grams: Grams, wanted: set[str]) -> dict[str, Counter]:
+        n = grams.n
         forms: dict[str, Counter] = {}
         if not wanted:
             return forms
         for _, ws in stats._checked(self.documents):
-            m = len(ws)
-            if m < n:
-                continue
-            lowers = [w.lower() for w in ws]
-            for i in range(m - n + 1):
-                k = " ".join(lowers[i : i + n])
-                if k in wanted:
-                    sp = " ".join(ws[i : i + n])
-                    c = forms.get(k)
-                    if c is None:
-                        c = forms[k] = Counter()
-                    c[sp] += 1
+            for i in range(len(ws) - n + 1):
+                sp = " ".join(ws[i : i + n])
+                if (k := sp.lower()) in wanted:
+                    forms.setdefault(k, Counter())[sp] += 1
         return forms
 
-    def word_freqs_and_forms(self, wanted: set[str]) -> tuple[dict[str, int], dict[str, Counter]]:
-        if not wanted:
-            return {}, {}
-        if self._wl is not None:
-            freqs = {k: self._wl.types[k][0] for k in wanted if k in self._wl.types}
-            forms = {
-                k: self._wl.forms[k]
-                for k in wanted
-                if self._wl.forms and k in self._wl.forms
-            }
-            return freqs, forms
-        freqs: dict[str, int] = Counter()
-        forms: dict[str, Counter] = {}
-        for _, ws in stats._checked(self.documents):
-            for w in ws:
-                k = w.lower()
-                if k in wanted:
-                    freqs[k] += 1
-                    c = forms.get(k)
-                    if c is None:
-                        c = forms[k] = Counter()
-                    c[w] += 1
-        return freqs, forms
+    def freqs_and_forms(
+        self, wanted: set[str], unit: Unit = WORDS
+    ) -> tuple[dict[str, int], dict[str, Counter]]:
+        wl = self.word_list(unit)
+        found = wanted & wl.types.keys()
+        return {k: wl.types[k][0] for k in found}, {k: wl.forms[k] for k in found}
 
-    def window_counts(
-        self, query: antconc_query.AntConcQuery, window_left: int, window_right: int
-    ) -> tuple[int, Counter, Counter, Counter]:
-        node_hits = 0
-        freq_l: Counter = Counter()
-        freq_r: Counter = Counter()
-        cooc_range: Counter = Counter()
-        seen: set[str] = set()
-        for _, ws in stats._checked(self.documents):
-            if not ws:
-                continue
-            lowers = [w.lower() for w in ws]
-            hits = query.match_words(lowers)
-            if not hits:
-                continue
-            node_hits += len(hits)
-            m = len(lowers)
-            seen.clear()
-            for a, b in hits:
-                if window_left:
-                    for p in range(max(0, a - window_left), a):
-                        w = lowers[p]
-                        freq_l[w] += 1
-                        seen.add(w)
-                if window_right:
-                    for p in range(b + 1, min(m, b + 1 + window_right)):
-                        w = lowers[p]
-                        freq_r[w] += 1
-                        seen.add(w)
-            for w in seen:
-                cooc_range[w] += 1
-        seen.clear()
-        return node_hits, freq_l, freq_r, cooc_range
+    def _word_hits(self, c, run, cut, max_hits):
+        if c.no_cross or c.layered():
+            raise ValueError("内存中的词没有句子和标注，不支持这些条件")
+        found = 0
+        for d, (_, first, n) in enumerate(self.entries):
+            run.check()
+            lowers = self._all_lowers[first : first + n]
+            for a, b in query.match_words(c.ast.anchor, lowers):
+                found += 1
+                if max_hits is not None and found > max_hits:
+                    raise cwb.TooManyHits(max_hits)
+                yield first + a, first + b, d, 0, -1, -1
+                if found == cut:
+                    run.cut = True
+                    return
 
-    def breakdown_counts(
-        self,
-        query: antconc_query.AntConcQuery,
-        kind: str,
-        doc_meta: dict | None = None,
-        field: str | None = None,
-    ) -> tuple[int, Counter, Counter, dict]:
-        total_hits = 0
-        freq: Counter = Counter()
-        doc_range: Counter = Counter()
-        raw_meta: dict = {}
-        seen: set[str] = set()
-        for doc_id, ws in stats._checked(self.documents):
-            if not ws:
-                continue
-            lowers = [w.lower() for w in ws]
-            hits = query.match_words(lowers)
-            if not hits:
-                continue
-            total_hits += len(hits)
-            m = len(lowers)
-            if kind == "meta":
-                k, raw = _meta_item(doc_meta, doc_id, field)
-                if k is not None:
-                    raw_meta[k] = raw
-                freq[k] += len(hits)
-                doc_range[k] += 1
-                continue
-            seen.clear()
-            for a, b in hits:
-                if kind == "word":
-                    k = " ".join(lowers[a : b + 1])
-                elif kind == "left1":
-                    if a == 0:
-                        continue
-                    k = lowers[a - 1]
-                else:
-                    if b >= m - 1:
-                        continue
-                    k = lowers[b + 1]
-                freq[k] += 1
-                if k not in seen:
-                    seen.add(k)
-                    doc_range[k] += 1
-        seen.clear()
-        return total_hits, freq, doc_range, raw_meta
+    def _word_sentences(self, conditions, run):
+        raise ValueError("内存中的词没有句子和标注，不支持这些条件")
 
-    def search_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        match: str = "word",
-        sort: str = "right3",
-        sort_mode: str = "freq",
-        seed: int | None = None,
-        collocate: CollocateFilter | None = None,
-        timeout: float = 300.0,
-        cancel: threading.Event | None = None,
-        max_hits: int | None = None,
-    ) -> cwb.RowSet:
-        _validate_search_args(query, match, sort, sort_mode)
-        eff_cancel = cancel if cancel is not None else stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        _check_stop(eff_cancel, deadline, timeout)
-        need_ranks = sort in ("right3", "left3")
-        is_right = sort == "right3"
-        rank_map: dict[str, int] = {}
-        if need_ranks:
-            distinct = sorted({w.lower() for _, ws in self.documents for w in ws})
-            rank_map = {w: idx for idx, w in enumerate(distinct, 1)}
-        docs: list[str] = []
-        doc_nums: dict[str, int] = {}
-        arr = array("i")
-        anchors = 0
-        doc_first = 0
-        with _HitCollector(sort_mode, eff_cancel, deadline, timeout) as collector:
-            for doc_id, ws in self.documents:
-                _check_stop(eff_cancel, deadline, timeout)
-                cnt = len(ws)
-                if not cnt:
-                    continue
-                lowers = [w.lower() for w in ws]
-                for a, b in query.match_words(lowers, match=match):
-                    anchors += 1
-                    if max_hits is not None and anchors > max_hits:
-                        raise cwb.TooManyHits(max_hits)
-                    if collocate is not None:
-                        wl, wr, cw = (
-                            collocate.window_left,
-                            collocate.window_right,
-                            collocate.word,
-                        )
-                        ok = False
-                        if wl:
-                            for p in range(max(0, a - wl), a):
-                                if lowers[p] == cw:
-                                    ok = True
-                                    break
-                        if not ok and wr:
-                            for p in range(b + 1, min(cnt, b + 1 + wr)):
-                                if lowers[p] == cw:
-                                    ok = True
-                                    break
-                        if not ok:
-                            continue
-                    dnum = doc_nums.get(doc_id)
-                    if dnum is None:
-                        dnum = doc_nums[doc_id] = len(docs)
-                        docs.append(doc_id)
-                    m, me = doc_first + a, doc_first + b
-                    if not need_ranks:
-                        arr.extend((m, me, dnum, -1))
-                    elif is_right:
-                        r1 = rank_map[lowers[a + 1]] if a + 1 < cnt else 0
-                        r2 = rank_map[lowers[a + 2]] if a + 2 < cnt else 0
-                        r3 = rank_map[lowers[a + 3]] if a + 3 < cnt else 0
-                        collector.add(m, me, dnum, r1, r2, r3)
-                    else:
-                        r1 = rank_map[lowers[a - 1]] if a - 1 >= 0 else 0
-                        r2 = rank_map[lowers[a - 2]] if a - 2 >= 0 else 0
-                        r3 = rank_map[lowers[a - 3]] if a - 3 >= 0 else 0
-                        collector.add(m, me, dnum, r1, r2, r3)
-                doc_first += cnt
-            if need_ranks:
-                return collector.finish(docs)
-        if sort == "random":
-            _shuffle_packed_rows(arr, seed)
-        return cwb.RowSet(arr, docs)
+    def _hit(self, row, offset_at, texts, context):
+        start = row.start if row.start >= 0 else offset_at(row.match)[0]
+        row = row._replace(sentence=texts.sentence_at(row.doc_id, start))
+        return super()._hit(row, offset_at, texts, context)
 
-    def prefix_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        need: int,
-        *,
-        match: str = "word",
-        collocate: CollocateFilter | None = None,
-        timeout: float = 60.0,
-        max_hits: int | None = None,
-    ) -> list[cwb.Row]:
-        _validate_search_args(query, match)
-        need = max(1, need)
-        eff_cancel = stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        _check_stop(eff_cancel, deadline, timeout)
-        out: list[cwb.Row] = []
-        anchors = 0
-        doc_first = 0
-        for doc_id, ws in self.documents:
-            if time.monotonic() >= deadline:
-                break
-            if eff_cancel is not None and eff_cancel.is_set():
-                raise cwb.Cancelled("检索已取消")
-            cnt = len(ws)
-            if not cnt:
-                continue
-            lowers = [w.lower() for w in ws]
-            for a, b in query.match_words(lowers, match=match):
-                if max_hits is not None and anchors >= max_hits:
-                    return out[:need]
-                anchors += 1
-                if collocate is not None:
-                    wl, wr, cw = (
-                        collocate.window_left,
-                        collocate.window_right,
-                        collocate.word,
-                    )
-                    ok = False
-                    if wl and any(
-                        lowers[p] == cw for p in range(max(0, a - wl), a)
-                    ):
-                        ok = True
-                    if (
-                        not ok
-                        and wr
-                        and any(
-                            lowers[p] == cw
-                            for p in range(b + 1, min(cnt, b + 1 + wr))
-                        )
-                    ):
-                        ok = True
-                    if not ok:
-                        continue
-                out.append((doc_first + a, doc_first + b, doc_id, -1))
-                if len(out) >= need:
-                    return out
-            doc_first += cnt
-        return out[:need]
+    @contextlib.contextmanager
+    def _items(self, unit):
+        self._only_words(unit, WORDS)
+        yield self._all_lowers.__getitem__
 
-    def substring_hits(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        collocate: CollocateFilter | None = None,
-        timeout: float = 20.0,
-        cancel: threading.Event | None = None,
-    ) -> int:
-        _validate_search_args(query, "substring")
-        eff_cancel = cancel if cancel is not None else stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        total = 0
-        for _, ws in self.documents:
-            _check_stop(eff_cancel, deadline, timeout)
-            if not ws:
-                continue
-            lowers = [w.lower() for w in ws]
-            matches = query.match_words(lowers, match="substring")
-            if collocate is None:
-                total += len(matches)
-                continue
-            wl, wr, cw = (
-                collocate.window_left,
-                collocate.window_right,
-                collocate.word,
-            )
-            cnt = len(lowers)
-            for a, b in matches:
-                if (
-                    wl and any(lowers[p] == cw for p in range(max(0, a - wl), a))
-                ) or (
-                    wr
-                    and any(
-                        lowers[p] == cw for p in range(b + 1, min(cnt, b + 1 + wr))
-                    )
-                ):
-                    total += 1
-        return total
+    @contextlib.contextmanager
+    def _lower_ids(self):
+        values = sorted(set(self._all_lowers))
+        ids = {w: i for i, w in enumerate(values)}
+        yield (lambda p: ids[self._all_lowers[p]]), values
 
-    def hits(
-        self,
-        rows: list[cwb.Row] | cwb.RowSet,
-        doc_text: cwb.DocText | None,
-        context: Context,
-    ) -> list[Hit]:
-        row_list = list(rows)
-        if not row_list:
-            return []
-        if doc_text is None:
+    @contextlib.contextmanager
+    def _offsets(self):
+        yield self._all_offsets.__getitem__
 
-            def _fallback(did: str):
-                t = self._texts.get(did)
-                if t is None:
-                    t = self._synth_texts.get(did, "")
-                return t, {0: (0, len(t))}
+    def _word_starts(self, d):
+        _, first, n = self.entries[d]
+        return array("i", [a for a, _ in self._all_offsets[first : first + n]])
 
-            doc_text = cwb.DocText(Path("."), "mem", fallback=_fallback)
-        out: list[Hit] = []
-        offset_at = self._all_offsets.__getitem__
-        for m, me, doc_id, kpf_val in row_list:
-            doc_first, cnt = self._doc_ranges[doc_id]
-            out.append(
-                _build_hit(
-                    doc_id,
-                    m,
-                    me,
-                    doc_first,
-                    doc_first + cnt - 1,
-                    kpf_val,
-                    offset_at,
-                    doc_text,
-                    context,
-                )
-            )
-        return out
+    def _sentence_starts(self, d):
+        return array("i", [0])
+
+    def _text(self, d):
+        return self._texts[self.entries[d][0]]
+
+    def _doc_text(self):
+        texts = self._texts
+        return cwb.DocText(
+            Path("."), "mem", lambda d: (texts[d], {0: (0, len(texts[d]))})
+        )
+
+
+class _DocumentOf:
+    """Number of the document holding a position; hits come in order, so the current and the next are tried first."""
+
+    def __init__(self, seq: WordSequence):
+        self.entries, self.starts = seq.entries, seq._starts
+        self.now = 0
+
+    def __call__(self, p: int) -> int:
+        for d in (self.now, self.now + 1):
+            if d < len(self.entries):
+                _, first, n = self.entries[d]
+                if first <= p < first + n:
+                    break
+        else:
+            d = bisect_right(self.starts, p) - 1
+        self.now = d
+        return d
 
 
 class CwbWordSequence(WordSequence):
-    def __init__(
-        self,
-        index_dir: Path,
-        key: str,
-        home: Path,
-        reg_dir: Path,
-        doc_entries: list[list],
-        doc_ids: set[str] | None,
-        version: str | None,
-    ):
+    """Words of one version of a corpus index (engine.cwb); reading stops with IndexChanged when another becomes the
+    current one."""
+
+    def __init__(self, index_dir: Path, key: str, home: Path, doc_ids: set[str] | None):
         self.index_dir = Path(index_dir)
         self.key = key
-        self._doc_ids = doc_ids
-        self._bind(home, reg_dir, doc_entries, version)
-
-    def _bind(
-        self,
-        home: Path,
-        reg_dir: Path,
-        doc_entries: list[list],
-        version: str | None,
-    ) -> None:
         self.home = home
-        self.reg_dir = reg_dir
-        self.doc_entries = doc_entries  # [[doc_id, first, count], ...] in corpus order
-        self.filtered = self._doc_ids is not None
-        self.version = version
-        self.docs = len(doc_entries)
-        self.tokens = sum(cnt for _, _, cnt in doc_entries)
-        self.ranges = [(first, first + cnt - 1) for _, first, cnt in doc_entries if cnt]
-        self._nonempty = [(d, first, cnt) for d, first, cnt in doc_entries if cnt]
-        self._starts = [first for _, first, _ in self._nonempty]
-        self._doc_bounds = {
-            d: (first, first + cnt - 1) for d, first, cnt in doc_entries
-        }
-        self._wl: WordList | None = None
+        self.reg_dir = home / "reg"
+        with self._reading():
+            self.ix = cwb._open(str(home))
+            info = json.loads((home / "info.json").read_text(encoding="utf-8"))
+        self.version = info["index_version"]
+        self.tagset = info["tagset"]
+        docs = self.ix.docs
+        self._docs = docs if doc_ids is None else [x for x in docs if x[0] in doc_ids]
+        self.filtered = len(self._docs) < len(docs)
+        self._bind([(x[0], x[7], x[8]) for x in self._docs])
+        self.ranges = [(a, a + n - 1) for _, a, n in self.entries if n]
+        self._lists: dict[Unit, WordList] = {}
+        # hits are read document by document, so the last ones are enough
+        for name in ("_word_starts", "_sentence_starts", "_document_tokens"):
+            setattr(self, name, functools.lru_cache(maxsize=2)(getattr(self, name)))
+
+    @property
+    def sentence_counts(self) -> list[int]:
+        """Sentences of each document, those without words included."""
+        return [x[5] for x in self._docs]
+
+    @property
+    def sentences(self) -> int:
+        return sum(self.sentence_counts)
 
     def verify_unchanged(self) -> None:
         _verify_home(self.index_dir, self.key, self.home)
 
-    def word_list(self) -> WordList:
-        if self._wl is None:
-            types: dict[str, list[int]] = {}
-            forms: dict[str, Counter] = {}
-            for batch in _batch_ranges(self.ranges):
-                for f, k, _ in _iter_scan(
-                    self.reg_dir,
-                    self.key,
-                    batch,
-                    ["lower", "doc_id"],
-                    index_dir=self.index_dir,
-                    home=self.home,
-                ):
-                    k = _read(k)
-                    t = types.get(k)
-                    if t is None:
-                        t = types[k] = [0, 0]
-                    t[0] += int(f)
-                    t[1] += 1
-            for batch in _batch_ranges(self.ranges):
-                for f, form in _iter_scan(
-                    self.reg_dir,
-                    self.key,
-                    batch,
-                    ["word"],
-                    index_dir=self.index_dir,
-                    home=self.home,
-                ):
-                    form = _read(form)
-                    forms.setdefault(form.lower(), Counter())[form] += int(f)
+    @contextlib.contextmanager
+    def _reading(self):
+        """File and CQP errors while the index was replaced are IndexChanged."""
+        try:
+            yield
+        except (OSError, cwb.CQPError):
             self.verify_unchanged()
-            self._wl = WordList(types, self.tokens, self.docs, forms, self.version)
-        return self._wl
+            raise
 
-    def word_freqs_and_forms(self, wanted: set[str]) -> tuple[dict[str, int], dict[str, Counter]]:
+    def _scan(self, keys, ranges=None, within=None):
+        for batch in _batch_ranges(self.ranges if ranges is None else ranges):
+            yield from _iter_scan(
+                self.reg_dir,
+                self.key,
+                batch,
+                keys,
+                within=within,
+                index_dir=self.index_dir,
+                home=self.home,
+            )
+
+    def word_list(self, unit: Unit = WORDS) -> WordList:
+        if unit not in self._lists:
+            self._lists[unit] = IndexItems(self, unit).word_list()
+            self.verify_unchanged()
+        return self._lists[unit]
+
+    def freqs_and_forms(
+        self, wanted: set[str], unit: Unit = WORDS
+    ) -> tuple[dict[str, int], dict[str, Counter]]:
         freqs: dict[str, int] = Counter()
         forms: dict[str, Counter] = {}
-        if not wanted or not self.ranges:
+        if not wanted:
             return freqs, forms
-        for batch in _batch_ranges(self.ranges):
-            for f_str, raw_form in _iter_scan(
-                self.reg_dir,
-                self.key,
-                batch,
-                ["word"],
-                index_dir=self.index_dir,
-                home=self.home,
-            ):
-                form = _read(raw_form)
-                k = form.lower()
-                if k in wanted:
-                    f = int(f_str)
-                    freqs[k] += f
-                    c = forms.get(k)
-                    if c is None:
-                        c = forms[k] = Counter()
-                    c[form] += f
+        for f, raw in self._scan([unit.spelled or unit.attr, *unit.limits()]):
+            form = query.restored(raw)
+            if (k := form.lower() if unit.spelled else form) in wanted:
+                freqs[k] += int(f)
+                forms.setdefault(k, Counter())[form] += int(f)
         return freqs, forms
 
-    def _escaped_lower(self) -> list[tuple[str, str]]:
-        lex_path = self.home / "data" / "lower.lexicon"
-        try:
-            raw_bytes = lex_path.read_bytes()
-        except (FileNotFoundError, OSError):
-            self.verify_unchanged()
-            return []
-        out: list[tuple[str, str]] = []
-        for raw in raw_bytes.split(b"\0"):
-            if raw.startswith(b"#"):
-                s = raw.decode("utf-8")
-                out.append((_read(s), s))
-        return out
+    def _ngram_scan(self, grams: Grams, attr: str, *more):
+        n = grams.n
+        keys = [attr if i == 0 else f"{attr}+{i}" for i in range(n)]
+        ranges = [(a, a + cnt - 1) for _, a, cnt in self.entries if cnt >= n]
+        keys += [*more, *grams.limits]
+        for f, *values in self._scan(keys, ranges, within=grams.within):
+            if stats.MISSING not in values[:n]:
+                yield " ".join(query.restored(v) for v in values[:n]), int(f)
 
-    def _iter_hits(self, query: antconc_query.AntConcQuery):
-        """Stream (match, matchend) corpus positions in ascending order directly from CQP stdout."""
-        if not self.ranges:
-            return
-        cqp_expr = query.compile_cqp(self._escaped_lower())
-        cmds = [
-            f"A = {cqp_expr} within doc;",
-            ".EOL.;",
-            "tabulate A match, matchend;",
-            ".EOL.;",
-        ]
-        rng_path: Path | None = None
-        if self.filtered:
-            with tempfile.NamedTemporaryFile(
-                "w", encoding="utf-8", newline="\n", suffix=".rng", delete=False
-            ) as f:
-                f.write(f"{len(self.ranges)}\n")
-                for a, b in self.ranges:
-                    f.write(f"{a}\t{b}\n")
-                rng_path = Path(f.name)
-            full_cmds = [f'undump Sub < "{rng_path}";', "Sub;", *cmds]
-        else:
-            full_cmds = cmds
-        try:
-            in_hits = False
-            for fields in cwb._cqp_lines(
-                self.index_dir,
-                self.key,
-                full_cmds,
-                stats.TIMEOUT,
-                stats.cancel_event(),
-                reg_dir=self.reg_dir,
-            ):
-                if fields is None:
-                    in_hits = not in_hits
-                elif in_hits:
-                    yield int(fields[0]), int(fields[1])
-        except (FileNotFoundError, OSError, cwb.CQPError):
-            self.verify_unchanged()
-            raise
-        finally:
-            if rng_path is not None:
-                rng_path.unlink(missing_ok=True)
+    def iter_ngram_doc_counts(self, grams: Grams):
+        yield from self._ngram_scan(grams, grams.unit.attr, "doc_id")
 
-    def ngram_tokens_count(self, n: int) -> int:
-        return sum(max(0, cnt - n + 1) for _, _, cnt in self.doc_entries)
-
-    def iter_ngram_doc_counts(self, n: int):
-        ranges = [(first, first + cnt - 1) for _, first, cnt in self.doc_entries if cnt >= n]
-        if not ranges:
-            return
-        lower_keys = ["lower" if i == 0 else f"lower+{i}" for i in range(n)]
-        for batch in _batch_ranges(ranges):
-            for row in _iter_scan(
-                self.reg_dir,
-                self.key,
-                batch,
-                [*lower_keys, "doc_id"],
-                within_doc=True,
-                index_dir=self.index_dir,
-                home=self.home,
-            ):
-                yield " ".join(_read(v) for v in row[1 : 1 + n]), int(row[0])
-
-    def collect_ngram_forms(self, n: int, wanted: set[str]) -> dict[str, Counter]:
+    def collect_ngram_forms(self, grams: Grams, wanted: set[str]) -> dict[str, Counter]:
         forms: dict[str, Counter] = {}
-        if not wanted:
+        if not wanted or not grams.unit.spelled:
             return forms
-        ranges = [(first, first + cnt - 1) for _, first, cnt in self.doc_entries if cnt >= n]
-        if not ranges:
-            return forms
-        word_keys = ["word" if i == 0 else f"word+{i}" for i in range(n)]
-        for batch in _batch_ranges(ranges):
-            for row in _iter_scan(
-                self.reg_dir,
-                self.key,
-                batch,
-                word_keys,
-                within_doc=True,
-                index_dir=self.index_dir,
-                home=self.home,
-            ):
-                sp = " ".join(_read(v) for v in row[1 : 1 + n])
-                k = sp.lower()
-                if k in wanted:
-                    c = forms.get(k)
-                    if c is None:
-                        c = forms[k] = Counter()
-                    c[sp] += int(row[0])
+        for sp, f in self._ngram_scan(grams, grams.unit.spelled):
+            if (k := sp.lower()) in wanted:
+                forms.setdefault(k, Counter())[sp] += f
         return forms
 
-    @contextlib.contextmanager
-    def _open_lower_attr(self):
-        try:
-            with stats._Attr(self.home / "data", "lower") as att:
-                yield att
-        except (FileNotFoundError, OSError):
-            self.verify_unchanged()
-            raise
+    def ngram_tokens_count(self, grams: Grams) -> int:
+        if not grams.inside:
+            return super().ngram_tokens_count(grams)
+        found = self._scan(["doc_id", *grams.unbroken], within=grams.within)
+        return sum(int(f) for f, *_ in found)
 
-    def window_counts(
-        self, query: antconc_query.AntConcQuery, window_left: int, window_right: int
-    ) -> tuple[int, Counter, Counter, Counter]:
-        freq_l: Counter = Counter()
-        freq_r: Counter = Counter()
-        cooc_range: Counter = Counter()
-        if not self.ranges:
-            return 0, freq_l, freq_r, cooc_range
-        node_hits = 0
-        seen_in_doc: set[str] = set()
-        cur_idx = -1
-        cur_first = -1
-        cur_end = -1
-        with self._open_lower_attr() as att:
-            decoded: dict[str, str] = {}
+    # -------------------------------------------------- CQP
 
-            def at(pos: int) -> str:
-                raw = att(pos)
-                val = decoded.get(raw)
-                if val is None:
-                    val = decoded[raw] = _read(raw)
-                return val
-
-            for m, me in self._iter_hits(query):
-                node_hits += 1
-                if not (cur_first <= m <= cur_end):
-                    idx = bisect_right(self._starts, m) - 1
-                    if idx != cur_idx:
-                        seen_in_doc.clear()
-                        cur_idx = idx
-                        _, cur_first, cnt = self._nonempty[idx]
-                        cur_end = cur_first + cnt - 1
-                if window_left:
-                    for p in range(max(cur_first, m - window_left), m):
-                        w = at(p)
-                        freq_l[w] += 1
-                        if w not in seen_in_doc:
-                            seen_in_doc.add(w)
-                            cooc_range[w] += 1
-                if window_right:
-                    for p in range(me + 1, min(cur_end + 1, me + 1 + window_right)):
-                        w = at(p)
-                        freq_r[w] += 1
-                        if w not in seen_in_doc:
-                            seen_in_doc.add(w)
-                            cooc_range[w] += 1
-        seen_in_doc.clear()
-        return node_hits, freq_l, freq_r, cooc_range
-
-    def breakdown_counts(
-        self,
-        query: antconc_query.AntConcQuery,
-        kind: str,
-        doc_meta: dict | None = None,
-        field: str | None = None,
-    ) -> tuple[int, Counter, Counter, dict]:
-        freq: Counter = Counter()
-        doc_range: Counter = Counter()
-        raw_meta: dict = {}
-        if not self.ranges:
-            return 0, freq, doc_range, raw_meta
-        total_hits = 0
-        seen_in_doc: set[str | None] = set()
-        cur_idx = -1
-        cur_doc_id = ""
-        cur_first = -1
-        cur_end = -1
-        if kind == "meta":
-            for m, _ in self._iter_hits(query):
-                total_hits += 1
-                if not (cur_first <= m <= cur_end):
-                    idx = bisect_right(self._starts, m) - 1
-                    if idx != cur_idx:
-                        seen_in_doc.clear()
-                        cur_idx = idx
-                        cur_doc_id, cur_first, cnt = self._nonempty[idx]
-                        cur_end = cur_first + cnt - 1
-                k, raw = _meta_item(doc_meta, cur_doc_id, field)
-                if k is not None:
-                    raw_meta[k] = raw
-                freq[k] += 1
-                if k not in seen_in_doc:
-                    seen_in_doc.add(k)
-                    doc_range[k] += 1
-            seen_in_doc.clear()
-            return total_hits, freq, doc_range, raw_meta
-        with self._open_lower_attr() as att:
-            decoded: dict[str, str] = {}
-
-            def at(pos: int) -> str:
-                raw = att(pos)
-                val = decoded.get(raw)
-                if val is None:
-                    val = decoded[raw] = _read(raw)
-                return val
-
-            for m, me in self._iter_hits(query):
-                total_hits += 1
-                if not (cur_first <= m <= cur_end):
-                    idx = bisect_right(self._starts, m) - 1
-                    if idx != cur_idx:
-                        seen_in_doc.clear()
-                        cur_idx = idx
-                        cur_doc_id, cur_first, cnt = self._nonempty[idx]
-                        cur_end = cur_first + cnt - 1
-                if kind == "word":
-                    k = " ".join(at(p) for p in range(m, me + 1))
-                elif kind == "left1":
-                    if m <= cur_first:
-                        continue
-                    k = at(m - 1)
-                else:
-                    if me >= cur_end:
-                        continue
-                    k = at(me + 1)
-                freq[k] += 1
-                if k not in seen_in_doc:
-                    seen_in_doc.add(k)
-                    doc_range[k] += 1
-        seen_in_doc.clear()
-        return total_hits, freq, doc_range, raw_meta
-
-    def _load_lexicon(
-        self, *, need_ranks: bool, collocate_word: str | None
-    ) -> tuple[list[tuple[str, str]], array | None, int]:
-        data_dir = self.home / "data"
-        try:
-            lex_bytes = (data_dir / "lower.lexicon").read_bytes()
-            idx_bytes = (data_dir / "lower.lexicon.idx").read_bytes()
-        except (FileNotFoundError, OSError):
-            self.verify_unchanged()
-            raise
-        n_lex = len(idx_bytes) // 4
-        parts = lex_bytes.split(b"\0")
-        if parts and parts[-1] == b"":
-            parts = parts[:-1]
-        if len(parts) != n_lex:
-            parts = [
-                lex_bytes[off : lex_bytes.find(b"\0", off)]
-                for (off,) in _BE_I32.iter_unpack(idx_bytes)
-            ]
-        escaped: list[tuple[str, str]] = []
-        decoded: list[str] = []
-        target_lex_id = -1
-        want = collocate_word.lower() if collocate_word is not None else None
-        for lid, raw in enumerate(parts):
-            if raw.startswith(b"#"):
-                stored = raw.decode("utf-8")
-                val = _read(stored)
-                escaped.append((val, stored))
-            else:
-                val = raw.decode("utf-8")
-            if want is not None and val == want:
-                target_lex_id = lid
-            if need_ranks:
-                decoded.append(val)
-        rank_by_lex: array | None = None
-        if need_ranks:
-            order = sorted(range(n_lex), key=decoded.__getitem__)
-            rank_by_lex = array("I", [0]) * n_lex
-            prev = None
-            r = 0
-            for lid in order:
-                w = decoded[lid]
-                if w != prev:
-                    r += 1
-                    prev = w
-                rank_by_lex[lid] = r
-        return escaped, rank_by_lex, target_lex_id
-
-    @contextlib.contextmanager
-    def _open_lower_ids(self):
-        try:
-            with (
-                open(self.home / "data" / "lower.corpus", "rb") as f,
-                mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm,
-            ):
-                yield mm
-        except (FileNotFoundError, OSError):
-            self.verify_unchanged()
-            raise
-
-    @contextlib.contextmanager
-    def _cqp_sections(
-        self,
-        cmds: list[str],
-        *,
-        timeout: float,
-        cancel: threading.Event | None,
-    ):
-        rng_path: Path | None = None
-        if self.filtered:
-            with tempfile.NamedTemporaryFile(
-                "w", encoding="utf-8", newline="\n", suffix=".rng", delete=False
-            ) as f:
-                f.write(f"{len(self.ranges)}\n")
-                for a, b in self.ranges:
-                    f.write(f"{a}\t{b}\n")
-                rng_path = Path(f.name)
-            full_cmds = [f'undump Sub < "{rng_path}";', "Sub;", *cmds]
-        else:
-            full_cmds = cmds
-        lines = cwb._cqp_lines(
-            self.index_dir,
-            self.key,
-            full_cmds,
-            timeout,
-            cancel,
-            reg_dir=self.reg_dir,
-        )
-        try:
-            with contextlib.closing(lines):
-                yield lines
-        except (FileNotFoundError, OSError, cwb.CQPError):
-            self.verify_unchanged()
-            raise
-        finally:
-            if rng_path is not None:
-                rng_path.unlink(missing_ok=True)
-
-    def search_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        match: str = "word",
-        sort: str = "right3",
-        sort_mode: str = "freq",
-        seed: int | None = None,
-        collocate: CollocateFilter | None = None,
-        timeout: float = 300.0,
-        cancel: threading.Event | None = None,
-        max_hits: int | None = None,
-    ) -> cwb.RowSet:
-        _validate_search_args(query, match, sort, sort_mode)
-        eff_cancel = cancel if cancel is not None else stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        _check_stop(eff_cancel, deadline, timeout)
-        self.verify_unchanged()
-        if not self.ranges:
-            return cwb.RowSet()
-        need_ranks = sort in ("right3", "left3")
-        is_right = sort == "right3"
-        escaped, rank_by_lex, target_lex_id = self._load_lexicon(
-            need_ranks=need_ranks,
-            collocate_word=collocate.word if collocate is not None else None,
-        )
-        cqp_expr = query.compile_cqp(escaped, match=match)
-        if cqp_expr is None:
-            self.verify_unchanged()
-            return cwb.RowSet()
-        cut = max_hits + 1 if max_hits is not None else None
-        need_tabulate = not (collocate is not None and target_lex_id < 0)
-        if not need_tabulate and max_hits is None:
-            self.verify_unchanged()
-            return cwb.RowSet()
-        cmds = [f"A = {cqp_expr} within doc{f' cut {cut}' if cut else ''};", ".EOL.;"]
-        if max_hits is not None:
-            cmds += ["size A;", ".EOL.;"]
-        if need_tabulate:
-            cmds += ["tabulate A match, matchend;", ".EOL.;"]
-        size_sec = 1 if max_hits is not None else -1
-        tab_sec = (2 if max_hits is not None else 1) if need_tabulate else -1
-
-        docs: list[str] = []
-        doc_num_by_idx: dict[int, int] = {}
-        arr = array("i")
-        cur_idx = -1
-        cur_first = -1
-        cur_end = -1
-        nonempty = self._nonempty
-        n_nonempty = len(nonempty)
-        starts = self._starts
-        u32 = _BE_I32.unpack_from
-        kept = 0
-
-        with (
-            _HitCollector(sort_mode, eff_cancel, deadline, timeout) as collector,
-            contextlib.ExitStack() as stack,
-        ):
-            ids_mm = (
-                stack.enter_context(self._open_lower_ids())
-                if (need_tabulate and (need_ranks or collocate is not None))
-                else None
+    def _cqp(self, commands: list[str], run: _Run, words: dict | None = None):
+        """Output of CQP commands on the scope's documents, see cwb._cqp_lines. words: {name: positions} of one-word
+        results the commands can use as <<name>>."""
+        with tempfile.TemporaryDirectory(prefix="cqp_") as tmp:
+            setup = []
+            given = {name: [(p, p) for p in at] for name, at in (words or {}).items()}
+            if self.filtered:
+                given["Sub"] = self.ranges
+            for name, ranges in given.items():
+                path = Path(tmp) / name
+                lines = [str(len(ranges)), *(f"{a}\t{b}" for a, b in ranges)]
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                setup.append(f'undump {name} < "{path}";')
+            if self.filtered:
+                setup.append("Sub;")
+            lines = cwb._cqp_lines(
+                self.index_dir,
+                self.key,
+                [*setup, *commands],
+                run.left(),
+                run.cancel,
+                reg_dir=self.reg_dir,
             )
-            rem = max(0.001, deadline - time.monotonic())
-            with self._cqp_sections(cmds, timeout=rem, cancel=eff_cancel) as lines:
-                sec = 0
-                for fields in lines:
-                    if fields is None:
-                        sec += 1
-                        continue
-                    if sec == size_sec:
-                        if max_hits is not None and int(fields[0]) > max_hits:
-                            raise cwb.TooManyHits(max_hits)
-                    elif sec == tab_sec:
-                        m, me = int(fields[0]), int(fields[1])
-                        if not (cur_first <= m <= cur_end):
-                            nxt = cur_idx + 1
-                            if (
-                                0 <= nxt < n_nonempty
-                                and nonempty[nxt][1]
-                                <= m
-                                < nonempty[nxt][1] + nonempty[nxt][2]
-                            ):
-                                cur_idx = nxt
-                            else:
-                                cur_idx = bisect_right(starts, m) - 1
-                            _, cur_first, cnt = nonempty[cur_idx]
-                            cur_end = cur_first + cnt - 1
-                        if collocate is not None:
-                            assert ids_mm is not None
-                            wl = collocate.window_left
-                            wr = collocate.window_right
-                            ok = False
-                            if wl:
-                                for p in range(max(cur_first, m - wl), m):
-                                    if u32(ids_mm, p << 2)[0] == target_lex_id:
-                                        ok = True
-                                        break
-                            if not ok and wr:
-                                for p in range(
-                                    me + 1, min(cur_end + 1, me + 1 + wr)
-                                ):
-                                    if u32(ids_mm, p << 2)[0] == target_lex_id:
-                                        ok = True
-                                        break
-                            if not ok:
-                                continue
-                        dnum = doc_num_by_idx.get(cur_idx)
-                        if dnum is None:
-                            dnum = doc_num_by_idx[cur_idx] = len(docs)
-                            docs.append(nonempty[cur_idx][0])
-                        if not need_ranks:
-                            kept += 1
-                            if (kept & 4095) == 0:
-                                _check_stop(eff_cancel, deadline, timeout)
-                            arr.extend((m, me, dnum, -1))
-                        elif is_right:
-                            assert ids_mm is not None and rank_by_lex is not None
-                            r1 = (
-                                rank_by_lex[u32(ids_mm, (m + 1) << 2)[0]]
-                                if m + 1 <= cur_end
-                                else 0
-                            )
-                            r2 = (
-                                rank_by_lex[u32(ids_mm, (m + 2) << 2)[0]]
-                                if m + 2 <= cur_end
-                                else 0
-                            )
-                            r3 = (
-                                rank_by_lex[u32(ids_mm, (m + 3) << 2)[0]]
-                                if m + 3 <= cur_end
-                                else 0
-                            )
-                            collector.add(m, me, dnum, r1, r2, r3)
-                        else:
-                            assert ids_mm is not None and rank_by_lex is not None
-                            r1 = (
-                                rank_by_lex[u32(ids_mm, (m - 1) << 2)[0]]
-                                if m - 1 >= cur_first
-                                else 0
-                            )
-                            r2 = (
-                                rank_by_lex[u32(ids_mm, (m - 2) << 2)[0]]
-                                if m - 2 >= cur_first
-                                else 0
-                            )
-                            r3 = (
-                                rank_by_lex[u32(ids_mm, (m - 3) << 2)[0]]
-                                if m - 3 >= cur_first
-                                else 0
-                            )
-                            collector.add(m, me, dnum, r1, r2, r3)
-            self.verify_unchanged()
-            if need_ranks:
-                out_rows = collector.finish(docs)
-                self.verify_unchanged()
-                return out_rows
-        if sort == "random":
-            _shuffle_packed_rows(arr, seed)
-        self.verify_unchanged()
-        return cwb.RowSet(arr, docs)
+            with self._reading(), contextlib.closing(lines):
+                yield from lines
 
-    def prefix_rows(
-        self,
-        query: antconc_query.AntConcQuery,
-        need: int,
-        *,
-        match: str = "word",
-        collocate: CollocateFilter | None = None,
-        timeout: float = 60.0,
-        max_hits: int | None = None,
-    ) -> list[cwb.Row]:
-        _validate_search_args(query, match)
-        need = max(1, need)
-        eff_cancel = stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        _check_stop(eff_cancel, deadline, timeout)
-        self.verify_unchanged()
+    def _escaped(self, atoms) -> list[tuple[str, str]]:
+        """(word, stored value) of the escaped words of the lexicon, which wildcards are tried on one by one."""
+        if not any(a.wild for a in atoms):
+            return []
+        with self._reading():
+            raw = (self.home / "data" / "lower.lexicon").read_bytes()
+        mark = query.ESCAPE.encode()
+        stored = [v.decode("utf-8") for v in raw.split(b"\0") if v.startswith(mark)]
+        return [(query.restored(v), v) for v in stored]
+
+    def _word_hits(self, c, run, cut, max_hits):
         if not self.ranges:
-            return []
-        escaped, _, target_lex_id = self._load_lexicon(
-            need_ranks=False,
-            collocate_word=collocate.word if collocate is not None else None,
+            return
+        escaped = self._escaped(c.atoms)
+        layered = self._layer_words(c, escaped, run, max_hits)
+        if not all(layered.values()):
+            return
+        names = {n: f"L{n}" for n in layered}
+        anchor = query.sequence_cqp(
+            c.ast.anchor, escaped=escaped, no_cross=c.no_cross, words=names
         )
-        cqp_expr = query.compile_cqp(escaped, match=match)
-        if cqp_expr is None or (collocate is not None and target_lex_id < 0):
-            self.verify_unchanged()
-            return []
-        nonempty = self._nonempty
-        n_nonempty = len(nonempty)
-        starts = self._starts
-        u32 = _BE_I32.unpack_from
+        stop = cut or (max_hits and max_hits + 1)
+        within = "s" if c.no_cross else "doc"
+        commands = [
+            f"A = {anchor} within {within}{f' cut {stop}' if stop else ''};",
+            "size A;",
+            ".EOL.;",
+            "tabulate A match, matchend, match s_n;",
+        ]
+        words = {names[n]: at for n, at in layered.items()}
+        document, size = _DocumentOf(self), None
+        for fields in self._cqp(commands, run, words):
+            if size is None:
+                size = int(fields[0])
+                if max_hits is not None and size > max_hits:
+                    raise cwb.TooManyHits(max_hits)
+                run.cut = size == cut
+            elif fields is not None:
+                m = int(fields[0])
+                yield m, int(fields[1]), document(m), int(fields[2]), -1, -1
 
-        def _take(cut_val: int, rem_timeout: float) -> tuple[list[cwb.Row], int]:
-            cmds = [
-                f"A = {cqp_expr} within doc cut {cut_val};",
-                ".EOL.;",
-                "tabulate A match, matchend;",
+    def _word_sentences(self, conditions, run):
+        found: list[set] = [set() for _ in conditions]
+        if not self.ranges:
+            return found
+        commands = []
+        for i, seq in enumerate(conditions):
+            escaped = self._escaped([a for slot in seq.slots for a in slot])
+            cqp = query.sequence_cqp(seq, escaped=escaped, no_cross=True)
+            commands += [
+                f"C{i} = {cqp} within s;",
+                f"tabulate C{i} match, match s_n;",
                 ".EOL.;",
             ]
-            rows_out: list[cwb.Row] = []
-            anchors = 0
-            c_idx = -1
-            c_first = -1
-            c_end = -1
-            c_doc = ""
-            with contextlib.ExitStack() as stack:
-                ids_mm = (
-                    stack.enter_context(self._open_lower_ids())
-                    if collocate is not None
-                    else None
-                )
-                with self._cqp_sections(
-                    cmds, timeout=rem_timeout, cancel=eff_cancel
-                ) as lines:
-                    sec = 0
-                    for fields in lines:
-                        if fields is None:
-                            sec += 1
-                            continue
-                        if sec != 1:
-                            continue
-                        anchors += 1
-                        m, me = int(fields[0]), int(fields[1])
-                        if not (c_first <= m <= c_end):
-                            nxt = c_idx + 1
-                            if (
-                                0 <= nxt < n_nonempty
-                                and nonempty[nxt][1]
-                                <= m
-                                < nonempty[nxt][1] + nonempty[nxt][2]
-                            ):
-                                c_idx = nxt
-                            else:
-                                c_idx = bisect_right(starts, m) - 1
-                            c_doc, c_first, cnt = nonempty[c_idx]
-                            c_end = c_first + cnt - 1
-                        if collocate is not None:
-                            assert ids_mm is not None
-                            wl = collocate.window_left
-                            wr = collocate.window_right
-                            ok = False
-                            if wl and any(
-                                u32(ids_mm, p << 2)[0] == target_lex_id
-                                for p in range(max(c_first, m - wl), m)
-                            ):
-                                ok = True
-                            if (
-                                not ok
-                                and wr
-                                and any(
-                                    u32(ids_mm, p << 2)[0] == target_lex_id
-                                    for p in range(
-                                        me + 1, min(c_end + 1, me + 1 + wr)
-                                    )
-                                )
-                            ):
-                                ok = True
-                            if not ok:
-                                continue
-                        rows_out.append((m, me, c_doc, -1))
-            return rows_out, anchors
+        document, i = _DocumentOf(self), 0
+        for fields in self._cqp(commands, run):
+            if fields is None:
+                i += 1
+            else:
+                found[i].add((document(int(fields[0])), int(fields[1])))
+        return found
 
-        cut = max(1, min(need, max_hits or need))
-        rows, anchors = _take(cut, max(0.001, deadline - time.monotonic()))
-        while (
-            collocate is not None
-            and len(rows) < need
-            and anchors >= cut
-            and (max_hits is None or cut < max_hits)
-        ):
-            cut = cut * 2 if max_hits is None else min(cut * 2, max_hits)
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            try:
-                rows, anchors = _take(cut, left)
-            except subprocess.TimeoutExpired:
-                break
-        self.verify_unchanged()
-        return rows[:need]
+    # -------------------------------------------------- annotation layers
 
-    def substring_hits(
-        self,
-        query: antconc_query.AntConcQuery,
-        *,
-        collocate: CollocateFilter | None = None,
-        timeout: float = 20.0,
-        cancel: threading.Event | None = None,
-    ) -> int:
-        _validate_search_args(query, "substring")
-        eff_cancel = cancel if cancel is not None else stats.cancel_event()
-        deadline = time.monotonic() + timeout
-        _check_stop(eff_cancel, deadline, timeout)
-        self.verify_unchanged()
-        if not self.ranges:
-            return 0
-        escaped, _, target_lex_id = self._load_lexicon(
-            need_ranks=False,
-            collocate_word=collocate.word if collocate is not None else None,
-        )
-        cqp_expr = query.compile_cqp(escaped, match="substring")
-        if cqp_expr is None or (collocate is not None and target_lex_id < 0):
-            self.verify_unchanged()
-            return 0
-        rem = max(0.001, deadline - time.monotonic())
-        if collocate is None:
-            cmds = [f"A = {cqp_expr} within doc;", ".EOL.;", "size A;", ".EOL.;"]
-            total = 0
-            with self._cqp_sections(cmds, timeout=rem, cancel=eff_cancel) as lines:
-                sec = 0
-                for fields in lines:
-                    if fields is None:
-                        sec += 1
-                    elif sec == 1:
-                        total = int(fields[0])
-            self.verify_unchanged()
-            return total
-
-        cmds = [
-            f"A = {cqp_expr} within doc;",
-            ".EOL.;",
-            "tabulate A match, matchend;",
-            ".EOL.;",
-        ]
-        total = 0
-        c_idx = -1
-        c_first = -1
-        c_end = -1
-        nonempty = self._nonempty
-        n_nonempty = len(nonempty)
-        starts = self._starts
-        u32 = _BE_I32.unpack_from
-        with (
-            self._open_lower_ids() as ids_mm,
-            self._cqp_sections(cmds, timeout=rem, cancel=eff_cancel) as lines,
-        ):
-            sec = 0
-            for fields in lines:
+    def _layer_words(self, c, escaped, run, max_hits) -> dict[int, list[int]]:
+        """{slot: positions of its words} for the slots a layer takes part in: the words that satisfy what the index
+        answers, then those whose token or first character the layers say yes to."""
+        slots = c.layered()
+        if not slots:
+            return {}
+        attrs = c.layers.attrs
+        found: dict[int, list[int] | None] = dict.fromkeys(slots)
+        asked, commands = [], []
+        for n, atom in slots.items():
+            own = query.slot_cqp([atom], escaped=escaped, layered=attrs)
+            if own != "[]":
+                found[n] = []
+                asked.append(found[n])
+                commands += [f"T{n} = {own};", f"tabulate T{n} match;", ".EOL.;"]
+        if commands:
+            i = 0
+            for fields in self._cqp(commands, run):
                 if fields is None:
-                    sec += 1
+                    i += 1
                     continue
-                if sec != 1:
-                    continue
-                m, me = int(fields[0]), int(fields[1])
-                if not (c_first <= m <= c_end):
-                    nxt = c_idx + 1
-                    if (
-                        0 <= nxt < n_nonempty
-                        and nonempty[nxt][1]
-                        <= m
-                        < nonempty[nxt][1] + nonempty[nxt][2]
-                    ):
-                        c_idx = nxt
-                    else:
-                        c_idx = bisect_right(starts, m) - 1
-                    _, c_first, cnt = nonempty[c_idx]
-                    c_end = c_first + cnt - 1
-                wl, wr = collocate.window_left, collocate.window_right
-                if (
-                    wl
-                    and any(
-                        u32(ids_mm, p << 2)[0] == target_lex_id
-                        for p in range(max(c_first, m - wl), m)
-                    )
-                ) or (
-                    wr
-                    and any(
-                        u32(ids_mm, p << 2)[0] == target_lex_id
-                        for p in range(me + 1, min(c_end + 1, me + 1 + wr))
-                    )
-                ):
-                    total += 1
-        self.verify_unchanged()
-        return total
+                asked[i].append(int(fields[0]))
+                if max_hits is not None and len(asked[i]) > max_hits:
+                    raise cwb.TooManyHits(max_hits)
+        for n, atom in slots.items():
+            at = found[n]
+            if attrs & set(atom.attrs):
+                keys = None if at is None else self._token_keys(at)
+                tokens = c.layers.tokens(atom, keys)
+                fit = {p for _, words, _ in self.words_of(tokens) for p in words}
+                at = sorted(fit) if at is None else [p for p in at if p in fit]
+            if atom.span:
+                fit = self._span_words(c.layers.spans(atom))
+                at = sorted(fit) if at is None else [p for p in at if p in fit]
+            if n and c.no_cross and at:
+                with self.attributes("punct") as (punct,):
+                    at = [p for p in at if punct(p) == "0"]
+            found[n] = at
+            run.check()
+        return found
 
-    def hits(
-        self,
-        rows: list[cwb.Row] | cwb.RowSet,
-        doc_text: cwb.DocText | None,
-        context: Context,
-    ) -> list[Hit]:
-        self.verify_unchanged()
-        row_list = list(rows)
-        if not row_list:
-            return []
-        if doc_text is None:
-            raise ValueError("CwbWordSequence.hits 需要 doc_text")
-        out: list[Hit] = []
-        try:
-            with open(self.home / "offsets.bin", "rb") as off_f:
-                fsize = os.fstat(off_f.fileno()).st_size
-                if fsize == 0:
-                    raise OSError("offsets.bin 已截断")
-                with mmap.mmap(off_f.fileno(), 0, access=mmap.ACCESS_READ) as off_mm:
-                    max_pos = (fsize // 8) - 1
-                    unpack_pair = _NATIVE_I32_PAIR.unpack_from
-                    offset_at = lambda p, mm=off_mm, up=unpack_pair: up(mm, p << 3)
-                    for m, me, doc_id, kpf_val in row_list:
-                        bounds = self._doc_bounds.get(doc_id)
-                        if bounds is None:
-                            raise ValueError(f"索引中没有文档：{doc_id}")
-                        doc_first, doc_last = bounds
-                        if doc_last > max_pos:
-                            raise OSError("offsets.bin 已截断")
-                        out.append(
-                            _build_hit(
-                                doc_id,
-                                m,
-                                me,
-                                doc_first,
-                                doc_last,
-                                kpf_val,
-                                offset_at,
-                                doc_text,
-                                context,
-                            )
-                        )
-        except (FileNotFoundError, OSError):
-            self.verify_unchanged()
-            raise
-        self.verify_unchanged()
+    def _document_tokens(self, d: int) -> dict[tuple[int, int], list[int]]:
+        """{(sentence, token number): positions of its words} of a document."""
+        first = self.entries[d][1]
+        words = zip(self.token_numbers(d), self._word_starts(d))
+        out: dict[tuple[int, int], list[int]] = {}
+        for p, (token, cp) in enumerate(words, first):
+            if token:
+                out.setdefault((self._sentence_at(d, cp), token), []).append(p)
         return out
 
+    def _token_keys(self, positions: list[int]) -> set[tuple[str, int, int]]:
+        document, out = _DocumentOf(self), set()
+        by_doc: dict[int, set[int]] = {}
+        for p in positions:
+            by_doc.setdefault(document(p), set()).add(p)
+        for d, wanted in by_doc.items():
+            doc_id = self.entries[d][0]
+            out |= {
+                (doc_id, *key)
+                for key, at in self._document_tokens(d).items()
+                if not wanted.isdisjoint(at)
+            }
+        return out
 
-def _meta_item(doc_meta: dict | None, doc_id: str, field: str | None) -> tuple[str | None, object]:
+    def words_of(self, tokens):
+        """(document, positions of its words, value) of each token (document, sentence, token number, head, value)
+        that has words; the tokens of a document follow one another. A token whose head has no words has lost its
+        dependency and is left out."""
+        for doc, found in itertools.groupby(tokens, key=itemgetter(0)):
+            if doc not in self._number:
+                continue
+            words = self._document_tokens(self._number[doc])
+            for _, sentence, token, head, value in found:
+                at = words.get((sentence, token))
+                if at and (not head or (sentence, head) in words):
+                    yield doc, at, value
+
+    def _layer_values(self, kind: str, layers, positions: set[int]) -> dict[int, str]:
+        """{position: effective value of kind} of the words at positions."""
+        tokens = layers.values(kind, {}, self._token_keys(sorted(positions)))
+        return {
+            p: v for _, at, v in self.words_of(tokens) for p in at if p in positions
+        }
+
+    def layer_items(self, unit: Unit, layers: LayerSource):
+        """LayerItems.read of a unit that reads annotation layers (Unit.layered); words and lemmas as spelled."""
+        kind = {"pos": "pos", "deprel": "dep"}.get(unit.name)
+        kind = kind if kind in unit.layered else None
+        by_layer = unit.tags and "pos" in unit.layered
+        tokens = layers.values(kind, {"pos": unit.tags} if by_layer else {})
+        with self.attributes(unit.spelled or unit.attr, "pos") as readers:
+            for doc, at, value in self.words_of(tokens):
+                item, tag = readers
+                first = self.entries[self._number[doc]][1]
+                for p in at:
+                    if unit.tags and not by_layer and tag(p) not in unit.tags:
+                        continue
+                    found = value if kind else item(p)
+                    if found is not None:
+                        yield found, doc, p - first
+
+    def word_number(self, doc: str, start: int, end: int) -> int | None:
+        """Number in its document of the word the code points start..end count at (word_index); None for a document
+        outside the scope."""
+        if doc not in self._number:
+            return None
+        starts = self._word_starts(self._number[doc])
+        return max(min(bisect_left(starts, start), bisect_left(starts, end) - 1), 0)
+
+    def _span_words(self, spans) -> set[int]:
+        """Positions of the words whose first character lies in a span."""
+        out: set[int] = set()
+        for doc, start, end, _ in spans:
+            if doc in self._number:
+                d = self._number[doc]
+                first, starts = self.entries[d][1], self._word_starts(d)
+                a, b = bisect_left(starts, start), bisect_left(starts, end)
+                out.update(range(first + a, first + b))
+        return out
+
+    # -------------------------------------------------- files
+
+    @contextlib.contextmanager
+    def attributes(self, *names: str):
+        """Context manager: a reader (stats._Attr) of each attribute, position → value. A corpus without words has
+        none to read."""
+        data = self.home / "data"
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self._reading())
+            readers = [stats._Attr(data, name) for name in names if self.ranges]
+            yield [stack.enter_context(r) for r in readers]
+
+    def number(self, doc: str) -> int:
+        """Number of a document of the sequence."""
+        return self._number[doc]
+
+    def sentence_words(self, d: int) -> list[int]:
+        """Numbers in document d of the words its sentences begin at, and the number of its words."""
+        starts = self._word_starts(d)
+        later = (bisect_left(starts, cp) for cp in self._sentence_starts(d)[1:])
+        return [0, *later, len(starts)]
+
+    def sentences_of(self, doc: str, start: int, end: int) -> tuple[int, int]:
+        """Numbers of the first and the last sentence the code points start..end of a document run through."""
+        d = self._number[doc]
+        return self._sentence_at(d, start), self._sentence_at(d, max(start, end - 1))
+
+    def token_numbers(self, d: int) -> array:
+        """The number, within its sentence, of the token each word of document d belongs to; 0 = none."""
+        _, first, n = self.entries[d]
+        with self._reading():
+            return self.ix.ints("tokens.bin", first, n)
+
+    @contextlib.contextmanager
+    def _items(self, unit):
+        if not self.ranges:
+            yield None
+            return
+        with self.attributes(unit.attr, "pos") as (item, tag):
+            tags = unit.tags
+            yield (lambda p: item(p) if tag(p) in tags else None) if tags else item
+
+    @contextlib.contextmanager
+    def _crossings(self):
+        if not self.ranges:
+            yield None
+            return
+        with self.attributes("punct") as (punct,):
+
+            def crosses(d, p):
+                if punct(p) != "0":
+                    return True
+                first, starts = self.entries[d][1], self._word_starts(d)
+                a, b = (self._sentence_at(d, starts[x - first]) for x in (p - 1, p))
+                return a != b
+
+            yield crosses
+
+    @contextlib.contextmanager
+    def _lower_ids(self):
+        if not self.ranges:
+            yield None, []
+            return
+        data = self.home / "data"
+        with self._reading():
+            raw = (data / "lower.lexicon").read_bytes()
+            offsets = (data / "lower.lexicon.idx").read_bytes()
+        values = [
+            query.restored(raw[a : raw.index(b"\0", a)].decode("utf-8"))
+            for (a,) in _BE_I32.iter_unpack(offsets)
+        ]
+        with self._mapped(data / "lower.corpus") as mm:
+            unpack = _BE_I32.unpack_from
+            yield (lambda p: unpack(mm, p << 2)[0]), values
+
+    @contextlib.contextmanager
+    def _mapped(self, path: Path):
+        with (
+            self._reading(),
+            open(path, "rb") as f,
+            mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm,
+        ):
+            yield mm
+
+    @contextlib.contextmanager
+    def _offsets(self):
+        if not self.ranges:
+            yield None
+            return
+        with self._mapped(self.home / "offsets.bin") as mm:
+            unpack = _NATIVE_I32_PAIR.unpack_from
+            yield lambda p: unpack(mm, p << 3)
+
+    def _word_starts(self, d):
+        _, first, n = self.entries[d]
+        with self._reading():
+            return self.ix.ints("offsets.bin", 2 * first, 2 * n)[0::2]
+
+    def _sentence_starts(self, d):
+        x = self._docs[d]
+        with self._reading():
+            return self.ix.ints("sents.bin", 2 * x[4], 2 * x[5])[0::2]
+
+    def _text(self, d):
+        x = self._docs[d]
+        with self._reading():
+            return self.ix.text(x, 0, x[2])
+
+    def _doc_text(self):
+        return cwb.DocText(self.index_dir, self.key)
+
+
+class Items:
+    """The items a frequency list counts in the documents of a sequence, and where they occur."""
+
+    def __init__(self, seq: CwbWordSequence):
+        self.seq = seq
+
+    def documents(self):
+        """(item, document id, its occurrences in the document), each pair once."""
+        raise NotImplementedError
+
+    def segments(self):
+        """(item, number of the segment, occurrences in it): the words of the scope in stats.SEGMENTS equal parts."""
+        raise NotImplementedError
+
+    def forms(self) -> dict[str, Counter] | None:
+        return None
+
+    def word_list(self) -> WordList:
+        types: dict[str, list[int]] = {}
+        for item, _, f in self.documents():
+            t = types.setdefault(item, [0, 0])
+            t[0] += f
+            t[1] += 1
+        seq = self.seq
+        return WordList(types, seq.tokens, seq.docs, self.forms(), seq.version)
+
+
+class IndexItems(Items):
+    """Words, lemmas, POS tags or dependency relations read from the index."""
+
+    def __init__(self, seq: CwbWordSequence, unit: Unit):
+        super().__init__(seq)
+        self.unit = unit
+
+    def _scan(self, *more, ranges=None):
+        for f, item, *rest in self.seq._scan(
+            [self.unit.attr, *more, *self.unit.limits()], ranges
+        ):
+            if item != stats.MISSING:
+                yield query.restored(item), *rest, int(f)
+
+    def documents(self):
+        return self._scan("doc_id")
+
+    def segments(self):
+        for k, ranges in enumerate(stats.segments(self.seq.ranges, self.seq.tokens)):
+            for item, f in self._scan(ranges=ranges):
+                yield item, k, f
+
+    def forms(self):
+        if not self.unit.spelled:
+            return None
+        forms: dict[str, Counter] = {}
+        keys = [self.unit.spelled, *self.unit.limits()]
+        for f, form in self.seq._scan(keys):
+            if form != stats.MISSING:
+                form = query.restored(form)
+                forms.setdefault(form.lower(), Counter())[form] += int(f)
+        return forms
+
+
+class LayerItems(Items):
+    """What annotation layers mark. read(): (item, document id, number in the document of its word), the items of a
+    document together. merged: items that differ in case only count as one."""
+
+    def __init__(self, seq: CwbWordSequence, read, merged: bool = False):
+        super().__init__(seq)
+        self.read, self.merged = read, merged
+
+    def _key(self, item: str) -> str:
+        return item.lower() if self.merged else item
+
+    def documents(self):
+        for doc, found in itertools.groupby(self.read(), key=itemgetter(1)):
+            for item, f in Counter(self._key(item) for item, _, _ in found).items():
+                yield item, doc, f
+
+    def segments(self):
+        seq, k = self.seq, stats.SEGMENTS
+        before = [0, *itertools.accumulate(n for _, _, n in seq.entries)]
+        bounds = [-(-i * seq.tokens // k) for i in range(1, k)]
+        for item, doc, n in self.read():
+            yield self._key(item), bisect_right(bounds, before[seq.number(doc)] + n), 1
+
+    def forms(self):
+        if not self.merged:
+            return None
+        forms: dict[str, Counter] = {}
+        for item, _, _ in self.read():
+            forms.setdefault(item.lower(), Counter())[item] += 1
+        return forms
+
+
+def _meta_item(
+    doc_meta: dict | None, doc_id: str, field: str | None
+) -> tuple[str | None, object]:
     if not doc_meta:
         return None, None
     entry = doc_meta.get(str(doc_id))
@@ -2315,17 +1935,11 @@ def _meta_item(doc_meta: dict | None, doc_id: str, field: str | None) -> tuple[s
 
 
 def word_sequence(index_dir: Path, corpus_key: str, doc_ids=None) -> CwbWordSequence:
-    """Word sequence of the given documents (None: all) from the AntConc CWB index. Raises NotBuilt or IndexChanged."""
-    key = index_key(corpus_key)
-    pdir = Path(index_dir)
-    home, reg_dir, info, docs = _open_version(pdir, key)
+    """Word sequence of the given documents (None: all) from the current index of a corpus. Raises NotBuilt or
+    IndexChanged."""
     want = {str(d) for d in doc_ids} if doc_ids is not None else None
-    if want is not None:
-        kept = [d for d in docs if d[0] in want]
-        if len(kept) == len(docs):
-            want = None
-        docs = kept
-    return CwbWordSequence(pdir, key, home, reg_dir, docs, want, info.get("version"))
+    key, index_dir = cwb._key(corpus_key), Path(index_dir)
+    return CwbWordSequence(index_dir, key, _open_version(index_dir, key), want)
 
 
 def _check_seq(seq: WordSequence, fn):
@@ -2338,19 +1952,10 @@ def _check_seq(seq: WordSequence, fn):
     return out
 
 
-def count_rows(rows) -> dict:
-    """{"hits": int, "documents": int, "complete": True} of complete AntConc search rows (contracts/p13.md §4.7)."""
-    if isinstance(rows, cwb.RowSet):
-        return {
-            "hits": len(rows),
-            "documents": len(set(rows.arr[2::4])),
-            "complete": True,
-        }
-    return {
-        "hits": len(rows),
-        "documents": len({r[2] for r in rows}),
-        "complete": True,
-    }
+def count_rows(rows: cwb.RowSet) -> dict:
+    """{"hits", "documents", "complete": True} of complete search rows."""
+    counts = cwb.count_rows(rows)
+    return {"hits": counts.hits, "documents": counts.documents, "complete": True}
 
 
 # ---------------------------------------------------------------- measures
@@ -2390,12 +1995,25 @@ def log_likelihood(o11, o21, r1, r2, kind="ll4") -> float:
     )
 
 
-def effect_size(o11, o21, r1, r2, kind="dice") -> float:
+def effect_size(o11, o21, r1, r2, kind="dice") -> float | None:
+    """Keyword effect sizes (module docstring); None when the odds ratio has no value."""
     if kind == "dice":
         return 2 * o11 / (r1 + o11 + o21)
+    a, b = o11 or 0.5, o21 or 0.5
     if kind == "log_ratio":
-        return math.log2((o11 / r1) / ((o21 or 0.5) / r2))
+        return math.log2((a / r1) / (b / r2))
+    if kind == "pct_diff":
+        return (o11 / r1 - b / r2) / (b / r2) * 100
+    if kind == "odds_ratio":
+        return (a / (r1 - a)) / (b / (r2 - b)) if r1 > a and r2 > b else None
     raise ValueError(f"未知效应量：{kind}")
+
+
+def log_ratio_interval(o11, o21, r1, r2) -> tuple[float, float]:
+    """95% confidence interval of the Log Ratio, from the standard error of ln RR."""
+    half = stats.Z95 * math.sqrt(1 / (o11 or 0.5) + 1 / (o21 or 0.5)) / math.log(2)
+    middle = effect_size(o11, o21, r1, r2, "log_ratio")
+    return middle - half, middle + half
 
 
 def collocation_effect(o11, o21, r1, r2, c1, n, kind="mi") -> float:
@@ -2423,8 +2041,10 @@ def collocation_effect(o11, o21, r1, r2, c1, n, kind="mi") -> float:
         return o11 / (e11 * e11)
     if kind == "rrf":
         return (o11 / r1) / (o21 / r2)
-    if kind == "drf":
+    if kind in ("drf", "delta_p_coll"):
         return o11 / r1 - o21 / r2
+    if kind == "delta_p_node":
+        return o11 / c1 - (r1 - o11) / (n - c1)
     raise ValueError(f"未知效应量：{kind}")
 
 
@@ -2435,12 +2055,11 @@ def _col(key, label, type="number"):
     return {"key": key, "label": label, "type": type}
 
 
-def _row(key, values, order, hidden):
+def _row(key, values, order, hidden, search_query):
     return {
         "key": key,
         "values": values,
-        "search_query": key,
-        "search_profile": "antconc",
+        "search_query": search_query,
         "order": order,
         "hidden": hidden,
     }
@@ -2452,18 +2071,35 @@ def _cut(totals, count, last_key):
         totals["truncated_at"] = last_key
 
 
-def frequency(wl: WordList, min_freq=1, min_range=1, stopwords=None) -> stats.Table:
-    """Word tool rows (module docstring)."""
+def _itself(key):
+    return key
+
+
+def frequency(
+    wl: WordList,
+    min_freq=1,
+    min_range=1,
+    stopwords=None,
+    *,
+    unit: str = "word",
+    ttr: bool = True,
+    link=_itself,
+    parts=None,
+) -> stats.Table:
+    """Word tool rows (module docstring). ttr: the list has every word of the scope by its form. link(item): query that
+    finds the item's occurrences, or None. parts(items) → ({part: words}, {item: {part: occurrences}}) adds the
+    dispersion columns (stats.part_counts)."""
     types = wl.types
     keys = [k for k, (f, r) in types.items() if f >= min_freq and r >= min_range]
     keys.sort(key=lambda k: (-types[k][0], k))
     stop = set(stopwords or ())
+    sizes, spread = parts(keys[:ROW_LIMIT]) if parts else ({}, None)
     rows, hidden, rank, prev = [], 0, 0, None
     for i, k in stats._checked(enumerate(keys)):
         f, r = types[k]
         if f != prev:
             rank, prev = i + 1, f
-        is_hidden = k in stop
+        is_hidden = k.lower() in stop
         hidden += is_hidden
         if i < ROW_LIMIT:
             values = {
@@ -2471,14 +2107,16 @@ def frequency(wl: WordList, min_freq=1, min_range=1, stopwords=None) -> stats.Ta
                 "item": wl.shown(k),
                 "freq": f,
                 "range": r,
-                "per_million": f / wl.tokens * 1e6,
+                "per_million": f / wl.tokens * 1e6 if wl.tokens else 0.0,
                 "norm_range": r / wl.docs,
             }
-            rows.append(_row(k, values, i + 1, is_hidden))
+            if spread is not None:
+                values.update(stats.dispersion_measures(spread[k], sizes))
+            rows.append(_row(k, values, i + 1, is_hidden, link(k)))
     totals = {
         "tokens": wl.tokens,
         "types": len(types),
-        "ttr": len(types) / wl.tokens if wl.tokens else None,
+        "ttr": len(types) / wl.tokens if ttr and wl.tokens else None,
         "docs": wl.docs,
         "rows_total": len(keys),
         "hidden": hidden,
@@ -2488,12 +2126,15 @@ def frequency(wl: WordList, min_freq=1, min_range=1, stopwords=None) -> stats.Ta
     _cut(totals, len(keys), last and {"freq": types[last][0], "key": last})
     columns = [
         _col("rank", "名次"),
-        _col("item", "词", "string"),
+        _col("item", ITEM_LABELS.get(unit, "标签"), "string"),
         _col("freq", "频次"),
         _col("range", "文档数"),
         _col("per_million", "每百万"),
         _col("norm_range", "NormRange"),
     ]
+    if spread is not None:
+        columns += [_col(k, label) for k, label in stats.DISPERSION.items()]
+        totals["parts"] = len(sizes)
     return stats.Table(columns, rows, len(keys), totals)
 
 
@@ -2507,8 +2148,13 @@ def keywords(
     min_freq=1,
     min_range=1,
     stopwords=None,
+    *,
+    items: list[str] | None = None,
+    unit: Unit = WORDS,
+    link=_itself,
 ) -> stats.Table:
-    """Keyword tool rows (module docstring). Raises EmptyWords when a side has no words."""
+    """Keyword tool rows (module docstring). items: only these, in this order and as written, whatever the threshold,
+    the minimums and the sign. Raises EmptyWords when a side has no words."""
     if likelihood not in LIKELIHOODS:
         raise ValueError(f"未知似然公式：{likelihood}")
     if effect not in EFFECTS:
@@ -2518,37 +2164,47 @@ def keywords(
     if not reference.tokens:
         raise EmptyWords("reference")
     r1, r2 = target.tokens, reference.tokens
-    ref = {
-        k: v
-        for k, v in reference.types.items()
-        if v[0] >= min_freq and v[1] >= min_range
-    }
+    given: dict[str, str] = {}
     candidates = []
-    for k, (a, ra) in stats._checked(target.types.items()):
-        if a < min_freq or ra < min_range:
-            continue
-        b, rb = ref.get(k, (0, 0))
-        side = a * r2 - b * r1  # sign of O11/R1 − O21/R2, exact
-        if (side < 0) if show_negative else (side > 0):
-            candidates.append((k, a, ra, b, rb))
+    if items is not None:
+        for item in items:
+            given.setdefault(item if unit.case_sensitive else item.lower(), item)
+        none = (0, 0)
+        for k in given:
+            counts = (*target.types.get(k, none), *reference.types.get(k, none))
+            candidates.append((k, *counts))
+    else:
+        ref = {
+            k: v
+            for k, v in reference.types.items()
+            if v[0] >= min_freq and v[1] >= min_range
+        }
+        for k, (a, ra) in stats._checked(target.types.items()):
+            if a < min_freq or ra < min_range:
+                continue
+            b, rb = ref.get(k, (0, 0))
+            side = a * r2 - b * r1  # sign of O11/R1 − O21/R2, exact
+            if (side < 0) if show_negative else (side > 0):
+                candidates.append((k, a, ra, b, rb))
     m = len(candidates)
-    crit = critical(threshold, m)
+    crit = critical(threshold, m) if items is None else None
     kept = []
     for k, a, ra, b, rb in stats._checked(candidates):
         ll = log_likelihood(a, b, r1, r2, likelihood)
         if crit is None or ll >= crit:
             kept.append((ll, k, a, ra, b, rb))
-    kept.sort(key=lambda x: (-x[0], x[1]))
+    if items is None:
+        kept.sort(key=lambda x: (-x[0], x[1]))
     stop = set(stopwords or ())
     rows, hidden = [], 0
     for i, (ll, k, a, ra, b, rb) in enumerate(kept):
-        is_hidden = k in stop
+        is_hidden = k.lower() in stop
         hidden += is_hidden
         if i >= ROW_LIMIT:
             continue
         values = {
             "rank": i + 1,
-            "word": target.shown(k),
+            "word": given[k] if k in given else target.shown(k),
             "target_freq": a,
             "ref_freq": b,
             "target_range": ra,
@@ -2560,7 +2216,10 @@ def keywords(
             "likelihood": ll,
             "effect": effect_size(a, b, r1, r2, effect),
         }
-        rows.append(_row(k, values, i + 1, is_hidden))
+        if effect == "log_ratio":
+            low, high = log_ratio_interval(a, b, r1, r2)
+            values.update(log_ratio_ci_low=low, log_ratio_ci_high=high)
+        rows.append(_row(k, values, i + 1, is_hidden, link(k)))
     totals = {
         "target_tokens": r1,
         "target_types": len(target.types),
@@ -2583,7 +2242,7 @@ def keywords(
     _cut(totals, len(kept), last and {"likelihood": last[0], "key": last[1]})
     columns = [
         _col("rank", "名次"),
-        _col("word", "词", "string"),
+        _col("word", ITEM_LABELS[unit.name], "string"),
         _col("target_freq", "目标频次"),
         _col("ref_freq", "参照频次"),
         _col("target_range", "目标文档数"),
@@ -2595,18 +2254,27 @@ def keywords(
         _col("likelihood", LIKELIHOOD_LABELS[likelihood]),
         _col("effect", EFFECT_LABELS[effect]),
     ]
+    if effect == "log_ratio":
+        columns += [
+            _col("log_ratio_ci_low", "Log Ratio 95% 下限"),
+            _col("log_ratio_ci_high", "Log Ratio 95% 上限"),
+        ]
     return stats.Table(columns, rows, len(kept), totals)
+
+
+def _has_stop_word(ngram: str, stop: set[str]) -> bool:
+    return any(w.lower() in stop for w in ngram.split(" "))
 
 
 def _aggregate_ngrams(
     seq: WordSequence,
-    n: int,
+    grams: Grams,
     min_freq: int,
     min_range: int,
     want: str | None,
     stop: set[str],
 ) -> tuple[int, int, int, list[tuple[str, int, int]]]:
-    """Aggregate lowercase n-gram (freq, range) across the scope, spilling to 64 hash buckets + a bounded SQLite
+    """Aggregate n-gram (freq, range) across the scope, spilling to 64 hash buckets + a bounded SQLite
     top-K table once distinct types exceed NGRAM_SPILL_TYPES so worker memory stays bounded."""
     limit = ROW_LIMIT
     spill_at = NGRAM_SPILL_TYPES
@@ -2618,7 +2286,7 @@ def _aggregate_ngrams(
         spilled = False
         checked = 0
         cancel = stats.cancel_event()
-        for k, df in seq.iter_ngram_doc_counts(n):
+        for k, df in seq.iter_ngram_doc_counts(grams):
             checked += 1
             if (checked & 4095) == 0 and cancel is not None and cancel.is_set():
                 raise cwb.Cancelled("检索已取消")
@@ -2629,7 +2297,9 @@ def _aggregate_ngrams(
                         tdir_obj = tempfile.TemporaryDirectory(prefix="ac_ng_")
                         tpath = Path(tdir_obj.name)
                         bucket_files = [
-                            (tpath / f"b{b:02d}.tsv").open("w", encoding="utf-8", buffering=65536)
+                            (tpath / f"b{b:02d}.tsv").open(
+                                "w", encoding="utf-8", buffering=65536
+                            )
                             for b in range(NGRAM_BUCKETS)
                         ]
                         for mk, (mf, mr) in mem.items():
@@ -2659,11 +2329,7 @@ def _aggregate_ngrams(
             ]
             keys.sort(key=lambda k: (-mem[k][0], k))
             rows_total = len(keys)
-            hidden = (
-                sum(1 for k in keys if any(w in stop for w in k.split(" ")))
-                if stop
-                else 0
-            )
+            hidden = sum(1 for k in keys if _has_stop_word(k, stop)) if stop else 0
             top_items = [(k, mem[k][0], mem[k][1]) for k in keys[:limit]]
             mem.clear()
             return total_types, rows_total, hidden, top_items
@@ -2710,7 +2376,7 @@ def _aggregate_ngrams(
                     if want is not None and not (want in k and want in k.split(" ")):
                         continue
                     rows_total += 1
-                    if stop and any(w in stop for w in k.split(" ")):
+                    if stop and _has_stop_word(k, stop):
                         hidden += 1
                     if cutoff is not None and (
                         f < cutoff[0] or (f == cutoff[0] and k >= cutoff[1])
@@ -2756,6 +2422,11 @@ def _aggregate_ngrams(
             tdir_obj.cleanup()
 
 
+def _at_least_one(min_freq, min_range):
+    if min_freq < 1 or min_range < 1:
+        raise ValueError("最低频次与最低文档数须不小于 1")
+
+
 def ngrams(
     seq: WordSequence,
     n: int = 2,
@@ -2763,28 +2434,51 @@ def ngrams(
     min_range: int = 1,
     contains: str | None = None,
     stopwords=None,
+    *,
+    unit: Unit = WORDS,
+    pos_pattern: list[str | None] | None = None,
 ) -> stats.Table:
-    """N-Gram tool rows (contracts/p13.md §4.4): continuous across sentences and punctuation within each document;
-    NormFreq denominator = ngram_tokens = Σ max(0, doc_words − n + 1); stop words hide any n-gram containing a stop
-    word in any slot without changing totals or ranks."""
+    """N-Gram tool rows (contracts/p13.md §4.4, contracts/p15.md §6.2). n-grams of words run across sentences and
+    punctuation within each document; those of lemmas, and with a POS pattern (a tag or None per place), keep to one
+    sentence and have no punctuation between their words. NormFreq denominator = ngram_tokens = all n-grams of that
+    kind, whatever the pattern. Stop words hide any n-gram containing one without changing totals or ranks."""
     if not 2 <= n <= 4:
         raise ValueError("n 须为 2 至 4")
-    if min_freq < 1 or min_range < 1:
-        raise ValueError("最低频次与最低文档数须不小于 1")
-    want = (contains or "").strip().lower() or None
+    _at_least_one(min_freq, min_range)
+    pattern = [t or None for t in pos_pattern or ()]
+    if not any(pattern):
+        pattern = [None] * n
+    if len(pattern) != n:
+        raise ValueError("词性模式长度须等于 n")
+    units = [
+        Unit.of(unit.name, t, seq.tagset, unit.case_sensitive, unit.layered)
+        for t in pattern
+    ]
+    tags = tuple(u.tags for u in units)
+    grams = (
+        Grams(n, unit, tags, True)
+        if any(tags) or unit.name != "word"
+        else Grams(n, unit)
+    )
+    want = (contains or "").strip() or None
+    if want and not unit.case_sensitive:
+        want = want.lower()
     stop = set(stopwords or ())
 
+    def link(k):
+        slots = [u.slot(w, seq.tagset) for u, w in zip(units, k.split(" "))]
+        return None if None in slots else " ".join(slots)
+
     def _compute() -> stats.Table:
-        ngram_tokens = seq.ngram_tokens_count(n)
+        ngram_tokens = seq.ngram_tokens_count(grams)
         total_types, rows_total, hidden, top_items = _aggregate_ngrams(
-            seq, n, min_freq, min_range, want, stop
+            seq, grams, min_freq, min_range, want, stop
         )
-        forms = seq.collect_ngram_forms(n, {k for k, _, _ in top_items})
+        forms = seq.collect_ngram_forms(grams, {k for k, _, _ in top_items})
         rows, rank, prev = [], 0, None
         for i, (k, f, r) in enumerate(top_items):
             if f != prev:
                 rank, prev = i + 1, f
-            is_hidden = bool(stop) and any(w in stop for w in k.split(" "))
             values = {
                 "rank": rank,
                 "ngram": _shown_spelling(k, forms.get(k)),
@@ -2793,7 +2487,7 @@ def ngrams(
                 "per_million": f / ngram_tokens * 1e6 if ngram_tokens else 0.0,
                 "norm_range": r / seq.docs if seq.docs else 0.0,
             }
-            rows.append(_row(k, values, i + 1, is_hidden))
+            rows.append(_row(k, values, i + 1, _has_stop_word(k, stop), link(k)))
         totals = {
             "tokens": seq.tokens,
             "ngram_tokens": ngram_tokens,
@@ -2829,11 +2523,15 @@ def collocations(
     threshold: str = "p05_bonf",
     effect: str = "mi",
     stopwords=None,
+    *,
+    unit: Unit = WORDS,
+    layers: LayerSource | None = None,
 ) -> stats.Table:
     """Collocate tool rows (contracts/p13.md §4.5): windows open within each document (overlapping windows counted
     separately, the node itself may be a collocate); contingency table scaled by S = window_left + window_right;
     rows with negative cells or zero denominators are excluded and counted in totals.excluded; both positive and
-    negative associations with LL ≥ critical are kept."""
+    negative associations with LL ≥ critical are kept. unit: what the collocates are counted by, in the windows and in
+    the scope alike. layers: those the node reads."""
     if likelihood not in LIKELIHOODS:
         raise ValueError(f"未知似然公式：{likelihood}")
     if effect not in ALL_COLLOCATION_EFFECTS:
@@ -2844,22 +2542,27 @@ def collocations(
         raise ValueError("左右窗口须为 0–10")
     if window_left == 0 and window_right == 0:
         raise ValueError("左右窗口不能都为 0")
-    if min_freq < 1 or min_range < 1:
-        raise ValueError("最低频次与最低文档数须不小于 1")
-    parsed = antconc_query.parse(node)
+    _at_least_one(min_freq, min_range)
+    parsed = query.parse(node, seq.tagset)
+    no_cross = query.default_no_cross(parsed, False)
     scale = window_left + window_right
     stop = set(stopwords or ())
+    near = {"window_left": window_left, "window_right": window_right}
+    if unit.name != "word":
+        near["unit"] = unit.name
+    if unit.pos:
+        near["pos"] = unit.pos
 
     def _compute() -> stats.Table:
         node_hits, freq_l, freq_r, cooc_range = seq.window_counts(
-            parsed, window_left, window_right
+            parsed, window_left, window_right, unit, no_cross=no_cross, layers=layers
         )
         qualifying = {
             k
             for k in (set(freq_l) | set(freq_r))
             if (freq_l[k] + freq_r[k]) >= min_freq and cooc_range[k] >= min_range
         }
-        corpus_freqs, forms = seq.word_freqs_and_forms(qualifying)
+        corpus_freqs, forms = seq.freqs_and_forms(qualifying, unit)
         n = seq.tokens * scale
         r1 = node_hits * scale
         r2 = n - r1
@@ -2883,6 +2586,7 @@ def collocations(
                 or c1 <= 0
                 or n <= 0
                 or (effect == "rrf" and o21 == 0)
+                or (effect == "delta_p_node" and n == c1)
             ):
                 excluded += 1
                 continue
@@ -2900,7 +2604,7 @@ def collocations(
         for i, (ll3, ll, k, o11, fl, fr, rng, c1, eff) in enumerate(kept):
             if ll3 != prev:
                 rank, prev = i + 1, ll3
-            is_hidden = k in stop
+            is_hidden = k.lower() in stop
             hidden += is_hidden
             if i >= ROW_LIMIT:
                 continue
@@ -2915,13 +2619,10 @@ def collocations(
                 "likelihood": ll,
                 "effect": eff,
             }
-            row = _row(k, values, i + 1, is_hidden)
-            row["search_query"] = parsed.text
-            row["search_collocate"] = {
-                "word": k,
-                "window_left": window_left,
-                "window_right": window_right,
-            }
+            exact = unit.case_sensitive
+            row = _row(k, values, i + 1, is_hidden, None if exact else node.strip())
+            if not exact:
+                row["search_collocate"] = {"word": k, **near}
             rows.append(row)
         totals = {
             "tokens": seq.tokens,
@@ -2966,32 +2667,62 @@ def breakdown(
     min_range: int = 1,
     doc_meta: dict | None = None,
     numeric: bool = False,
+    *,
+    case_sensitive: bool = False,
+    layers: LayerSource | None = None,
 ) -> stats.Table:
     """Hit Breakdown rows (contracts/p13.md §4.6, covering AntConc Cluster and Word / N-Gram with a search query):
-    by is word | left1 | right1 | meta:<field>; hits at a document boundary without a left/right neighbour do not
-    form rows; word-based rows display lower-cased."""
+    by is word | lemma | pos | left1 | right1 | meta:<field>; hits without a left/right neighbour do not form rows;
+    words and lemmas are shown lower-cased unless case_sensitive. layers: those the query reads; with a POS layer the
+    POS are its effective ones. doc_meta: {document id: {field: value}}."""
     if by in BREAKDOWN_BY:
         kind, field = by, None
     elif by.startswith("meta:") and by[5:]:
         kind, field = "meta", by[5:]
     else:
         raise ValueError(f"未知分解方式：{by}")
-    if min_freq < 1 or min_range < 1:
-        raise ValueError("最低频次与最低文档数须不小于 1")
-    parsed = antconc_query.parse(query_text)
+    _at_least_one(min_freq, min_range)
+    parsed = query.parse(query_text, seq.tagset)
+    no_cross = query.default_no_cross(parsed, False)
+    beside = kind in ("left1", "right1")
+    layered = {"pos"} & layers.attrs if layers and kind == "pos" else ()
+    name = kind if kind in ("lemma", "pos") else "word"
+    unit = Unit.of(name, None, seq.tagset, case_sensitive, layered)
+
+    main = parsed.anchor.text
+    rest = "".join(f" {c.op}{c.query.text}" for c in parsed.conditions)
 
     def label(k):
-        if kind != "meta":
-            return k
-        if k is None:
-            return stats.NO_VALUE
-        return str(stats._number(k)) if numeric else str(k)
+        if kind == "meta":
+            if k is None:
+                return stats.NO_VALUE
+            return str(stats._number(k)) if numeric else str(k)
+        return " ".join(stats.NO_VALUE if v is None else v for v in k)
+
+    def link(k):
+        if kind == "meta":
+            return None if k is None else main + rest
+        slots = [None if v is None else unit.slot(v, seq.tagset) for v in k]
+        if None in slots:
+            return None
+        found = " ".join(slots)
+        if kind == "left1":
+            return f"{found} {main}{rest}"
+        return f"{main} {found}{rest}" if beside else found + rest
 
     def _compute() -> stats.Table:
         total_hits, freq, doc_range, raw_meta = seq.breakdown_counts(
-            parsed, kind, doc_meta, field
+            parsed,
+            kind if beside or kind == "meta" else "item",
+            doc_meta,
+            field,
+            unit,
+            no_cross=no_cross,
+            layers=layers,
         )
-        keys = [k for k, f in freq.items() if f >= min_freq and doc_range[k] >= min_range]
+        keys = [
+            k for k, f in freq.items() if f >= min_freq and doc_range[k] >= min_range
+        ]
         keys.sort(key=lambda k: (-freq[k], label(k)))
         counted = sum(freq[k] for k in keys)
         rows, rank, prev = [], 0, None
@@ -3010,17 +2741,7 @@ def breakdown(
                 "per_million": f / seq.tokens * 1e6 if seq.tokens else 0.0,
                 "pct": f / total_hits * 100 if total_hits else 0.0,
             }
-            if kind == "meta":
-                row_key = shown
-                sq = None if k is None else parsed.text
-            elif kind == "word":
-                row_key, sq = k, k
-            elif kind == "left1":
-                row_key, sq = k, f"{k} {parsed.text}"
-            else:
-                row_key, sq = k, f"{parsed.text} {k}"
-            row = _row(row_key, values, i + 1, False)
-            row["search_query"] = sq
+            row = _row(shown, values, i + 1, False, link(k))
             if kind == "meta" and k is not None:
                 row["bin_value"] = stats._number(k) if numeric else raw_meta[k]
             rows.append(row)

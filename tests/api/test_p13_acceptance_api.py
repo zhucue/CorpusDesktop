@@ -1,9 +1,9 @@
-"""AntConc profile acceptance through the statistics and search endpoints (contracts/p13.md §9.1, §9.2): a
+"""AntConc acceptance through the statistics and search endpoints (contracts/p13.md §9.1, §9.2): a
 benchmark corpus is imported through the upload API as the files are on disk, with the import settings of §9.1:
 Chinese corpora, and the Chinese side of the part-of-speech coded pairs, with segmentation=whitespace (traditional
 ones with zh_script=hant), going through the production whitespace segmentation and dictionary tagging of §三;
-English with the default settings (production parser, real CWB and AntConc index; English part-of-speech tagging
-faked, the AntConc profile of English does not read it). BE06 comes through the admin endpoint and the item's stop
+English with the default settings (production parser, real CWB index; English part-of-speech tagging
+faked, the items of English do not read it). BE06 comes through the admin endpoint and the item's stop
 list as a project stop list; the result is read back page by page and compared with the AntConc carriers by the
 rules of tests/engine/test_antconc_acceptance.py. Runs only with ANTCONC_ACCEPTANCE=1; then missing CWB or local
 data fails."""
@@ -116,18 +116,30 @@ def _corpus(client, project, key):
         assert job["state"] == "succeeded", job
         assert "warnings" not in job["result"], job["result"]
     c = client.get(f"/api/corpora/{c['id']}").json()
-    assert c["status"] == "ready" and c["antconc_index"]["state"] == "ready", c
+    assert c["status"] == "ready" and c["index_progress"] is None, c
     assert c["stats"]["documents"] == len(files)
     if zh:
         # every whitespace-separated string is one platform token, tagged from the jieba dictionary
         assert c["segmentation"] == {"mode": "whitespace", "auto": 0, "whitespace": len(zh)}
-        assert c["stats"]["tokens"] == sum(
+        assert _token_count(c["id"]) == sum(
             len(re.findall(r"\S+", loader.read_text(p))) for p in files
         )
         assert c["meta"]["tagset"] == ("mixed" if en else "jieba"), c["meta"]
     else:
         assert c["segmentation"] is None
     return {"corpus_id": c["id"]}
+
+
+def _token_count(corpus_id):
+    """The tokens of a corpus as imported (its words, corpora.stats.tokens, are fewer)."""
+    from sqlalchemy import func, select
+
+    from services.api.db import session
+    from services.api.models import Document
+
+    with session() as db:
+        stmt = select(func.sum(Document.token_count))
+        return db.scalar(stmt.where(Document.corpus_id == corpus_id))
 
 
 def _stoplist(client, project, it):
@@ -199,7 +211,6 @@ def _request(it, scopes):
     info = it["settings"].get("tool_result_info") or {}
     target = scopes[it["corpus"]["target"]]
     base = {
-        "profile": "antconc",
         "min_freq": int(acc._setting(it, "min_freq", 1)),
         "min_range": int(acc._setting(it, "min_range", 1)),
     }
@@ -252,11 +263,11 @@ def _check_breakdown_status(client, it, scope, entry):
     (frequency types and tokens; n-gram types and n-gram tokens of the same n), through the API."""
     types, tokens = acc.summary_counts(loader.read_expected(entry).meta["summary"])[:2]
     if it["tool"].startswith("Word"):
-        t = _totals(client, "frequency", {"scope": scope, "profile": "antconc"})
+        t = _totals(client, "frequency", {"scope": scope})
         assert (types[1], tokens[1]) == (t["types"], t["tokens"])
     elif it["tool"].startswith("N-Gram"):
         n = int(acc._setting(it, "ngram_size", 4))
-        t = _totals(client, "ngrams", {"scope": scope, "profile": "antconc", "n": n})
+        t = _totals(client, "ngrams", {"scope": scope, "n": n})
         assert (types[1], tokens[1]) == (t["types"], t["ngram_tokens"])
 
 
@@ -299,7 +310,7 @@ def test_word_list_through_the_api(owner, project):
     """eeb.t2.wordlist_en: the full AntConc word list (database table) and the answer sheet."""
     it = _item("eeb.t2.wordlist_en")
     target = _corpus(owner, project, it["corpus"]["target"])
-    table = _result(owner, "frequency", {"scope": target, "profile": "antconc"})
+    table = _result(owner, "frequency", {"scope": target})
     for entry in it["expected"]:
         acc.check_word(it, table, entry)
 
@@ -319,7 +330,6 @@ def test_keywords_against_be06_through_the_api(owner, project, make_user):
         {
             "target": target,
             "reference": {"wordlist": "be06"},
-            "profile": "antconc",
             "likelihood": "ll4",
             "threshold": "p05_bonf",
             "effect": "dice",
@@ -337,13 +347,13 @@ def test_ngrams_through_the_api(owner, project):
     target = _corpus(owner, project, "eeb_en")
     for item_id, n in (("eeb.t3.ngram3_en", 3), ("eeb.ngram2_en", 2)):
         it = _item(item_id)
-        table = _result(owner, "ngrams", {"scope": target, "profile": "antconc", "n": n})
+        table = _result(owner, "ngrams", {"scope": target, "n": n})
         for entry in it["expected"]:
             acc.check_ngram(it, table, entry)
 
     lcq = _corpus(owner, project, "lcq_en")
     it_lcq = _item("lcq.03_en_trigram")
-    tbl_lcq = _result(owner, "ngrams", {"scope": lcq, "profile": "antconc", "n": 3})
+    tbl_lcq = _result(owner, "ngrams", {"scope": lcq, "n": 3})
     for entry in it_lcq["expected"]:
         acc.check_ngram(it_lcq, tbl_lcq, entry)
 
@@ -355,21 +365,27 @@ def test_breakdown_through_the_api(owner, project):
 
     # eeb.t4.waste4: * * * waste, by=word
     it4 = _item("eeb.t4.waste4")
-    t4 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "* * * waste", "by": "word"})
+    t4 = _result(
+        owner, "breakdown", {"scope": eeb, "query": "* * * waste", "by": "word"}
+    )
     acc.check_breakdown(it4, t4, it4["expected"][0], "python", None)
 
     # eeb.t5.right_neighbours: DB table for electronic + answer sheet for electric / electrical / electronic
     it5 = _item("eeb.t5.right_neighbours")
-    t5 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "electronic", "by": "right1"})
+    t5 = _result(
+        owner, "breakdown", {"scope": eeb, "query": "electronic", "by": "right1"}
+    )
     acc.check_breakdown(it5, t5, it5["expected"][1], "python", None)
     sheet5 = loader.read_expected(it5["expected"][0])
     for target_w, right_noun, cnt in sheet5.rows:
-        sub = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": target_w, "by": "right1"})
+        sub = _result(
+            owner, "breakdown", {"scope": eeb, "query": target_w, "by": "right1"}
+        )
         assert acc.by_key(sub.rows)[right_noun.lower()]["values"]["freq"] == int(acc.number(cnt))
 
     # eeb.t8.st_e: st*e, by=word (8 forms matching eeb_en word list counts)
     it8 = _item("eeb.t8.st_e")
-    t8 = _result(owner, "breakdown", {"scope": eeb, "profile": "antconc", "query": "st*e", "by": "word"})
+    t8 = _result(owner, "breakdown", {"scope": eeb, "query": "st*e", "by": "word"})
     acc.check_breakdown(it8, t8, it8["expected"][0], "python", None)
 
     # lcq_en items: 04, 05a, 05b, 05c, 08
@@ -383,7 +399,7 @@ def test_breakdown_through_the_api(owner, project):
     ):
         it = _item(item_id)
         q, by, _ = acc._breakdown_spec(it)
-        tbl = _result(owner, "breakdown", {"scope": lcq, "profile": "antconc", "query": q, "by": by})
+        tbl = _result(owner, "breakdown", {"scope": lcq, "query": q, "by": by})
         for entry in it["expected"]:
             acc.check_breakdown(it, tbl, entry, "python", None)
 
@@ -401,7 +417,7 @@ def test_chinese_eeb_and_lcq_items_through_the_api(owner, project):
     values = it["expected"][1]["values"]
     assert len(sheet.rows) == 2
     for row, key in zip(sheet.rows, ("eeb_en", "eeb_zh_icu")):
-        t = _totals(owner, "frequency", {"scope": scopes[key], "profile": "antconc"})
+        t = _totals(owner, "frequency", {"scope": scopes[key]})
         assert t["docs"] == int(row[1])
         assert (t["tokens"], t["types"]) == (
             int(acc.number(row[2])),
@@ -452,9 +468,7 @@ def test_luxun_word_lists_and_keywords_through_the_api(owner, project):
     tables = {it["id"]: _check_item(owner, project, it, scopes) for it in items}
 
     it7 = _item("luxun.kw_orig_vs_trans_v1_minrange7")
-    ref = _result(
-        owner, "frequency", {"scope": scopes[it7["corpus"]["reference"]], "profile": "antconc"}
-    )
+    ref = _result(owner, "frequency", {"scope": scopes[it7["corpus"]["reference"]]})
     yi_ref = acc.by_key(ref.rows)["伊"]["values"]
     assert (yi_ref["freq"], yi_ref["range"]) == (25, 4)
     yi = acc.by_key(tables[it7["id"]].rows)["伊"]["values"]
@@ -483,7 +497,6 @@ def test_collocations_effects_dispatch_through_the_api(owner, project):
 
     base = {
         "scope": target,
-        "profile": "antconc",
         "node": "他",
         "window_left": 5,
         "window_right": 5,
@@ -573,7 +586,7 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
         h_ng.index("NormFreq"),
         h_ng.index("NormRange"),
     )
-    stat_ng = _result(owner, "ngrams", {"scope": trans, "profile": "antconc", "n": 3})
+    stat_ng = _result(owner, "ngrams", {"scope": trans, "n": 3})
     acc.check_ngram(it_ng, stat_ng, it_ng["expected"][0])
     csv_h, csv_ng = _parse_csv_table(_download_export(owner, stat_ng.id, "csv"))
     xlsx_h, xlsx_ng = _parse_xlsx_table(_download_export(owner, stat_ng.id, "xlsx"))
@@ -614,7 +627,7 @@ def test_real_csv_and_xlsx_exports_against_antconc_carriers(owner, project):
         h_co.index("Likelihood"),
         h_co.index("Effect"),
     )
-    stat_co = _result(owner, "collocations", {"scope": trans, "profile": "antconc", "node": "对于"})
+    stat_co = _result(owner, "collocations", {"scope": trans, "node": "对于"})
     acc.check_collocate(it_co, stat_co, it_co["expected"][0], "python", None)
     csv_ch, csv_co = _parse_csv_table(_download_export(owner, stat_co.id, "csv"))
     xlsx_ch, xlsx_co = _parse_xlsx_table(_download_export(owner, stat_co.id, "xlsx"))
@@ -654,7 +667,6 @@ def _api_kwic(client, scope_dict: dict, query_text: str):
     items = []
     while True:
         body = {
-            "profile": "antconc",
             "scope": scope_dict,
             "query": query_text,
             "page": page,
@@ -666,7 +678,6 @@ def _api_kwic(client, scope_dict: dict, query_text: str):
         assert r.status_code == 200, r.text
         data = r.json()
         assert data["sort_applied"] is True
-        assert "sentences" not in data["counts"]
         sid = data["search_id"]
         counts = data["counts"]
         for h in data["items"]:
@@ -763,7 +774,7 @@ def test_kwic_benchmarks_through_the_api(owner, project):
 
     # 3. Verify AntConc search CSV & XLSX export row-by-row and column-by-column against real carriers
     # on BOTH lcq.12a_en_must (11 rows, e.g. `waste lead-`) and luxun.kwic_duiyu_trans (243 rows, e.g. `对于 ` / `调克 ， `),
-    # confirming word context is forced even when sentence context is passed in the export request.
+    # whose context is always 10 words (an export request takes no `context`).
     for iid in ("lcq.12a_en_must", "luxun.kwic_duiyu_trans"):
         exp_item = _item(iid)
         exp_scope = get_scope(exp_item["corpus"]["target"])
@@ -773,10 +784,8 @@ def test_kwic_benchmarks_through_the_api(owner, project):
             er = owner.post(
                 "/api/search/export",
                 json={
-                    "profile": "antconc",
                     "scope": exp_scope,
                     "query": exp_query,
-                    "context": {"unit": "sentence"},
                     "format": fmt,
                 },
             )
@@ -787,7 +796,8 @@ def test_kwic_benchmarks_through_the_api(owner, project):
             raw = owner.get(f"/api/jobs/{ej['id']}/download").content
             if fmt == "csv":
                 lines = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
-                assert "口径：AntConc 口径" in lines[0][0] and "句：" not in lines[0][0]
+                head = lines[0][0]
+                assert "不跨句、不跨标点：否" in head and "口径" not in head
                 hidx = next(i for i, row in enumerate(lines) if row and row[0] == "命中 ID")
                 header = lines[hidx]
                 assert "KPF" in header

@@ -1,6 +1,6 @@
 """Engine data model (contracts/p1.md §三). Offsets are Unicode code points into Document.text, [start, end)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass
@@ -72,6 +72,8 @@ class Hit:
     right: str
     kpf: int | None = None
     word_index: int | None = None
+    # [[place in left + match + right, document code point], …]: where each stretch shown as in the text begins
+    text_map: list[list[int]] | None = None
 
 
 @dataclass
@@ -80,11 +82,3 @@ class Counts:
     sentences: int | None
     documents: int | None
     complete: bool
-
-
-@dataclass
-class SearchResult:
-    counts: Counts
-    items: list[Hit] = field(default_factory=list)
-    page: int = 1
-    page_size: int = 50

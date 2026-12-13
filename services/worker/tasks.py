@@ -23,9 +23,10 @@ from openpyxl.styles import Font
 from sqlalchemy import bindparam, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from engine import cwb, nlp, parsers, query, stats
+from engine import antconc, cwb, nlp, parsers, stats
 from engine import model as em
 from engine.conllu import write_conllu
+from engine.words import project
 from services.api import effective, semantic
 from services.api.annotations import (
     add_document_counts,
@@ -34,9 +35,9 @@ from services.api.annotations import (
     refresh_progress,
 )
 from services.api.annotators import layer_annotators
+from services.api.corpora import queue_reindex
 from services.api.db import session, transaction
 from services.api.jobs import corpus_tokens, enqueue, live_index
-from services.api.metadata import field_types
 from services.api.models import (
     Annotation,
     AnnotationLayer,
@@ -47,31 +48,32 @@ from services.api.models import (
     Sentence,
     SentenceAlignment,
     StatResult,
-    Subcorpus,
     Token,
     User,
 )
 from services.api.search import (
     ExportInput,
-    LayersInput,
-    Scope,
-    corpus_tagset,
     enrich,
-    plan_query,
-    resolve_scope,
-    scope_filter,
-    with_span_layer,
+    plan_request,
+    search_context,
 )
 from services.api.storage import (
     corpus_key,
     export_path,
     index_dir,
-    stats_path,
+    index_stage,
     text_path,
 )
-from services.worker import annot_tasks, antconc_tasks, kb_tasks
+from services.worker import annot_tasks, kb_tasks
 from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
+from services.worker.reading import read
+from services.worker.stats_tasks import (
+    run_export_stats,
+    run_export_tidy,
+    run_stats,
+    scope_info,
+)
 
 EXPORT_PAGE = 1000
 EXPORT_COUNT_TIMEOUT = 600
@@ -80,6 +82,12 @@ LOAD_BATCH = 500
 LOAD_TOKENS = 1_000_000
 WRITE_SENTENCES = 5000  # sentences (with their tokens) per INSERT round at import
 PROGRESS_SECONDS = 2.0
+
+
+def source_of(doc) -> str:
+    """Where the words of a stored document come from (engine.antconc.word_source)."""
+    settings = getattr(doc, "import_settings", None)
+    return antconc.word_source(doc.language, settings, nlp.lang_code)
 
 
 def _corpus(db, corpus_id):
@@ -131,7 +139,9 @@ def _parse_batch(run):
             )
         except parsers.ParseError as e:
             raise JobFailed("PARSE_ERROR", str(e)) from e
-        except OSError as e:  # the upload is gone or unreadable: no server path in the message
+        except (
+            OSError
+        ) as e:  # the upload is gone or unreadable: no server path in the message
             log.exception("reading %s failed", path)
             raise JobFailed(*system_failure(e, run.kind)) from e
         except Exception as e:  # a malformed file must not surface as INTERNAL
@@ -193,6 +203,7 @@ def _check_languages(documents):
             raise JobFailed("LANGUAGE_UNSUPPORTED", f"{d.title}：{problem}")
 
 
+CONLLU = {"format": "conllu"}  # import settings of documents that arrived tokenized
 DUPLICATES_LISTED = 20  # duplicate documents named in the import result
 HASH_LOOKUP = 5000  # hashes per lookup query
 
@@ -263,20 +274,21 @@ def _skip_duplicates(db, corpus_id, documents, alignments):
 
 
 def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
-    """Insert documents/sentences/tokens; returns sentence ids keyed by external id. conllu: id() of the
-    documents that arrived tokenized (CoNLL-U), recorded in their protected import settings."""
-    by_external = {}
+    """Insert documents/sentences/tokens; returns (sentence ids keyed by external id, words of the documents).
+    conllu: id() of the documents that arrived tokenized (CoNLL-U), recorded in their protected import settings."""
+    by_external, words = {}, 0
     for doc in documents:
         doc_id = uuid.uuid4()
         path = text_path(corpus_id, doc_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(doc.text, encoding="utf-8", newline="")
         written.append(path)
-        settings = (
-            antconc_tasks.CONLLU
-            if id(doc) in conllu
-            else (getattr(doc, "import_settings", None) or {})
-        )
+        if id(doc) in conllu:
+            doc.import_settings = CONLLU
+        settings = getattr(doc, "import_settings", None) or {}
+        # the words its index will hold (contracts/p15.md §7.1)
+        count = len(antconc.document_words(doc, source_of(doc)))
+        words += count
         db.execute(
             insert(Document),
             {
@@ -292,6 +304,7 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
                 "char_count": len(doc.text),
                 "sentence_count": len(doc.sentences),
                 "token_count": sum(len(s.tokens) for s in doc.sentences),
+                "word_count": count,
             },
         )
         for k in range(0, len(doc.sentences), WRITE_SENTENCES):
@@ -329,7 +342,7 @@ def _write_documents(db, corpus_id, documents, written, conllu=frozenset()):
             for sid, s in zip(ids, part):
                 if s.external_id:
                     by_external[s.external_id] = sid
-    return by_external
+    return by_external, words
 
 
 def _upload_name(d) -> str:
@@ -439,7 +452,9 @@ def run_import(run):
             skipped += late
             stored_skipped = stored_early + stored_late
             total = len(documents)
-            by_external = _write_documents(db, corpus_id, documents, written, conllu)
+            by_external, words = _write_documents(
+                db, corpus_id, documents, written, conllu
+            )
             pairs = {
                 (by_external[a.src_external_id], by_external[a.tgt_external_id])
                 for a in alignments
@@ -488,9 +503,7 @@ def run_import(run):
             result = {
                 "documents": total,
                 "sentences": sum(len(d.sentences) for d in documents),
-                "tokens": sum(
-                    len(s.tokens) for d in documents for s in d.sentences
-                ),
+                "tokens": words,
                 "alignments": len(pairs),
                 "skipped_duplicates": len(skipped),
                 "duplicates": skipped[:DUPLICATES_LISTED],
@@ -529,7 +542,7 @@ def _load_documents(docs, run):
     each Document carries its protected import settings as `import_settings`.
     Rows are read as plain tuples; ORM objects for millions of tokens would not fit in memory. A document
     deleted since the list was read is left out: the deletion queued another index build."""
-    total = len(docs)
+    total, last = len(docs), time.monotonic()
     done = 0
     for batch in _load_batches(docs):
         run.progress(done, total, "建索引", "篇")
@@ -582,7 +595,10 @@ def _load_documents(docs, run):
                 em.Sentence(a, b, by_sentence.pop(sid, []))
             )
         del sentences
-        for doc_id in batch:
+        for n, doc_id in enumerate(batch):
+            if time.monotonic() - last >= PROGRESS_SECONDS:
+                run.progress(done + n, total, "建索引", "篇")
+                last = time.monotonic()
             d = rows.get(doc_id)
             try:
                 text = d and Path(d.text_path).read_text(encoding="utf-8")
@@ -615,46 +631,81 @@ def run_index(run):
             .where(Document.corpus_id == corpus_id)
             .order_by(Document.created_at, Document.id)
         ).all()
-    info = None
-    # the AntConc word sequence is built from the same stream and switched in right after the main index
-    words = antconc_tasks.IndexWords(corpus_id)
-    try:
-        stream = words.wrap(_load_documents(docs, run))
-        first = next(stream, None)  # None: no documents, or all deleted meanwhile
-        if first is not None:
-            # documents and their ids from one stream (tee keeps the two in step)
-            a, b = itertools.tee(itertools.chain([first], stream))
-            info = cwb.build(
-                index_dir(corpus_id),
-                corpus_key(corpus_id),
-                (doc for _, doc in a),
-                (i for i, _ in b),
-            )
-        words.switch()
-    except BaseException:
-        words.abort()
-        raise
+    info, word_sources, word_counts = None, Counter(), {}
+
+    def projected(stream):
+        for doc_id, doc in stream:
+            source = source_of(doc)
+            doc = project(doc, source)
+            word_sources[source] += 1
+            word_counts[doc_id] = sum(len(s.tokens) for s in doc.sentences)
+            yield doc_id, doc
+
+    stream = projected(_load_documents(docs, run))
+    stage = index_stage(corpus_id, run.id)
+    previous = []
+    first = next(stream, None)  # None: no documents, or all deleted meanwhile
+    if first is not None:
+        # documents and their ids from one stream (tee keeps the two in step)
+        a, b = itertools.tee(itertools.chain([first], stream))
+        info = cwb.build(
+            stage,
+            corpus_key(corpus_id),
+            (doc for _, doc in a),
+            (i for i, _ in b),
+        )
+    _drop_word_index(corpus_id)
     with transaction() as db:
         run.lock(db)
         corpus = _corpus(db, corpus_id)
-        docs, sentences, tokens = db.execute(
+        docs, sentences = db.execute(
             select(
-                func.count(),
-                func.coalesce(func.sum(Document.sentence_count), 0),
-                func.coalesce(func.sum(Document.token_count), 0),
+                func.count(), func.coalesce(func.sum(Document.sentence_count), 0)
             ).where(Document.corpus_id == corpus_id)
         ).one()
-        stats = {"documents": docs, "sentences": int(sentences), "tokens": int(tokens)}
+        stats = {
+            "documents": docs,
+            "sentences": int(sentences),
+            "tokens": info.tokens if info else 0,
+            "word_sources": dict(word_sources),
+        }
         if corpus.parallel:
             stats["pairs"] = _pair_count(db, corpus_id)
         corpus.stats = stats
         corpus.meta = corpus_profile(db, corpus, info.tagset if info else None)
+        committed = corpus.index_version
         corpus.index_version = info.index_version if info else None
-        corpus.status = "ready" if info else "empty"
+        corpus.status = "ready" if info and info.tokens else "empty"
         corpus.error = None
-        corpus.antconc_index = words.state(corpus.antconc_index)
+        if word_counts:
+            # A deletion after encoding already queued another build. Update the surviving rows only.
+            db.connection().execute(
+                update(Document.__table__)
+                .where(Document.id == bindparam("doc_id"))
+                .values(word_count=bindparam("words")),
+                [{"doc_id": uuid.UUID(d), "words": n} for d, n in word_counts.items()],
+            )
         semantic.mark_stale(db, corpus)
         run.succeed(db, {**corpus.stats, "index_version": corpus.index_version})
+        if info:
+            db.flush()
+            previous = cwb.publish(
+                index_dir(corpus_id),
+                corpus_key(corpus_id),
+                stage,
+                info.index_version,
+                committed,
+            )
+    shutil.rmtree(stage, ignore_errors=True)
+    for path in previous:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _drop_word_index(corpus_id):
+    """Remove the second index, of the words only, that versions before migration 0017 kept for a corpus."""
+    root, key = index_dir(corpus_id), f"{corpus_key(corpus_id).lower()}_ac"
+    shutil.rmtree(root / key, ignore_errors=True)
+    (root / "registry" / key).unlink(missing_ok=True)
 
 
 def _pair_count(db, corpus_id):
@@ -726,19 +777,6 @@ FIXED_COLUMNS = [
     ("sentence_index", "句序"),
     ("start_cp", "起始码点"),
     ("end_cp", "结束码点"),
-    ("left", "左语境"),
-    ("match", "命中"),
-    ("right", "右语境"),
-    ("aligned", "对齐句"),
-]
-
-ANTCONC_FIXED_COLUMNS = [
-    ("hit_id", "命中 ID"),
-    ("document_title", "文档"),
-    ("document_id", "文档 ID"),
-    ("sentence_index", "句序"),
-    ("start_cp", "起始码点"),
-    ("end_cp", "结束码点"),
     ("kpf", "KPF"),
     ("left", "左语境"),
     ("match", "命中"),
@@ -747,36 +785,20 @@ ANTCONC_FIXED_COLUMNS = [
 ]
 
 
-def _item_export_row(item, cols, meta_keys):
+def _item_export_row(item, meta_keys):
     values = {
         **item,
         "sentence_index": item["sentence_index"] + 1,  # 句 n in the KWIC, from 1
-        "aligned": "\n".join(
-            f"[{a['language']}] {a['text']}" for a in item["aligned"]
-        ),
+        "aligned": "\n".join(f"[{a['language']}] {a['text']}" for a in item["aligned"]),
     }
-    row = [values.get(key) for key, _ in cols]
+    row = [values.get(key) for key, _ in FIXED_COLUMNS]
     row += [_cell(item["metadata"].get(k)) for k in meta_keys]
     return row
 
 
-def _rows(items, *, profile: str = "platform"):
-    cols = ANTCONC_FIXED_COLUMNS if profile == "antconc" else FIXED_COLUMNS
-    meta_keys = sorted({k for item in items for k in item["metadata"]})
-    header = [title for _, title in cols] + meta_keys
-    rows = [_item_export_row(item, cols, meta_keys) for item in items]
-    return header, rows
-
-
-def _hit_meta_keys(db, rows) -> list[str]:
-    """Sorted metadata keys across the distinct documents referenced by `rows`, without materializing hits."""
-    if isinstance(rows, cwb.RowSet):
-        doc_ids = [uuid.UUID(rows.docs[i]) for i in set(rows.arr[2::4])]
-    else:
-        doc_ids = [uuid.UUID(r[2]) for r in rows]
-        doc_ids = list(dict.fromkeys(doc_ids))
-    if not doc_ids:
-        return []
+def _hit_meta_keys(db, rows: cwb.RowSet) -> list[str]:
+    """Sorted metadata keys of the documents with hits."""
+    doc_ids = [uuid.UUID(d) for d in rows.docs]
     keys: set[str] = set()
     for i in range(0, len(doc_ids), 2000):
         batch = doc_ids[i : i + 2000]
@@ -839,13 +861,9 @@ def _write_xlsx(path, header, rows, sheet="检索结果", notice=()):
     wb.save(path)
 
 
-SORT_NAMES = {"position": "按出处", "left": "按左语境", "right": "按右语境"}
-ANTCONC_SORT_NAMES = {
-    "position": "按出处",
-    "right3": "右 1–3",
-    "left3": "左 1–3",
-}
-ANTCONC_SORT_MODES = {"freq": "按模式频次", "alpha": "按字母"}
+SORT_NAMES = {"position": "按出处", "right3": "右 1–3", "left3": "左 1–3"}
+SORT_MODES = {"freq": "按模式频次", "alpha": "按字母"}
+LAYER_NAMES = {"pos": "词性", "dep": "依存", "span": "片段"}
 
 
 def _export_result_rows(rows_dir):
@@ -931,7 +949,9 @@ def _write_search_export_tmp(
                     os.unlink(w_out)
 
 
-def _publish_search_export(run, fmt: str, tmp_path: Path, path: Path, written: int, total_hits: int) -> None:
+def _publish_search_export(
+    run, fmt: str, tmp_path: Path, path: Path, written: int, total_hits: int
+) -> None:
     run.check()
     filename = f"检索结果-{datetime.now():%Y%m%d-%H%M}.{fmt}"
     with transaction() as db:
@@ -940,286 +960,114 @@ def _publish_search_export(run, fmt: str, tmp_path: Path, path: Path, written: i
         run.succeed(db, {"rows": written, "hits": total_hits, "filename": filename})
 
 
-def _export_head(db, corpus, req, text, counts, at):
+def _export_head(db, corpus, plan, req, counts: cwb.Counts, at):
     """The line above an exported search table: what was searched and counted (as the source lines)."""
-    info = _scope_info(db, req.scope, corpus)
+    info = scope_info(db, req.scope, corpus)
     scope = info["name"]
     if req.scope.filter is not None:
         scope += f"（临时筛选 {json.dumps(req.scope.filter, ensure_ascii=False)}）"
     if req.scope.position is not None:
         scope += f"（文档位置 {stats.position_label(req.scope.position.bin, req.scope.position.bins)}）"
     parts = [f"查询式：{req.query}"]
-    if text != req.query:
-        parts.append(f"简繁通查：{text}")
-    parts.append(f"范围：{scope}")
-    if req.aligned is not None:
-        op = "含" if req.aligned.op == "+" else "不含"
-        parts.append(f"译文条件：{op} {req.aligned.query}")
+    parts.append(f"匹配方式：{'按字符' if plan.match == 'substring' else '整词'}")
+    parts.append(f"不跨句、不跨标点：{'是' if plan.no_cross else '否'}")
+    variants = "是" if req.script_variants else "否"
+    if plan.text != req.query:
+        variants += f"（{plan.text}）"
+    parts += [f"简繁通查：{variants}", f"范围：{scope}"]
+    layers = plan.used_layers
+    if plan.aligned is not None:
+        op, other = plan.aligned
+        parts.append(f"译文条件：{'含' if op == '+' else '不含'} {req.aligned.query}")
+        layers = {**other.used_layers, **layers}
+    if layers:
+        names = (f"{LAYER_NAMES[kind]} {layer.name}" for kind, layer in layers.items())
+        parts.append(f"标注层：{'、'.join(names)}")
+    if (c := req.collocate) is not None:
+        words = c.word + (f"/{c.pos}" if c.pos else "")
+        if c.unit == "lemma":
+            words = f"词元 {words}"
+        parts.append(f"搭配条件：{words}（左 {c.window_left} / 右 {c.window_right}）")
+    sort = SORT_NAMES.get(req.sort) or f"随机（种子 {req.seed}）"
+    if req.sort in ("right3", "left3"):
+        sort += f"（{SORT_MODES[req.sort_mode]}）"
+    ctx = search_context(corpus, None)
+    context = "整句" if ctx.unit == "sentence" else f"{ctx.size} 个词"
+    parts += [f"排序：{sort}", f"语境：{context}"]
     parts += [f"命中：{counts.hits}", f"句：{counts.sentences}"]
     parts.append(f"文档：{counts.documents}")
-    sort = SORT_NAMES.get(req.sort) or f"随机（种子 {req.seed}）"
-    parts.append(f"排序：{sort}")
     parts.append(f"导出时间：{at:%Y-%m-%d %H:%M} UTC")
     parts.append(f"索引版本：{corpus.index_version or '—'}")
     return "；".join(parts)
 
 
-def _antconc_export_head(db, corpus, req, counts: dict, ac_version: str | None, at):
-    info = _scope_info(db, req.scope, corpus)
-    scope = info["name"]
-    if req.scope.filter is not None:
-        scope += f"（临时筛选 {json.dumps(req.scope.filter, ensure_ascii=False)}）"
-    parts = [f"查询式：{req.query}", "口径：AntConc 口径"]
-    if req.match == "substring":
-        parts.append("匹配方式：按字符匹配")
-    parts.append(f"范围：{scope}")
-    if req.collocate is not None:
-        c = req.collocate
-        parts.append(f"搭配条件：{c.word}（左 {c.window_left} / 右 {c.window_right}）")
-    parts += [f"命中：{counts['hits']}", f"文档：{counts['documents']}"]
-    if req.sort in ("right3", "left3"):
-        mode_name = ANTCONC_SORT_MODES.get(req.sort_mode or "freq", "按模式频次")
-        sort_label = f"{ANTCONC_SORT_NAMES[req.sort]}（{mode_name}）"
-    else:
-        sort_label = (
-            ANTCONC_SORT_NAMES.get(req.sort) or f"随机（种子 {req.seed}）"
-        )
-    parts.append(f"排序：{sort_label}")
-    parts.append(f"导出时间：{at:%Y-%m-%d %H:%M} UTC")
-    parts.append(
-        f"索引版本：{corpus.index_version or '—'} / 词序列 {ac_version or '—'}"
-    )
-    return "；".join(parts)
-
-
-def _run_antconc_export(run, req):
-    import subprocess
-
-    from engine import antconc
-    from services.api.errors import ApiError
-    from services.api.search import (
-        MAX_HITS,
-        antconc_collocate,
-        antconc_doc_sig,
-        antconc_scope_doc_ids,
-        plan_antconc_query,
-        too_many_text,
-    )
-
-    fmt = run.params["format"]
-    path = export_path(run.id, fmt)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
-    counts = {"hits": 0, "documents": 0}
-    written = 0
-    try:
-        for attempt in range(2):
-            tmp_path.unlink(missing_ok=True)
-            try:
-                with session() as db:
-                    user = db.get(User, run.owner_id)
-                    try:
-                        corpus, _ = resolve_scope(db, req.scope, user, position=False)
-                        ast = plan_antconc_query(req.query, req.match or "word")
-                    except ApiError as e:
-                        raise JobFailed(e.code, e.message) from e
-                    coll = antconc_collocate(req.collocate)
-                    doc_ids = antconc_scope_doc_ids(db, corpus, req.scope)
-                    cur_doc_sig = antconc_doc_sig(doc_ids)
-                    try:
-                        seq = antconc.word_sequence(
-                            index_dir(corpus.id), corpus_key(corpus.id), doc_ids
-                        )
-                    except antconc.NotBuilt as e:
-                        if req.search_id:
-                            raise JobFailed(
-                                "SEARCH_EXPIRED", "语料已变化，请重新检索后导出"
-                            ) from e
-                        raise JobFailed(
-                            "ANTCONC_INDEX_PENDING", antconc_tasks.PENDING
-                        ) from e
-                    same_snapshot = (
-                        run.params.get("rows_index_version") == corpus.index_version
-                        and run.params.get("rows_antconc_version") == seq.version
-                        and run.params.get("rows_doc_sig") == cur_doc_sig
-                    )
-                    if req.search_id and not same_snapshot:
-                        raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
-                    rows = None
-                    if attempt == 0 and same_snapshot:
-                        rows = _export_result_rows(run.params.get("rows_dir"))
-                    if rows is None:
-                        try:
-                            rows = seq.search_rows(
-                                ast,
-                                match=req.match or "word",
-                                sort=req.sort or "right3",
-                                sort_mode=req.sort_mode or "freq",
-                                seed=req.seed,
-                                collocate=coll,
-                                timeout=EXPORT_COUNT_TIMEOUT,
-                                cancel=run.cancel,
-                                max_hits=MAX_HITS,
-                            )
-                        except subprocess.TimeoutExpired as e:
-                            raise JobFailed(
-                                "TIMEOUT",
-                                f"检索超时（{EXPORT_COUNT_TIMEOUT} 秒），请缩小范围或加条件",
-                            ) from e
-                        except cwb.TooManyHits as e:
-                            raise JobFailed("TOO_MANY_HITS", too_many_text(e)) from e
-                    counts = antconc.count_rows(rows)
-                    meta_keys = _hit_meta_keys(db, rows)
-                    cols = ANTCONC_FIXED_COLUMNS
-                    header = [title for _, title in cols] + meta_keys
-                    head = _antconc_export_head(
-                        db, corpus, req, counts, seq.version, datetime.now(UTC)
-                    )
-                    notice = [head, *source_notice(db, [corpus.id])]
-                    # contracts/p13.md §4.7: export always uses shared 10-word context
-                    ctx = antconc.WORD_CONTEXT
-                    texts = effective.doc_text(db, corpus)
-
-                    def batches():
-                        for i in range(0, len(rows), EXPORT_PAGE):
-                            run.check()
-                            chunk = seq.hits(rows[i : i + EXPORT_PAGE], texts, ctx)
-                            enriched = enrich(db, chunk, profile="antconc")
-                            yield [_item_export_row(item, cols, meta_keys) for item in enriched]
-
-                    written = _write_search_export_tmp(
-                        run, fmt, tmp_path, header, batches(), counts["hits"], notice
-                    )
-                    seq.verify_unchanged()
-                break
-            except antconc.IndexChanged as e:
-                tmp_path.unlink(missing_ok=True)
-                if req.search_id:
-                    raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出") from e
-                if attempt == 1:
-                    raise JobFailed(
-                        "ANTCONC_INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE
-                    ) from e
-        _publish_search_export(run, fmt, tmp_path, path, written, counts["hits"])
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def run_export(run):
-    """Hits of a search (contracts/p11.md §一): the rows of the API's finished result set (params.rows_dir),
-    else the complete rows computed once; texts and context are read and streamed EXPORT_PAGE rows at a time. The file
-    opens with the query, scope, translation condition, counts, sort, export time and index version, then the
-    source lines; 句序 counts from 1 as in the KWIC."""
-    import subprocess
-
-    from services.api.search import (
-        complete_rows,
-        plan_search,
-        rows_hits,
-        search_context,
-        too_many_text,
-        variants_on,
-    )
-
-    req = ExportInput.model_validate(run.params)  # seed and 简繁通查 pinned at enqueue
-    if req.profile == "antconc":
-        return _run_antconc_export(run, req)
-    fmt = run.params["format"]
-    path = export_path(run.id, fmt)
+    """Hits of a search (contracts/p15.md §5.2): params.request is the search request. The rows are the API's
+    finished result set (params.rows_dir) while the index and the documents are those it was made from, else
+    counted here; with a search_id nothing but that search is exported. Text and context are read and streamed
+    EXPORT_PAGE rows at a time. The file opens with what was searched and counted, then the source lines."""
+    req = ExportInput.model_validate(run.params["request"])
+    path = export_path(run.id, req.format)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
-    total_hits = 0
-    written = 0
     try:
-        with session() as db:
-            user = db.get(User, run.owner_id)
-            corpus, restrict = resolve_scope(db, req.scope, user, position=True)
-            tagset = corpus_tagset(corpus)
-            text, ast, cqp = plan_search(corpus, req, tagset)
-            layers = effective.check_layers(db, req.layers, corpus, user)
-            with_span_layer(db, cqp, layers, corpus, user)
-            aligned = req.aligned
-            if aligned is not None and variants_on(corpus, req):
-                try:
-                    expanded = query.script_variants(aligned.query, tagset)
-                    aligned = aligned.model_copy(update={"query": expanded})
-                except query.QueryError:
-                    pass  # plan_aligned reports it
-            keep = _aligned_keep(db, corpus, user, aligned, layers, req.scope)
-            same_version = run.params.get("rows_index_version") == corpus.index_version
-            if req.search_id and not same_version:
-                raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
-            rows = None
-            if same_version:
-                rows = _export_result_rows(run.params.get("rows_dir"))
-            if rows is None:  # no stored rows, or the index was rebuilt since
-                try:
-                    rows = complete_rows(
-                        db,
-                        corpus,
-                        restrict,
-                        ast,
-                        cqp,
-                        layers,
-                        req,
-                        keep,
-                        EXPORT_COUNT_TIMEOUT,
-                        run.cancel,
-                    )
-                except subprocess.TimeoutExpired as e:
-                    raise JobFailed(
-                        "TIMEOUT",
-                        f"检索超时（{EXPORT_COUNT_TIMEOUT} 秒），请缩小范围或加条件",
-                    ) from e
-                except cwb.TooManyHits as e:
-                    raise JobFailed("TOO_MANY_HITS", too_many_text(e)) from e
-            counts = cwb.count_rows(rows)
-            total_hits = counts.hits
-            meta_keys = _hit_meta_keys(db, rows)
-            cols = FIXED_COLUMNS
-            header = [title for _, title in cols] + meta_keys
-            head = _export_head(db, corpus, req, text, counts, datetime.now(UTC))
-            notice = [head, *source_notice(db, [corpus.id])]
-            ctx = search_context(corpus, req)
-
-            def batches():
-                for i in range(0, len(rows), EXPORT_PAGE):
-                    run.check()
-                    chunk = rows_hits(
-                        db, corpus, ast, cqp, rows[i : i + EXPORT_PAGE], ctx
-                    )
-                    enriched = enrich(db, chunk)
-                    yield [_item_export_row(item, cols, meta_keys) for item in enriched]
-
-            written = _write_search_export_tmp(
-                run, fmt, tmp_path, header, batches(), total_hits, notice
-            )
-        _publish_search_export(run, fmt, tmp_path, path, written, total_hits)
+        counted = read(run, lambda reader: _export_hits(run, reader, req, tmp_path))
+        _publish_search_export(run, req.format, tmp_path, path, *counted)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
 
 
-def _aligned_keep(db, corpus, user, aligned, layers, scope=None):
-    """Sentences of a translation condition (contracts/p8.md §四) for export and distribution; None without
-    one. Engine timeouts fail the job."""
-    import subprocess
+def _export_hits(run, reader, req, tmp_path) -> tuple[int, int]:
+    """Write the file → (rows written, hits)."""
+    db = reader.db
+    corpus, plan = plan_request(db, reader.user, req)
+    seq = reader.plan_words(plan)
+    made_from = (
+        run.params.get("rows_index_version"),
+        run.params.get("rows_doc_sig"),
+    )
+    rows = None
+    if made_from == (seq.version, plan.doc_sig):
+        rows = _export_result_rows(run.params.get("rows_dir"))
+        if (
+            rows is None
+            and req.search_id
+            and run.params.get("rows_dir")
+            and plan.reads_annotations
+        ):
+            raise JobFailed("SEARCH_EXPIRED", "检索结果已失效，请重新检索后导出")
+    elif req.search_id:
+        raise JobFailed("SEARCH_EXPIRED", "语料已变化，请重新检索后导出")
+    if rows is None:
+        rows = plan.rows(
+            db,
+            seq,
+            reader.keep(plan),
+            sort=req.sort,
+            sort_mode=req.sort_mode,
+            seed=req.seed,
+            timeout=EXPORT_COUNT_TIMEOUT,
+            cancel=run.cancel,
+        )
+    counts = cwb.count_rows(rows)
+    meta_keys = _hit_meta_keys(db, rows)
+    header = [title for _, title in FIXED_COLUMNS] + meta_keys
+    head = _export_head(db, corpus, plan, req, counts, datetime.now(UTC))
+    notice = [head, *source_notice(db, [corpus.id])]
+    # files keep one context whatever the page shows (contracts/p13.md §4.7)
+    ctx = search_context(corpus, None)
 
-    from services.api.errors import ApiError
-    from services.api.search import aligned_keep, plan_aligned
+    def batches():
+        for i in range(0, len(rows), EXPORT_PAGE):
+            run.check()
+            hits = enrich(db, seq.hits(rows[i : i + EXPORT_PAGE], None, ctx))
+            yield [_item_export_row(item, meta_keys) for item in hits]
 
-    if aligned is None:
-        return None
-    try:
-        plan = plan_aligned(db, corpus, user, aligned, layers, scope)
-        return aligned_keep(db, corpus, plan, EXPORT_COUNT_TIMEOUT)
-    except ApiError as e:
-        raise JobFailed(e.code, e.message) from e
-    except subprocess.TimeoutExpired as e:
-        raise JobFailed("TIMEOUT", "译文条件检索超时，请缩小条件") from e
-    except cwb.TooManyHits as e:
-        raise JobFailed("TOO_MANY_HITS", "译文条件命中过多，请加条件") from e
+    written = _write_search_export_tmp(
+        run, req.format, tmp_path, header, batches(), counts.hits, notice
+    )
+    return written, counts.hits
 
 
 SOURCE_FIELDS = (
@@ -1277,191 +1125,6 @@ def _write_docx(path, title, header, rows, notice=()):
             if value not in (None, ""):
                 doc.add_paragraph(f"{label}：{value}")
     doc.save(path)
-
-
-def run_export_stats(run):
-    with session() as db:
-        stat = db.get(StatResult, uuid.UUID(run.params["stat_id"]))
-        antconc_result = (
-            stat is not None and (stat.params or {}).get("profile") == "antconc"
-        )
-    if antconc_result:
-        return antconc_tasks.export_stats(run)
-    _export_platform_stats(run)
-
-
-def _export_platform_stats(run):
-    """Rows of a StatResult; the file opens with the method, parameters, scope and token totals (punctuation
-    included), then the source / license lines. Decimal values are rounded to 2 places (4 for the measures
-    between −1 and 1: DP, DPnorm, Juilland D, ΔP, Dice). Translation rows add the translation condition."""
-    methods = {
-        "frequency": "频次",
-        "ngrams": "n-gram",
-        "collocations": "搭配",
-        "keywords": "关键词",
-        "distribution": "分布",
-        "breakdown": "命中分解",
-        "translations": "译法",
-        "text_metrics": "文本指标",
-        "vocab_profile": "词汇等级",
-        "compare": "多项对比",
-        "word_sketch": "Word Sketch",
-        "sketch_diff": "近义词对比",
-    }
-    units = {
-        "word": "词形",
-        "lemma": "词元",
-        "pos": "词性",
-        "deprel": "依存关系",
-        "span_label": "片段标签",
-        "relation_label": "关系标签",
-    }
-    measures = {
-        "logdice": "logDice",
-        "mi": "MI",
-        "t": "t 值",
-        "ll": "LL",
-        "log_ratio": "Log Ratio",
-        "mi3": "MI3",
-        "delta_p": "ΔP",
-        "z": "z 值",
-        "pct_diff": "%DIFF",
-        "odds_ratio": "Odds Ratio",
-        "dice": "Dice",
-    }
-    by_labels = {
-        "word": "词形",
-        "lemma": "词元",
-        "pos": "词性",
-        "left1": "左一词",
-        "right1": "右一词",
-    }
-    directions = {"negative": "参照多于目标", "both": "双向"}
-    fine = {"dp", "dp_norm", "juilland_d", "delta_p_node", "delta_p_coll", "dice"}
-    fine |= {"ttr", "sttr", "lexical_density"}  # text metrics between 0 and 1
-    with session() as db:
-        stat = db.get(StatResult, uuid.UUID(run.params["stat_id"]))
-        if not stat:
-            raise JobFailed("STAT_DELETED", "统计结果已删除")
-        columns, path = stat.columns, Path(stat.rows_path)
-        p, method, totals = stat.params or {}, stat.method, stat.totals or {}
-        reference = p.get("reference") or {}
-        scope_name, created = stat.scope.get("name", ""), stat.created_at
-        index_version = stat.index_version
-        notice = source_notice(
-            db, [stat.scope.get("corpus_id"), reference.get("corpus_id")]
-        )
-    label = methods.get(method, method)
-    parts = []
-    if method == "ngrams":
-        parts.append(f"n={p.get('n')}")
-    if p.get("unit"):
-        parts.append(f"单位 {units.get(p['unit'], p['unit'])}")
-    if p.get("node"):
-        parts.append(f"节点词 {p['node']}")
-    if p.get("window"):
-        parts.append(f"窗口 ±{p['window']}")
-    if p.get("query"):
-        parts.append(f"查询式 {p['query']}")
-    if p.get("pos"):
-        parts.append(f"词性 {p['pos']}")
-    if p.get("pos_pattern"):
-        parts.append("词性模式 " + " ".join(t or "*" for t in p["pos_pattern"]))
-    if p.get("contains"):
-        parts.append(f"包含词 {p['contains']}")
-    if method == "collocations" and p.get("measures"):
-        parts.append(f"排序指标 {measures.get(p['measures'][0], p['measures'][0])}")
-    if method in ("keywords", "translations") and p.get("measure"):
-        parts.append(f"指标 {measures.get(p['measure'], p['measure'])}")
-    if method == "keywords" and p.get("direction") in directions:
-        parts.append(f"方向 {directions[p['direction']]}")
-    if method == "keywords" and p.get("items"):
-        parts.append("指定词 " + "、".join(p["items"]))
-    if method == "breakdown" and p.get("by"):
-        by = p["by"]
-        parts.append(f"按 {by_labels.get(by) or by.removeprefix('meta:')}")
-    if method == "text_metrics":
-        if p.get("group_by"):
-            parts.append(f"按 {p['group_by']} 分组")
-        parts.append(f"STTR 窗口 {p.get('sttr_window', 1000)}")
-    if method == "vocab_profile":
-        vl = p.get("vocab_list") or {}
-        by = p.get("by", "corpus")
-        names = {"corpus": "全部", "document": "每篇文档"}
-        parts.append(f"词表 {vl.get('name', '')}（{vl.get('license') or '—'}）")
-        parts.append(f"按 {names.get(by, by)}")
-    if method == "compare":
-        items = p.get("items") or []
-        parts.append(
-            "对比项 " + "、".join(f"{i['label']}：{i['query']}" for i in items)
-        )
-        if p.get("by"):
-            parts.append(f"按 {p['by']}")
-        tests = {"mann_whitney": "Mann-Whitney U", "spearman": "Spearman ρ"}
-        if p.get("test") in tests:
-            parts.append(f"检验 {tests[p['test']]}")
-    if method == "word_sketch" and p.get("lemma"):
-        parts.append(f"词元 {p['lemma']}")
-    if method == "sketch_diff":
-        parts.append(f"词元 {p.get('lemma_a')} 对 {p.get('lemma_b')}")
-    if method == "translations" and p.get("target_language"):
-        parts.append(f"译文语言 {p['target_language']}")
-    if method == "frequency" and p.get("dispersion"):
-        kind = p.get("parts", "document")
-        names = {"document": "文档", "segments": "等分 10 段"}
-        parts.append(f"离散度部分 {names.get(kind) or kind.removeprefix('field:')}")
-    if method == "distribution":
-        field = p.get("field")
-        parts.append("按 文档位置" if field == "position" else f"按 {field}")
-        if field == "position" and p.get("bins"):
-            parts.append(f"区间 {p['bins']}")
-    if p.get("min_freq") is not None:
-        parts.append(f"最低频次 {p['min_freq']}")
-    if p.get("top"):
-        parts.append(f"显示前 {p['top']}")
-    if p.get("exclude_punct"):
-        parts.append("排除标点和数字")
-    # word / lemma values (contracts/p11.md §一); results stored before the option say nothing
-    cased = p.get("unit") in ("word", "lemma") or (
-        method == "breakdown" and p.get("by") in ("word", "lemma", "left1", "right1")
-    )
-    if "case_sensitive" in p and cased:
-        parts.append(f"区分大小写：{'是' if p['case_sensitive'] else '否'}")
-    head = [f"统计：{label}（{'；'.join(parts)}）"]
-    head.append(f"范围：{scope_name}，{totals.get('tokens', 0):,} 词（含标点）")
-    if reference:
-        ref_tokens = (totals.get("reference") or {}).get("tokens", 0)
-        head.append(f"参照：{reference.get('name', '')}，{ref_tokens:,} 词（含标点）")
-    at = created.astimezone(UTC)
-    head.append(f"索引版本：{index_version or '—'}；计算时间：{at:%Y-%m-%d %H:%M} UTC")
-    if p.get(
-        "stoplist"
-    ):  # contracts/p13.md §5.2, §9.1: exports hold the visible rows only
-        hidden = totals.get("hidden", 0)
-        head.append(f"停用词表：{p['stoplist'].get('name', '')}，隐藏 {hidden:,} 项")
-    run.check()
-    data = json.loads(path.read_text(encoding="utf-8"))["rows"]
-    data = [r for r in data if not r.get("hidden")]
-    header = [c["label"] for c in columns] + ["查询式"]
-    aligned = method == "translations"
-    if aligned:
-        header.append("译文条件")
-
-    def value(key, v):
-        v = _cell(v)
-        return round(v, 4 if key in fine else 2) if isinstance(v, float) else v
-
-    def condition(r):
-        cond = r.get("search_aligned")
-        return f"{cond['op']}{cond['query']}" if cond else None
-
-    rows = [
-        [value(c["key"], r["values"].get(c["key"])) for c in columns]
-        + [r["search_query"]]
-        + ([condition(r)] if aligned else [])
-        for r in data
-    ]
-    _finish_export(run, f"统计-{label}", header, rows, notice=[*head, *notice])
 
 
 def run_export_evidence(run):
@@ -1581,7 +1244,7 @@ def run_export_layer(run):
         name, kind = layer.name, layer.kind
         notice = source_notice(db, [layer.corpus_id])
     parts, sentences, tokens = [f"# {line}\n" for line in notice], 0, 0
-    parts.append(f"# 导出口径：{annot_tasks.EXPORT_SCOPE[kind]}\n")
+    parts.append(f"# 导出范围：{annot_tasks.EXPORT_SCOPE[kind]}\n")
     used = set()
     for i in range(0, len(docs), LOAD_BATCH):
         batch = docs[i : i + LOAD_BATCH]
@@ -1628,151 +1291,6 @@ def run_export_layer(run):
         run.succeed(db, {"rows": sentences, "tokens": tokens, "filename": filename})
 
 
-TIDY_NAME = "tidy_data"
-TIDY_METRIC_UNITS = {
-    "words": "词",
-    "mean_sentence_length": "词/句",
-    "mean_dependency_distance": "词",
-    "flesch_kincaid_grade": "年级",
-}
-
-
-def _snake(text):
-    import re
-
-    return re.sub(r"[^\w]+", "_", str(text).strip().lower()).strip("_") or "field"
-
-
-def run_export_tidy(run):
-    """Tidy data (contracts/p10.md §三): one row per document of the scope (corpus order) with its metadata
-    fields, tokens and sentences, per query hits and hits per million tokens (counted as search counts them),
-    and with metrics=true the text metrics (engine.metrics, STTR window 1000). The codebook lists every
-    column: name, meaning, unit, query. csv: zip of tidy_data.csv and tidy_data.codebook.csv (UTF-8, no BOM)
-    plus source.txt when the corpus has a license; xlsx: sheets data, codebook (and source)."""
-    import zipfile
-
-    from engine import metrics
-
-    p = run.params
-    queries, layers = p.get("queries") or [], p.get("query_layers") or []
-    with stats.cancellable(run.cancel), session() as db:
-        user = db.get(User, run.owner_id)
-        scope = Scope.model_validate(p["scope"])
-        corpus, restrict = resolve_scope(db, scope, user)
-        target = stats.Scope(index_dir(corpus.id), corpus_key(corpus.id), restrict)
-        notice = source_notice(db, [corpus.id])
-        info = _scope_docs(db, corpus, scope)
-        counts = []
-        for i, q in enumerate(queries):
-            run.progress(i, len(queries), f"统计查询 {i + 1}")
-            item_layers = layers[i] if i < len(layers) else None
-            try:
-                hits, _ = _doc_hits(db, q, item_layers, corpus, scope, user, target)
-            except ValueError as e:
-                raise JobFailed("EXPORT_INVALID", f"{q}：{e}") from e
-            counts.append(hits)
-        doc_metrics = {}
-        if p.get("metrics"):
-            run.progress(0, len(info), "计算文本指标", "篇")
-            check = _ticker(run, len(info))
-            for doc in _index_docs(target, info):
-                check()
-                doc_metrics[doc.id] = metrics.document_metrics(doc)
-    meta_keys = sorted({k for v in info.values() for k in v[2]})
-    columns = [  # (name, meaning, unit, query)
-        ("document_id", "文档 ID", "", ""),
-        ("title", "文档标题", "", ""),
-        ("language", "语言代码", "", ""),
-    ]
-    used = {c[0] for c in columns}
-    meta_names = []
-    for k in meta_keys:
-        name, n = f"meta_{_snake(k)}", 2
-        while name in used:
-            name, n = f"meta_{_snake(k)}_{n}", n + 1
-        used.add(name)
-        meta_names.append(name)
-        columns.append((name, f"元数据字段：{k}", "", ""))
-    columns += [
-        ("tokens", "词数（含标点，每百万词的分母）", "词", ""),
-        ("sentences", "句数", "句", ""),
-    ]
-    for i, q in enumerate(queries, 1):
-        columns += [
-            (f"q{i}_hits", f"查询 {i} 的命中数（同检索计数）", "次", q),
-            (
-                f"q{i}_pm",
-                f"查询 {i} 每百万词命中数 = 命中数 / 词数 × 10⁶",
-                "次/百万词",
-                q,
-            ),
-        ]
-    if p.get("metrics"):
-        columns += [
-            (m, metrics.LABELS[m], TIDY_METRIC_UNITS.get(m, ""), "")
-            for m in metrics.METRICS
-            if m != "sentences"
-        ]
-    rows = []
-    for doc_id, (title, language, meta, tokens, sentences) in info.items():
-        row = [doc_id, title, language]
-        row += [_cell(meta.get(k)) for k in meta_keys]
-        row += [tokens, sentences]
-        for hits in counts:
-            h = hits.get(doc_id, 0)
-            row += [h, h / tokens * 1e6 if tokens else None]
-        if p.get("metrics"):
-            m = doc_metrics.get(doc_id) or {}
-            row += [m.get(k) for k in metrics.METRICS if k != "sentences"]
-        rows.append(row)
-    run.check()
-    header = [c[0] for c in columns]
-    book_header = ["column", "description", "unit", "query"]
-    book = [list(c) for c in columns]
-    fmt = p["format"]
-    path = export_path(run.id, fmt)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if fmt == "zip":
-        import io
-
-        def csv_bytes(head, body):
-            buf = io.StringIO(newline="")
-            writer = csv.writer(buf)
-            writer.writerow([excel_safe(h) for h in head])
-            writer.writerows(safe_rows(body))
-            return buf.getvalue().encode("utf-8")
-
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr(f"{TIDY_NAME}.csv", csv_bytes(header, rows))
-            z.writestr(f"{TIDY_NAME}.codebook.csv", csv_bytes(book_header, book))
-            if notice:
-                z.writestr("source.txt", "\n".join(notice) + "\n")
-    else:
-        wb = Workbook(write_only=True)
-        title_font = Font(name="宋体", bold=True)
-        sheets = [("data", header, rows), ("codebook", book_header, book)]
-        if notice:
-            sheets.append(("source", ["source"], [[line] for line in notice]))
-        for name, head, body in sheets:
-            ws = wb.create_sheet(name)
-            cells = []
-            for title in head:
-                cell = WriteOnlyCell(ws, value=excel_safe(title))
-                cell.font = title_font
-                cells.append(cell)
-            ws.append(cells)
-            for r in body:
-                ws.append([excel_safe(v) for v in r])
-        wb.save(path)
-    filename = f"整洁数据-{datetime.now():%Y%m%d-%H%M}.{fmt}"
-    with transaction() as db:
-        run.lock(db)
-        run.succeed(
-            db,
-            {"rows": len(rows), "columns": len(columns), "filename": filename},
-        )
-
-
 EXPORTS = {
     "search": run_export,
     "stats": run_export_stats,
@@ -1786,771 +1304,6 @@ EXPORTS = {
 
 def run_any_export(run):
     EXPORTS[run.params.get("source", "search")](run)
-
-
-# ---- stats ----
-
-
-def _scope_info(db, scope: Scope, corpus):
-    sub = db.get(Subcorpus, scope.subcorpus_id) if scope.subcorpus_id else None
-    info = {
-        "corpus_id": str(corpus.id),
-        "subcorpus_id": str(sub.id) if sub else None,
-        "name": sub.name if sub else corpus.name,
-    }
-    if scope.filter is not None:
-        info["filter"] = scope.filter
-    return info
-
-
-def _compute(p, target, reference, numeric, positions=None):
-    method, top = p["method"], p["top"]
-    punct = p.get("exclude_punct", False)  # jobs queued before the option: kept
-    case = {"case_sensitive": p.get("case_sensitive", False)}  # contracts/p11.md §一
-    if method == "frequency":
-        return stats.frequency(
-            target,
-            p["unit"],
-            p["pos"],
-            top,
-            p["min_freq"],
-            exclude_punct=punct,
-            parts=p.get("parts", "document"),
-            dispersion=p.get("dispersion", False),  # jobs queued before P8: none
-            **case,
-        )
-    if method == "ngrams":
-        return stats.ngrams(
-            target,
-            p["n"],
-            p["unit"],
-            p["pos_pattern"],
-            top,
-            p["min_freq"],
-            contains=p.get("contains"),
-            exclude_punct=punct,
-            **case,
-        )
-    if method == "collocations":
-        return stats.collocations(
-            target,
-            p["node"],
-            p["window"],
-            p["unit"],
-            p["pos"],
-            p["measures"],
-            p["min_freq"],
-            top,
-            exclude_punct=punct,
-            **case,
-        )
-    if method == "keywords":
-        return stats.keywords(
-            target,
-            reference,
-            p["unit"],
-            p["measure"],
-            p["min_freq"],
-            top,
-            exclude_punct=punct,
-            direction=p.get("direction", "positive"),
-            items=p.get("items"),
-            **case,
-            likelihood=p.get("likelihood") or "ll2",
-            threshold=p.get("threshold") or "all",
-        )
-    return stats.distribution(
-        target,
-        p["query"],
-        p["field"],
-        p["bins"],
-        numeric=numeric,
-        top=top,
-        positions=positions,
-    )
-
-
-def _label_frequency(db, p, corpus, scope, user):
-    """span_label / relation_label frequency of effective spans / relations in a scope."""
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(p.get("layers") or {}), corpus, user
-    )
-    kind = p["unit"].split("_")[0]
-    layer = layers[kind]
-    if layer is None:
-        raise JobFailed("INVALID_LAYER", f"缺少 {kind} 标注层")
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    counts, row_count, totals = effective.label_frequency(
-        db, corpus, filt, fields, layer, p["unit"], p["top"], p["min_freq"]
-    )
-    rows = []
-    for value, freq, docs in counts:
-        per_million = freq / totals["tokens"] * 1e6 if totals["tokens"] else 0.0
-        q = (
-            f"[{value}]"
-            if kind == "span" and _plain(value) and "[" not in value
-            else None
-        )
-        rows.append(
-            {
-                "key": value,
-                "values": {
-                    "item": value,
-                    "freq": freq,
-                    "per_million": per_million,
-                    "doc_freq": docs,
-                },
-                "search_query": q,
-            }
-        )
-    columns = [
-        {"key": "item", "label": "标签", "type": "string"},
-        {"key": "freq", "label": "频次", "type": "number"},
-        {"key": "per_million", "label": "每百万词", "type": "number"},
-        {"key": "doc_freq", "label": "文档频率", "type": "number"},
-    ]
-    return stats.Table(columns, rows, row_count, totals)
-
-
-def _span_positions(db, p, corpus, scope, user):
-    """Token positions of the spans of a pure `[标签]` distribution query (None for other queries); with a
-    translation condition (`aligned`) the positions of the filtered hits."""
-    if not p.get("query"):
-        return None
-    if p.get("aligned"):
-        return _aligned_positions(db, p, corpus, scope, user)
-    ast, cqp = plan_query(p["query"], corpus_tagset(corpus))
-    spans = query.spans(cqp)
-    if not spans or not query.pure_span(ast):
-        return None
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(p.get("layers") or {}), corpus, user
-    )
-    with_span_layer(db, cqp, layers, corpus, user)
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    return effective.span_positions(db, corpus, filt, fields, layers["span"], spans[0])
-
-
-def _aligned_positions(db, p, corpus, scope, user):
-    """(document id, token offset in the document) of the hits of a distribution query that pass its
-    translation condition, for engine.stats.distribution(positions=)."""
-    import subprocess
-
-    from services.api.search import AlignedInput, attr_filter_for
-
-    ast, cqp = plan_query(p["query"], corpus_tagset(corpus))
-    if query.spans(cqp) and query.pure_span(ast):
-        raise JobFailed("STATS_INVALID", "带译文条件的分布不支持单独的 [标签] 查询")
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(p.get("layers") or {}), corpus, user
-    )
-    with_span_layer(db, cqp, layers, corpus, user)
-    keep = _aligned_keep(
-        db, corpus, user, AlignedInput.model_validate(p["aligned"]), layers, scope
-    )
-    _, restrict = resolve_scope(db, scope, user)
-    ix, key = index_dir(corpus.id), corpus_key(corpus.id)
-    try:
-        rows = cwb.query_rows(
-            ix,
-            key,
-            cqp,
-            restrict=restrict,
-            timeout=EXPORT_COUNT_TIMEOUT,
-            attr_filter=attr_filter_for(db, cqp, layers),
-            aligned=keep,
-            cancel=stats.cancel_event(),
-        )
-    except subprocess.TimeoutExpired as e:
-        raise JobFailed("TIMEOUT", "检索超时，请缩小范围或加条件") from e
-    starts = cwb.doc_starts(ix, key)
-    return [(d, m - starts[d]) for m, _, d, _ in rows if d in starts]
-
-
-def _pg_frequency(db, p, corpus, scope, user):
-    """Frequency of effective POS tags (with layers.pos) or deprels, counted in PostgreSQL."""
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(p.get("layers") or {}), corpus, user
-    )
-    tagset = corpus_tagset(corpus)
-    pos_tags = query.resolve_pos(p["pos"], tagset) if p.get("pos") else None
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    counts, row_count, totals = effective.frequency(
-        db, corpus, filt, fields, p["unit"], layers, pos_tags, p["top"], p["min_freq"]
-    )
-    rows = []
-    for value, freq, docs in counts:
-        if p["unit"] == "pos":
-            q = (
-                f"{{pos={value}}}"
-                if _plain(value) and _resolves(value, tagset)
-                else None
-            )
-        else:
-            cond = f"pos={p['pos']}," if p.get("pos") else ""
-            q = f"{{{cond}dep={value}}}" if _plain(value) else None
-        per_million = freq / totals["tokens"] * 1e6 if totals["tokens"] else 0.0
-        values = {
-            "item": value,
-            "freq": freq,
-            "per_million": per_million,
-            "doc_freq": docs,
-        }
-        rows.append({"key": value, "values": values, "search_query": q})
-    columns = [
-        {"key": "item", "label": "项", "type": "string"},
-        {"key": "freq", "label": "频次", "type": "number"},
-        {"key": "per_million", "label": "每百万词", "type": "number"},
-        {"key": "doc_freq", "label": "文档频率", "type": "number"},
-    ]
-    return stats.Table(columns, rows, row_count, totals)
-
-
-def _plain(value):
-    return not any(c in value for c in ' ,{}|=/"')
-
-
-def _resolves(value, tagset):
-    try:
-        return query.resolve_pos(value, tagset) == (value,)
-    except query.QueryError:
-        return False
-
-
-def _hit_filter(db, p, corpus, user):
-    """attr_filter for the `{…}` / `[…]` slots of a breakdown / translation query (layers stored by the api)."""
-    from services.api.search import attr_filter_for
-
-    _, cqp = plan_query(p["query"], corpus_tagset(corpus))
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(p.get("layers") or {}), corpus, user
-    )
-    with_span_layer(db, cqp, layers, corpus, user)
-    return attr_filter_for(db, cqp, layers)
-
-
-def _breakdown(db, p, corpus, user, target):
-    """Hit breakdown (contracts/p8.md §一); hits as search counts them, failing past SEARCH_MAX_HITS."""
-    from services.api.search import MAX_HITS
-
-    by = p["by"]
-    numeric = (
-        by.startswith("meta:") and field_types(db, corpus.id).get(by[5:]) == "number"
-    )
-    return stats.breakdown(
-        target,
-        p["query"],
-        by,
-        p["top"],
-        p["min_freq"],
-        numeric=numeric,
-        attr_filter=_hit_filter(db, p, corpus, user),
-        max_hits=MAX_HITS,
-        case_sensitive=p.get("case_sensitive", False),
-    )
-
-
-def _chunks(items, size=2000):
-    items = list(items)
-    return [items[i : i + size] for i in range(0, len(items), size)]
-
-
-def _translations(db, p, corpus, scope, user, target, params):
-    """Translation statistics (contracts/p8.md §四, engine.translations): the hits' sentences, their aligned
-    sentences in the target language and those sentences' tokens, then N and b over the scope."""
-    from sqlalchemy import distinct, tuple_, union
-    from sqlalchemy.orm import aliased
-
-    from engine import translations
-    from services.api.search import MAX_HITS
-
-    rows, scope_totals = stats.hit_rows(
-        target, p["query"], _hit_filter(db, p, corpus, user), MAX_HITS
-    )
-    keys = {(uuid.UUID(d), n) for _, _, d, n in rows}
-    sentence_doc = {}  # hit sentence id → document id
-    for chunk in _chunks(keys):
-        sentence_doc.update(
-            db.execute(
-                select(Sentence.id, Sentence.document_id).where(
-                    tuple_(Sentence.document_id, Sentence.idx).in_(chunk)
-                )
-            ).all()
-        )
-    doc_lang = dict(
-        db.execute(
-            select(Document.id, Document.language).where(
-                Document.id.in_(set(sentence_doc.values()))
-            )
-        ).all()
-    )
-    other_s, other_d, link = aliased(Sentence), aliased(Document), SentenceAlignment
-    sides = (
-        (link.src_sentence_id, link.tgt_sentence_id),
-        (link.tgt_sentence_id, link.src_sentence_id),
-    )
-    links = []  # (hit sentence, aligned sentence, its language)
-    for chunk in _chunks(sentence_doc):
-        for mine, other in sides:
-            links += db.execute(
-                select(mine, other, other_d.language)
-                .select_from(link)
-                .join(other_s, other_s.id == other)
-                .join(other_d, other_d.id == other_s.document_id)
-                .where(mine.in_(chunk))
-            ).all()
-    lang = p.get("target_language")
-    if lang is None:
-        others = Counter(
-            lg for h, _, lg in links if lg != doc_lang.get(sentence_doc[h])
-        )
-        lang = others.most_common(1)[0][0] if others else None
-    params["target_language"] = lang
-    hit_targets = {h: [] for h in sentence_doc}
-    for h, o, lg in links:
-        if lg == lang:
-            hit_targets[h].append(o)
-    unit_col = Token.form if p["unit"] == "word" else Token.lemma
-    # case variants merge unless case_sensitive (contracts/p11.md §一): keys lower-cased, spellings kept
-    merge = not p.get("case_sensitive", False)
-    key_col = func.lower(unit_col) if merge else unit_col
-    fold, names = stats.folder(not merge), stats.Spellings()
-    target_values = {}
-    for chunk in _chunks({o for os in hit_targets.values() for o in os}):
-        for sid, value in db.execute(
-            select(Token.sentence_id, unit_col).where(
-                Token.sentence_id.in_(chunk), unit_col.is_not(None)
-            )
-        ):
-            target_values.setdefault(sid, set()).add(fold(value))
-            names.add(fold(value), value, 1)
-    a, n = translations.cooccurrence(
-        hit_targets, target_values, p.get("exclude_punct", True)
-    )
-    # N and b: scope sentences aligned to a target-language sentence, and those whose aligned ones hold w
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    where = effective.scope_clauses(corpus, filt, fields)
-
-    def pairs(mine, other):
-        return (
-            select(mine.label("sid"), other.label("tid"))
-            .select_from(link)
-            .join(Sentence, Sentence.id == mine)
-            .join(Document, Document.id == Sentence.document_id)
-            .join(other_s, other_s.id == other)
-            .join(other_d, other_d.id == other_s.document_id)
-            .where(*where, other_d.language == lang)
-        )
-
-    universe = union(*(pairs(m, o) for m, o in sides)).subquery()
-    total = db.scalar(select(func.count(distinct(universe.c.sid)))) if lang else 0
-    b = {}
-    for chunk in _chunks(translations.candidates(a, p["min_freq"])):
-        b.update(
-            db.execute(
-                select(key_col, func.count(distinct(universe.c.sid)))
-                .select_from(universe)
-                .join(Token, Token.sentence_id == universe.c.tid)
-                .where(key_col.in_(chunk))
-                .group_by(key_col)
-            ).all()
-        )
-    totals = {
-        **scope_totals,
-        "hits": len(rows),
-        "hit_sentences": len(sentence_doc),
-        "aligned_sentences": n,
-        "unaligned": len(sentence_doc) - n,
-        "target_language": lang,
-        "scope_aligned_sentences": total,
-    }
-    return translations.table(
-        a,
-        n,
-        b,
-        total,
-        query_text=p["query"],
-        unit=p["unit"],
-        measure=p["measure"],
-        top=p["top"],
-        min_freq=p["min_freq"],
-        totals=totals,
-        spellings={k: names.all(k) for k in a} if merge else None,
-    )
-
-
-# ---- P10 statistics (contracts/p10.md §一、二、四、五) ----
-
-P10_METHODS = ("text_metrics", "vocab_profile", "compare", "word_sketch", "sketch_diff")
-LAYER_DOC_BATCH = 200  # documents per read of a dependency layer's effective tokens
-
-
-def _ticker(run, total):
-    """check() for the engine's per-document loops: cancellation, and progress every PROGRESS_SECONDS."""
-    state = {"done": 0, "last": time.monotonic()}
-
-    def check():
-        run.check()
-        state["done"] += 1
-        if time.monotonic() - state["last"] >= PROGRESS_SECONDS:
-            state["last"] = time.monotonic()
-            run.progress(state["done"], total, "计算", "篇")
-
-    return check
-
-
-def _scope_docs(db, corpus, scope):
-    """{document id: (title, language, metadata, tokens, sentences)} of a scope, in corpus order."""
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    rows = db.execute(
-        select(
-            Document.id,
-            Document.title,
-            Document.language,
-            Document.meta,
-            Document.token_count,
-            Document.sentence_count,
-        )
-        .where(*effective.scope_clauses(corpus, filt, fields))
-        .order_by(Document.created_at, Document.id)
-    )
-    return {str(i): (t, lg, m or {}, n, s) for i, t, lg, m, n, s in rows}
-
-
-def _index_docs(target, info):
-    """engine.metrics.Doc of the scope: system tokens from the index, title / language / metadata from the
-    database (documents deleted since the index was built are left out)."""
-    from engine.metrics import Doc
-
-    for doc_id, sents in stats.documents(target):
-        if doc_id in info:
-            title, language, meta = info[doc_id][:3]
-            yield Doc(doc_id, title, language, meta, sents)
-
-
-def _layer_docs(db, info, layers):
-    """engine.metrics.Doc with the effective tokens of the layers (dependency layer), from PostgreSQL."""
-    from engine.metrics import Doc
-
-    for chunk in _chunks(info, LAYER_DOC_BATCH):
-        tokens = effective.layer_tokens(db, chunk, layers)
-        for doc_id in chunk:
-            by_sentence = tokens.get(uuid.UUID(doc_id), {})
-            sents = [
-                [
-                    (form, pos, lemma, head, dep)
-                    for _, _, form, pos, lemma, head, dep in toks
-                ]
-                for _, toks in sorted(by_sentence.items())
-            ]
-            title, language, meta = info[doc_id][:3]
-            yield Doc(doc_id, title, language, meta, sents)
-
-
-def _p10(db, run, corpus, scope, user, target, params):
-    p, method = run.params, run.params["method"]
-    if method == "compare":
-        return _compare(db, run, user, params)
-    info = _scope_docs(db, corpus, scope)
-    check = _ticker(run, len(info))
-    filt = scope_filter(db, scope)
-    scope_totals = effective.scope_totals(
-        db, corpus, filt, field_types(db, corpus.id) if filt else {}
-    )
-    if method == "text_metrics":
-        from engine import metrics
-
-        table = metrics.table(
-            _index_docs(target, info),
-            p.get("metrics"),
-            p.get("group_by"),
-            p.get("sttr_window", 1000),
-            check=check,
-        )
-    elif method == "vocab_profile":
-        table = _vocab_profile(db, p, target, info, check, params)
-    else:
-        table = _sketch(db, p, corpus, user, target, info, check)
-    table.totals = {**scope_totals, **table.totals}
-    return table
-
-
-def _vocab_profile(db, p, target, info, check, params):
-    from engine import vocab
-    from services.api.models import VocabEntry, VocabList
-
-    v = db.get(VocabList, uuid.UUID(p["list_id"]))
-    if v is None:
-        raise JobFailed("VOCAB_DELETED", "词表已删除")
-    entries = dict(
-        db.execute(
-            select(VocabEntry.form, VocabEntry.level).where(VocabEntry.list_id == v.id)
-        ).all()
-    )
-    params["vocab_list"] = {
-        "id": str(v.id),
-        "name": v.name,
-        "language": v.language,
-        "source": v.source,
-        "license": v.license,
-        "builtin": v.project_id is None,
-    }
-    return vocab.profile(
-        _index_docs(target, info),
-        entries,
-        list(v.levels),
-        v.language,
-        p.get("by", "corpus"),
-        check=check,
-    )
-
-
-def _sketch(db, p, corpus, user, target, info, check):
-    """Word Sketch / sketch diff: the dependency layer of layers.dep (set by the api for corpora without system
-    dependencies), else the index's system dependencies."""
-    from engine import sketch
-
-    tags = None
-    if p.get("pos"):
-        tags = set(query.resolve_pos(p["pos"], corpus_tagset(corpus)))
-    dep = (p.get("layers") or {}).get("dep")
-    if dep:
-        layers = effective.check_layers(
-            db, LayersInput.model_validate(p["layers"]), corpus, user
-        )
-        docs = _layer_docs(db, info, layers)
-    else:
-        docs = _index_docs(target, info)
-    if p["method"] == "word_sketch":
-        return sketch.sketch(
-            docs, p["lemma"].strip(), tags, p["min_freq"], p["top"], check, dep
-        )
-    return sketch.diff(
-        docs,
-        p["lemma_a"].strip(),
-        p["lemma_b"].strip(),
-        tags,
-        p["min_freq"],
-        p["top"],
-        check,
-        dep,
-    )
-
-
-def _doc_hits(db, text, item_layers, corpus, scope, user, target):
-    """(hits per document id, tokens per document id) of a query in a scope, counted as search counts them:
-    a whole `{…}` / `[…]` query from PostgreSQL (effective annotations), others with CWB; more than
-    SEARCH_MAX_HITS hits raise ValueError."""
-    from services.api.search import MAX_HITS, pg_answered, pure_attr
-
-    ast, cqp = plan_query(text, corpus_tagset(corpus))
-    if not pg_answered(ast, cqp):
-        attr_filter = _hit_filter(
-            db, {"query": text, "layers": item_layers}, corpus, user
-        )
-        hits, sizes, _ = stats.doc_hits(target, text, attr_filter, MAX_HITS)
-        return hits, sizes
-    _, sizes, _ = stats.doc_hits(target, None)
-    layers = effective.check_layers(
-        db, LayersInput.model_validate(item_layers or {}), corpus, user
-    )
-    with_span_layer(db, cqp, layers, corpus, user)
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    if query.spans(cqp) and query.pure_span(ast):
-        found = effective.scope_spans(
-            db, corpus, filt, fields, layers["span"], query.spans(cqp)[0]
-        )
-        docs = [str(s["document_id"]) for s in found]
-    else:
-        assert pure_attr(ast)
-        rows = effective.pg_rows(
-            db,
-            corpus,
-            filt,
-            fields,
-            ast.anchor.items[0][0],
-            query.attrs(cqp)[0],
-            layers,
-            limit=MAX_HITS + 1,
-        )
-        docs = [str(r[0]) for r in rows]
-    if len(docs) > MAX_HITS:
-        raise ValueError(f"命中超过 {MAX_HITS}，请缩小范围或加条件")
-    return Counter(d for d in docs if d in sizes), sizes
-
-
-def _compare(db, run, user, params):
-    """Each item's hits per document (as search counts them, failing past SEARCH_MAX_HITS) and the scope's
-    tokens per document from the index; metadata from the database when grouping by a field."""
-    from engine import compare
-
-    p = run.params
-    by, layers = p.get("by"), p.get("query_layers") or [None] * len(p["items"])
-    items, numeric = [], bool(by)
-    for item, item_layers in zip(p["items"], layers):
-        run.check()
-        sc = Scope.model_validate(item["scope"])
-        corpus, restrict = resolve_scope(db, sc, user)
-        target = stats.Scope(index_dir(corpus.id), corpus_key(corpus.id), restrict)
-        hits, sizes = _doc_hits(
-            db, item["query"], item_layers, corpus, sc, user, target
-        )
-        meta = {}
-        if by:
-            meta = {d: v[2] for d, v in _scope_docs(db, corpus, sc).items()}
-            numeric = numeric and field_types(db, corpus.id).get(by) == "number"
-        items.append(
-            {
-                "label": item["label"],
-                "scope_name": _scope_info(db, sc, corpus)["name"],
-                "query": item["query"],
-                "hits": hits,
-                "sizes": sizes,
-                "meta": meta,
-                "search_query": item["query"],
-                "search_scope": sc.model_dump(mode="json", exclude_none=True),
-                "corpus_id": str(corpus.id),
-                "base_filter": scope_filter(db, sc),
-            }
-        )
-    params["item_scopes"] = [it["scope_name"] for it in items]
-    return compare.table(items, by, numeric, p.get("test", "none"))
-
-
-def run_stats(run):
-    """CWB scans, CQP runs and the engine's loops stop soon after a cancel (run.cancel, contracts/p9.md §七)."""
-    with stats.cancellable(run.cancel):
-        _run_stats(run)
-
-
-def _run_stats(run):
-    p = run.params
-    method = p["method"]
-    if p.get("profile") == "antconc":
-        return antconc_tasks.run_antconc_stats(run)
-    scope = Scope.model_validate(p["target"] if method == "keywords" else p["scope"])
-    params = {k: v for k, v in p.items() if k != "method"}
-    reference = numeric = table = positions = None
-    pg = method == "frequency" and (
-        p["unit"] == "deprel"
-        or (p["unit"] == "pos" and (p.get("layers") or {}).get("pos"))
-    )
-    labels = method == "frequency" and p["unit"] in ("span_label", "relation_label")
-    with session() as db:
-        user = db.get(User, run.owner_id)
-        corpus, restrict = resolve_scope(db, scope, user)
-        if labels:
-            table = _label_frequency(db, p, corpus, scope, user)
-        elif pg:
-            table = _pg_frequency(db, p, corpus, scope, user)
-        if method == "distribution":
-            positions = _span_positions(db, p, corpus, scope, user)
-        target = stats.Scope(index_dir(corpus.id), corpus_key(corpus.id), restrict)
-        info, base_filter = _scope_info(db, scope, corpus), scope_filter(db, scope)
-        index_version = corpus.index_version
-        if method == "keywords":
-            ref_scope = Scope.model_validate(p["reference"])
-            ref_corpus, ref_restrict = resolve_scope(db, ref_scope, user)
-            reference = stats.Scope(
-                index_dir(ref_corpus.id), corpus_key(ref_corpus.id), ref_restrict
-            )
-            params["reference"] = _scope_info(db, ref_scope, ref_corpus)
-        if method == "distribution":
-            numeric = field_types(db, corpus.id).get(p["field"]) == "number"
-        # breakdown / translations: attribute filters and aligned sentences read the database
-        if method in ("breakdown", "translations"):
-            run.progress(0, None, "计算")
-            try:
-                if method == "breakdown":
-                    table = _breakdown(db, p, corpus, user, target)
-                else:
-                    table = _translations(db, p, corpus, scope, user, target, params)
-            except ValueError as e:
-                raise JobFailed("STATS_INVALID", str(e)) from e
-        # P10: documents from the index (or a dependency layer) with their metadata from the database
-        if method in P10_METHODS:
-            run.progress(0, None, "计算")
-            try:
-                table = _p10(db, run, corpus, scope, user, target, params)
-            except ValueError as e:
-                raise JobFailed("STATS_INVALID", str(e)) from e
-    run.progress(0, None, "计算")
-    try:
-        table = table or _compute(p, target, reference, numeric, positions)
-    except ValueError as e:  # includes query.QueryError
-        raise JobFailed("STATS_INVALID", str(e)) from e
-    search_scope = scope.model_dump(mode="json", exclude_none=True)
-    params["profile"] = "platform"
-    # contracts/p13.md §5.2: rows hidden, ranks and totals unchanged
-    if p.get("stoplist"):
-        stop = set(p["stoplist"]["words"])
-        hidden = 0
-        for row in table.rows:
-            if method == "ngrams":
-                row["hidden"] = any(
-                    w in stop for w in str(row["key"]).lower().split("\t")
-                )
-            else:
-                row["hidden"] = str(row["key"]).lower() in stop
-            hidden += row["hidden"]
-        # the three row counts of both profiles, over the stored rows (contracts/p13.md §4.1)
-        table.totals = {
-            **table.totals,
-            "rows_total": len(table.rows),
-            "hidden": hidden,
-            "rows_visible": len(table.rows) - hidden,
-        }
-    for row in table.rows:
-        row["search_profile"] = "platform"
-        row.setdefault(
-            "search_scope", search_scope
-        )  # comparison rows carry their item's scope
-        # by field (distribution, breakdown meta:): temporary filter for that value
-        if "bin_value" in row:
-            field = p["field"] if method == "distribution" else p["by"][5:]
-            filt = {**base_filter, field: row.pop("bin_value")}
-            row["search_scope"] = {"corpus_id": str(corpus.id), "filter": filt}
-        # by document position: the scope's filter and that part (search applies Scope.position)
-        if "bin_index" in row:
-            row["search_scope"] = {
-                "corpus_id": str(corpus.id),
-                "filter": base_filter,
-                "position": {"bin": row.pop("bin_index"), "bins": p["bins"]},
-            }
-    stat_id = uuid.uuid4()
-    path = stats_path(stat_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"rows": table.rows}, ensure_ascii=False), encoding="utf-8"
-    )
-    try:
-        with transaction() as db:
-            run.lock(db)
-            db.add(
-                StatResult(
-                    id=stat_id,
-                    project_id=run.project_id,
-                    method=method,
-                    params=params,
-                    scope=info,
-                    index_version=index_version,
-                    totals=table.totals,
-                    columns=table.columns,
-                    rows_path=str(path),
-                    row_count=table.row_count,
-                    created_by=run.owner_id,
-                )
-            )
-            run.succeed(db, {"stat_id": str(stat_id)})
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
 
 
 # ---- pre-annotation ----
@@ -2691,6 +1444,14 @@ def run_preannotate(run):
             stmt = stmt.where(Document.id.in_(ids))
         docs = db.execute(stmt.order_by(Document.created_at, Document.id)).all()
     total = sum(n or 0 for _, _, n in docs)
+    reparsed = False
+
+    def reindex(db, layer):
+        """The index holds the dependencies of `tokens`, which this job has filled in."""
+        if reparsed:
+            user = db.get(User, run.owner_id)
+            queue_reindex(db, db.get(Corpus, layer.corpus_id), user)
+
     try:
         done = 0
         for doc_id, language, n in docs:
@@ -2705,12 +1466,14 @@ def run_preannotate(run):
                 before = document_counts(db, layer, doc_id)
                 _write_preannotation(db, layer_id, values, parsed, annotators)
                 add_document_counts(layer, before, document_counts(db, layer, doc_id))
+            reparsed = reparsed or bool(parsed)
             done += n or 0
         with transaction() as db:
             run.lock(db)
             layer = _layer(db, layer_id, lock=True)
             refresh_progress(db, layer)
             layer.status = "ready"
+            reindex(db, layer)
             run.succeed(
                 db,
                 {
@@ -2729,13 +1492,13 @@ def run_preannotate(run):
             layer = db.get(AnnotationLayer, layer_id, with_for_update=True)
             if layer:
                 layer.status, layer.error = "failed", message
+                reindex(db, layer)
         raise
 
 
 HANDLERS = {
     "import": run_import,
     "index": run_index,
-    "antconc_index": antconc_tasks.run_antconc_index,
     "export": run_any_export,
     "stats": run_stats,
     "preannotate": run_preannotate,

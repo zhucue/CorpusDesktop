@@ -40,7 +40,7 @@ from services.api.annotators import layer_annotators, visible, writer
 from services.api.audit import record
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
-from services.api.jobs import ACTIVE, enqueue, layer_uses_llm
+from services.api.jobs import ACTIVE, check_ready, enqueue, layer_uses_llm
 from services.api.label_sets import human_only, load_label_set
 from services.api.metadata import field_types, filter_clause
 from services.api.models import (
@@ -703,8 +703,7 @@ def _ready_corpus(db, project_id, corpus_id):
     if corpus_id is None:
         raise ApiError(422, "VALIDATION_ERROR", "须提供 corpus_id")
     corpus = project_corpus(db, project_id, corpus_id)
-    if corpus.status not in ("ready", "stale") or not corpus.index_version:
-        raise ApiError(409, "CORPUS_NOT_READY", "语料库尚未完成索引")
+    check_ready(db, corpus)
     return corpus
 
 

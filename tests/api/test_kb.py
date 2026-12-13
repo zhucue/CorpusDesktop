@@ -485,13 +485,12 @@ TMX_LINES = [
 
 
 @pytest.fixture
-def parallel(owner, project, monkeypatch):
-    """Fake TMX corpus with POS set in tokens; CWB counts replaced by the same counts from PostgreSQL."""
-    from sqlalchemy import select, update
+def parallel(owner, project):
+    """Fake TMX corpus with POS set in tokens, then indexed again."""
+    from sqlalchemy import update
 
-    from engine.kb import terms
-    from services.api.db import session, transaction
-    from services.api.models import Document, Sentence, Token
+    from services.api.db import transaction
+    from services.api.models import Token
 
     c = owner.post(
         f"/api/projects/{project['id']}/corpora",
@@ -509,22 +508,8 @@ def parallel(owner, project, monkeypatch):
             update(Token).where(Token.pos.is_(None)).values(pos="n", lemma=Token.form)
         )
 
-    def scan_scope(scope):
-        with session() as db:
-            rows = db.execute(
-                select(
-                    Document.language, Sentence.id, Token.form, Token.pos, Token.lemma
-                )
-                .join(Sentence, Sentence.document_id == Document.id)
-                .join(Token, Token.sentence_id == Sentence.id)
-                .order_by(Sentence.id, Token.idx)
-            ).all()
-        sents = {}
-        for lang, sid, f, p, lemma in rows:
-            sents.setdefault(sid, (lang, []))[1].append((f, p, lemma))
-        return terms.count(sents.values())
-
-    monkeypatch.setattr(terms, "scan_scope", scan_scope)
+    assert owner.post(f"/api/corpora/{c['id']}/reindex").status_code == 200
+    drain()
     return c
 
 

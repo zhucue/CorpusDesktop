@@ -42,7 +42,12 @@ def test_import_index_ready(owner, project, corpus):
 
     c = owner.get(f"/api/corpora/{corpus['id']}").json()
     assert c["status"] == "ready", c
-    assert c["stats"] == {"documents": 2, "sentences": 4, "tokens": 14}
+    assert c["stats"] == {
+        "documents": 2,
+        "sentences": 4,
+        "tokens": 14,
+        "word_sources": {"text": 2},
+    }
     assert c["index_version"]
 
     jobs = owner.get(f"/api/projects/{project['id']}/jobs").json()

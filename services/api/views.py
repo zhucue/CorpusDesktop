@@ -3,6 +3,13 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import object_session
 
+SCHEMA = 2  # of statistics, saved queries, samples and evidence counted by words (contracts/p15.md §7.2)
+
+
+def is_outdated(record: dict | None) -> bool:
+    """Whether the params or ref of a stored result date from before SCHEMA: its numbers no longer hold."""
+    return (record or {}).get("schema") != SCHEMA
+
 
 def user_view(u):
     return {
@@ -18,7 +25,6 @@ def project_view(p, role):
         "id": p.id,
         "name": p.name,
         "role": role,
-        "stat_profile": p.stat_profile or "antconc",
         "created_at": p.created_at,
     }
 
@@ -33,53 +39,6 @@ def _corpus_updating(c) -> bool:
     from services.api.jobs import has_active_job
 
     return has_active_job(db, c.id, ["import", "index"])
-
-
-def _index_pending(c) -> bool:
-    """An index build of the corpus is queued or running (contracts/p9.md §八)."""
-    db = object_session(c)
-    if db is None:
-        return False
-    from services.api.jobs import has_active_job
-
-    return has_active_job(db, c.id, ["index"])
-
-
-def antconc_state(c) -> dict:
-    """AntConc word sequence of a corpus (contracts/p13.md §2.3): {state: ready | building | failed | missing,
-    version?, progress?, error?}; a usable version also reports updating (a build queued or running) and last_error
-    (the last build failed). building always has a queued or running build; missing: no version, no build and no
-    error (the first AntConc request queues the build, services.api.stats.check_antconc_index)."""
-    from services.api.models import Job
-
-    stored = c.antconc_index or {}
-    db = object_session(c)
-    job = None
-    if db is not None:
-        job = db.scalar(
-            select(Job)
-            .where(
-                Job.state.in_(("queued", "running")),
-                Job.kind.in_(("index", "antconc_index")),
-                Job.params["corpus_id"].astext == str(c.id),
-            )
-            .order_by(Job.created_at.desc())
-            .limit(1)
-        )
-    if stored.get("version"):
-        view = {
-            "state": "ready",
-            "version": stored["version"],
-            "updating": job is not None,
-        }
-        if stored.get("error"):
-            view["last_error"] = stored["error"]
-        return view
-    if job is not None:
-        return {"state": "building", "progress": job.progress}
-    if stored.get("error"):
-        return {"state": "failed", "error": stored["error"]}
-    return {"state": "missing"}
 
 
 def _corpus_segmentation(c) -> dict | None:
@@ -122,7 +81,12 @@ def _corpus_segmentation(c) -> dict | None:
 
 def corpus_view(c):
     """meta: source/license fields plus, after indexing, tagset (upos | jieba | mixed), script
-    (simplified | traditional | mixed, Chinese text only), languages (by text share) and indexed_at."""
+    (simplified | traditional | mixed, Chinese text only), languages (by text share) and indexed_at.
+    index_progress: services.api.jobs.index_progress."""
+    from services.api.jobs import index_progress
+
+    db = object_session(c)
+    progress = index_progress(db, c.id) if db else None
     return {
         "id": c.id,
         "project_id": c.project_id,
@@ -137,8 +101,8 @@ def corpus_view(c):
         "meta": c.meta or {},
         "segmentation": _corpus_segmentation(c),
         "updating": _corpus_updating(c),
-        "index_pending": _index_pending(c),
-        "antconc_index": antconc_state(c),
+        "index_pending": progress is not None,
+        "index_progress": progress,
         "created_at": c.created_at,
     }
 
@@ -151,7 +115,7 @@ def document_view(d):
         "language": d.language,
         "metadata": d.meta,
         "sentences": d.sentence_count,
-        "tokens": d.token_count,
+        "tokens": d.word_count,
         "created_at": d.created_at,
     }
 
@@ -216,8 +180,6 @@ def job_summary(db, j) -> str:
         return _name(db, Corpus, p.get("corpus_id"))
     if j.kind == "embed_corpus":
         return _name(db, Corpus, p.get("corpus_id"))  # shown as 语义索引 · <name>
-    if j.kind == "antconc_index":
-        return f"AntConc 口径索引 · {_name(db, Corpus, p.get('corpus_id'))}"
     if j.kind == "stats":
         return _stat_summary(db, p)
     if j.kind == "preannotate":
@@ -231,7 +193,8 @@ def job_summary(db, j) -> str:
     if j.kind == "export":
         source = p.get("source", "search")
         if source == "search":
-            what = f"检索 {p.get('query', '')} · {_scope_name(db, p.get('scope'))}"
+            request = p.get("request") or p  # jobs queued before: one flat dict
+            what = f"检索 {request.get('query', '')} · {_scope_name(db, request.get('scope'))}"
         elif source == "stats":
             stat = db.get(StatResult, UUID(p["stat_id"])) if p.get("stat_id") else None
             what = (
@@ -261,7 +224,7 @@ def job_view(j):
     from services.api.models import User
 
     db = object_session(j)
-    # system jobs (AntConc word sequence backfill) have no owner
+    # system jobs (the rebuild of every index by migration 0017) have no owner
     owner = db.get(User, j.owner_id) if db and j.owner_id else None
     return {
         "id": j.id,
@@ -283,46 +246,33 @@ def job_view(j):
 
 
 def saved_query_view(q):
-    """Saved queries before profiles existed (contracts/p13.md §2.4) have empty params and open as platform."""
-    params = q.params or {}
-    profile = params.get("profile") or "platform"
-    default_sort = "right3" if profile == "antconc" else "position"
-    sort = params.get("sort") or default_sort
-    sort_mode = params.get("sort_mode")
-    if profile == "antconc" and sort in ("right3", "left3") and sort_mode is None:
-        sort_mode = "freq"
+    """An outdated one gives its query and scope only, the rest as by default."""
+    outdated = is_outdated(q.params)
+    params = {} if outdated else q.params
     return {
         "id": q.id,
         "project_id": q.project_id,
         "name": q.name,
         "query": q.query,
         "scope": q.scope,
-        "profile": profile,
         "match": params.get("match") or "word",
-        "sort": sort,
-        "sort_mode": sort_mode,
+        "no_cross": params.get("no_cross"),  # null: the default of the query
+        "script_variants": params.get("script_variants", False),
+        "sort": params.get("sort") or "right3",
+        "sort_mode": params.get("sort_mode") or "freq",
         "seed": params.get("seed"),
         "collocate": params.get("collocate"),
+        "outdated": outdated,
         "created_at": q.created_at,
     }
 
 
 def stat_view(s, rows=None):
-    """Results stored before profiles existed (contracts/p13.md §2.5) read as platform; so do their rows' 回到例句
-    (search_profile)."""
-    params = s.params or {}
-    if "profile" not in params:
-        params = {**params, "profile": "platform"}
-    if rows is not None:
-        rows = [
-            r if "search_profile" in r else {**r, "search_profile": "platform"}
-            for r in rows
-        ]
     view = {
         "id": s.id,
         "project_id": s.project_id,
         "method": s.method,
-        "params": params,
+        "params": s.params,
         "scope": s.scope,
         "index_version": s.index_version,
         "totals": s.totals,
@@ -330,6 +280,7 @@ def stat_view(s, rows=None):
         "created_at": s.created_at,
         "columns": s.columns,
         "row_count": s.row_count,
+        "outdated": is_outdated(s.params),
     }
     if rows is not None:
         view["rows"] = rows
@@ -345,6 +296,7 @@ def evidence_view(e):
         "text": e.text,
         "source": e.source,
         "note": e.note,
+        "outdated": e.kind != "text" and is_outdated(e.ref),
         "created_by": e.created_by,
         "created_at": e.created_at,
     }

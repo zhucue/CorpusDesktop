@@ -14,14 +14,19 @@ data = {
               sample_summary?: {total_hits, sampled, coded, rejected, labels: [{label, count, pct, ci_low,
               ci_high, estimate}]}}],
 }
-Scopes are display names (the API resolves them). Unknown parameters and totals are written as key=value.
+Scopes are display names (the API resolves them). Unknown parameters and totals are written as key=value. A search, a
+statistic or a sample with outdated: true is counted by earlier rules: only OUTDATED is written of it.
 
 Reference entries are a static table (no lookups); fields not known for certain are left out.
 """
 
 import json
+import re
+
+from engine.metrics import LABELS
 
 STYLES = ("gbt7714", "apa")
+OUTDATED = "旧版本结果，请重新检索或重算"
 PLATFORM_NAME = "语料检索、分析与标注研究平台"
 PLATFORM_URL = "https://github.com/zhucue/CorpusDesktop"
 
@@ -383,7 +388,7 @@ REFERENCES = {
             "list]. https://www.newgeneralservicelist.com/new-general-service-list"
         ),
     ),
-    # P13 AntConc profile (contracts/p13.md §八)
+    # word lists, collocates and n-grams (contracts/p13.md §八)
     "antconc": (
         "Anthony 2024",
         "Anthony 2024",
@@ -454,8 +459,15 @@ def reference(key, style):
 
 # metric key: (name, one-line formula, reference keys); order = order in the appendix
 METRICS = {
-    "per_million": ("每百万词", "f / N × 10⁶，N 为范围词数（含标点）", ()),
-    "range": ("range", "出现该项的部分数（range_pct 为占部分总数的百分比）", ()),
+    "per_million": ("每百万词", "f / N × 10⁶，N 为范围的总词数", ()),
+    "ngram_per_million": (
+        "每百万",
+        "f / Nₙ × 10⁶，Nₙ = Σ max(0, 文档词数 − n + 1) 为范围的 n-gram 总数",
+        (),
+    ),
+    "norm_range": ("NormRange", "NormRange = 文档数 / 范围文档总数", ()),
+    "pct": ("占比", "该项命中频次 / 全部命中数 × 100%", ()),
+    "part_range": ("部分数", "出现该项的部分数，及其占全部部分的百分比", ()),
     "dp": (
         "DP",
         "DP = ½ Σ|vᵢ − sᵢ|，vᵢ = fᵢ / f，sᵢ = 部分词数 / 范围词数；0 表示均匀，越大越集中",
@@ -467,58 +479,78 @@ METRICS = {
         "D = 1 − CV / √(n − 1)，CV 为各部分相对频率 pᵢ = fᵢ / 部分词数 的变异系数，n 为部分数",
         ("juilland1964",),
     ),
-    "mi": ("MI", "MI = log₂(O / E)，O 为窗口内共现频次，E 为期望频次", ("church1990",)),
-    "mi3": ("MI3", "MI3 = log₂(O³ / E)", ("oakes1998",)),
-    "t": ("t", "t = (O − E) / √O", ("church1991",)),
-    "z": ("z", "z = (O − E) / √E", ("evert2005",)),
-    "logdice": (
-        "logDice",
-        "logDice = 14 + log₂(2O / (f节点 + f搭配词))",
-        ("rychly2008",),
+    "ll4": (
+        "四项式对数似然比",
+        "LL = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)，2×2 列联表四格求和，Eᵢⱼ = Rᵢ · Cⱼ / N，Oᵢⱼ = 0 的项按 0 计",
+        ("dunning1993", "evert2004"),
     ),
-    "delta_p": (
-        "ΔP",
-        "ΔP节点 = P(搭配词 | 节点) − P(搭配词 | 非节点)；ΔP搭配词 交换节点与搭配词的位置",
-        ("gries2013",),
-    ),
-    "ll": (
-        "LL",
-        "对数似然比 G² = 2 Σ O ln(O / E)，2×2 列联表",
+    "ll2": (
+        "二项式对数似然比",
+        "LL = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]，Oᵢⱼ = 0 的项按 0 计",
         ("dunning1993", "rayson2000"),
     ),
+    "bonferroni": (
+        "Bonferroni 校正",
+        "自由度 1 的 χ² 分布上尾概率为 α/m 的临界值（即 1 − α/m 分位数），LL ≥ 临界值的行保留",
+        ("bonferroni1936",),
+    ),
+    "chisq": (
+        "显著性门槛",
+        "自由度 1 的 χ² 临界值（p < 0.05 / 0.01 / 0.001 / 0.0001），LL ≥ 临界值的行保留",
+        (),
+    ),
+    "dice": ("Dice", "Dice = 2 · O₁₁ / (R₁ + C₁)", ("dice1945",)),
     "log_ratio": (
-        "log ratio",
-        "log ratio = log₂((a / c) / (b / d))，a、b 为目标与参照频次，c、d 为两库词数，0 次按 0.5 计",
+        "Log Ratio",
+        "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，频次为 0 时以 0.5 代入",
         ("hardie2014",),
     ),
     "log_ratio_ci": (
-        "log ratio 95% 置信区间",
-        "log₂ 尺度，SE = √(1/a + 1/b)，0 次按 0.5 平滑",
+        "Log Ratio 95% 置信区间",
+        "log₂ 尺度，SE = √(1/O₁₁ + 1/O₂₁)，频次为 0 时以 0.5 代入",
         ("hardie2014",),
     ),
     "pct_diff": (
         "%DIFF",
-        "%DIFF = (目标每百万 − 参照每百万) / 参照每百万 × 100，参照为 0 时按 0.5 次平滑",
+        "%DIFF = (目标每百万 − 参照每百万) / 参照每百万 × 100，参照频次为 0 时以 0.5 代入",
         ("gabrielatos2012",),
     ),
-    "odds_ratio": ("odds ratio", "OR = (a / (c − a)) / (b / (d − b))", ()),
-    "significance": (
-        "显著性",
-        "LL ≥ 3.84 / 6.63 / 10.83 对应 p < 0.05 / 0.01 / 0.001（自由度 1）",
+    "odds_ratio": (
+        "Odds Ratio",
+        "OR = (O₁₁ / (R₁ − O₁₁)) / (O₂₁ / (R₂ − O₂₁))，频次为 0 时以 0.5 代入",
         (),
     ),
-    "bonferroni": (
-        "Bonferroni 校正",
-        "显著性阈值除以检验的词型数 m（p < 0.05 / m、0.01 / m、0.001 / m）",
-        ("bonferroni1936",),
+    "mi": ("MI", "MI = log₂(O₁₁ / E₁₁)", ("church1990", "evert2004")),
+    "mi3": ("MI3", "MI3 = log₂(O₁₁³ / E₁₁)", ("oakes1998",)),
+    "t": ("T", "T = (O₁₁ − E₁₁) / √O₁₁", ("church1991", "evert2004")),
+    "z": ("Z", "Z = (O₁₁ − E₁₁) / √E₁₁", ("evert2005",)),
+    "logdice": (
+        "LogDice",
+        "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))",
+        ("rychly2008",),
     ),
-    "dice": (
+    "delta_p_node": (
+        "ΔP 搭配词→节点",
+        "ΔP = O₁₁ / C₁ − O₁₂ / C₂，即 P(节点 | 搭配词) − P(节点 | 其他词)",
+        ("gries2013",),
+    ),
+    "delta_p_coll": (
+        "ΔP 节点→搭配词",
+        "ΔP = O₁₁ / R₁ − O₂₁ / R₂，即 P(搭配词 | 节点) − P(搭配词 | 节点以外)",
+        ("gries2013",),
+    ),
+    "translation_dice": (
         "Dice",
         "Dice = 2a / (n + b)，a 为共现句数，n 为命中句数，b 为该词在目标侧的句数",
         ("dice1945",),
     ),
-    # P10 text metrics (words = tokens with a letter or CJK character; types = lower-cased forms)
-    "ttr": ("TTR", "TTR = 词种 / 词数（词不含标点、符号与纯数字）", ()),
+    "translation_ll": (
+        "LL",
+        "LL = 2 Σ O ln(O / E)，按句计数的 2×2 列联表四格求和",
+        ("dunning1993",),
+    ),
+    # text metrics (types = lower-cased words)
+    "ttr": ("TTR", "TTR = 词种 / 词数", ()),
     "sttr": (
         "STTR",
         "每 n 词（STTR 窗口）一段的 TTR 均值，末尾不足一段不计；词数少于 100 的文档不计",
@@ -537,20 +569,20 @@ METRICS = {
         "实词数 / 词数；实词为 UPOS NOUN、PROPN、VERB、ADJ、ADV，或 jieba 词性以 n、v、a、d 开头",
         ("ure1971",),
     ),
-    "mean_sentence_length": ("平均句长", "词数 / 句数", ()),
+    "mean_sentence_length": ("平均句长", "词数 / 至少含一个词的句数", ()),
     "mean_dependency_distance": (
         "平均依存距离",
-        "MDD = Σ|中心词序号 − 从属词序号| / 依存数，不含根，标点计入",
+        "MDD = Σ|支配词序号 − 从属词序号| / 依存数，序号按词计，不含根",
         ("liu2008",),
     ),
     "flesch_reading_ease": (
         "Flesch 易读度",
-        "206.835 − 1.015 × 词数 / 句数 − 84.6 × 音节数 / 词数（英文；音节按元音组估计）",
+        "206.835 − 1.015 × 平均句长 − 84.6 × 音节数 / 词数（英文；音节按元音组估计）",
         ("flesch1948",),
     ),
     "flesch_kincaid_grade": (
         "Flesch-Kincaid 年级",
-        "0.39 × 词数 / 句数 + 11.8 × 音节数 / 词数 − 15.59（英文）",
+        "0.39 × 平均句长 + 11.8 × 音节数 / 词数 − 15.59（英文）",
         ("kincaid1975",),
     ),
     "coverage": (
@@ -575,8 +607,11 @@ METRICS = {
     ),
     "word_sketch": (
         "Word Sketch",
-        "按 UD 依存关系（主语、宾语、修饰、并列、介词短语等）分栏列出搭配词元，logDice 在各关系内计算",
-        ("kilgarriff2004", "kilgarriff2014"),
+        (
+            "按 UD 依存关系（主语、宾语、修饰、并列、介词短语等）分栏列出搭配词元；"
+            "logDice = 14 + log₂(2O / (f节点 + f搭配词))，在各关系内计算"
+        ),
+        ("kilgarriff2004", "kilgarriff2014", "rychly2008"),
     ),
     "logdice_diff": (
         "logDice 差",
@@ -585,94 +620,13 @@ METRICS = {
     ),
 }
 
-# AntConc profile metrics (contracts/p13.md §4.2–§4.6, §八)
-ANTCONC_METRICS = {
-    "ac_per_million": (
-        "每百万（NormFreq）",
-        "f / N × 10⁶，N 为范围的 AntConc 词数（只计连续字母串，不含数字与标点）",
-        (),
-    ),
-    "ac_ngram_per_million": (
-        "每百万（NormFreq）",
-        "f / Nₙ × 10⁶，Nₙ = Σ max(0, 文档词数 − n + 1) 为范围的 n-gram 总数",
-        (),
-    ),
-    "ac_norm_range": (
-        "NormRange",
-        "NormRange = 文档数 / 范围文档总数",
-        (),
-    ),
-    "ac_pct": (
-        "占比",
-        "该项命中频次 / 全部命中数 × 100%",
-        (),
-    ),
-    "ac_ll4": (
-        "四项式对数似然比",
-        "LL = 2 Σ Oᵢⱼ ln(Oᵢⱼ / Eᵢⱼ)，2×2 列联表四格求和，Eᵢⱼ = Rᵢ · Cⱼ / N，Oᵢⱼ = 0 的项按 0 计",
-        ("dunning1993", "evert2004"),
-    ),
-    "ac_ll2": (
-        "二项式对数似然比",
-        "LL = 2 [O₁₁ ln(O₁₁ / E₁₁) + O₂₁ ln(O₂₁ / E₂₁)]，Oᵢⱼ = 0 的项按 0 计",
-        ("dunning1993", "rayson2000"),
-    ),
-    "ac_bonferroni": (
-        "Bonferroni 校正",
-        "自由度 1 的 χ² 分布上尾概率为 α/m 的临界值（即 1 − α/m 分位数），LL ≥ 临界值的行保留",
-        ("bonferroni1936",),
-    ),
-    "ac_chisq": (
-        "显著性门槛",
-        "自由度 1 的 χ² 临界值（p < 0.05 / 0.01 / 0.001 / 0.0001），LL ≥ 临界值的行保留",
-        (),
-    ),
-    "ac_dice": (
-        "Dice",
-        "Dice = 2 · O₁₁ / (R₁ + C₁)",
-        ("dice1945",),
-    ),
-    "ac_log_ratio": (
-        "Log Ratio",
-        "Log Ratio = log₂((O₁₁ / R₁) / (O₂₁ / R₂))，O₂₁ = 0 时以 0.5 平滑代入",
-        ("hardie2014",),
-    ),
-    "ac_mi": (
-        "MI",
-        "MI = log₂(O₁₁ / E₁₁)（在按窗口宽度 S = L + R 放大的列联表上计算）",
-        ("church1990", "evert2004"),
-    ),
-    "ac_t": (
-        "T",
-        "T = (O₁₁ − E₁₁) / √O₁₁（在按窗口宽度 S = L + R 放大的列联表上计算）",
-        ("church1991", "evert2004"),
-    ),
-    "ac_logdice": (
-        "LogDice",
-        "LogDice = 14 + log₂(2 · O₁₁ / (R₁ + C₁))（在按窗口宽度 S = L + R 放大的列联表上计算）",
-        ("rychly2008",),
-    ),
-}
-
-ANTCONC_TOOLS = {
-    "frequency": "Word",
-    "keywords": "Keyword",
-    "ngrams": "N-Gram",
-    "collocations": "Collocate",
-    "breakdown": "Cluster / Word / N-Gram",
-}
-
-# column / parameter value → metric key
+# result column → metric key, where they differ
 COLUMN_METRIC = {
-    "range_pct": "range",
-    "delta_p_node": "delta_p",
-    "delta_p_coll": "delta_p",
+    "target_pm": "per_million",
+    "target_norm_range": "norm_range",
+    "part_range_pct": "part_range",
     "log_ratio_ci_low": "log_ratio_ci",
     "log_ratio_ci_high": "log_ratio_ci",
-    "target_pm": "per_million",
-    "ref_pm": "per_million",
-    "logdice_a": "logdice",
-    "logdice_b": "logdice",
     "diff": "logdice_diff",
 }
 
@@ -706,7 +660,6 @@ BY = {
     "right1": "右一词",
 }
 PARTS = {"document": "每篇文档", "segments": "按词数等分 10 段"}
-DIRECTIONS = {"positive": "目标多于参照", "negative": "参照多于目标", "both": "双向"}
 LAYER_KINDS = {
     "pos": "词性",
     "dep": "依存",
@@ -715,24 +668,21 @@ LAYER_KINDS = {
     "alignment": "对齐",
 }
 TOTALS = {
-    "tokens": "词数（含标点）",
+    "tokens": "总词数",
     "sentences": "句数",
     "documents": "文档数",
-    "excluded_tokens": "未列出的标点与数字词数",
     "parts": "部分数",
     "hits": "命中数",
     "node_hits": "节点命中数",
-    "window_tokens": "窗口词数",
     "hit_sentences": "命中句数",
     "aligned_sentences": "有对齐的命中句数",
     "unaligned": "无对齐的命中句数",
-    "words": "词数（不含标点）",
+    "words": "词数",
     "node_freq": "节点词频次",
     "node_freq_a": "词元 A 频次",
     "node_freq_b": "词元 B 频次",
     "items": "对比项数",
     "notes": "说明",
-    "types_compared": "检验词型数",
     "docs": "文档数",
     "types": "词种数",
     "ttr": "TTR",
@@ -751,7 +701,6 @@ TOTALS = {
     "counted": "计入命中数",
 }
 SKIP_TOTALS = {
-    "cutoff",
     "truncated",
     "truncated_at",
     "likelihood",
@@ -763,16 +712,24 @@ SKIP_TOTALS = {
     "window_left",
     "window_right",
 }
-SKIP_PARAMS = {"method", "project_id", "scope", "target", "reference", "layers"}
-SKIP_PARAMS |= {
+# written elsewhere in the section, or internal
+SKIP_PARAMS = {
+    "scope",
+    "target",
+    "reference",
+    "layers",
     "list_id",
     "query_layers",
     "item_scopes",
-    "profile",
     "snapshot",
-    "recomputed_from",
-    "stoplist_id",
-}  # P10 / P13: internal snapshots or written through other keys
+    "stoplist",
+    "schema",
+}
+# how the words of a query or of the rows are chosen by their annotations
+_ANNOTATED = re.compile(r"[/{]")
+WORD_RULE = "连续的字母（含汉字）为一个词，撇号、连字符处断开；标点、数字不计入总词数"
+ANNOTATION_RULE = "词性、词元和依存取该词第一个字所在分词的标注"
+DEPENDENCY_RULE = "支配词为数字或符号的依存不计"
 TESTS = {"mann_whitney": "Mann-Whitney U 检验", "spearman": "Spearman 秩相关"}
 VOCAB_BY = {"corpus": "全部范围", "document": "每篇文档"}
 
@@ -810,7 +767,7 @@ def _p10_param(key, v, method):
             f"{i.get('label')}：`{i.get('query')}`" for i in v if isinstance(i, dict)
         )
     if key == "metrics" and isinstance(v, list):
-        return "指标 " + "、".join(METRICS.get(m, (m,))[0] for m in v)
+        return "指标 " + "、".join(LABELS[m] for m in v)
     if key == "group_by":
         return f"按字段 {v} 分组汇总"
     if key == "sttr_window":
@@ -846,29 +803,20 @@ def _param(key, v, method=None):
         return f"包含词 {v}"
     if key == "node":
         return f"节点 `{v}`"
-    if key == "window":
-        return f"窗口 ±{v}"
-    if key == "measures":
-        return "指标 " + "、".join(METRICS.get(m, (m,))[0] for m in v)
     if key == "measure":
-        return f"排序指标 {METRICS.get(v, (v,))[0]}"
+        return f"排序指标 {METRICS[f'translation_{v}'][0]}"
     if key == "min_freq":
         return f"最低频次 {v}"
     if key == "top":
         return f"显示前 {v}"
-    if key == "exclude_punct":
-        return "排除只由标点、符号、数字组成的项" if v else "保留标点与数字项"
     if key == "case_sensitive":
         return "区分大小写" if v else "不区分大小写"
     if key == "min_range":
         return f"最低文档数 {v}"
     if key == "show_negative":
         return "包含负关键词" if v else None
-    if key == "stoplist":
-        return f"停用词表 {v.get('name', '')}".strip() if isinstance(v, dict) and v.get("name") else None
     if key == "likelihood":
-        names = {"ll4": "四项式对数似然比", "ll2": "二项式对数似然比"}
-        return f"似然公式 {names.get(v, v)}"
+        return f"似然公式 {METRICS[v][0]}"
     if key == "threshold":
         names = {
             "p05_bonf": "p < 0.05（Bonferroni 校正）",
@@ -881,10 +829,9 @@ def _param(key, v, method=None):
             "p0001": "p < 0.0001",
             "all": "全部显示",
         }
-        return f"显著性门槛 {names.get(v, v)}"
+        return f"显著性门槛 {names[v]}"
     if key == "effect":
-        names = {"dice": "Dice", "log_ratio": "Log Ratio", "mi": "MI", "t": "T", "logdice": "LogDice"}
-        return f"效应量 {names.get(v, v)}"
+        return f"效应量 {METRICS[v][0]}"
     if key == "window_left":
         return f"左窗口 {v}"
     if key == "window_right":
@@ -905,8 +852,9 @@ def _param(key, v, method=None):
         )
     if key == "dispersion":
         return "计算离散度" if v else "不计算离散度"
-    if key == "direction":
-        return f"方向 {DIRECTIONS.get(v, v)}"
+    if key == "dependencies":
+        layer = f"标注层「{v.get('name')}」"
+        return f"依存来源 {layer if v['source'] == 'layer' else '语料自带标注'}"
     if key == "items":
         return "指定词 " + "、".join(v)
     if key == "target_language":
@@ -916,73 +864,52 @@ def _param(key, v, method=None):
     return f"{key} = {as_json(v) if isinstance(v, (dict, list)) else v}"
 
 
+def _params(method, p: dict) -> list[str]:
+    """The parameters that had a part in the result, as Chinese text."""
+    unused = set()
+    if not p.get("dispersion"):
+        unused.add("parts")
+    if method == "keywords" and p.get("items"):
+        unused |= {"threshold", "min_freq", "min_range", "show_negative"}
+    counted = p.get("unit") or (p.get("by") if method == "breakdown" else None)
+    if counted not in ("word", "lemma", "left1", "right1"):
+        unused.add("case_sensitive")
+    used = ((k, v) for k, v in p.items() if k not in unused)
+    return [text for k, v in used if (text := _param(k, v, method))]
+
+
 def stat_metrics(stat) -> list[str]:
-    """Metric keys a statistics result uses: its columns, then measure parameters."""
+    """Metric keys a statistics result uses: its columns, then its measure parameters."""
     p = stat.get("params") or {}
     method = stat.get("method")
-    if p.get("profile") == "antconc":
-        return _antconc_stat_metrics(stat, method, p)
-    found = []
-    keys = list(stat.get("columns") or [])
-    keys += list(p.get("measures") or [])
-    if p.get("measure"):
-        keys.append(p["measure"])
-    keys = ["per_million" if k.startswith("per_million_") else k for k in keys]
+    found = set()
+    for key in stat.get("columns") or []:
+        key = "per_million" if key.startswith("per_million_") else key
+        found.add(COLUMN_METRIC.get(key, key))
+    if method == "ngrams" and "per_million" in found:
+        found.remove("per_million")
+        found.add("ngram_per_million")
+    if method in ("keywords", "collocations"):
+        found |= {p["likelihood"], p["effect"]}
+        if not p.get("items") and p["threshold"] != "all":
+            corrected = p["threshold"].endswith("_bonf")
+            found.add("bonferroni" if corrected else "chisq")
+    if method == "translations":
+        found -= {"dice", "ll"}
+        found |= {"translation_dice", "translation_ll"}
     if method == "vocab_profile":
-        keys.append("coverage")
+        found.add("coverage")
         if (p.get("vocab_list") or {}).get("builtin"):
-            keys.append("ngsl")
+            found.add("ngsl")
     if method == "compare":
         if len(p.get("items") or []) == 2 and not p.get("by"):
-            keys += ["ll", "log_ratio"]
+            found |= {"ll4", "log_ratio"}
         if p.get("test") in TESTS:
-            keys.append(p["test"])
+            found.add(p["test"])
     if method in ("word_sketch", "sketch_diff"):
-        keys += ["word_sketch", "logdice"]
-    for k in keys:
-        m = COLUMN_METRIC.get(k, k)
-        if m in METRICS and m not in found:
-            found.append(m)
+        found.add("word_sketch")
+        found.discard("logdice")
     return [m for m in METRICS if m in found]
-
-
-def _antconc_stat_metrics(stat, method, p) -> list[str]:
-    cols = set(stat.get("columns") or [])
-    found = []
-    if method == "ngrams":
-        if "per_million" in cols or not cols:
-            found.append("ac_ngram_per_million")
-        if "norm_range" in cols or not cols:
-            found.append("ac_norm_range")
-    elif method == "frequency":
-        if "per_million" in cols or not cols:
-            found.append("ac_per_million")
-        if "norm_range" in cols or not cols:
-            found.append("ac_norm_range")
-    elif method == "breakdown":
-        if "per_million" in cols or not cols:
-            found.append("ac_per_million")
-        if "pct" in cols or not cols:
-            found.append("ac_pct")
-    elif method in ("keywords", "collocations"):
-        if method == "keywords":
-            found += ["ac_per_million", "ac_norm_range"]
-        ll = p.get("likelihood") or (stat.get("totals") or {}).get("likelihood") or "ll4"
-        found.append("ac_ll2" if ll == "ll2" else "ac_ll4")
-        th = p.get("threshold") or (stat.get("totals") or {}).get("threshold")
-        if th and th != "all":
-            found.append("ac_bonferroni" if str(th).endswith("_bonf") else "ac_chisq")
-        eff = p.get("effect") or (stat.get("totals") or {}).get("effect")
-        eff_map = {
-            "dice": "ac_dice",
-            "log_ratio": "ac_log_ratio",
-            "mi": "ac_mi",
-            "t": "ac_t",
-            "logdice": "ac_logdice",
-        }
-        if eff in eff_map:
-            found.append(eff_map[eff])
-    return [m for m in ANTCONC_METRICS if m in found]
 
 
 class _Refs:
@@ -1006,7 +933,7 @@ class _Refs:
 
 def _corpus_lines(c):
     meta = c.get("meta") or {}
-    size = f"{_n(c.get('documents', 0))} 篇文档，{_n(c.get('sentences', 0))} 句，{_n(c.get('tokens', 0))} 词（含标点）"
+    size = f"{_n(c.get('documents', 0))} 篇文档，{_n(c.get('sentences', 0))} 句，{_n(c.get('tokens', 0))} 词"
     parts = [f"**{c['name']}**（语言 {c.get('language') or '—'}）：{size}"]
     for key, label in (
         ("attribution", "来源"),
@@ -1059,7 +986,9 @@ def _search_line(i, s):
     if s.get("aligned"):
         parts.append(f"译文条件：{_aligned(s['aligned'])}")
     c = s.get("counts")
-    if s.get("error"):
+    if s.get("outdated"):
+        parts.append(OUTDATED)
+    elif s.get("error"):
         parts.append(f"计数失败：{s['error']}")
     elif c and c.get("complete"):
         parts.append(
@@ -1072,7 +1001,7 @@ def _search_line(i, s):
     return "；".join(parts)
 
 
-def _totals(totals, antconc: bool = False):
+def _totals(totals):
     """Scalars and one level of dicts; lists (P10 groups, relations, notes …) are left out except notes."""
     out = []
     for k, v in (totals or {}).items():
@@ -1089,48 +1018,58 @@ def _totals(totals, antconc: bool = False):
         elif isinstance(v, list):
             if k == "notes" and v:
                 out.append(f"{TOTALS[k]}：{'，'.join(map(str, v))}")
-        elif antconc and k == "tokens":
-            out.append(f"词次（不含数字与标点） {_n(v)}")
         else:
             out.append(f"{TOTALS.get(k, k)} {_n(v)}")
     return "；".join(out)
 
 
-def _antconc_lines(method, s, p, totals, refs) -> list[str]:
-    """AntConc profile explanation lines (contracts/p13.md §八): counting definition, tool correspondence,
-    BE06 reference note, window & table scaling, stop list behaviour."""
-    by = p.get("by")
-    tool = (
-        "Cluster"
-        if method == "breakdown" and by in ("left1", "right1")
-        else ANTCONC_TOOLS.get(method, method)
-    )
-    boundary = (
-        "；文档内连续跨句、跨标点计算，不跨文档"
-        if method in ("ngrams", "collocations", "breakdown")
-        else ""
-    )
-    lines = [
-        f"- 口径：与 AntConc 4.4（{refs.cite('antconc')}）一致的计数口径（对应 AntConc {tool} 工具）；"
-        f"词为连续字母（含汉字）串，数字与标点不计入总词数，撇号与连字符处断开，按小写合并、不区分大小写{boundary}"
-    ]
-    ref_param = p.get("reference")
-    is_be06 = (
-        isinstance(ref_param, dict) and ref_param.get("wordlist") == "be06"
-    ) or s.get("reference") == "BE06"
-    if method == "keywords" and is_be06:
+def _annotated(method, p: dict, columns) -> bool:
+    """Whether a result depends on the POS, the lemmas or the dependencies of words."""
+    if method in ("word_sketch", "sketch_diff"):
+        return True
+    if method == "vocab_profile":  # English word lists hold lemmas
+        return (p.get("vocab_list") or {}).get("language") != "zh"
+    if {"lexical_density", "mean_dependency_distance"} & set(columns or ()):
+        return True
+    if p.get("unit") in ("lemma", "pos", "deprel") and method != "translations":
+        return True
+    if p.get("by") in ("lemma", "pos") and method == "breakdown":
+        return True
+    if p.get("pos") or any(p.get("pos_pattern") or ()):
+        return True
+    queries = [p.get("query"), p.get("node")]
+    if method == "compare":
+        queries += [item.get("query") for item in p.get("items") or []]
+    return any(_ANNOTATED.search(q) for q in queries if q)
+
+
+def _counting_lines(method, s, p, totals, refs) -> list[str]:
+    """How the words of a result were counted (contracts/p15.md §6.3, contracts/p13.md §八)."""
+    columns = s.get("columns") or []
+    rules = [WORD_RULE]
+    if method == "ngrams":
+        rules.append("n-gram 在文档内连续取，跨句、跨标点，不跨文档")
+    if _annotated(method, p, columns):
+        rules.append(ANNOTATION_RULE)
+    if (
+        method in ("word_sketch", "sketch_diff")
+        or (method == "frequency" and p.get("unit") == "deprel")
+        or "mean_dependency_distance" in columns
+    ):
+        rules.append(DEPENDENCY_RULE)
+    lines = [f"- 词：{'；'.join(rules)}"]
+    if method == "keywords" and (p.get("reference") or {}).get("wordlist") == "be06":
         lines.append(
-            f"- 参照词表：沿用 AntConc 内置 BE06 的计数（500 篇文档，1,181,501 词，含标点；{refs.cite('baker2009')}）"
+            f"- 参照词表：沿用 AntConc（{refs.cite('antconc')}）内置 BE06 的计数"
+            f"（500 篇文档，1,181,501 词，含标点；{refs.cite('baker2009')}）"
         )
     if method == "collocations":
-        wl = p.get("window_left", totals.get("window_left", 5))
-        wr = p.get("window_right", totals.get("window_right", 5))
-        scale = totals.get("scale", wl + wr)
         lines.append(
-            f"- 窗口与列联表放大：节点每次命中各开左 {wl}、右 {wr} 词窗口（不越过文档首尾，不含命中本身，"
-            f"重叠窗口分别计数，节点自身可作搭配词）；2×2 列联表按窗口宽度 S = {scale} 放大"
+            f"- 窗口与列联表：节点每次命中各开左 {p['window_left']}、右 {p['window_right']} 词窗口"
+            "（跨句、跨标点，不越过文档首尾，不含命中本身，重叠窗口分别计数，节点自身可作搭配词）；"
+            f"2×2 列联表按窗口宽度 S = {totals['scale']} 放大"
             f"（R₁ = f(节点)·S，C₁ = f(搭配词)·S，N = 总词数·S；{refs.cite('evert2004')}），"
-            "出现负数格或分母为 0 的不可计算行予以排除"
+            "出现负数格或分母为 0 的行不列出"
         )
     stoplist = p.get("stoplist")
     if isinstance(stoplist, dict) and stoplist.get("name"):
@@ -1156,26 +1095,24 @@ def _stat_lines(sec, i, s, refs):
     method = s.get("method", "")
     p = s.get("params") or {}
     totals = s.get("totals") or {}
-    antconc_profile = p.get("profile") == "antconc"
     head = f"### {sec}.{i} {METHODS.get(method, method)}"
     lines = [head, ""]
+    if s.get("outdated"):
+        return [*lines, f"- {OUTDATED}", ""]
     scope = f"- 范围：{s.get('scope') or '—'}"
     if s.get("reference"):
         scope += f"；参照：{s['reference']}"
     lines.append(scope)
-    if antconc_profile:
-        lines += _antconc_lines(method, s, p, totals, refs)
-    params = [x for k, v in p.items() if (x := _param(k, v, method))]
-    if params:
+    lines += _counting_lines(method, s, p, totals, refs)
+    if params := _params(method, p):
         lines.append("- 参数：" + "；".join(params))
     if totals:
-        lines.append("- 规模：" + _totals(totals, antconc=antconc_profile))
+        lines.append("- 规模：" + _totals(totals))
     metrics = stat_metrics(s)
-    table = ANTCONC_METRICS if antconc_profile else METRICS
     if metrics:
         lines.append("- 指标：")
         for m in metrics:
-            name, formula, keys = table[m]
+            name, formula, keys = METRICS[m]
             cite = f"（{refs.cite(*keys)}）" if keys else ""
             text = formula if formula.startswith(name) else f"{name}：{formula}"
             lines.append(f"  - {text}{cite}")
@@ -1216,7 +1153,9 @@ def _layer_lines(sec, i, layer, refs):
             f"- 一致性：{'；'.join(parts)}；比较单元 {_n(ag.get('n', 0))} 个（各标注者均已完成的单元）"
         )
     sample = layer.get("sample")
-    if sample:
+    if sample and sample.get("outdated"):
+        lines.append(f"- 抽样：{OUTDATED}")
+    elif sample:
         text = (
             f"- 抽样：查询式 `{sample.get('query', '')}`，范围 {sample.get('scope') or '—'}"
             + (

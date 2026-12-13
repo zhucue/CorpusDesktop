@@ -32,9 +32,7 @@ JOB_KINDS = (
     "kb_summarize",
     "kb_extract",
     "embed_corpus",
-    "antconc_index",
 )
-STAT_PROFILES = ("antconc", "platform")
 REFERENCE_WORDLIST_STATUSES = ("ready", "error")
 LABEL_SET_KINDS = ("pos", "dep", "span", "relation")
 LAYER_KINDS = ("pos", "dep", "span", "relation", "alignment")
@@ -103,19 +101,12 @@ class LoginSession(Base):
 
 class Project(Base):
     __tablename__ = "projects"
-    __table_args__ = (
-        CheckConstraint(
-            _in("stat_profile", STAT_PROFILES), name="ck_project_stat_profile"
-        ),
-    )
     id: Mapped[uuid.UUID] = _id()
     name: Mapped[str] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created()
     # soft delete (0010): the project answers 404 everywhere; purged after PROJECT_PURGE_DAYS
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # default statistics profile the pages send (0015, contracts/p13.md §2.4)
-    stat_profile: Mapped[str] = mapped_column(Text, server_default="antconc")
 
 
 class ProjectMember(Base):
@@ -153,9 +144,6 @@ class Corpus(Base):
     meta: Mapped[dict] = mapped_column("metadata", JSONB, server_default="{}")
     # semantic index (0011): {status: none|building|ready|stale|failed, sentences, model, built_at, error}
     semantic: Mapped[dict] = mapped_column(JSONB, server_default="{}")
-    # AntConc word sequence (0015, contracts/p13.md §2.3): {version, tokens, documents, built_at, error};
-    # version = the usable index, error = the last failed build. State in services.api.views.antconc_state.
-    antconc_index: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[datetime] = _created()
 
 
@@ -173,7 +161,9 @@ class Document(Base):
     text_path: Mapped[str] = mapped_column(Text)
     char_count: Mapped[int] = mapped_column(Integer)
     sentence_count: Mapped[int] = mapped_column(Integer)
-    token_count: Mapped[int] = mapped_column(Integer)
+    token_count: Mapped[int] = mapped_column(Integer)  # only sizes jobs
+    # words as statistics count them (0017); null: not counted yet
+    word_count: Mapped[int | None] = mapped_column(Integer)
     # sha256 of the normalized text (engine.parsers.content_hash), for import dedup (0011)
     content_hash: Mapped[str | None] = mapped_column(Text)
     # protected import settings (0015, contracts/p13.md §2.3, §3.2): {format: "conllu"} for CoNLL-U imports;
@@ -283,7 +273,7 @@ class Job(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
-    # null: a system job, in no one's task list (0015: the AntConc word sequence backfill)
+    # null: a system job, in no one's task list (0017: the rebuild of every index)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE")
     )

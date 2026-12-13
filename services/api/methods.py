@@ -37,6 +37,7 @@ from services.api.models import (
     StatResult,
     Subcorpus,
 )
+from services.api.views import is_outdated
 
 router = APIRouter(prefix="/api")
 
@@ -195,15 +196,12 @@ def _count_search(db, user, spec: SearchSpec, corpora: _Corpora):
     """Count a search whose scope passed _scope_in_project; search() repeats the user's access checks."""
     item = {
         "query": spec.query,
-        "scope": corpora.scope(spec.scope.model_dump(mode="json", exclude_none=True)),
+        "scope": corpora.scope(_scope(spec)),
         "aligned": spec.aligned,
         "searched_at": _time(datetime.now(UTC)),
     }
     fields = {"scope": spec.scope, "query": spec.query, "page_size": 1}
     if spec.aligned:
-        if "aligned" not in search_api.SearchInput.model_fields:
-            item["error"] = "译文条件检索不可用"
-            return item
         fields["aligned"] = spec.aligned
     try:
         req = search_api.SearchInput.model_validate(fields)
@@ -220,6 +218,7 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
     reference = p.get("reference")
     return {
         "method": stat.method,
+        "outdated": is_outdated(p),
         "params": p,
         "scope": corpora.scope(stat.scope),
         "reference": corpora.scope(reference) if reference else None,
@@ -262,13 +261,12 @@ def _sample(db, layer, user, corpora):
     if not sample:
         return None, None
     sample["scope"] = corpora.scope(sample.get("scope"))
-    summary = None
-    summarize = getattr(spans_api, "sample_summary", None)
-    if summarize is not None:
-        try:
-            summary = summarize(layer_id=layer.id, user=user, db=db)
-        except ApiError:
-            summary = None
+    if is_outdated(sample):
+        return {"outdated": True}, None
+    try:
+        summary = spans_api.sample_summary(layer_id=layer.id, user=user, db=db)
+    except ApiError:
+        summary = None
     return sample, summary
 
 
@@ -292,6 +290,10 @@ def _layer_view(db, layer, user, corpora):
     }
 
 
+def _scope(spec: SearchSpec) -> dict:
+    return spec.scope.model_dump(mode="json", exclude_none=True)
+
+
 def _search_key(spec: SearchSpec):
     # Sampling layers store `aligned` via model_dump() (None keys kept); agent-passed ones usually omit them.
     aligned = {k: v for k, v in (spec.aligned or {}).items() if v is not None}
@@ -310,11 +312,16 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
             raise not_found("检索范围")
     searches = list(body.searches)
     seen = {_search_key(s) for s in searches}
+    outdated = {}  # the searches of outdated evidence, by key
 
-    def add_search(spec):
+    def add_search(spec, old=False):
         """A search the appendix found itself (evidence, sampling layer); skipped when out of the project."""
         key = _search_key(spec)
-        if key not in seen and _scope_in_project(db, spec.scope, project_id):
+        if not _scope_in_project(db, spec.scope, project_id):
+            return
+        if old:
+            outdated[key] = spec
+        elif key not in seen:
             seen.add(key)
             searches.append(spec)
 
@@ -336,7 +343,7 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
                     spec = SearchSpec(query=ref["search_query"], scope=ref["scope"])
                 except ValueError:
                     continue
-                add_search(spec)
+                add_search(spec, is_outdated(ref))
     stats = []
     for sid in stat_ids:
         stat = db.get(StatResult, sid)
@@ -350,7 +357,7 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
             raise not_found("标注层")
         layers.append(_layer_view(db, layer, user, corpora))
         sample = (layer.meta or {}).get("sample") or {}
-        if sample.get("query") and sample.get("scope"):
+        if sample.get("query") and sample.get("scope") and not is_outdated(sample):
             try:  # the sampled search, counted now like any other search (hits / sentences / documents)
                 spec = SearchSpec(
                     query=sample["query"],
@@ -361,6 +368,11 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
                 continue
             add_search(spec)
     counted = [_count_search(db, user, s, corpora) for s in searches]
+    counted += [
+        {"query": s.query, "scope": corpora.scope(_scope(s)), "outdated": True}
+        for key, s in outdated.items()
+        if key not in seen
+    ]
     return {
         "corpora": corpora.view(),
         "tools": corpora.tools(),

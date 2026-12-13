@@ -1,10 +1,9 @@
 """Comparison of several query × scope items (contracts/p10.md §四). Pure computation: the worker passes each
 item's hits and tokens per document and the documents' metadata.
 
-Without `by`: one row per item: hits, tokens (scope tokens, punctuation included), per_million, documents,
-  doc_freq_pct (documents with a hit / documents × 100); with exactly two items totals.comparison holds LL, log
-  ratio and the significance mark of the keyword formulas (engine.stats.keyword_values, a / b = hits, c / d =
-  tokens).
+Without `by`: one row per item: hits, tokens (words of the scope), per_million, documents, doc_freq_pct (documents
+  with a hit / documents × 100); with exactly two items totals.comparison holds LL (four terms) and log ratio by the
+  keyword formulas of engine.antconc (O11 / O21 = hits, R1 / R2 = words) and the significance mark of LL.
 With `by`: one row per field value (documents without the field are left out); columns hits_i, per_million_i
   per item (the value's documents pooled).
 Tests take one observation per document: its hits per million tokens (documents with tokens only).
@@ -19,7 +18,8 @@ Tests take one observation per document: its hits per million tokens (documents 
 
 import math
 
-from engine.stats import Table, _col, _number, _row, keyword_values
+from engine.antconc import effect_size, log_likelihood
+from engine.stats import Table, _col, _number, _row, significance
 
 TESTS = ("none", "mann_whitney", "spearman")
 
@@ -162,7 +162,7 @@ def _field_value(meta, field, numeric):
 
 def table(items, by=None, numeric=False, test="none") -> Table:
     """items: [{label, scope_name, query, hits {doc: n}, sizes {doc: tokens}, meta {doc: metadata},
-    search_query, search_scope, corpus_id, base_filter}] in request order; a `by` row's searches narrow the
+    search_query, search_scope, search_layers, corpus_id, base_filter}] in request order; a `by` row's searches narrow the
     item's corpus to the field value (base_filter = the item scope's metadata filter)."""
     if test not in TESTS:
         raise ValueError(f"未知检验：{test}")
@@ -189,19 +189,22 @@ def table(items, by=None, numeric=False, test="none") -> Table:
                 if docs
                 else 0.0,
             }
-            rows.append(
-                _row(
-                    str(i), values, it["search_query"], search_scope=it["search_scope"]
-                )
-            )
+            link = {"search_scope": it["search_scope"]}
+            if it.get("search_layers"):
+                link["search_layers"] = it["search_layers"]
+            rows.append(_row(str(i), values, it["search_query"], **link))
         if len(items) == 2:
             (a, c), (b, d) = (
                 (r["values"]["hits"], r["values"]["tokens"]) for r in rows
             )
-            if c and d and (a or b):
-                kv = keyword_values(a, b, c, d)
+            # spans can outnumber the words, and then have no contingency table
+            if a + b and 0 < c >= a and 0 < d >= b:
+                ll = log_likelihood(a, b, c, d, "ll4")
                 totals["comparison"] = {
-                    k: kv[k] for k in ("ll", "log_ratio", "significance", "smoothed")
+                    "ll": ll,
+                    "log_ratio": effect_size(a, b, c, d, "log_ratio"),
+                    "significance": significance(ll),
+                    "smoothed": not (a and b),
                 }
         columns = [
             _col("label", "项", "string"),
@@ -240,6 +243,8 @@ def table(items, by=None, numeric=False, test="none") -> Table:
                         },
                     }
                 )
+                if it.get("search_layers"):
+                    searches[-1]["search_layers"] = it["search_layers"]
             rows.append(_row(str(v), values, None, searches=searches))
         columns = [_col("value", by, "number" if numeric else "string")]
         for i, it in enumerate(items, 1):

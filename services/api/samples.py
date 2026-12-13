@@ -8,19 +8,20 @@ agreement and exports. GET /layers/{id}/sample-summary gives the coded proportio
 and the estimated hit counts.
 """
 
+import contextlib
 import math
 import random
 import secrets
 import subprocess
 from datetime import UTC, datetime
-from pathlib import Path
+from operator import attrgetter
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
-from sqlalchemy import select, tuple_
+from pydantic import Field
+from sqlalchemy import and_, select
 
-from engine import cwb, query
+from engine import antconc, cwb
 from engine.model import Context
 from services.api import effective
 from services.api import search as search_api
@@ -34,43 +35,33 @@ from services.api.annotations import (
 from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, not_found
 from services.api.label_sets import load_label_set
-from services.api.metadata import field_types
 from services.api.models import AnnotationLayer, Document, Sentence, SpanAnnotation
 from services.api.search import (
     COUNT_TIMEOUT,
     AlignedInput,
     LayersInput,
     Scope,
-    aligned_cache_key,
+    StrictInput,
     aligned_keep,
-    attr_filter_for,
-    cache_key,
-    check_layer_problem,
-    corpus_tagset,
-    plan_aligned,
-    plan_query,
-    pure_attr,
-    resolve_scope,
-    scope_filter,
+    plan_hits,
     searches,
     too_many_text,
-    with_span_layer,
 )
-from services.api.spans import label_ids, span_view
-from services.api.storage import corpus_key, index_dir
+from services.api.spans import doc_texts, label_ids, span_view
 from services.api.subcorpora import project_corpus
+from services.api.views import SCHEMA, is_outdated
 
 router = APIRouter(prefix="/api")
 
 Z95 = 1.959963984540054
 
 
-class SampleLayerInput(BaseModel):
+class SampleLayerInput(StrictInput):
     name: str = Field(min_length=1, max_length=200)
     label_set_id: UUID
 
 
-class SampleInput(BaseModel):
+class SampleInput(StrictInput):
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
     aligned: AlignedInput | None = None
@@ -95,90 +86,41 @@ def _incomplete(message="检索计数未完成，请在计数完成后再抽样"
     return ApiError(409, "SEARCH_INCOMPLETE", message)
 
 
-def full_hits(db, user, body: SampleInput, corpus, restrict):
-    """(rows, to_hits): every hit of the query in corpus order and a function turning chosen rows into
-    (document id str, sentence index, start_cp, end_cp). CWB queries reuse a finished result set of the same
-    search; otherwise they run with COUNT_TIMEOUT. 409 SEARCH_INCOMPLETE when that is not enough or there are
-    too many hits."""
-    ast, cqp = plan_query(body.query, corpus_tagset(corpus))
-    layers = effective.check_layers(db, body.layers, corpus, user)
-    with_span_layer(db, cqp, layers, corpus, user)
-    check_layer_problem(db, corpus, user, ast, layers)
-    plan = plan_aligned(db, corpus, user, body.aligned, layers, body.scope)
+def full_hits(db, user, body: SampleInput):
+    """(corpus, every hit of the query in corpus order, a function turning chosen ones into (document id str, sentence
+    index, start_cp, end_cp)). A finished result set of the same hits is reused; otherwise the search runs with
+    COUNT_TIMEOUT. 409 SEARCH_INCOMPLETE when that is not enough or there are too many hits."""
+    corpus, plan = plan_hits(
+        db, user, body.scope, body.query, aligned=body.aligned, layers=body.layers
+    )
     try:
-        keep = aligned_keep(db, corpus, plan, COUNT_TIMEOUT) if plan else None
-        if (
-            query.spans(cqp)
-            and query.pure_span(ast)
-            or query.attrs(cqp)
-            and pure_attr(ast)
-        ):
-            filt = scope_filter(db, body.scope)
-            fields = field_types(db, corpus.id) if filt else {}
-            if query.spans(cqp):
-                spans = effective.scope_spans(
-                    db, corpus, filt, fields, layers["span"], query.spans(cqp)[0]
-                )
-                rows = effective.keep_rows(
-                    [
-                        (
-                            s["document_id"],
-                            s["sentence_index"],
-                            s["start_cp"],
-                            s["end_cp"],
-                        )
-                        for s in spans
-                    ],
-                    keep,
-                )
-            else:
-                atom = ast.anchor.items[0][0]
-                rows = effective.pg_rows(
-                    db,
-                    corpus,
-                    filt,
-                    fields,
-                    atom,
-                    query.attrs(cqp)[0],
-                    layers,
-                    keep=keep,
-                )
-            return rows, lambda chosen: [(str(r[0]), r[1], r[2], r[3]) for r in chosen]
-        ix, key = index_dir(corpus.id), corpus_key(corpus.id)
-        path = searches.done_rows(
-            corpus, restrict, aligned_cache_key(cache_key(cqp, layers), plan)
-        )
+        seq = plan.words()
         rows = None
+        path = (
+            None
+            if plan.reads_annotations
+            else searches.done_rows(plan.key(seq.version))
+        )
         if path is not None:
-            try:
-                total = (Path(path) / "rows.bin").stat().st_size // 16
-                rows = cwb.read_rows(path, 0, total)
-            except FileNotFoundError:
-                rows = None
+            with contextlib.suppress(FileNotFoundError):
+                rows = cwb.read_row_set(path)
         if rows is None:
-            kw = {"aligned": keep} if keep is not None else {}
-            rows = list(
-                cwb.query_rows(
-                    ix,
-                    key,
-                    cqp,
-                    restrict=restrict,
-                    timeout=COUNT_TIMEOUT,
-                    attr_filter=attr_filter_for(db, cqp, layers),
-                    max_hits=search_api.MAX_HITS,
-                    **kw,
-                )
-            )
+            keep = aligned_keep(db, plan, COUNT_TIMEOUT)
+            rows = plan.rows(db, seq, keep, timeout=COUNT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise _incomplete()
+        raise _incomplete() from None
     except cwb.TooManyHits as e:
-        raise _incomplete(too_many_text(e))
+        raise _incomplete(too_many_text(e)) from None
+    except antconc.IndexChanged:
+        raise ApiError(409, "INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE) from None
 
     def to_hits(chosen):
-        hits = cwb.hits(ix, key, cqp, chosen, Context(unit="sentence", size=0))
+        hits = seq.hits(chosen, None, Context(unit="sentence", size=0))
         return [(h.doc_id, h.sentence_index, h.start_cp, h.end_cp) for h in hits]
 
-    return rows, to_hits
+    # a seed draws the same hits whatever order the stored result set has
+    order = attrgetter("match", "matchend", "start", "end", "doc_id")
+    return corpus, sorted(rows, key=order), to_hits
 
 
 def _check_scope(db, project_id, scope: Scope, user):
@@ -194,13 +136,12 @@ def _check_scope(db, project_id, scope: Scope, user):
 def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db):
     require_project(db, project_id, user, WRITE)  # the rule for creating layers
     _check_scope(db, project_id, body.scope, user)
-    corpus, restrict = resolve_scope(db, body.scope, user)
     label_set = load_label_set(db, body.layer.label_set_id, user)
     if label_set.project_id not in (None, project_id):
         raise not_found("标签集")
     if label_set.kind != "span":
         raise ApiError(422, "VALIDATION_ERROR", "抽样编码须使用片段标签集")
-    rows, to_hits = full_hits(db, user, body, corpus, restrict)
+    corpus, rows, to_hits = full_hits(db, user, body)
     total = len(rows)
     if total == 0:
         raise ApiError(422, "NO_HITS", "没有命中，无法抽样")
@@ -223,6 +164,7 @@ def create_sample(project_id: UUID, body: SampleInput, user: CurrentUser, db: Db
         annotators=[user.id],
         meta={
             "sample": {
+                "schema": SCHEMA,
                 "query": body.query,
                 "scope": body.scope.model_dump(mode="json", exclude_none=True),
                 "aligned": body.aligned.model_dump() if body.aligned else None,
@@ -283,6 +225,8 @@ def _spans(db, layer):
 
 
 def summary(db, layer, sample) -> dict:
+    """An outdated sample was drawn from hits counted by earlier rules: it estimates nothing."""
+    outdated = is_outdated(sample)
     spans = _spans(db, layer)
     coded = [s for s in spans if s.status in effective.HUMAN and s.label != ""]
     rejected = sum(s.status == "rejected" for s in spans)
@@ -305,7 +249,7 @@ def summary(db, layer, sample) -> dict:
                 "pct": pct,
                 "ci_low": lo,
                 "ci_high": hi,
-                "estimate": round(pct * total) if pct is not None else None,
+                "estimate": None if pct is None or outdated else round(pct * total),
             }
         )
     return {
@@ -314,6 +258,7 @@ def summary(db, layer, sample) -> dict:
         "coded": n,
         "rejected": rejected,
         "seed": sample.get("seed"),
+        "outdated": outdated,
         "labels": out,
     }
 
@@ -326,26 +271,34 @@ def sample_summary(layer_id: UUID, user: CurrentUser, db: Db):
 
 @router.get("/layers/{layer_id}/sample-items")
 def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
-    """The sampled spans in sampling order with the sentence holding each hit and, in parallel corpora, the
-    sentences aligned to it (as in search hits)."""
+    """The sampled spans in sampling order, each with the sentences its hit runs through as one text and, in parallel
+    corpora, the sentences aligned to them (as in search hits)."""
     layer, _ = _sample_layer(db, layer_id, user)
     spans = _spans(db, layer)
-    keys = {(s.document_id, s.sentence_index) for s in spans}
-    sentences, ids = {}, {}
-    if keys:
-        for sid, doc, idx, a, b, text in db.execute(
-            select(
-                Sentence.id,
-                Sentence.document_id,
-                Sentence.idx,
-                Sentence.start_cp,
-                Sentence.end_cp,
-                Sentence.text,
-            ).where(tuple_(Sentence.document_id, Sentence.idx).in_(keys))
-        ):
-            sentences[(doc, idx)] = {"start_cp": a, "end_cp": b, "text": text}
-            ids[(doc, idx)] = sid
-    aligned = search_api.aligned_texts(db, list(ids.values()))
+    by_span = {}  # span id → its sentences in order
+    for span_id, s in db.execute(
+        select(SpanAnnotation.id, Sentence)
+        .join(
+            Sentence,
+            and_(
+                Sentence.document_id == SpanAnnotation.document_id,
+                # no more sentences than characters: the index on idx answers this in a document of any length
+                Sentence.idx.between(
+                    SpanAnnotation.sentence_index,
+                    SpanAnnotation.sentence_index
+                    + SpanAnnotation.end_cp
+                    - SpanAnnotation.start_cp,
+                ),
+                Sentence.start_cp < SpanAnnotation.end_cp,
+            ),
+        )
+        .where(SpanAnnotation.layer_id == layer.id)
+        .order_by(SpanAnnotation.id, Sentence.idx)
+    ):
+        by_span.setdefault(span_id, []).append(s)
+    aligned = search_api.aligned_texts(
+        db, {s.id for found in by_span.values() for s in found}
+    )
     titles = dict(
         db.execute(
             select(Document.id, Document.title).where(
@@ -353,20 +306,26 @@ def sample_items(layer_id: UUID, user: CurrentUser, db: Db):
             )
         ).all()
     )
+    across = {s.document_id for s in spans if len(by_span.get(s.id, ())) > 1}
+    texts = doc_texts(db, across)
     items = []
     for i, s in enumerate(spans):
-        sent = sentences.get((s.document_id, s.sentence_index))
-        view = span_view(s)
-        if sent:
-            a = sent["start_cp"]
-            view["text"] = sent["text"][s.start_cp - a : s.end_cp - a]
+        found, view = by_span.get(s.id, []), span_view(s)
+        stretch = None
+        if found:
+            a, b, text = found[0].start_cp, found[-1].end_cp, found[0].text
+            if len(found) > 1:
+                text = texts[s.document_id][a:b]
+            stretch = {"start_cp": a, "end_cp": b, "text": text}
+            view["text"] = text[s.start_cp - a : s.end_cp - a]
         items.append(
             {
                 "n": i + 1,
                 "span": view,
                 "document_title": titles.get(s.document_id, ""),
-                "sentence": sent,
-                "aligned": aligned.get(ids.get((s.document_id, s.sentence_index)), []),
+                "sentence": stretch,
+                "sentence_end_index": found[-1].idx if found else s.sentence_index,
+                "aligned": [x for one in found for x in aligned.get(one.id, [])],
             }
         )
     return {"items": items}

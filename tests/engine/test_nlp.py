@@ -245,39 +245,29 @@ def test_conllu_tokens_untouched():
 @pytest.mark.cwb
 def test_txt_to_search(tmp_path):
     from engine import cwb, query
-    from engine.model import Context
+    from tests.engine.searching import Search, build
 
     [doc], _ = parse(FIX / "sample.txt", language="zh", metadata={"year": 2020})
     nlp.annotate(doc)
-    info = cwb.build(tmp_path, "txt", [doc], ["d1"])
-    assert info.sentences == len(doc.sentences) and info.tokens > 10
-    assert info.tagset == cwb.tagset(tmp_path, "txt") == "jieba"
+    info = build(tmp_path, [doc], "tokens")
+    words = [t for s in doc.sentences for t in s.tokens if t.pos != "w"]
+    assert info.sentences == len(doc.sentences) and info.tokens == len(words) > 10
+    assert info.tagset == cwb.tagset(tmp_path, "t") == "jieba"
+    search = Search(tmp_path)
 
-    def run(q, tagset="jieba"):
-        return cwb.search(
-            tmp_path,
-            "txt",
-            query.compile(query.parse(q, tagset)),
-            restrict=None,
-            sort="position",
-            seed=None,
-            page=1,
-            page_size=50,
-            context=Context(),
-        )
+    def run(q, **kw):
+        found = search.matches(q, **kw)
+        assert set(found) == {"语言"}
+        return len(found)
 
-    r = run("语言")
-    assert r.counts.hits == 4 and all(h.match == "语言" for h in r.items)
-    assert all(doc.text[h.start_cp : h.end_cp] == "语言" for h in r.items)
-    tagged = run("语言/n")  # 社会语言学 is one token, so the tagged word has fewer hits
-    assert 0 < tagged.counts.hits < 4
-    assert all(doc.text[h.start_cp : h.end_cp] == "语言" for h in tagged.items)
-    assert run("的/u").counts.hits == run("的/uj").counts.hits > 0
-    assert run("/w").counts.hits == sum(
-        t.pos == "w" for s in doc.sentences for t in s.tokens
-    )
-    assert run("语言/NOUN").counts.hits == tagged.counts.hits
-    assert run("语言/n", "upos").counts.hits == 0
+    # 语言是, 研究语言与, 语言文化; by character also the one inside 社会语言学
+    assert run("语言") == 3 and run("语言", match="substring") == 4
+    assert run("语言/n") == run("语言/NOUN") == 3
+    assert search.count("的/u") == search.count("的/uj") > 0
+    with pytest.raises(query.QueryError, match="标点、数字和符号不计为词"):
+        search.rows("/w")
+    ast = query.parse("语言/n", "upos")
+    assert len(search.seq.search_rows(ast, sort="position")) == 0
 
 
 def test_progress_offsets(monkeypatch):

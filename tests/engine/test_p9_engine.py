@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from engine import cwb, nlp, stats
+from engine import antconc, cwb, nlp, stats
 from engine.parsers import parse
+from tests.engine.searching import build
 
 IMP = Path(__file__).parents[1] / "fixtures" / "import"
 
@@ -89,16 +90,21 @@ def test_checked_loops_raise_inside_cancellable(monkeypatch):
 @pytest.mark.cwb
 def test_stats_stop_when_cancelled(tmp_path):
     docs, _ = parse(IMP.parent / "ud-en-ewt-sample.conllu", language="en", metadata={})
-    cwb.build(tmp_path, "p9", docs, [f"d{i}" for i in range(len(docs))])
-    scope = stats.Scope(tmp_path, "p9")
+    build(tmp_path, docs, "conllu", "p9")
+    seq = antconc.word_sequence(tmp_path, "p9")
+
+    def items(unit):
+        return antconc.IndexItems(seq, antconc.Unit.of(unit, None, "upos", False))
+
     cancel = threading.Event()
     with stats.cancellable(cancel):
-        assert stats.frequency(scope, top=3).rows  # not set: runs as usual
+        # not set: runs as usual
+        assert antconc.frequency(items("word").word_list()).rows
         cancel.set()
         with pytest.raises(cwb.Cancelled):
-            stats.frequency(scope, top=3)
+            antconc.frequency(items("lemma").word_list())
         with pytest.raises(cwb.Cancelled):
-            stats.collocations(scope, '"the"')
+            antconc.collocations(seq, "the")
 
 
 REFERENCES = "\n".join(

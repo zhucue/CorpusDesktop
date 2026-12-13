@@ -16,11 +16,14 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from engine import antconc, cwb, nlp, parsers
+from engine import nlp, parsers
 from tests.api.conftest import drain, upload
 from tests.api.test_p13_acceptance_api import _item as acceptance_item
-from tests.api.test_p13_acceptance_api import acceptance  # noqa: F401 (fixture)
-from tests.api.test_p13_antconc_api import REAL, REAL_ANTCONC, REAL_PARSE, error, run_stat
+from tests.api.test_p13_acceptance_api import (  # noqa: F401 (acceptance: fixture)
+    _token_count,
+    acceptance,
+)
+from tests.api.test_p13_antconc_api import REAL_PARSE, error, run_stat
 from tests.engine.antconc import loader
 
 REAL_NLP_ANNOTATE = __import__("engine.nlp", fromlist=["annotate"]).annotate
@@ -32,8 +35,6 @@ def _real_zh_pipeline(monkeypatch):
         if os.environ.get("ANTCONC_ACCEPTANCE") == "1":
             pytest.fail("CWB not installed: acceptance cannot run")
         pytest.skip("CWB not installed")
-    for name, f in {**REAL, **REAL_ANTCONC}.items():
-        monkeypatch.setattr(cwb if name in REAL else antconc, name, f)
     monkeypatch.setattr(parsers, "parse", REAL_PARSE)
     monkeypatch.setattr(nlp, "annotate", REAL_NLP_ANNOTATE)
     monkeypatch.setattr(nlp, "annotate_many", REAL_NLP_ANNOTATE_MANY)
@@ -245,7 +246,7 @@ def test_duplicate_reupload_message_and_unsegmented_warning(owner, project, monk
         for d in owner.get(f"/api/corpora/{c['id']}/documents").json()["items"]
     }
     assert docs["unseg"]["tokens"] == 2  # 2 lines, each 1 unbroken token
-    assert docs["seg"]["tokens"] == 7
+    assert docs["seg"]["tokens"] == 6  # words: 。 is none (contracts/p15.md §7.1)
 
     # §3.5: re-uploading existing document text skips it and attaches exact guidance message
     r2 = upload(
@@ -385,8 +386,8 @@ def test_stored_long_text_is_skipped_before_the_length_check(owner, project, mon
 
 
 def test_two_long_words_differing_in_the_last_character(owner, project, monkeypatch):
-    """Two 1,000-character words that differ only in the last character stay two words in both the platform and the
-    AntConc index (the length limit keeps them under the CWB attribute limit)."""
+    """Two 1,000-character words that differ only in the last character stay two words in the index (the length
+    limit keeps them under the CWB attribute limit)."""
     _real_zh_pipeline(monkeypatch)
     a, b = "甲" * 999 + "乙", "甲" * 999 + "丙"
     c = owner.post(
@@ -398,18 +399,11 @@ def test_two_long_words_differing_in_the_last_character(owner, project, monkeypa
     drain()
     assert owner.get(f"/api/jobs/{r.json()['id']}").json()["state"] == "succeeded"
     view = owner.get(f"/api/corpora/{c['id']}").json()
-    assert view["status"] == "ready" and view["antconc_index"]["state"] == "ready", view
+    assert view["status"] == "ready", view
     scope = {"corpus_id": c["id"]}
-    platform = run_stat(
-        owner, "frequency", {"scope": scope, "profile": "platform", "unit": "word", "dispersion": False}
-    )
-    words = {r["key"]: r["values"]["freq"] for r in platform["rows"]}
-    assert (words.get(a), words.get(b)) == (2, 1), sorted((len(k), v) for k, v in words.items())
-    ac = run_stat(owner, "frequency", {"scope": scope, "profile": "antconc"})
-    assert {r["key"]: r["values"]["freq"] for r in ac["rows"]} == {a: 2, b: 1}
-    hits = owner.post(
-        "/api/search", json={"profile": "antconc", "scope": scope, "query": b}
-    )
+    stat = run_stat(owner, "frequency", {"scope": scope})
+    assert {r["key"]: r["values"]["freq"] for r in stat["rows"]} == {a: 2, b: 1}
+    hits = owner.post("/api/search", json={"scope": scope, "query": b})
     assert hits.status_code == 200, hits.text
     assert hits.json()["counts"]["hits"] == 1
 
@@ -446,20 +440,20 @@ def test_real_eeb_zh_icu_segmented_upload_two_layers_and_pos_search(
     assert "warnings" not in import_job["result"]
 
     c_ready = owner.get(f"/api/corpora/{c['id']}").json()
-    assert c_ready["status"] == "ready" and c_ready["antconc_index"]["state"] == "ready"
+    assert c_ready["status"] == "ready"
     assert c_ready["stats"]["documents"] == 50
-    assert c_ready["stats"]["tokens"] == expected_ws_tokens
+    assert _token_count(c["id"]) == expected_ws_tokens
+    assert c_ready["stats"]["tokens"] == 32938  # words, as AntConc counts them
     assert c_ready["segmentation"] == {"mode": "whitespace", "auto": 0, "whitespace": 50}
-    assert c_ready["antconc_index"]["version"]
 
-    freq = run_stat(owner, "frequency", {"scope": {"corpus_id": c["id"]}, "profile": "antconc"})
+    freq = run_stat(owner, "frequency", {"scope": {"corpus_id": c["id"]}})
     assert freq["totals"]["tokens"] == 32938
     assert freq["totals"]["types"] == 2869
 
-    # Traditional word tagged via traditional jieba dictionary is searchable by POS on platform profile
+    # Traditional word tagged via traditional jieba dictionary is searchable by POS
     sr = owner.post(
         "/api/search",
-        json={"profile": "platform", "scope": {"corpus_id": c["id"]}, "query": "環境/n"},
+        json={"scope": {"corpus_id": c["id"]}, "query": "環境/n"},
     )
     assert sr.status_code == 200, sr.text
     assert sr.json()["counts"]["hits"] > 0

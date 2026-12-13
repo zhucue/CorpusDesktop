@@ -1,58 +1,48 @@
-"""Query syntax (doc/platform-redesign.md §五) → AST → engine CQP.
+"""Query syntax (contracts/p15.md §5.3) → AST → CQP on the main index (engine.cwb). One corpus position is one word
+(engine.words), so punctuation, numbers and symbols take no place in a query.
 
-Syntax: `语言` string; `语言/n`, `/v` word + POS; space = adjacent; `$N` (0..N words) and `$N-M` gaps;
-`a|b` alternatives (one word slot); `"x"` exact form; `*` any word; `?` any one character;
-`+cond` / `-cond` same-sentence conditions after the main query (a condition runs to the next `+`/`-`).
-`{k=v,...}` token attributes (contracts/p3.md §三), alone (`{dep=nsubj}`) or attached to a word, quoted form or
-`/pos` (`学生{dep=nsubj}`, `"run"{pos=v}`, `/DET{dep=det}`); keys pos, dep, lemma; values may use `|`. They are
-resolved by the api against annotation layers, not by CQP, and are allowed only in the main query and not in a
-`|` alternation. Parentheses (nesting) are rejected.
+  语言, The           a whole word, ignoring case; "The" is the same word, left alone by 简繁通查 (script_variants)
+  st*e, th??         inside a word `*` = 0 or more letters, `?` = one letter; `*` alone = any word
+  语言/n, /v          word + POS, any word with the POS (resolved against the corpus tagset, see below)
+  a b                adjacent words; a $3 b, a $2-5 b = 0 to 3, 2 to 5 words between them
+  a|b                alternatives for one word; each may carry /POS, none {…} or […]
+  {k=v, …}           attributes, alone or attached to a word, quoted word or /POS; keys pos, dep, lemma; values v|w.
+                     lemma is always that of the index (lemma_lower); pos and dep are those of the index unless an
+                     annotation layer is chosen, then the caller finds the words (slot_cqp(layered=…))
+  [标签]              span labels (contracts/p5.md §三): [标签], [标签:k=v,k2=a|b], [上级:标签], alone or attached.
+                     Answered by the caller from a span layer. A main query of one bare […] counts the spans
+                     themselves (pure_span)
+  +x, -x             after the main query: the sentence of the hit's first word has / lacks x; no {…} or […] in x
 
-Span labels (contracts/p5.md §三) `[标签]`, `[标签:k=v,k2=a|b]`, `[上级:标签]`, alone (`[时态]`) or attached to a word
-(`去[偏误:时态]`, `"went"[时态]`): resolved by the api against the effective spans of a span layer. Alone, the
-slot is any token inside such a span; a whole query that is one bare `[…]` is answered from PostgreSQL with the
-spans themselves as hits. Attached, the word's token must lie inside such a span. Like `{…}`, only in the main
-query and not in a `|` alternation; a word with `[…]` matches one whole token.
+A word, also a lemma value, consists of letters (str.isalpha). Others raise QueryError with code QUERY_NOT_WORD and,
+where the query can be put right, the whole corrected query as `suggestion`; other mistakes have code QUERY_INVALID.
 
 POS depends on the corpus tagset (parse(tagset=...), from cwb.tagset): "upos" (Stanza / CoNLL-U): UPOS names
 or CCL short tags (n → NOUN|PROPN …); "jieba" (Chinese via engine.nlp): a one-letter tag matches every jieba
 tag starting with it (n → n|ng|nr|ns|nt|nz…), longer jieba tags match exactly (nr), UPOS names map to jieba
 groups (NOUN, VERB …); "mixed" (both in one corpus): the union of both readings.
 
-Matching: a string with CJK characters (Han, kana incl. half-width katakana, Hangul) matches characters and
-may cross word boundaries, so Chinese and Japanese strings behave alike; other strings match whole word
-forms, case-insensitively (`?` = one character, `*` inside a word = any characters).
-Quoted forms match exactly, case-sensitively. One hit per start token, the shortest match from it
-(CQP MatchingStrategy traditional), always within one sentence.
-
-Chinese character matching: a CJK string of n characters compiles to a CQP alternation over every way
-the string can be spread over k = 1..n consecutive tokens: one token containing it (`.*语言.*`), or a
-first token ending with a prefix, middle tokens equal to the inner pieces and a last token starting with
-the rest (`[word=".*语"] [word="言.*"]`). That is exact on the token stream, but the hit then covers whole
-tokens; the code-point span is narrowed in cwb.search by matching the same string (as a Python regex)
-over the concatenated forms of the hit tokens (`#span/#lead/#trail` lines below). Strings longer than
-MAX_CJK characters are rejected because the alternation grows as 2^(n-1).
-
-compile() output (opaque to callers, passed unchanged to cwb.search), one item per line:
-    <anchor CQP sequence>          always first; search adds `:: restrict within s`
-    +<CQP> / -<CQP>                same-sentence conditions; search filters anchor hits by sentence
-    #span|#lead|#trail <regex>     code-point narrowing for CJK strings at the edges of the anchor
-    #attr <slot> <k>=<v>[|<v>...]  attribute constraint on anchor slot <slot> (0-based, gaps not counted);
-                                   pos values are already resolved against the tagset; read by attrs()
-    #spans <slot> <json>           span constraint on anchor slot <slot>: {"path": [label…], "attrs": {k: [v…]}};
-                                   read by spans()
-    #target <slot> <CQP>           the anchor with the CQP target marker `@` on that slot, so cwb.search can
-                                   find the slot's token in each hit and pass it to the api's attribute filter
-A bare `{…}` slot compiles to `[]` (any token); a string with attributes matches one whole token (like `/pos`).
+Index values (stored / restored): CWB normalises values to NFC, which would merge words that differ only there
+(U+F98E 年 and U+5E74 年 are two AntConc types). A value that NFC changes is stored as its code points after ESCAPE,
+which no word holds; queries are therefore not normalised.
 """
 
 import functools
-import json
 import re
 import unicodedata
+from collections.abc import Iterable
+from collections.abc import Sequence as Words
 from dataclasses import dataclass, field
 
-MAX_CJK = 8
+ESCAPE = "#"
+MATCHES = ("word", "substring")
+NOT_WORD = "标点、数字和符号不计为词，无法检索"
+SUBSTRING_MESSAGE = "按字符匹配只用于单个、不带通配符的中文词"
+PUNCT_TAGS = frozenset(
+    ("PUNCT", "w")
+)  # POS that only mark punctuation: no word has them
+_APOSTROPHES = frozenset("'’")
+_DOT_ABOVE = "\u0307"  # U+0130 İ is the one letter whose lower case has two code points: i + U+0307
 
 UPOS = (
     "ADJ",
@@ -85,7 +75,6 @@ POS_ALIASES = {  # CCL / PKU style short tags → UPOS
     "m": ("NUM",),
     "e": ("INTJ",),
     "w": ("PUNCT",),
-    "x": ("X", "SYM"),
 }
 
 # jieba / ICTCLAS tags produced by engine.nlp for Chinese: the default dictionary's tags, `eng` (Latin words),
@@ -180,15 +169,28 @@ TAGSETS = (
 )  # mixed: both in one corpus (e.g. a zh–en TMX); tags of either apply
 
 _CJK = re.compile(r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0003134f぀-ヿㇰ-ㇿｦ-ﾟ가-힯]")
-_TERM_STOP = set(' \t\r\n|"{}[]()')
+_TERM_STOP = re.compile(
+    r'[\s|"{}\[\]()]'
+)  # any white space, the full-width one included
 ATTR_KEYS = ("pos", "dep", "lemma")
 
 
 class QueryError(ValueError):
-    def __init__(self, position: int, message: str):
+    """code: QUERY_INVALID | QUERY_NOT_WORD (with the corrected query as suggestion, if there is one) |
+    VALIDATION_ERROR (the query does not suit match="substring")."""
+
+    def __init__(
+        self,
+        position: int,
+        message: str,
+        code: str = "QUERY_INVALID",
+        suggestion: str | None = None,
+    ):
         super().__init__(f"{message}（位置 {position}）")
         self.position = position
         self.message = message
+        self.code = code
+        self.suggestion = suggestion
 
 
 @dataclass
@@ -207,15 +209,21 @@ class Atom:
     span: dict | None = None  # {"path": (label…), "attrs": {key: (value…)}}
 
     @property
-    def cjk(self) -> bool:
-        """Character mode: CJK string without POS, attributes, span label and `*`."""
+    def low(self) -> str:
+        """Lower-cased word or pattern: what the index attribute `lower` is compared with."""
+        return self.text.lower()
+
+    @property
+    def wild(self) -> bool:
+        return self.kind == "string" and ("*" in self.text or "?" in self.text)
+
+    @property
+    def plain(self) -> bool:
+        """One word without wildcards, POS, attributes or span label."""
         return (
-            self.kind == "string"
-            and not self.pos
-            and not self.attrs
-            and not self.span
-            and "*" not in self.text
-            and bool(_CJK.search(self.text))
+            self.kind != "any"
+            and not self.wild
+            and not (self.pos or self.attrs or self.span)
         )
 
 
@@ -230,6 +238,10 @@ class Sequence:
     text: str
     items: list  # list[list[Atom] | Gap]; list[Atom] = alternatives for one slot
 
+    @property
+    def slots(self) -> list[list[Atom]]:
+        return [item for item in self.items if not isinstance(item, Gap)]
+
 
 @dataclass
 class Condition:
@@ -242,6 +254,64 @@ class QueryAST:
     anchor: Sequence
     conditions: list[Condition] = field(default_factory=list)
     tokens: list[QueryToken] = field(default_factory=list)
+
+    @property
+    def can_substring(self) -> bool:
+        """Whether match="substring" applies: one plain word with Han characters, each condition one plain word
+        (also after script_variants, whose alternatives are spellings of the word)."""
+        return (
+            _plain_word(self.anchor)
+            and any(has_han(a.text) for a in self.anchor.items[0])
+            and all(_plain_word(c.query) for c in self.conditions)
+        )
+
+
+def _plain_word(seq: Sequence) -> bool:
+    return len(seq.items) == 1 and all(a.plain for a in seq.items[0])
+
+
+@dataclass
+class _Term:
+    """A word of the query text: text[start:stop] with its quotes, up to `end` with what is attached to it."""
+
+    atom: Atom
+    index: int  # of its token
+    start: int
+    stop: int
+    end: int
+    parts: list[str]  # the words it counts as; [its text] for a proper word
+
+    @property
+    def bad(self) -> bool:
+        return self.parts != [self.atom.text]
+
+
+_LETTER = re.compile(r"[^\W\d_]")
+
+
+def _word_parts(word: str, wild: bool, conllu: bool = False) -> list[str]:
+    """The words a query word counts as: its runs of letters (wild: with `*` and `?`). conllu: the documents
+    are CoNLL-U, where n't is a token of its own and gives the words n and t."""
+    if conllu and (m := re.search(r"n['’]t$", word, re.IGNORECASE)):
+        return [*_word_parts(word[: m.start()], wild), word[m.start()], word[-1]]
+    parts, run = [], ""
+    for c in word:
+        letter = c.isalpha() or (c == _DOT_ABOVE and run.endswith("i"))
+        if letter or (wild and c in "*?"):
+            run += c
+        elif run:
+            parts.append(run)
+            run = ""
+    return [*parts, run] if run else parts
+
+
+def _not_word(text: str, parts: list[str]) -> str:
+    """Message for a word that is not made of letters only."""
+    if not any(_LETTER.search(p) for p in parts):
+        return NOT_WORD
+    if len(parts) == 1:
+        return f"「{text}」中只有 {parts[0]} 计为词，请改写"
+    return f"「{text}」计为 {'、'.join(parts)} 共 {len(parts)} 个词，请分开写"
 
 
 # ---------------------------------------------------------------- parse
@@ -294,10 +364,26 @@ def infer_tagset(tags) -> str:
     return "mixed"
 
 
-def _lex(text: str, tagset: str) -> list[tuple[QueryToken, Atom | Gap | str | None]]:
-    out = []
+def _lex(text: str, tagset: str, conllu: bool, out: list, terms: list) -> None:
+    """Fills out with (QueryToken, Atom | Gap | "|" | "+" | "-" | None) and terms with the words. Both hold what
+    was read before a QueryError."""
     i, n = 0, len(text)
     chunk_start = True  # at start of a whitespace-separated chunk
+
+    def term(kind, word, start, stop):
+        """A word, its /POS and what is attached to it."""
+        nonlocal i
+        atom = Atom(kind, word)
+        parts = _word_parts(word, kind == "string", conllu) if word else [word]
+        found = _Term(atom, len(out), start, stop, stop, parts)
+        terms.append(found)
+        if i < n and text[i] == "/":
+            i, atom.pos = _lex_pos(text, i, tagset)
+        name = "exact" if kind == "exact" else "word" if word else "pos"
+        out.append((QueryToken(name, text[start:i], start), atom))
+        i = _attach_attrs(text, i, tagset, atom, out)
+        found.end = i
+
     while i < n:
         c = text[i]
         if c.isspace():
@@ -315,7 +401,7 @@ def _lex(text: str, tagset: str) -> list[tuple[QueryToken, Atom | Gap | str | No
             out.append((QueryToken("or", c, i), "|"))
             i += 1
         elif c in "()":
-            raise QueryError(i, "不支持括号嵌套；查括号本身请加引号")
+            raise QueryError(i, "不支持括号嵌套；标点不计为词，无法检索")
         elif c == "{":
             i, attrs = _lex_attrs(text, i, tagset)
             out.append(
@@ -347,30 +433,20 @@ def _lex(text: str, tagset: str) -> list[tuple[QueryToken, Atom | Gap | str | No
                 raise QueryError(i, "引号未闭合")
             if j == i + 1:
                 raise QueryError(i, "引号内为空")
-            word = text[i + 1 : j]
             i = j + 1
-            pos = ()
-            if i < n and text[i] == "/":
-                i, pos = _lex_pos(text, i, tagset)
-            atom = Atom("exact", word, pos)
-            out.append((QueryToken("exact", text[start:i], start), atom))
-            i = _attach_attrs(text, i, tagset, atom, out)
+            term("exact", text[start + 1 : j], start, i)
         else:
-            j = i
-            while j < n and text[j] not in _TERM_STOP and text[j] != "/":
-                j += 1
-            word = text[i:j]
-            i = j
-            pos = ()
-            if i < n and text[i] == "/":
-                i, pos = _lex_pos(text, i, tagset)
-            if word in ("", "*"):
-                kind, atom = "pos" if word == "" else "any", Atom("any", "", pos)
+            while i < n and not _TERM_STOP.match(text[i]) and text[i] != "/":
+                i += 1
+            word = text[start:i]
+            if set(word) == {"*"}:
+                atom = Atom("any")
+                if i < n and text[i] == "/":
+                    i, atom.pos = _lex_pos(text, i, tagset)
+                out.append((QueryToken("any", text[start:i], start), atom))
+                i = _attach_attrs(text, i, tagset, atom, out)
             else:
-                kind, atom = "word", Atom("string", word, pos)
-            out.append((QueryToken(kind, text[start:i], start), atom))
-            i = _attach_attrs(text, i, tagset, atom, out)
-    return out
+                term("string" if word else "any", word, start, i)
 
 
 def _attach_attrs(text: str, i: int, tagset: str, atom: Atom, out: list) -> int:
@@ -441,19 +517,29 @@ def _lex_attrs(text: str, i: int, tagset: str) -> tuple[int, dict]:
                 except QueryError:
                     tags = (v,)
                 found += [t for t in tags if t not in found]
+            if set(found) <= PUNCT_TAGS:
+                raise QueryError(at, NOT_WORD, "QUERY_NOT_WORD")
             values = found
+        if key == "lemma":
+            for v in values:
+                parts = _word_parts(v, wild=False)
+                if parts != [v]:
+                    raise QueryError(at, _not_word(v, parts), "QUERY_NOT_WORD")
         attrs[key] = tuple(dict.fromkeys(values))
     return j + 1, attrs
 
 
 def _lex_pos(text: str, i: int, tagset: str) -> tuple[int, tuple[str, ...]]:
     j = i + 1
-    while j < len(text) and text[j] not in _TERM_STOP:
+    while j < len(text) and not _TERM_STOP.match(text[j]):
         j += 1
     tag = text[i + 1 : j]
     if not tag:
         raise QueryError(i, "/ 后缺少词性")
-    return j, _resolve_pos(tag, i + 1, tagset)
+    tags = _resolve_pos(tag, i + 1, tagset)
+    if set(tags) <= PUNCT_TAGS:
+        raise QueryError(i + 1, NOT_WORD, "QUERY_NOT_WORD")
+    return j, tags
 
 
 ALT_ATTRS = "属性约束与片段标签不能用于 | 并列的词；取值可写成 {pos=a|b}"
@@ -490,11 +576,47 @@ def _sequence(text: str, toks: list) -> Sequence:
     return Sequence(text.strip(), items)
 
 
-def parse(text: str, tagset: str = "upos") -> QueryAST:
-    """tagset: POS tags of the corpus searched ("upos" | "jieba" | "mixed"); `/tag` resolves against it."""
-    # CWB stores NFC; keep queries comparable
-    text = unicodedata.normalize("NFC", text or "")
-    lexed = _lex(text, tagset)
+def parse(
+    text: str, tagset: str = "upos", *, match: str = "word", conllu: bool = False
+) -> QueryAST:
+    """tagset: POS tags of the corpus searched ("upos" | "jieba" | "mixed"); `/tag` resolves against it.
+    match: "substring" checks that the query suits matching by character. conllu: every document searched is
+    CoNLL-U, for the words listed in messages and suggestions."""
+    if match not in MATCHES:
+        raise ValueError(f"未知匹配方式：{match}")
+    text = text or ""
+    lexed, terms = [], []
+    ast = error = None
+    try:
+        _lex(text, tagset, conllu, lexed, terms)
+        ast = _ast(text, lexed)
+    except QueryError as e:
+        error = e
+    bad = next((t for t in terms if t.bad), None)
+    if bad is not None and (error is None or bad.start <= error.position):
+        raise QueryError(
+            bad.start,
+            _not_word(bad.atom.text, bad.parts),
+            "QUERY_NOT_WORD",
+            None if error else _suggestion(text, lexed, terms, tagset, match, conllu),
+        )
+    if error is not None:
+        raise error
+    if match == "substring" and not suits_substring(ast):
+        raise QueryError(0, SUBSTRING_MESSAGE, "VALIDATION_ERROR")
+    return ast
+
+
+def suits_substring(ast: QueryAST) -> bool:
+    """Whether a query as typed can be matched by character: QueryAST.can_substring, and no `|`."""
+    return ast.can_substring and all(len(x.items[0]) == 1 for x in _sequences(ast))
+
+
+def _sequences(ast: QueryAST) -> list[Sequence]:
+    return [ast.anchor, *(c.query for c in ast.conditions)]
+
+
+def _ast(text: str, lexed: list) -> QueryAST:
     if not lexed:
         raise QueryError(0, "查询为空")
     if lexed[0][0].kind == "cond":
@@ -515,14 +637,6 @@ def parse(text: str, tagset: str = "upos") -> QueryAST:
         if op and any(t.kind in ("attr", "span") for t, _ in toks):
             at = next(t.position for t, _ in toks if t.kind in ("attr", "span"))
             raise QueryError(at, "属性约束与片段标签只能用于主查询，不能用于 +/- 条件")
-    for _, seq in parts:
-        for item in seq.items:
-            for atom in item if isinstance(item, list) else []:
-                if atom.cjk and len(atom.text) > MAX_CJK:
-                    raise QueryError(
-                        text.find(atom.text),
-                        f"中日文字串最长 {MAX_CJK} 字，可用空格分成相邻的词",
-                    )
     return QueryAST(
         parts[0][1],
         [Condition(op, seq) for op, seq in parts[1:]],
@@ -530,9 +644,58 @@ def parse(text: str, tagset: str = "upos") -> QueryAST:
     )
 
 
+def _suggestion(text, lexed, terms, tagset, match, conllu) -> str | None:
+    """The whole query with every word that is not made of letters only written as the words it counts as, what
+    was attached to it repeated on each; None when that is no query or would count something else."""
+    kinds = [tok.kind for tok, val in lexed if val is not None]
+    order = [n for n, (_, val) in enumerate(lexed) if val is not None]
+    out, last = [], 0
+    for t in terms:
+        if not t.bad:
+            continue
+        atom, at = t.atom, order.index(t.index)
+        if not any(_LETTER.search(p) for p in t.parts):
+            return None  # nothing is left of the word
+        if len(t.parts) > 1 and ("or" in kinds[max(at - 1, 0) : at + 2]):
+            return None  # one place holds one word
+        if len(t.parts) > 1 and "lemma" in atom.attrs:
+            return None
+        if _APOSTROPHES & set(atom.text) and (
+            atom.pos or {"pos", "dep"} & set(atom.attrs)
+        ):
+            return None  # do + n't: the parts are two tokens with their own tags
+        q = '"' if atom.kind == "exact" else ""
+        out.append(text[last : t.start])
+        out.append(" ".join(q + p + q + text[t.stop : t.end] for p in t.parts))
+        last = t.end
+    fixed = "".join(out) + text[last:]
+    try:
+        parse(fixed, tagset, match=match, conllu=conllu)
+    except QueryError:
+        return None
+    return fixed
+
+
+def default_no_cross(ast: QueryAST, aligned: bool) -> bool:
+    """Whether hits stay inside a sentence and between punctuation when the request does not say
+    (contracts/p15.md §5.5): as soon as a word carries /POS, {…} or […], there is a + / - condition, or a
+    translation condition (aligned)."""
+    return (
+        aligned
+        or bool(ast.conditions)
+        or any(a.pos or a.attrs or a.span for slot in ast.anchor.slots for a in slot)
+    )
+
+
 # ---------------------------------------------------------------- simplified / traditional
 
 _HAN = re.compile(r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0003134f]")
+
+
+def has_han(text: str) -> bool:
+    return bool(_HAN.search(text))
+
+
 ZH_CONVERSIONS = ("s2t", "s2tw", "t2s")  # OpenCC configurations
 
 
@@ -548,13 +711,13 @@ def zh_spellings(s: str) -> list[str]:
     return list(dict.fromkeys([s, *(_opencc(c).convert(s) for c in ZH_CONVERSIONS)]))
 
 
-def script_variants(text: str, tagset: str = "upos", convert=zh_spellings) -> str:
+def script_variants(
+    text: str, tagset: str = "upos", convert=zh_spellings, *, replace=False
+) -> str:
     """Query text with each word that contains Han characters followed by its other spellings as `|`
     alternatives (`语言/n` → `语言/n|語言/n`), in the main query and in +/- conditions; repeats dropped. Quoted
-    forms are exact spellings and stay as they are (statistics rows reopen their counted tokens with them).
-    A term carrying `{…}` or `[…]` is left as it is (alternatives cannot carry them). The text must parse; when
-    the expanded text would not (a spelling longer than MAX_CJK), the text is returned unchanged."""
-    text = unicodedata.normalize("NFC", text or "")
+    words are exact spellings and stay as they are. A word carrying `{…}` or `[…]` is left as it is (alternatives
+    cannot carry them). replace: the other spellings stand in place of the word. The text must parse."""
     toks = parse(text, tagset).tokens
     out, last = [], 0
     for i, tok in enumerate(toks):
@@ -571,16 +734,10 @@ def script_variants(text: str, tagset: str = "upos", convert=zh_spellings) -> st
         if not others:
             continue
         end = tok.position + len(tok.text)
-        out.append(text[last:end] + "".join("|" + v for v in others))
+        kept = text[last : tok.position] if replace else text[last:end] + "|"
+        out.append(kept + "|".join(others))
         last = end
-    if not out:
-        return text
-    expanded = "".join(out) + text[last:]
-    try:
-        parse(expanded, tagset)
-    except QueryError:
-        return text
-    return expanded
+    return "".join(out) + text[last:]
 
 
 # ---------------------------------------------------------------- compile
@@ -593,181 +750,159 @@ def cqp_literal(s: str) -> str:
     return "".join("\\" + c if c in _CQP_META else c for c in s)
 
 
-def _wild(s: str) -> str:
-    return "".join(".*" if c == "*" else "." if c == "?" else cqp_literal(c) for c in s)
+# attributes of the index whose values are written by stored()
+STORED = frozenset({"word", "lower", "lemma", "lemma_lower"})
 
 
-def _units(s: str) -> list[str]:
-    return ["." if c == "?" else cqp_literal(c) for c in s]
+def stored(value: str) -> str:
+    """Index value of a word, lower case or lemma: as is, or escaped when NFC would change it (ESCAPE)."""
+    if unicodedata.is_normalized("NFC", value):
+        return value
+    return ESCAPE + ".".join(f"{ord(c):x}" for c in value)
 
 
-def _token(word: str | None, pos: tuple[str, ...], flags: str = "") -> str:
+def restored(value: str) -> str:
+    if value.startswith(ESCAPE):
+        return "".join(chr(int(h, 16)) for h in value[1:].split("."))
+    return value
+
+
+def _wild_regex(pattern: str) -> re.Pattern[str]:
+    """Lower-cased words matching a lower-cased pattern; a letter is one code point, or i + U+0307 (İ)."""
+    collapsed = re.sub(r"\*+", "*", pattern)
     parts = []
-    if word is not None:
-        parts.append(f'word="{word}"{flags}')
-    if pos:
-        parts.append(f'pos="{"|".join(pos)}"')
-    return "[" + " & ".join(parts) + "]"
+    for i, c in enumerate(collapsed):
+        if c == "*":
+            parts.append(r"(?:[^\u0307]\u0307?)*")
+        elif c == "?":
+            parts.append(r"[^\u0307]\u0307?")
+        elif c == "i" and collapsed[i + 1 : i + 2] != _DOT_ABOVE:
+            parts.append(r"i(?!\u0307)")
+        else:
+            parts.append(re.escape(c))
+    return re.compile("".join(parts), re.DOTALL)
 
 
-def _compositions(n: int):
-    """Split n units over k >= 2 tokens: yields cut points (c1 < c2 < ... ) in 1..n-1."""
-    for mask in range(1, 1 << (n - 1)):
-        yield [i + 1 for i in range(n - 1) if mask >> i & 1]
+def _wild_cqp(pattern: str) -> str:
+    """_wild_regex for the values of `lower` that are stored as they are (ESCAPE never matches at the start)."""
+    letter, dot = f"[^{_DOT_ABOVE}]", f"{_DOT_ABOVE}?"
+    first = f"[^{ESCAPE}{_DOT_ABOVE}]"
+    out = []
+    for i, c in enumerate(collapsed := re.sub(r"\*+", "*", pattern)):
+        if c == "*":
+            rest = f"({letter}{dot})*"
+            out.append(rest if i else f"({first}{dot}{rest})?")
+        elif c == "?":
+            out.append((letter if i else first) + dot)
+        elif c == "i" and collapsed[i + 1 : i + 2] != _DOT_ABOVE:
+            out.append(f"i(?!{_DOT_ABOVE})")
+        else:
+            out.append(cqp_literal(c))
+    return "".join(out)
 
 
-def _cjk_alternatives(text: str) -> list[str]:
-    u = _units(text)
-    alts = [f'[word=".*{"".join(u)}.*"]']
-    for cuts in _compositions(len(u)):
-        bounds = [0, *cuts, len(u)]
-        toks = []
-        for k in range(len(bounds) - 1):
-            body = "".join(u[bounds[k] : bounds[k + 1]])
-            if k == 0:
-                body = ".*" + body
-            if k == len(bounds) - 2:
-                body += ".*"
-            toks.append(f'[word="{body}"]')
-        alts.append(" ".join(toks))
-    return alts
+def _values(values: Iterable[str]) -> str:
+    return "|".join(cqp_literal(v) for v in values)
 
 
-def _atom(a: Atom) -> list[str]:
-    if a.kind == "any":
-        return [_token(None, a.pos)]
-    if a.kind == "exact":
-        return [_token(cqp_literal(a.text), a.pos)]
-    if a.cjk:
-        return _cjk_alternatives(a.text)
-    if _CJK.search(a.text):  # CJK with POS or `*`: one token
-        return [_token(_wild(a.text), a.pos)]
-    return [_token(_wild(a.text), a.pos, " %c")]
+def _word_cqp(atom: Atom, escaped) -> str:
+    """Regular expression on `lower` for the word of an atom; matches nothing when the index cannot have it."""
+    if not atom.wild:
+        return cqp_literal(stored(atom.low))
+    patterns = []
+    if unicodedata.is_normalized("NFC", atom.low):
+        patterns.append(_wild_cqp(atom.low))
+    rx = _wild_regex(atom.low)
+    patterns += [cqp_literal(kept) for value, kept in escaped if rx.fullmatch(value)]
+    return "|".join(f"({p})" for p in patterns) if patterns else ESCAPE
 
 
-def compile_sequence(seq: Sequence, target: int | None = None) -> str:
-    """CQP for a sequence; `target` puts the CQP target marker `@` on the first token of that slot."""
+INDEX_ATTRS = {"pos": "pos", "dep": "deprel", "lemma": "lemma_lower"}
+
+
+def slot_cqp(
+    slot: list[Atom], *, escaped=(), no_punct: bool = False, layered=frozenset()
+) -> str:
+    """CQP token expression for the alternatives of one slot. escaped: (value, stored form) of the escaped entries
+    of the `lower` lexicon, for wildcards. no_punct: no punctuation before the word. layered: the attribute keys
+    left out because a layer answers them; span labels always are."""
+    alternatives = []
+    for atom in slot:
+        tests = []
+        if atom.kind != "any":
+            tests.append(f'lower="{_word_cqp(atom, escaped)}"')
+        if atom.pos:
+            tests.append(f'pos="{_values(atom.pos)}"')
+        for key, values in atom.attrs.items():
+            if key in layered:
+                continue
+            if key == "lemma":
+                values = [stored(v.lower()) for v in values]
+            tests.append(f'{INDEX_ATTRS[key]}="{_values(values)}"')
+        alternatives.append(" & ".join(tests))
+    test = "" if "" in alternatives else " | ".join(dict.fromkeys(alternatives))
+    if no_punct:
+        if " | " in test:
+            test = f"({test})"
+        test = f'{test} & punct="0"' if test else 'punct="0"'
+    return f"[{test}]"
+
+
+def sequence_cqp(
+    seq: Sequence, *, escaped=(), no_cross: bool = False, words=None
+) -> str:
+    """CQP for a sequence. no_cross: no punctuation before any word after the first (the caller adds `within s`).
+    words: {slot number: name of a CQP query result holding the words of that slot}."""
     out, slot = [], -1
     for item in seq.items:
+        inside = no_cross and slot >= 0
         if isinstance(item, Gap):
-            out.append(f"[]{{{item.min},{item.max}}}")
+            any_word = '[punct="0"]' if inside else "[]"
+            out.append(f"{any_word}{{{item.min},{item.max}}}")
             continue
         slot += 1
-        alts = [alt for atom in item for alt in _atom(atom)]
-        if slot == target:
-            alts = ["@" + alt for alt in alts]
-        out.append(alts[0] if len(alts) == 1 else "(" + " | ".join(alts) + ")")
+        if words and slot in words:
+            out.append(f"<<{words[slot]}>>")
+        else:
+            out.append(slot_cqp(item, escaped=escaped, no_punct=inside))
     return " ".join(out)
 
 
-def char_regex(a: Atom) -> str:
-    """Python regex for a character-mode atom (used for code-point narrowing)."""
-    return "".join("." if c == "?" else re.escape(c) for c in a.text)
+def match_words(seq: Sequence, lower_words: Words[str]) -> list[tuple[int, int]]:
+    """(first, last) word of every match of a sequence of words, wildcards, alternatives and gaps in the
+    lower-cased words of a document: one per first word, the shortest. ValueError for anything that needs an
+    annotation."""
 
+    def matcher(slot):
+        if any(a.pos or a.attrs or a.span for a in slot):
+            raise ValueError("词序列没有标注，不支持词性、属性与片段标签")
+        if any(a.kind == "any" for a in slot):
+            return lambda w: True
+        same = frozenset(a.low for a in slot if not a.wild)
+        wild = [_wild_regex(a.low) for a in slot if a.wild]
+        return lambda w: w in same or any(rx.fullmatch(w) for rx in wild)
 
-def _edge(item) -> str | None:
-    if isinstance(item, Gap):
-        return None
-    rx = [char_regex(a) for a in item if a.cjk]
-    return "|".join(rx) if rx else None
-
-
-def compile(ast: QueryAST) -> str:
-    lines = [compile_sequence(ast.anchor)]
-    lines += [c.op + compile_sequence(c.query) for c in ast.conditions]
-    items = ast.anchor.items
-    if len(items) == 1:
-        if (rx := _edge(items[0])) is not None:
-            lines.append("#span " + rx)
-    else:
-        if (rx := _edge(items[0])) is not None:
-            lines.append("#lead " + rx)
-        if (rx := _edge(items[-1])) is not None:
-            lines.append("#trail " + rx)
-    slots = [item for item in items if not isinstance(item, Gap)]
-    for p, item in enumerate(slots):
-        atom = item[0]
-        if atom.attrs:
-            lines += [f"#attr {p} {k}={'|'.join(v)}" for k, v in atom.attrs.items()]
-        if atom.span:
-            span = {"path": list(atom.span["path"]), "attrs": atom.span["attrs"]}
-            lines.append(f"#spans {p} {json.dumps(span, ensure_ascii=False)}")
-        if atom.attrs or atom.span:
-            lines.append(f"#target {p} {compile_sequence(ast.anchor, p)}")
-    return "\n".join(lines)
-
-
-def attrs(compiled: str) -> dict[int, dict[str, tuple[str, ...]]]:
-    """`#attr` lines of a compile() result: {anchor slot: {key: values}}."""
-    out = {}
-    for line in compiled.split("\n"):
-        if line.startswith("#attr "):
-            slot, kv = line[6:].split(" ", 1)
-            key, values = kv.split("=", 1)
-            out.setdefault(int(slot), {})[key] = tuple(values.split("|"))
-    return out
-
-
-def spans(compiled: str) -> dict[int, dict]:
-    """`#spans` lines of a compile() result: {anchor slot: {"path": (label…), "attrs": {key: (value…)}}}."""
-    out = {}
-    for line in compiled.split("\n"):
-        if line.startswith("#spans "):
-            slot, raw = line[7:].split(" ", 1)
-            value = json.loads(raw)
-            out[int(slot)] = {
-                "path": tuple(value["path"]),
-                "attrs": {k: tuple(v) for k, v in value["attrs"].items()},
-            }
+    items = [x if isinstance(x, Gap) else matcher(x) for x in seq.items]
+    n, out = len(lower_words), []
+    for start in range(n):
+        ends = {start}
+        for item in items:
+            if isinstance(item, Gap):
+                ends = {e + k for e in ends for k in range(item.min, item.max + 1)}
+            else:
+                ends = {e + 1 for e in ends if e < n and item(lower_words[e])}
+            if not ends:
+                break
+        else:
+            out.append((start, min(ends) - 1))
     return out
 
 
 def pure_span(ast: QueryAST) -> bool:
-    """The whole query is one bare `[…]` (no word, POS, attributes or condition): hits are the spans."""
+    """The main query is one bare `[…]` (no word, POS or attributes): the hits are the spans, also when there are
+    conditions."""
     items = ast.anchor.items
-    if ast.conditions or len(items) != 1 or len(items[0]) != 1:
+    if len(items) != 1 or len(items[0]) != 1:
         return False
     atom = items[0][0]
     return atom.kind == "any" and bool(atom.span) and not atom.pos and not atom.attrs
-
-
-def compile_filter(filter: dict, fields: dict[str, str]) -> str:
-    """Subcorpus filter → CQP global constraint on `match` ("" when empty).
-
-    filter: {field: value | [values] | {"gte": v, "lte": v}}; fields: {field: "string" | "number"}.
-    Number ranges use CQP int() on the zero-padded index value; docs without the field never match.
-    """
-    from engine.cwb import meta_attr, meta_value
-    from engine.parsers.table import number_or_text
-
-    parts = []
-    for name, cond in (filter or {}).items():
-        if name not in fields:
-            raise ValueError(f"未知筛选字段：{name}")
-        attr = "match.doc_" + meta_attr(name)
-        number = fields[name] == "number"
-        if isinstance(cond, dict):
-            if not number:
-                raise ValueError(f"{name} 不是数值字段，不能按范围筛选")
-            if not set(cond) <= {"gte", "lte"} or not cond:
-                raise ValueError(f"{name} 范围只接受 gte、lte")
-            terms = [f'{attr} != ""']
-            for op, sym in (("gte", ">="), ("lte", "<=")):
-                if op in cond:
-                    v = cond[op]
-                    if isinstance(v, bool) or not isinstance(v, (int, float)):
-                        raise ValueError(f"{name} 的 {op} 须为数字")
-                    terms.append(f"int({attr}) {sym} {int(v)}")
-            parts.append("(" + " & ".join(terms) + ")")
-            continue
-        values = cond if isinstance(cond, list) else [cond]
-        if not values:
-            raise ValueError(f"{name} 未选择取值")
-        if number:
-            values = [number_or_text(v) if isinstance(v, str) else v for v in values]
-        parts.append(
-            "("
-            + " | ".join(f'{attr} = "{cqp_literal(meta_value(v))}"' for v in values)
-            + ")"
-        )
-    return " & ".join(parts)

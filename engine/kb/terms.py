@@ -1,10 +1,11 @@
 """Term candidates by POS patterns (contracts/p4.md §四 抽取方法).
 
-Patterns over two adjacent tokens of one sentence: Chinese n+n, a+n, v+n; other languages ADJ+NOUN, NOUN+NOUN.
+Patterns over two adjacent words of one sentence without punctuation between them (contracts/p15.md §6.4; the words
+are engine.stats.Word): Chinese n+n, a+n, v+n; other languages ADJ+NOUN, NOUN+NOUN.
 The verb of a Chinese v+n pair has at least two characters and is not a light / copula verb (LIGHT_VERBS: 是 有
 进行 …), so 是语言, 进行研究 or 做实验 are not candidates.
 Classes: UPOS NOUN → n, ADJ → a, VERB → v; jieba n* (not person / place / organisation names nr*, ns, nt) and vn
-→ n, a / an / ag → a, other v* → v. Both forms must contain a letter (Latin words at least 2 characters).
+→ n, a / an / ag → a, other v* → v. Latin words have at least 2 characters.
 Term text: Chinese forms concatenated; otherwise "form₁ lemma₂" lower-cased (language models → language model).
 Language: the document language (doc_lang), else the default.
 
@@ -51,9 +52,6 @@ LIGHT_VERBS = frozenset(
         "想",
     ]
 )
-# cwb-scan-corpus constraints that keep only possible pattern pairs
-_FIRST = "?pos=/(NOUN|ADJ|VERB|n[a-z]*|a|an|ag|v[a-z]*)/"
-_SECOND = "?pos+1=/(NOUN|n[a-z]*|vn)/"
 
 
 @dataclass
@@ -99,7 +97,7 @@ def _pattern(lang, p1, p2, f1=None) -> str | None:
 
 
 def _word(form, lang) -> bool:
-    return any(c.isalpha() for c in form) and (lang == "zh" or len(form) > 1)
+    return lang == "zh" or len(form) > 1
 
 
 def _lemma(form, lemma):
@@ -117,27 +115,22 @@ def _key(lang, f1, l1, f2, l2) -> tuple[str, str, str]:
 # ---------------------------------------------------------------- counting
 
 
+def _adjacent(words):
+    """The pairs of neighbouring words that can form a term."""
+    return ((x, y) for x, y in pairwise(words) if not y.punct)
+
+
 def count(sentences) -> tuple[Counter, Counter]:
-    """sentences: iterable of (language, [(form, pos, lemma)]) →
+    """sentences: iterable of (language, words) →
     (pairs {(lang, f1, p1, l1, f2, p2, l2): n}, unigrams {(lang, form, lemma): n}) as rank() takes them."""
     pairs, unigrams = Counter(), Counter()
-    for language, toks in sentences:
-        for f, _, l in toks:
-            unigrams[(language, f, l)] += 1
-        for (f1, p1, l1), (f2, p2, l2) in pairwise(toks):
-            if pos_class(p2) == "n" and pos_class(p1):
-                pairs[(language, f1, p1, l1, f2, p2, l2)] += 1
-    return pairs, unigrams
-
-
-def scan_scope(scope) -> tuple[Counter, Counter]:
-    """The same counts from a CWB index scope (engine.stats.Scope) with cwb-scan-corpus, pairs within s."""
-    from engine import stats
-
-    c = stats._Corpus(scope)
-    keys = ["doc_lang", "word", "pos", "lemma", "word+1", "pos+1", "lemma+1"]
-    pairs = c.scan([*keys, _FIRST, _SECOND], within_s=True)
-    unigrams = c.scan(["doc_lang", "word", "lemma"])
+    for language, words in sentences:
+        for w in words:
+            unigrams[(language, w.form, w.lemma)] += 1
+        for x, y in _adjacent(words):
+            if pos_class(y.pos) == "n" and pos_class(x.pos):
+                key = (language, x.form, x.pos, x.lemma, y.form, y.pos, y.lemma)
+                pairs[key] += 1
     return pairs, unigrams
 
 
@@ -173,28 +166,30 @@ def rank(
     return out[:top]
 
 
-def from_sentences(sentences, top=100, min_freq=2, languages=None, default_language=""):
+def candidates(sentences, top=100, min_freq=2, languages=None, default_language=""):
+    """The candidates of sentences, as count() takes them."""
     return rank(*count(sentences), top, min_freq, languages, default_language)
 
 
 # ---------------------------------------------------------------- translations
 
 
-def units(language, toks) -> set[str]:
+def units(language, words) -> set[str]:
     """Pattern pairs and single nouns of a sentence, as term texts."""
     lang = lang_code(language)
     out = set()
-    for f, p, l in toks:
-        if pos_class(p) == "n" and _word(f, lang):
-            out.add(f if lang == "zh" else _lemma(f, l).lower())
-    for (f1, p1, l1), (f2, p2, l2) in pairwise(toks):
-        if _pattern(lang, p1, p2, f1) and _word(f1, lang) and _word(f2, lang):
-            out.add(_key(lang, f1, l1, f2, l2)[0])
+    for w in words:
+        if pos_class(w.pos) == "n" and _word(w.form, lang):
+            out.add(w.form if lang == "zh" else _lemma(w.form, w.lemma).lower())
+    for x, y in _adjacent(words):
+        known = _word(x.form, lang) and _word(y.form, lang)
+        if known and _pattern(lang, x.pos, y.pos, x.form):
+            out.add(_key(lang, x.form, x.lemma, y.form, y.lemma)[0])
     return out
 
 
 def translate(candidates: list[Candidate], aligned, min_co=2) -> list[Candidate]:
-    """aligned: iterable of ((language, toks, ref), (language, toks, ref)) sentence pairs. Sets each
+    """aligned: iterable of ((language, words, ref), (language, words, ref)) sentence pairs. Sets each
     candidate's best translation and the ref of its first aligned sentence; returns the candidates."""
     wanted = {(c.term, c.language) for c in candidates}
     co, f_src, f_tgt, first = Counter(), Counter(), Counter(), {}

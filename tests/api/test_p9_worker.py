@@ -42,7 +42,7 @@ def _corpus(client, project, language="en", files=None):
 
 def test_cancel_running_stats_frees_worker(owner, project, monkeypatch):
     """A statistics job inside one long engine call stops after a cancel; the worker takes the next job in 5 s."""
-    from engine import stats
+    from engine import antconc, stats
     from services.worker import main
 
     corpus = _corpus(owner, project, files={"a.txt": TEXT})
@@ -54,8 +54,8 @@ def test_cancel_running_stats_frees_worker(owner, project, monkeypatch):
         for _ in stats._checked(itertools.count()):
             time.sleep(0.01)
 
-    monkeypatch.setattr(stats, "frequency", slow)
-    body = {"scope": {"corpus_id": corpus["id"]}, "unit": "word", "top": 2}
+    monkeypatch.setattr(antconc, "frequency", slow)
+    body = {"scope": {"corpus_id": corpus["id"]}, "unit": "word"}
     first = owner.post("/api/stats/frequency", json=body).json()
     second = owner.post("/api/stats/frequency", json=body).json()
 
@@ -398,14 +398,12 @@ def test_given_language_checked_at_start():
     tasks._check_upload_language({"language": None, "files": ["a.txt"]})
 
 
-def test_index_leaves_out_documents_deleted_meanwhile(
-    owner, project, fake_engine, monkeypatch
-):
+def test_index_leaves_out_documents_deleted_meanwhile(owner, project, monkeypatch):
     """A document deleted while an index build runs is left out; the build succeeds and the corpus stays usable."""
-    from engine import cwb
+    from engine import antconc, cwb
     from services.api.jobs import enqueue
     from services.api.models import Document
-    from services.api.storage import corpus_key
+    from services.api.storage import corpus_key, index_dir
     from services.worker import main, tasks
 
     corpus = _corpus(owner, project, files={"a.txt": TEXT, "b.txt": "Grammar rules."})
@@ -430,7 +428,7 @@ def test_index_leaves_out_documents_deleted_meanwhile(
             project["id"],
         )
         job_id = job.id
-    build = fake_engine.build
+    build = cwb.build
 
     def build_after_delete(index_dir, key, documents, doc_ids):
         with _db() as db:  # deleted after the job listed the documents
@@ -446,5 +444,5 @@ def test_index_leaves_out_documents_deleted_meanwhile(
     assert job["state"] == "succeeded", job
     c = owner.get(f"/api/corpora/{corpus['id']}").json()
     assert c["status"] == "ready" and not c.get("error")
-    indexed = dict(fake_engine.indexes[corpus_key(corpus["id"])])
-    assert list(indexed) == [kept]
+    words = antconc.word_sequence(index_dir(corpus["id"]), corpus_key(corpus["id"]))
+    assert [d for d, _, _ in words.entries] == [kept]

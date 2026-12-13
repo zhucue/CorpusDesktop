@@ -537,17 +537,11 @@ def _annotate_zh(
         if segmentation != "auto"
         else (settings.get("segmentation") or "auto")
     )
-    script = (
-        zh_script
-        if zh_script != "auto"
-        else (settings.get("zh_script") or "auto")
-    )
+    script = zh_script if zh_script != "auto" else (settings.get("zh_script") or "auto")
     dict_kind = settings.get("zh_dict") or zh_dict_for(doc.text, script)
     if seg == "whitespace":
         if not doc.sentences:
-            for i, sent in enumerate(
-                zh_whitespace_sentences(doc.text, dict_kind), 1
-            ):
+            for i, sent in enumerate(zh_whitespace_sentences(doc.text, dict_kind), 1):
                 doc.sentences.append(sent)
                 if i % ZH_PROGRESS == 0:
                     progress(sent.end)

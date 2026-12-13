@@ -97,9 +97,10 @@ def test_corpus_meta_and_export_notice(owner, project, make_user):
     assert [p.text for p in paragraphs[:2]] == ["证据篮", NOTICE]
 
 
-def test_import_and_index_in_rounds(owner, project, monkeypatch, fake_engine):
+def test_import_and_index_in_rounds(owner, project, monkeypatch):
     """Small WRITE_SENTENCES / LOAD_TOKENS force several INSERT and load rounds; results are unchanged."""
-    from services.api.storage import corpus_key
+    from engine import antconc
+    from services.api.storage import corpus_key, index_dir
     from services.worker import tasks
 
     monkeypatch.setattr(tasks, "WRITE_SENTENCES", 1)
@@ -113,21 +114,21 @@ def test_import_and_index_in_rounds(owner, project, monkeypatch, fake_engine):
     drain()
     c = owner.get(f"/api/corpora/{corpus['id']}").json()
     assert c["status"] == "ready"
-    assert c["stats"] == {"documents": 2, "sentences": 4, "tokens": 14}
-    indexed = fake_engine.indexes[corpus_key(corpus["id"])]
-    by_title = {d.title: d for _, d in indexed}
-    assert sorted(by_title) == ["a", "b"]
-    a = by_title["a"]
-    assert [a.text[s.start : s.end] for s in a.sentences] == [
-        "Language is a system.",
-        "The language of science.",
-    ]
-    assert [t.form for t in a.sentences[1].tokens] == [
-        "The",
-        "language",
-        "of",
-        "science.",
-    ]
+    assert c["stats"] == {
+        "documents": 2,
+        "sentences": 4,
+        "tokens": 14,
+        "word_sources": {"text": 2},
+    }
+    words = antconc.word_sequence(index_dir(corpus["id"]), corpus_key(corpus["id"]))
+    assert words.tokens == 14 and len(words.entries) == 2
+    r = owner.post(
+        "/api/search",
+        json={"scope": {"corpus_id": corpus["id"]}, "query": "the language of science"},
+    ).json()
+    [hit] = r["items"]
+    assert (hit["document_title"], hit["sentence_index"]) == ("a", 1)
+    assert TEXT[hit["start_cp"] : hit["end_cp"]] == "The language of science"
 
 
 def test_load_batches():

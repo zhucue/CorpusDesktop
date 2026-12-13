@@ -23,6 +23,10 @@ def index_dir(corpus_id):
     return corpus_dir(corpus_id) / "index"
 
 
+def index_stage(corpus_id, job_id):
+    return index_dir(corpus_id) / f".build-{job_id}"
+
+
 def corpus_key(corpus_id):
     return "C" + UUID(str(corpus_id)).hex.upper()
 

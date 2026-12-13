@@ -75,7 +75,7 @@ def test_every_stat_method_summary_uses_its_name(owner, project):
 
     root = Path(__file__).resolve().parents[2]
     stats = (root / "services/api/stats.py").read_text(encoding="utf-8")
-    methods = re.findall(r'_submit\(db, user, "(\w+)"', stats)
+    methods = re.findall(r'_submit\(\s*db, user, "(\w+)"', stats)
     web = root / "apps/web/src/features/stats/methodLabels.ts"
     labels = dict(
         re.findall(r'^ +(\w+): "([^"]+)",$', web.read_text("utf-8"), re.MULTILINE)

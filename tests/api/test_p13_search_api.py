@@ -1,8 +1,7 @@
-"""P13 Phase 1, Slice 2b API tests (contracts/p13.md §2.4, §4.5 "回到例句", §4.7, §9.3, §12):
-AntConc-profile search & KWIC, profile compatibility and parameter validation, substring_hits prompt,
-collocate drill-down deduplication, cache isolation, background counting, index states and version pinning,
-saved queries (legacy vs new), context panel & evidence pinning, word-context export, French CoNLL-U
-multiword tokens, and permissions."""
+"""Search through the api on the one index (contracts/p13.md §4.5 "回到例句", §4.7, §9.3, §12; contracts/p15.md
+§5.2–§5.4): the fields a request takes, substring_hits, collocate drill-down, cache isolation, background counting,
+version pinning, saved queries, context panel & evidence pinning, word-context export, French CoNLL-U multiword
+tokens, and permissions."""
 
 import csv
 import io
@@ -13,7 +12,7 @@ import uuid
 import pytest
 
 from engine import antconc
-from tests.api.conftest import ORIGIN, drain
+from tests.api.conftest import ORIGIN, drain, upload
 from tests.api.test_p13_antconc_api import (  # noqa: F401 (real: fixture)
     REAL_PARSE,
     error,
@@ -21,11 +20,10 @@ from tests.api.test_p13_antconc_api import (  # noqa: F401 (real: fixture)
     real,
     run_stat,
     scope,
-    set_corpus,
 )
 
 
-def _wait_antconc_counts(client, body: dict, timeout: float = 10.0) -> dict:
+def _wait_counts(client, body: dict, timeout: float = 10.0) -> dict:
     deadline = time.monotonic() + timeout
     while True:
         r = client.post("/api/search", json=body)
@@ -36,7 +34,18 @@ def _wait_antconc_counts(client, body: dict, timeout: float = 10.0) -> dict:
         time.sleep(0.02)
 
 
-def test_profile_compatibility_and_validation(owner, project):
+def counts(hits, sentences, documents, substring_hits=None):
+    return {
+        "hits": hits,
+        "sentences": sentences,
+        "documents": documents,
+        "complete": True,
+        "substring_hits": substring_hits,
+    }
+
+
+def test_request_fields_and_queries(owner, project):
+    """contracts/p15.md §5.2, §5.3: one way of counting, so no `profile`; conditions and word queries together."""
     c = make_corpus(
         owner,
         project,
@@ -49,106 +58,94 @@ def test_profile_compatibility_and_validation(owner, project):
     )
     sc = scope(c)
 
-    # 1. Omitted profile runs as platform (counts include sentences; script_variants active)
-    plat = owner.post("/api/search", json={"scope": sc, "query": "语言"}).json()
-    assert "sentences" in plat["counts"]
-    assert plat["script_variants"] is True
+    def post(endpoint="", **body):
+        return owner.post(f"/api/search{endpoint}", json={"scope": sc, **body})
 
-    # 2. AntConc profile ignores layers and script_variants; counts omit sentences
-    ac = owner.post(
-        "/api/search",
-        json={
-            "profile": "antconc",
-            "scope": sc,
-            "query": "语言",
-            "script_variants": True,
-            "layers": {"pos": str(uuid.uuid4())},
-        },
-    )
-    assert ac.status_code == 200, ac.text
-    ac_body = ac.json()
-    assert ac_body["profile"] == "antconc"
-    assert ac_body["script_variants"] is False
-    assert ac_body["searched_query"] == "语言"
-    assert ac_body["counts"] == {"hits": 1, "documents": 1, "complete": True}
-    assert "sentences" not in ac_body["counts"]
-
-    # 3. Unsupported AntConc constructs return 422 ANTCONC_QUERY_UNSUPPORTED
-    unsupported = [
-        "cat/NOUN",
-        "{pos=NOUN}",
-        "[时态]",
-        "cat $2 dog",
-        "cat +dog",
-        "cat -dog",
-        "c+t",
-        "[cat,dog]",
-        r"cat\.",
-        "cat#",
-        "(cat|dog)",
-    ]
-    for q in unsupported:
-        error(
-            owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": q}),
-            422,
-            "ANTCONC_QUERY_UNSUPPORTED",
-            "AntConc 口径不支持词性等条件，可切换到平台口径",
-        )
-        pv = owner.post("/api/search/parse", json={"profile": "antconc", "query": q, "scope": sc}).json()
-        assert pv["ok"] is False and pv["error"]["code"] == "ANTCONC_QUERY_UNSUPPORTED"
-
-    # Aligned translation condition also refused under AntConc
-    error(
-        owner.post(
-            "/api/search",
-            json={
-                "profile": "antconc",
-                "scope": sc,
-                "query": "cat",
-                "aligned": {"op": "+", "query": "dog"},
-            },
-        ),
-        422,
-        "ANTCONC_QUERY_UNSUPPORTED",
-    )
-
-    # Plain syntax errors return 422 QUERY_INVALID
-    for bad in ('"cat', '""', "|cat", "cat||dog"):
-        error(
-            owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": bad}),
-            422,
-            "QUERY_INVALID",
-        )
-
-    # 4. Cross-profile parameter refusals -> 422 PROFILE_UNSUPPORTED
-    for prof in (None, "platform"):
-        extra_prof = {"profile": prof} if prof else {}
-        for bad_kw in (
-            {"match": "substring", "query": "语言"},
-            {"sort": "right3"},
-            {"sort": "left3"},
-            {"sort_mode": "freq"},
-            {"collocate": {"word": "dog", "window_left": 3, "window_right": 3}},
-            {"context": {"unit": "word", "size": 10}},
-        ):
-            error(
-                owner.post("/api/search", json={"scope": sc, "query": "cat", **extra_prof, **bad_kw}),
-                422,
-                "PROFILE_UNSUPPORTED",
-            )
-    for bad_ac in (
+    # 1. `profile` and other fields of the two former profiles are unknown fields
+    for extra in (
+        {"profile": "antconc"},
+        {"profile": "platform"},
+        {"case_sensitive": True},
+        {"exclude_punct": True},
+        {"top": 50},
         {"sort": "left"},
         {"sort": "right"},
-        {"scope": {**sc, "position": {"bin": 0, "bins": 5}}},
+        {"layers": {"pos": "system"}},
     ):
+        error(post(query="cat", **extra), 422, "VALIDATION_ERROR")
         error(
-            owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": "cat", **bad_ac}),
-            422,
-            "PROFILE_UNSUPPORTED",
+            post("/export", query="cat", format="csv", **extra), 422, "VALIDATION_ERROR"
         )
+    error(post("/parse", query="cat", profile="antconc"), 422, "VALIDATION_ERROR")
+    # the context of a file is fixed
+    for unit in ("word", "sentence"):
+        body = {"query": "cat", "format": "csv", "context": {"unit": unit}}
+        error(post("/export", **body), 422, "VALIDATION_ERROR")
+
+    # 2. every answer says what was used; 简繁通查 is off unless asked for
+    r = post(query="语言").json()
+    assert "profile" not in r and r["counts"] == counts(1, 1, 1)
+    assert r["script_variants"] is False and r["searched_query"] == "语言"
+    assert r["no_cross"] is False and r["seed"] is None
+    both = post(query="语言", script_variants=True).json()
+    assert both["searched_query"] == "语言|語言" and both["counts"] == counts(2, 2, 1)
+    assert post(query="cat", no_cross=True).json()["no_cross"] is True
+    item = r["items"][0]
+    assert {"kpf", "word_index", "cross_sentence"} <= set(item)
+
+    # 3. what one of the two profiles refused is searched
+    for q, hits in (
+        ("near $2 dog", 1),
+        ("cat +dog", 1),
+        ("cat -dog", 0),
+        ("cat|dog", 2),
+        ('"cat"', 1),
+        ("th?", 2),
+    ):
+        got = post(query=q).json()
+        assert got["counts"]["hits"] == hits, q
+    for extra in (
+        {"sort": "left3", "sort_mode": "freq"},
+        {"collocate": {"word": "dog", "window_left": 0, "window_right": 5}},
+        {"context": {"unit": "word", "size": 10}},
+        {"scope": {**sc, "position": {"bin": 0, "bins": 1}}, "sort": "right3"},
+    ):
+        got = post(query="cat", **extra)
+        assert got.status_code == 200 and got.json()["counts"]["hits"] == 1, extra
+
+    # 4. refused, by search with 422 and by the parse line with the same code, place and suggestion
+    for q, code, position, suggestion in (
+        ("c+t", "QUERY_NOT_WORD", 0, "c t"),
+        (r"cat\.", "QUERY_NOT_WORD", 0, "cat"),
+        ("the cat#", "QUERY_NOT_WORD", 4, "the cat"),
+        ("(cat|dog)", "QUERY_INVALID", 0, None),
+        ('"cat', "QUERY_INVALID", 0, None),
+        ('""', "QUERY_INVALID", 0, None),
+        ("|cat", "QUERY_INVALID", 0, None),
+        ("cat||dog", "QUERY_INVALID", 4, None),
+    ):
+        r = post(query=q)
+        message = error(r, 422, code)
+        assert message.startswith(f"第 {position + 1} 个字符："), message
+        assert r.json()["error"]["details"] == {
+            "field": "query",
+            "position": position,
+            "suggestion": suggestion,
+        }, q
+        pv = post("/parse", query=q)
+        assert pv.status_code == 200 and pv.json()["ok"] is False
+        assert pv.json()["error"] == {
+            "field": "query",
+            "code": code,
+            "position": position,
+            "message": message.partition("：")[2],
+            "suggestion": suggestion,
+        }, q
+    error(post(query="[时态]"), 422, "INVALID_LAYER")
+    error(post(query="cat", aligned={"op": "+", "query": "dog"}), 422, "NOT_PARALLEL")
 
 
-def test_substring_hits_prompt_and_substring_matching(owner, project, fake_antconc):
+def test_substring_hits_prompt_and_substring_matching(owner, project, fake_engine):
     c = make_corpus(
         owner,
         project,
@@ -161,80 +158,60 @@ def test_substring_hits_prompt_and_substring_matching(owner, project, fake_antco
     )
     sc = scope(c)
 
+    def run(q, **kw):
+        r = owner.post(
+            "/api/search",
+            json={"scope": sc, "query": q, "sort": "position", **kw},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
     # 1. Single Han query with 0 whole-word hits & complete count -> carries substring_hits
-    zero_word = owner.post(
-        "/api/search", json={"profile": "antconc", "scope": sc, "query": "乞乞科夫"}
-    ).json()
-    assert zero_word["counts"] == {
-        "hits": 0,
-        "documents": 0,
-        "complete": True,
-        "substring_hits": 3,
-    }
+    assert run("乞乞科夫")["counts"] == counts(0, 0, 0, substring_hits=3)
 
-    # 2. Switching to match="substring" returns the 3 whole-word spans (and no substring_hits key)
-    sub_res = owner.post(
-        "/api/search",
-        json={"profile": "antconc", "scope": sc, "query": "乞乞科夫", "match": "substring", "sort": "position"},
-    ).json()
-    assert sub_res["counts"] == {"hits": 3, "documents": 2, "complete": True}
-    assert "substring_hits" not in sub_res["counts"]
-    assert [it["match"] for it in sub_res["items"]] == ["乞乞科夫说 ", "乞乞科夫想 ", "乞乞科夫走 "]
+    # 2. match="substring" returns those 3, the string itself as the hit (contracts/p15.md §5.4)
+    sub_res = run("乞乞科夫", match="substring")
+    assert sub_res["counts"] == counts(3, 2, 2)
+    assert [it["match"] for it in sub_res["items"]] == ["乞乞科夫"] * 3
+    assert {it["end_cp"] - it["start_cp"] for it in sub_res["items"]} == {4}
 
-    # Repeated char inside one word ("哈哈哈" for "哈") counts once
-    ha_res = owner.post(
-        "/api/search",
-        json={"profile": "antconc", "scope": sc, "query": "哈", "match": "substring"},
-    ).json()
-    assert ha_res["counts"]["hits"] == 1 and ha_res["items"][0]["match"] == "哈哈哈 "
+    # every occurrence counts, overlapping ones from the left: 哈哈哈 has 哈 three times and 哈哈 once
+    for q, hits in (("哈", 3), ("哈哈", 1)):
+        ha_res = run(q, match="substring")
+        assert ha_res["counts"]["hits"] == hits
+        assert {it["match"] for it in ha_res["items"]} == {q}
 
     # 3. Negative rules: no substring_hits when hits > 0, multi-word, wildcard, or non-Han
-    has_hits = owner.post(
-        "/api/search", json={"profile": "antconc", "scope": sc, "query": "语言"}
-    ).json()
-    assert has_hits["counts"] == {"hits": 1, "documents": 1, "complete": True}
+    assert run("语言")["counts"] == counts(1, 1, 1)
 
     for no_hint_q in ("乞乞 科夫", "乞乞*夫", "乞?科夫", "乞乞|科夫", "lang"):
-        r = owner.post(
-            "/api/search", json={"profile": "antconc", "scope": sc, "query": no_hint_q}
-        ).json()
-        assert r["counts"]["hits"] == 0 and "substring_hits" not in r["counts"], no_hint_q
+        assert run(no_hint_q)["counts"] == counts(0, 0, 0), no_hint_q
         error(
             owner.post(
                 "/api/search",
-                json={"profile": "antconc", "scope": sc, "query": no_hint_q, "match": "substring"},
+                json={"scope": sc, "query": no_hint_q, "match": "substring"},
             ),
             422,
             "VALIDATION_ERROR",
+            "按字符匹配只用于单个、不带通配符的中文词",
         )
 
     # 4. Incomplete count does NOT carry substring_hits; once background count finishes with 0 hits, it appears
-    fake_antconc.delay = 50
-    fake_antconc.gate = threading.Event()
-    try:
-        req = {"profile": "antconc", "scope": sc, "query": "科夫"}
-        pending = owner.post("/api/search", json=req).json()
-        assert pending["counts"] == {"hits": None, "documents": None, "complete": False}
-        assert "substring_hits" not in pending["counts"]
-        assert pending["sort_applied"] is False
-        fake_antconc.gate.set()
-        done = _wait_antconc_counts(owner, {**req, "search_id": pending["search_id"]})
-        assert done["counts"] == {
-            "hits": 0,
-            "documents": 0,
-            "complete": True,
-            "substring_hits": 3,
-        }
-        assert done["sort_applied"] is True
-    finally:
-        fake_antconc.delay = 0
-        fake_antconc.gate = None
+    gate = fake_engine.hold()
+    req = {"scope": sc, "query": "科夫"}
+    pending = owner.post("/api/search", json=req).json()
+    unknown = dict.fromkeys(("hits", "sentences", "documents", "substring_hits"))
+    assert pending["counts"] == {**unknown, "complete": False}
+    assert pending["sort_applied"] is False
+    gate.set()
+    done = _wait_counts(owner, {**req, "search_id": pending["search_id"]})
+    assert done["counts"] == counts(0, 0, 0, substring_hits=3)
+    assert done["sort_applied"] is True
 
 
 def test_collocate_drilldown_dedup_cache_isolation_and_export(
-    owner, project, fake_antconc, fake_engine
+    owner, project, fake_engine
 ):
-    fake_engine.needle = "node"
     # Node "node" appears 4 times across 2 docs:
     # - d1 hit 0: "coll" twice on left AND once on right -> 1 search hit (3 co-occurrences)
     # - d1 hit 1: no "coll" in window -> 0 search hits
@@ -256,7 +233,6 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         "collocations",
         {
             "scope": sc,
-            "profile": "antconc",
             "node": "node",
             "window_left": 2,
             "window_right": 2,
@@ -265,14 +241,12 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     )
     row = next(r for r in stat["rows"] if r["key"] == "coll")
     assert row["values"]["freq"] == 5
-    assert row["search_profile"] == "antconc"
     assert row["search_collocate"] == {"word": "coll", "window_left": 2, "window_right": 2}
 
-    # Drill down to search with collocate vs without collocate vs platform -> isolated caches
+    # Drill down to search with collocate vs without collocate -> isolated caches
     with_coll = owner.post(
         "/api/search",
         json={
-            "profile": row["search_profile"],
             "scope": sc,
             "query": row["search_query"],
             "collocate": row["search_collocate"],
@@ -280,44 +254,39 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
         },
     ).json()
     without_coll = owner.post(
-        "/api/search",
-        json={"profile": "antconc", "scope": sc, "query": "node", "sort": "position"},
-    ).json()
-    plat_res = owner.post(
-        "/api/search",
-        json={"scope": sc, "query": "node", "sort": "position"},
+        "/api/search", json={"scope": sc, "query": "node", "sort": "position"}
     ).json()
 
-    assert with_coll["counts"] == {"hits": 2, "documents": 2, "complete": True}
-    assert without_coll["counts"] == {"hits": 4, "documents": 2, "complete": True}
-    assert plat_res["counts"]["hits"] == 4 and "sentences" in plat_res["counts"]
-    assert len({with_coll["search_id"], without_coll["search_id"], plat_res["search_id"]}) == 3
+    assert with_coll["counts"] == counts(2, 2, 2)
+    assert without_coll["counts"] == counts(4, 2, 2)
+    assert with_coll["search_id"] != without_coll["search_id"]
 
-    # Reusing search_id across different collocate / profile / sort / sort_mode / seed returns 409 SEARCH_EXPIRED
-    sid = with_coll["search_id"]
-    for mismatch in (
-        {"profile": "antconc", "scope": sc, "query": "node", "sort": "position", "search_id": sid},
-        {"scope": sc, "query": "node", "sort": "position", "search_id": sid},
-        {
-            "profile": "antconc",
-            "scope": sc,
-            "query": "node",
-            "collocate": row["search_collocate"],
-            "sort": "right3",
-            "search_id": sid,
-        },
+    # Reusing search_id across different collocate / sort / no_cross / seed returns 409 SEARCH_EXPIRED
+    same = {
+        "scope": sc,
+        "query": "node",
+        "collocate": row["search_collocate"],
+        "sort": "position",
+        "search_id": with_coll["search_id"],
+    }
+    assert owner.post("/api/search", json=same).status_code == 200
+    for change in (
+        {"collocate": None},
+        {"collocate": {**row["search_collocate"], "window_left": 1}},
+        {"sort": "right3"},
+        {"no_cross": not with_coll["no_cross"]},
+        {"query": "coll"},
     ):
-        error(owner.post("/api/search", json=mismatch), 409, "SEARCH_EXPIRED")
+        error(owner.post("/api/search", json={**same, **change}), 409, "SEARCH_EXPIRED")
 
     rand1 = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": sc, "query": "node", "sort": "random", "seed": 11},
+        json={"scope": sc, "query": "node", "sort": "random", "seed": 11},
     ).json()
     error(
         owner.post(
             "/api/search",
             json={
-                "profile": "antconc",
                 "scope": sc,
                 "query": "node",
                 "sort": "random",
@@ -333,7 +302,6 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     paged = owner.post(
         "/api/search",
         json={
-            "profile": "antconc",
             "scope": sc,
             "query": "node",
             "collocate": row["search_collocate"],
@@ -341,11 +309,10 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
             "page_size": 1,
         },
     ).json()
-    before_calls = len(fake_antconc.calls)
+    before_calls = len(fake_engine.calls)
     page2 = owner.post(
         "/api/search",
         json={
-            "profile": "antconc",
             "scope": sc,
             "query": "node",
             "collocate": row["search_collocate"],
@@ -354,7 +321,7 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
             "search_id": paged["search_id"],
         },
     ).json()
-    assert len(fake_antconc.calls) == before_calls
+    assert len(fake_engine.calls) == before_calls
     assert len(paged["items"]) == 1 and len(page2["items"]) == 1
     assert paged["items"][0]["hit_id"] != page2["items"][0]["hit_id"]
 
@@ -362,7 +329,6 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
     exp = owner.post(
         "/api/search/export",
         json={
-            "profile": "antconc",
             "scope": sc,
             "query": "node",
             "collocate": row["search_collocate"],
@@ -384,11 +350,10 @@ def test_collocate_drilldown_dedup_cache_isolation_and_export(
 
 
 def test_saved_queries_context_panel_evidence_and_index_states(
-    monkeypatch, owner, project, fake_antconc, fake_engine
+    monkeypatch, owner, project
 ):
     from services.api.db import transaction
     from services.api.models import SavedQuery
-    from services.api.storage import corpus_key
 
     c = make_corpus(
         owner,
@@ -399,7 +364,7 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     sc = scope(c)
     pid = project["id"]
 
-    # 1. Legacy saved query (params={}) opens as platform; new AntConc saved query persists profile/match/sort/collocate
+    # 1. A query saved without options opens with the defaults; a new one keeps match/no_cross/sort/collocate
     me_id = uuid.UUID(owner.get("/api/auth/me").json()["id"])
     with transaction() as db:
         legacy = SavedQuery(
@@ -417,11 +382,11 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     created = owner.post(
         f"/api/projects/{pid}/queries",
         json={
-            "name": "新 AntConc 查询",
+            "name": "新查询",
             "query": "target word",
             "scope": sc,
-            "profile": "antconc",
             "match": "word",
+            "no_cross": True,
             "sort": "left3",
             "sort_mode": "alpha",
             "collocate": {"word": "sentence", "window_left": 3, "window_right": 0},
@@ -430,17 +395,22 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     assert created.status_code == 200, created.text
     qlist = owner.get(f"/api/projects/{pid}/queries").json()["items"]
     by_id = {q["id"]: q for q in qlist}
-    assert by_id[legacy_id]["profile"] == "platform"
-    assert by_id[legacy_id]["match"] == "word" and by_id[legacy_id]["sort"] == "position"
+    old_q = by_id[legacy_id]
+    assert "profile" not in old_q
+    assert (old_q["match"], old_q["no_cross"]) == ("word", None)
+    assert (old_q["sort"], old_q["sort_mode"]) == ("right3", "freq")
     new_q = by_id[created.json()["id"]]
-    assert new_q["profile"] == "antconc"
+    assert new_q["match"] == "word" and new_q["no_cross"] is True
     assert new_q["sort"] == "left3" and new_q["sort_mode"] == "alpha"
-    assert new_q["collocate"] == {"word": "sentence", "window_left": 3, "window_right": 0}
+    assert new_q["collocate"] == {
+        "word": "sentence",
+        "window_left": 3,
+        "window_right": 0,
+        "unit": "word",
+    }
 
     # 2. Context units on search page (word default, sentence/char/paragraph selectable), context panel & evidence pinning
-    res = owner.post(
-        "/api/search", json={"profile": "antconc", "scope": sc, "query": "word and"}
-    ).json()
+    res = owner.post("/api/search", json={"scope": sc, "query": "word and"}).json()
     hit = res["items"][0]
     assert hit["match"] == "word and "  # newline converted to space in word context; trailing gap stays on hit
     assert hit["sentence_index"] == 1  # sentence of hit's FIRST word ("word")
@@ -464,7 +434,6 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     sent_res = owner.post(
         "/api/search",
         json={
-            "profile": "antconc",
             "scope": sc,
             "query": "target",
             "context": {"unit": "sentence"},
@@ -503,60 +472,25 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     )
     assert ev.status_code == 200 and "**target**" in ev.json()["text"]
 
-    # 3. Index states: missing queues ownerless backfill & returns 409 ANTCONC_INDEX_PENDING; building & failed -> 409;
-    # platform search still succeeds
-    fake_engine.needle = "target"
-    ck = corpus_key(uuid.UUID(c["id"]))
-    saved_idx = fake_antconc.indexes.pop(ck)
-    set_corpus(c["id"], antconc_index={})
-    error(
-        owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": "target"}),
-        409,
-        "ANTCONC_INDEX_PENDING",
-    )
-    # System backfill job has no owner, does not appear in any user's personal task list (?mine=true), and platform search still works
-    proj_backfills = [
-        j
-        for j in owner.get(f"/api/projects/{pid}/jobs").json()["items"]
-        if j["kind"] == "antconc_index"
-    ]
-    assert proj_backfills and all(j["owner_id"] is None for j in proj_backfills)
-    assert all(
-        j["kind"] != "antconc_index"
-        for j in owner.get(f"/api/projects/{pid}/jobs", params={"mine": True}).json()["items"]
-    )
-    assert owner.post("/api/search", json={"scope": sc, "query": "target"}).status_code == 200
-    drain()
-    # Backfill completed -> AntConc search works again
-    ok_after = owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": "target"})
-    assert ok_after.status_code == 200
-    old_sid = ok_after.json()["search_id"]
+    # 3. A new index version invalidates existing search_id -> 409 SEARCH_EXPIRED
+    target = {"scope": sc, "query": "target"}
+    ok = owner.post("/api/search", json=target)
+    assert ok.status_code == 200 and ok.json()["counts"]["hits"] == 1
 
-    # Version change invalidates existing search_id -> 409 SEARCH_EXPIRED
-    fake_antconc.indexes[ck] = ("newver1234567890", saved_idx[1])
-    set_corpus(c["id"], antconc_index={"version": "newver1234567890", "tokens": 12, "documents": 1})
+    r = upload(owner, c["id"], {"d2.txt": "Another target."})
+    assert r.status_code == 200, r.text
+    drain()
     error(
         owner.post(
             "/api/search",
-            json={"profile": "antconc", "scope": sc, "query": "target", "page": 1, "search_id": old_sid},
+            json={**target, "page": 1, "search_id": ok.json()["search_id"]},
         ),
         409,
         "SEARCH_EXPIRED",
     )
+    assert owner.post("/api/search", json=target).json()["counts"]["hits"] == 2
 
-    # Failed state (with no usable version) -> 409 ANTCONC_INDEX_FAILED
-    fake_antconc.indexes.pop(ck, None)
-    set_corpus(c["id"], antconc_index={"error": "模拟故障"})
-    error(
-        owner.post("/api/search", json={"profile": "antconc", "scope": sc, "query": "target"}),
-        409,
-        "ANTCONC_INDEX_FAILED",
-        "模拟故障",
-    )
-
-    # Mid-search IndexChanged: retries once on new version; second consecutive IndexChanged -> 409 ANTCONC_INDEX_UPDATING
-    fake_antconc.indexes[ck] = ("retryver12345678", saved_idx[1])
-    set_corpus(c["id"], antconc_index={"version": "retryver12345678", "tokens": 12, "documents": 1})
+    # Mid-search IndexChanged: retries once on new version; second consecutive IndexChanged -> 409 INDEX_UPDATING
     real_ws = antconc.word_sequence
     flips = [0]
 
@@ -575,18 +509,14 @@ def test_saved_queries_context_panel_evidence_and_index_states(
 
     monkeypatch.setattr(antconc, "word_sequence", flaky_ws)
     flips[0] = 1
-    r_once = owner.post(
-        "/api/search", json={"profile": "antconc", "scope": sc, "query": "target"}
-    )
+    r_once = owner.post("/api/search", json=target)
     assert flips[0] == 0
-    assert r_once.status_code == 200 and r_once.json()["counts"]["hits"] == 1
+    assert r_once.status_code == 200 and r_once.json()["counts"]["hits"] == 2
     flips[0] = 2
     error(
-        owner.post(
-            "/api/search", json={"profile": "antconc", "scope": sc, "query": "target"}
-        ),
+        owner.post("/api/search", json=target),
         409,
-        "ANTCONC_INDEX_UPDATING",
+        "INDEX_UPDATING",
         antconc.INDEX_UPDATING_MESSAGE,
     )
     assert flips[0] == 0
@@ -604,21 +534,17 @@ def test_saved_queries_context_panel_evidence_and_index_states(
 
     monkeypatch.setattr(antconc, "word_sequence", split_flaky_ws)
     error(
-        owner.post(
-            "/api/search", json={"profile": "antconc", "scope": sc, "query": "target"}
-        ),
+        owner.post("/api/search", json=target),
         409,
-        "ANTCONC_INDEX_UPDATING",
+        "INDEX_UPDATING",
         antconc.INDEX_UPDATING_MESSAGE,
     )
     assert open_flips[0] == 0
     monkeypatch.setattr(antconc, "word_sequence", real_ws)
 
 
-def test_cross_sentence_flag_and_single_sentence_writes(
-    owner, project, fake_antconc, fake_engine
-):
-    """A hit running past its sentence (§4.7): every search hit says so (both profiles), judged against the
+def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
+    """A hit running past its sentence (§4.7): every search hit says so, judged against the
     stored sentence spans, including a sentence end at a line break without punctuation; pinning and term
     examples refuse such a hit with 422 HIT_CROSSES_SENTENCE instead of cutting it to its first sentence.
     The assistant pins through the same route with only hit_id."""
@@ -637,9 +563,7 @@ def test_cross_sentence_flag_and_single_sentence_writes(
     pid = project["id"]
 
     def first_hit(query):
-        r = owner.post(
-            "/api/search", json={"profile": "antconc", "scope": sc, "query": query}
-        )
+        r = owner.post("/api/search", json={"scope": sc, "query": query})
         assert r.status_code == 200, r.text
         return r.json()["items"][0]
 
@@ -650,9 +574,11 @@ def test_cross_sentence_flag_and_single_sentence_writes(
     assert punct["cross_sentence"] is True
     one = first_hit("target word")
     assert one["cross_sentence"] is False
-    fake_engine.needle = "target"
     plat = owner.post("/api/search", json={"scope": sc, "query": "target"}).json()
     assert plat["items"] and all(i["cross_sentence"] is False for i in plat["items"])
+    # with "不跨句、不跨标点" there is no such hit
+    body = {"scope": sc, "query": "word and", "no_cross": True}
+    assert owner.post("/api/search", json=body).json()["counts"]["hits"] == 0
 
     def ref(h, **extra):
         return {
@@ -771,7 +697,7 @@ def test_real_cwb_conllu_multiword_and_permissions(
     for q, want_widx in (("à", 2), ("le", 3)):
         sr = owner.post(
             "/api/search",
-            json={"profile": "antconc", "scope": scope(fr), "query": q},
+            json={"scope": scope(fr), "query": q},
         )
         assert sr.status_code == 200, sr.text
         item = sr.json()["items"][0]
@@ -787,13 +713,13 @@ def test_real_cwb_conllu_multiword_and_permissions(
     # outsider gets 404; demo visitor gets 403 DEMO_READ_ONLY on export & save query
     for role in ("viewer", "annotator", "editor"):
         cl = member(role)
-        r = cl.post("/api/search", json={"profile": "antconc", "scope": scope(fr), "query": "marché"})
+        r = cl.post("/api/search", json={"scope": scope(fr), "query": "marché"})
         assert r.status_code == 200 and r.json()["counts"]["hits"] == 1
 
     outsider = make_user("outsider_s2b@example.edu")
     assert (
         outsider.post(
-            "/api/search", json={"profile": "antconc", "scope": scope(fr), "query": "marché"}
+            "/api/search", json={"scope": scope(fr), "query": "marché"}
         ).status_code
         == 404
     )
@@ -811,9 +737,7 @@ def test_real_cwb_conllu_multiword_and_permissions(
             )
         )
     agent_client = TestClient(app, headers={"Authorization": f"Bearer {raw_tok}"})
-    ar = agent_client.post(
-        "/api/search", json={"profile": "antconc", "scope": scope(fr), "query": "marché"}
-    )
+    ar = agent_client.post("/api/search", json={"scope": scope(fr), "query": "marché"})
     assert ar.status_code == 200 and ar.json()["counts"]["hits"] == 1
 
     # Demo visitor
@@ -839,13 +763,13 @@ def test_real_cwb_conllu_multiword_and_permissions(
     assert demo_client.post("/api/demo/session").status_code == 200
     dr = demo_client.post(
         "/api/search",
-        json={"profile": "antconc", "scope": scope(adm_corp), "query": "cat"},
+        json={"scope": scope(adm_corp), "query": "cat"},
     )
     assert dr.status_code == 200 and dr.json()["counts"]["hits"] == 1
     error(
         demo_client.post(
             "/api/search/export",
-            json={"profile": "antconc", "scope": scope(adm_corp), "query": "cat", "format": "csv"},
+            json={"scope": scope(adm_corp), "query": "cat", "format": "csv"},
         ),
         403,
         "DEMO_READ_ONLY",
@@ -853,19 +777,18 @@ def test_real_cwb_conllu_multiword_and_permissions(
     error(
         demo_client.post(
             f"/api/projects/{adm_proj['id']}/queries",
-            json={"name": "q", "query": "cat", "scope": scope(adm_corp), "profile": "antconc"},
+            json={"name": "q", "query": "cat", "scope": scope(adm_corp)},
         ),
         403,
         "DEMO_READ_ONLY",
     )
 
 
-def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_budget(
-    monkeypatch, owner, project, fake_antconc, fake_engine
+def test_review_fixes_metadata_paging_random_export_word_ctx_and_budget(
+    monkeypatch, owner, project, fake_engine
 ):
     """Covers review fixes #3, #4, #5, #6, #7, #8 and #12 cancellation/cleanup."""
     import json
-    import subprocess
 
     from services.api import search as search_api
     from services.api.storage import export_path
@@ -890,7 +813,7 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     filt_scope = {"corpus_id": cm["id"], "filter": {"genre": "news"}}
     p1 = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": filt_scope, "query": "cat", "page": 1, "page_size": 1},
+        json={"scope": filt_scope, "query": "cat", "page": 1, "page_size": 1},
     ).json()
     assert p1["counts"]["hits"] == 2
     sid_meta = p1["search_id"]
@@ -906,7 +829,6 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
         owner.post(
             "/api/search",
             json={
-                "profile": "antconc",
                 "scope": filt_scope,
                 "query": "cat",
                 "page": 2,
@@ -921,7 +843,6 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
         owner.post(
             "/api/search/export",
             json={
-                "profile": "antconc",
                 "scope": filt_scope,
                 "query": "cat",
                 "search_id": sid_meta,
@@ -933,7 +854,7 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     )
     fresh = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": filt_scope, "query": "cat"},
+        json={"scope": filt_scope, "query": "cat"},
     )
     assert fresh.status_code == 200 and fresh.json()["counts"]["hits"] == 1
     drain()
@@ -950,11 +871,11 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     sc_r = scope(cr)
     s111 = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": sc_r, "query": "cat", "sort": "random", "seed": 111},
+        json={"scope": sc_r, "query": "cat", "sort": "random", "seed": 111},
     ).json()
     s222 = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": sc_r, "query": "cat", "sort": "random", "seed": 222},
+        json={"scope": sc_r, "query": "cat", "sort": "random", "seed": 222},
     ).json()
     order_111 = [it["start_cp"] for it in s111["items"]]
     order_222 = [it["start_cp"] for it in s222["items"]]
@@ -964,7 +885,6 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     exp_111 = owner.post(
         "/api/search/export",
         json={
-            "profile": "antconc",
             "scope": sc_r,
             "query": "cat",
             "sort": "random",
@@ -1000,12 +920,11 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     sc_w = scope(cw)
     omitted_ctx = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": sc_w, "query": "target"},
+        json={"scope": sc_w, "query": "target"},
     ).json()["items"][0]
     explicit_word_ctx = owner.post(
         "/api/search",
         json={
-            "profile": "antconc",
             "scope": sc_w,
             "query": "target",
             "context": {"unit": "word"},
@@ -1019,36 +938,6 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
         omitted_ctx["right"],
     )
 
-    # ---- #6 Raw-input profile resolution: case_sensitive=true -> 422 PROFILE_UNSUPPORTED;
-    # ignored layers={"pos":"system"} & script_variants skip field validation; platform unchanged ----
-    for endpoint, base_payload in (
-        ("/api/search", {"profile": "antconc", "scope": sc_w, "query": "target"}),
-        ("/api/search/parse", {"profile": "antconc", "scope": sc_w, "query": "target"}),
-        ("/api/search/export", {"profile": "antconc", "scope": sc_w, "query": "target", "format": "csv"}),
-    ):
-        error(
-            owner.post(endpoint, json={**base_payload, "case_sensitive": True}),
-            422,
-            "PROFILE_UNSUPPORTED",
-            "AntConc 口径不区分大小写",
-        )
-        ok_neutral = owner.post(
-            endpoint,
-            json={
-                **base_payload,
-                "case_sensitive": False,
-                "layers": {"pos": "system"},
-                "script_variants": True,
-                "exclude_punct": True,
-                "top": 50,
-            },
-        )
-        assert ok_neutral.status_code == 200, (endpoint, ok_neutral.text)
-    drain()
-    # Platform request without profile keeps legacy behaviour
-    fake_engine.needle = "Target"
-    assert owner.post("/api/search", json={"scope": sc_w, "query": "Target"}).status_code == 200
-
     # ---- #7 Background count shares one FULL_TIMEOUT budget (substring_hits uses remaining FULL_TIMEOUT) ----
     cz = make_corpus(
         owner,
@@ -1059,39 +948,22 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     )
     sc_z = scope(cz)
     monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 0.05)
-    monkeypatch.setattr(search_api, "FULL_TIMEOUT", 1.5)
-    real_ws = antconc.word_sequence
+    monkeypatch.setattr(search_api, "FULL_TIMEOUT", 30)
+    real_hint, budgets = antconc.CwbWordSequence.substring_hits, []
 
-    def slow_hint_ws(ix_dir, c_key, d_ids=None):
-        seq = real_ws(ix_dir, c_key, d_ids)
-        orig_sub = seq.substring_hits
+    def hint(seq, ast, *, timeout, **kw):
+        budgets.append(timeout)
+        return real_hint(seq, ast, timeout=timeout, **kw)
 
-        def delayed_sub(q, *, collocate=None, timeout=20.0, cancel=None):
-            if timeout < 0.12:
-                raise subprocess.TimeoutExpired("antconc-substring", timeout)
-            time.sleep(0.08)
-            return orig_sub(q, collocate=collocate, timeout=timeout, cancel=cancel)
-
-        seq.substring_hits = delayed_sub
-        return seq
-
-    monkeypatch.setattr(antconc, "word_sequence", slow_hint_ws)
-    first_bg = owner.post(
-        "/api/search",
-        json={"profile": "antconc", "scope": sc_z, "query": "生"},
-    ).json()
+    monkeypatch.setattr(antconc.CwbWordSequence, "substring_hits", hint)
+    fake_engine.delay = 1  # more than the foreground has, less than the background
+    body = {"scope": sc_z, "query": "生"}
+    first_bg = owner.post("/api/search", json=body).json()
     assert first_bg["counts"]["complete"] is False
-    done_bg = _wait_antconc_counts(
-        owner,
-        {"profile": "antconc", "scope": sc_z, "query": "生", "search_id": first_bg["search_id"]},
-    )
-    assert done_bg["counts"] == {
-        "hits": 0,
-        "documents": 0,
-        "complete": True,
-        "substring_hits": 3,
-    }
-    monkeypatch.setattr(antconc, "word_sequence", real_ws)
+    done_bg = _wait_counts(owner, {**body, "search_id": first_bg["search_id"]})
+    assert done_bg["counts"] == counts(0, 0, 0, substring_hits=3)
+    assert len(budgets) == 1 and 0 < budgets[0] < search_api.FULL_TIMEOUT
+    fake_engine.delay = 0
     monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 20.0)
     monkeypatch.setattr(search_api, "FULL_TIMEOUT", 300.0)
 
@@ -1104,7 +976,7 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     )
     hit_na = owner.post(
         "/api/search",
-        json={"profile": "antconc", "scope": scope(cc), "query": "node after"},
+        json={"scope": scope(cc), "query": "node after"},
     ).json()["items"][0]
     assert (hit_na["sentence_index"], hit_na["start_cp"], hit_na["end_cp"]) == (0, 7, 18)
     panel = owner.get(
@@ -1125,7 +997,7 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     cbig = make_corpus(owner, project, "取消清理", {"big.txt": big_doc})
     exp_big = owner.post(
         "/api/search/export",
-        json={"profile": "antconc", "scope": scope(cbig), "query": "cat", "format": "xlsx"},
+        json={"scope": scope(cbig), "query": "cat", "format": "xlsx"},
     ).json()
     jid = exp_big["id"]
     out_file = export_path(uuid.UUID(jid), "xlsx")
@@ -1136,13 +1008,13 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
     entered_write = threading.Event()
     row_counter = [0]
 
-    def paced_item_row(item, cols, meta_keys):
+    def paced_item_row(item, meta_keys):
         row_counter[0] += 1
         if row_counter[0] == 10:
             entered_write.set()
         if row_counter[0] % 50 == 0:
             time.sleep(0.02)
-        return orig_item_row(item, cols, meta_keys)
+        return orig_item_row(item, meta_keys)
 
     monkeypatch.setattr(worker_tasks, "_item_export_row", paced_item_row)
     t_cancel_start = [0.0]
@@ -1167,9 +1039,8 @@ def test_review_fixes_metadata_paging_random_export_word_ctx_raw_profile_and_bud
         assert leftover == [], leftover
 
 
-def test_queued_export_binding_and_whole_corpus_delete(
-    owner, project, real, monkeypatch
-):
+@pytest.mark.usefixtures("real")
+def test_queued_export_binding_and_whole_corpus_delete(owner, project, monkeypatch):
     """Round-2 review fixes for document-set changes:
     1. Queued export bound to `search_id` fails with SEARCH_EXPIRED when scope membership or index version changes
        before worker execution, while an unbound export recomputes over the current document set.
@@ -1194,7 +1065,6 @@ def test_queued_export_binding_and_whole_corpus_delete(
     drain()
 
     filt_body = {
-        "profile": "antconc",
         "scope": {**scope(cg), "filter": {"genre": "news"}},
         "query": "cat",
     }
@@ -1250,7 +1120,7 @@ def test_queued_export_binding_and_whole_corpus_delete(
     drain()
 
     # Also verify index-version change while a bound export is queued fails with SEARCH_EXPIRED
-    whole_g = {"profile": "antconc", "scope": scope(cg), "query": "cat"}
+    whole_g = {"scope": scope(cg), "query": "cat"}
     res_ver = owner.post("/api/search", json=whole_g).json()
     bound_ver = owner.post(
         "/api/search/export",
@@ -1263,7 +1133,7 @@ def test_queued_export_binding_and_whole_corpus_delete(
         files=[("files", ("third.txt", b"three cat", "text/plain"))],
     )
     assert up_r.status_code == 200
-    monkeypatch.setenv("WORKER_KINDS", "import,index,antconc_index")
+    monkeypatch.setenv("WORKER_KINDS", "import,index")
     while worker.run_once():
         pass
     monkeypatch.setenv("WORKER_KINDS", "export")
@@ -1279,15 +1149,10 @@ def test_queued_export_binding_and_whole_corpus_delete(
         owner, project, "全库删文", {"a.txt": "one cat", "b.txt": "two cat"}
     )
     ep_d = f"/api/corpora/{cd['id']}/documents"
-    whole_d = {
-        "profile": "antconc",
-        "scope": scope(cd),
-        "query": "cat",
-        "sort": "position",
-        "page_size": 1,
-    }
+    every_d = {"scope": scope(cd), "query": "cat", "sort": "position"}
+    whole_d = {**every_d, "page_size": 1}
     old_d = owner.post("/api/search", json=whole_d).json()
-    assert old_d["counts"] == {"hits": 2, "documents": 2, "complete": True}
+    assert old_d["counts"] == counts(2, 2, 2)
     sid_d = old_d["search_id"]
     p2_before = owner.post(
         "/api/search", json={**whole_d, "search_id": sid_d, "page": 2}
@@ -1299,11 +1164,11 @@ def test_queued_export_binding_and_whole_corpus_delete(
     # Enqueue both a bound export and an unbound export BEFORE deleting the document
     q_bound_d = owner.post(
         "/api/search/export",
-        json={**whole_d, "search_id": sid_d, "format": "csv"},
+        json={**every_d, "search_id": sid_d, "format": "csv"},
     ).json()["id"]
     q_unbound_d = owner.post(
         "/api/search/export",
-        json={**whole_d, "format": "csv"},
+        json={**every_d, "format": "csv"},
     ).json()["id"]
 
     # Delete page-2 document while reindex stays queued
@@ -1320,7 +1185,7 @@ def test_queued_export_binding_and_whole_corpus_delete(
     error(
         owner.post(
             "/api/search/export",
-            json={**whole_d, "search_id": sid_d, "format": "csv"},
+            json={**every_d, "search_id": sid_d, "format": "csv"},
         ),
         409,
         "SEARCH_EXPIRED",
@@ -1355,98 +1220,38 @@ def test_queued_export_binding_and_whole_corpus_delete(
 
     # Fresh whole-corpus search BEFORE reindex runs excludes deleted_doc_id
     fresh_d = owner.post("/api/search", json={**whole_d, "page_size": 10}).json()
-    assert fresh_d["counts"] == {"hits": 1, "documents": 1, "complete": True}
+    assert fresh_d["counts"] == counts(1, 1, 1)
     assert [it["document_id"] for it in fresh_d["items"]] == [kept_doc_id]
     assert all(it["document_title"] != "" for it in fresh_d["items"])
     drain()
 
-    # ---- 3. Platform profile keeps P1 old-index validity across paging and bound export until reindex ----
+    # ---- 3. A document added: once the reindex finishes, paging and queued / new bound exports expire together
     cp = make_corpus(
-        owner, project, "平台旧索引一致性", {"a.txt": "one cat", "b.txt": "two cat"}
+        owner, project, "新索引一致性", {"a.txt": "one cat", "b.txt": "two cat"}
     )
-    ep_p = f"/api/corpora/{cp['id']}/documents"
-    plat_body = {
-        "scope": scope(cp),
-        "query": "cat",
-        "sort": "position",
-        "page_size": 1,
-    }
-    plat_p1 = owner.post("/api/search", json=plat_body).json()
-    assert plat_p1["counts"]["hits"] == 2
-    plat_sid = plat_p1["search_id"]
-    plat_p2_before = owner.post(
-        "/api/search", json={**plat_body, "search_id": plat_sid, "page": 2}
-    ).json()
-    plat_deleted_doc = plat_p2_before["items"][0]["document_id"]
-
-    # Queue a platform bound export BEFORE deleting the second document
-    plat_queued_before = owner.post(
-        "/api/search/export",
-        json={**plat_body, "search_id": plat_sid, "format": "csv"},
-    )
-    assert plat_queued_before.status_code == 200
-    plat_job1_id = plat_queued_before.json()["id"]
-
-    # Delete second document while reindex stays queued (platform index_version unchanged)
-    assert owner.delete(f"{ep_p}/{plat_deleted_doc}").status_code == 204
-    assert owner.get(f"/api/corpora/{cp['id']}").json()["status"] == "stale"
-
-    # Run queued bound export BEFORE reindex: must SUCCEED (consistent with platform paging)
-    monkeypatch.setenv("WORKER_KINDS", "export")
-    assert worker.run_once() is True
-    monkeypatch.delenv("WORKER_KINDS", raising=False)
-    pj1 = owner.get(f"/api/jobs/{plat_job1_id}").json()
-    assert pj1["state"] == "succeeded", pj1
-    assert pj1["result"]["hits"] == pj1["result"]["rows"] == 2
-
-    # Platform page 2 with same old search_id BEFORE reindex: still 200 (2 hits)
-    plat_p2_stale = owner.post(
-        "/api/search", json={**plat_body, "search_id": plat_sid, "page": 2}
-    )
-    assert plat_p2_stale.status_code == 200
-    assert plat_p2_stale.json()["counts"]["hits"] == 2
-
-    # Re-submitting bound export with same old search_id BEFORE reindex: also 200 and succeeds with 2 rows
-    plat_resub = owner.post(
-        "/api/search/export",
-        json={**plat_body, "search_id": plat_sid, "format": "csv"},
-    )
-    assert plat_resub.status_code == 200
-    plat_job2_id = plat_resub.json()["id"]
-    monkeypatch.setenv("WORKER_KINDS", "export")
-    assert worker.run_once() is True
-    monkeypatch.delenv("WORKER_KINDS", raising=False)
-    pj2 = owner.get(f"/api/jobs/{plat_job2_id}").json()
-    assert pj2["state"] == "succeeded", pj2
-    assert pj2["result"]["hits"] == pj2["result"]["rows"] == 2
-
-    # Once reindex finishes (index_version changes), both paging and queued/new bound exports expire together
-    plat_job3_id = owner.post(
-        "/api/search/export",
-        json={**plat_body, "search_id": plat_sid, "format": "csv"},
-    ).json()["id"]
-    monkeypatch.setenv("WORKER_KINDS", "import,index,antconc_index")
+    body = {"scope": scope(cp), "query": "cat", "sort": "position"}
+    page1 = owner.post("/api/search", json={**body, "page_size": 1}).json()
+    assert page1["counts"]["hits"] == 2
+    bound = {**body, "search_id": page1["search_id"]}
+    page2 = {**bound, "page": 2, "page_size": 1}
+    assert owner.post("/api/search", json=page2).status_code == 200
+    queued = owner.post("/api/search/export", json={**bound, "format": "csv"})
+    assert queued.status_code == 200, queued.text
+    assert upload(owner, cp["id"], {"c.txt": "three cat"}).status_code == 200
+    monkeypatch.setenv("WORKER_KINDS", "import,index")
     while worker.run_once():
         pass
+    error(owner.post("/api/search", json=page2), 409, "SEARCH_EXPIRED")
     error(
-        owner.post("/api/search", json={**plat_body, "search_id": plat_sid, "page": 2}),
-        409,
-        "SEARCH_EXPIRED",
-    )
-    error(
-        owner.post(
-            "/api/search/export",
-            json={**plat_body, "search_id": plat_sid, "format": "csv"},
-        ),
+        owner.post("/api/search/export", json={**bound, "format": "csv"}),
         409,
         "SEARCH_EXPIRED",
     )
     monkeypatch.setenv("WORKER_KINDS", "export")
     assert worker.run_once() is True
     monkeypatch.delenv("WORKER_KINDS", raising=False)
-    pj3 = owner.get(f"/api/jobs/{plat_job3_id}").json()
-    assert pj3["state"] == "failed", pj3
-    assert pj3["error"]["code"] == "SEARCH_EXPIRED"
-    assert pj3["error"]["message"] == "语料已变化，请重新检索后导出"
+    failed = owner.get(f"/api/jobs/{queued.json()['id']}").json()
+    assert failed["state"] == "failed", failed
+    assert failed["error"]["code"] == "SEARCH_EXPIRED"
+    assert failed["error"]["message"] == "语料已变化，请重新检索后导出"
     drain()
-

@@ -80,6 +80,8 @@ def corpus(owner, project):
     drain()
     doc = owner.get(f"/api/corpora/{c['id']}/documents").json()["items"][0]
     set_system(doc["id"], SYSTEM)
+    assert owner.post(f"/api/corpora/{c['id']}/reindex").status_code == 200
+    drain()
     c["document_id"] = doc["id"]
     return c
 
@@ -127,9 +129,9 @@ def bearer(owner, project):
 
 
 def search(client, corpus, q, **kw):
-    r = client.post(
-        "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": q, **kw}
-    )
+    """Hits in document order unless asked otherwise."""
+    body = {"scope": {"corpus_id": corpus["id"]}, "query": q, "sort": "position"}
+    r = client.post("/api/search", json={**body, **kw})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -554,7 +556,7 @@ def test_permissions(owner, project, corpus, member, make_user):
 # ---- attribute queries ----
 
 
-def test_attribute_queries(owner, project, corpus, fake_engine):
+def test_attribute_queries(owner, project, corpus):
     doc = corpus["document_id"]
     cid = corpus["id"]
     pos = make_layer(owner, project, corpus, "pos") | {"_doc": doc}
@@ -565,10 +567,14 @@ def test_attribute_queries(owner, project, corpus, fake_engine):
     act(owner, dep, 0, 1, "confirm")
     act(owner, pos, 1, 2, "confirm")
 
-    calls = len(fake_engine.calls)
-    r = search(owner, corpus, "{dep=nsubj}")
-    assert len(fake_engine.calls) == calls  # answered from PostgreSQL
-    assert r["counts"] == {"hits": 2, "sentences": 2, "documents": 1, "complete": True}
+    r = search(owner, corpus, "{dep=nsubj}", context={"unit": "char", "size": 40})
+    assert r["counts"] == {
+        "hits": 2,
+        "sentences": 2,
+        "documents": 1,
+        "complete": True,
+        "substring_hits": None,
+    }
     assert r["counts"]["hits"] == sql_count(cid, "t.deprel = 'nsubj'")
     assert [(h["sentence_index"], h["match"]) for h in r["items"]] == [
         (0, "Language"),
@@ -602,7 +608,9 @@ def test_attribute_queries(owner, project, corpus, fake_engine):
     assert r["counts"]["hits"] == sql_count(
         cid, f"t.pos = 'NOUN' AND {EFF_DEP} IN ('nsubj', 'root')", pos["id"], dep["id"]
     )
-    r = search(owner, corpus, "{dep=nsubj}", layers=layers, sort="right")
+    r = search(
+        owner, corpus, "{dep=nsubj}", layers=layers, sort="right3", sort_mode="alpha"
+    )
     # by the following words: "again." < "is a" < "of science."
     assert [h["sentence_index"] for h in r["items"]] == [2, 0, 1]
     r = search(
@@ -610,12 +618,8 @@ def test_attribute_queries(owner, project, corpus, fake_engine):
     )
     assert r["items"][1]["right"] == " of science."
 
-    # anchored: CWB candidates (fake engine: occurrences of "language") filtered on the slot token
+    # anchored on a word
     r = search(owner, corpus, "language{dep=nsubj}", layers=layers)
-    assert fake_engine.calls[-1]["cqp"].splitlines()[1:] == [
-        "#attr 0 dep=nsubj",
-        '#target 0 @[word="language" %c]',
-    ]
     expected = sql_count(
         cid, f"lower(t.form) = 'language' AND {EFF_DEP} = 'nsubj'", pos["id"], dep["id"]
     )
@@ -658,11 +662,16 @@ def test_attribute_queries(owner, project, corpus, fake_engine):
     assert rows["root"]["values"]["freq"] == 2
     assert stat["totals"]["tokens"] == TOKENS
     assert sum(r["values"]["freq"] for r in stat["rows"]) == TOKENS
-    r = owner.post(
+    # as a node: the system values, the two the search without layers finds
+    job = owner.post(
         "/api/stats/collocations",
-        json={"scope": {"corpus_id": cid}, "node": "{dep=nsubj}"},
-    )
-    assert r.status_code == 422
+        json={"scope": {"corpus_id": cid}, "node": "{dep=nsubj}", "min_freq": 1},
+    ).json()
+    drain()
+    job = owner.get(f"/api/jobs/{job['id']}").json()
+    assert job["state"] == "succeeded", job
+    stat = owner.get(f"/api/stats/{job['result']['stat_id']}").json()
+    assert stat["totals"]["node_hits"] == 2
 
 
 def test_conllu_export(owner, project, corpus):

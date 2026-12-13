@@ -3,18 +3,14 @@ background; afterwards pages are slices of the stored result set, equal to a one
 
 import re
 import shutil
-import threading
 import time
 
 import pytest
 
-from engine import cwb
 from tests.api.conftest import drain, upload
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
-NAMES = ("build", "search", "query_rows", "prefix_rows", "hits")
-REAL = {n: getattr(cwb, n) for n in (*NAMES, "_cqp_lines")}
 WORDS = ["alpha", "Beta", "gamma", "delta", "Epsilon", "zeta", "eta"]
 
 
@@ -31,8 +27,6 @@ def text(doc):
 
 @pytest.fixture
 def real_cwb(monkeypatch, fake_engine, owner, project):
-    for name in NAMES:
-        monkeypatch.setattr(cwb, name, REAL[name])
     from engine import nlp
 
     def annotate(doc, progress=None):
@@ -72,20 +66,9 @@ def view(items):
     ]
 
 
-@pytest.mark.parametrize("sort", ["position", "right", "random"])
-def test_background_count_and_paging(real_cwb, owner, monkeypatch, sort):
-    from services.api import search as search_api
-
-    calls, hold = [], threading.Event()
-
-    def counting(index_dir, key, commands, timeout, cancel=None):
-        calls.append(timeout)
-        if timeout == search_api.FULL_TIMEOUT:
-            assert hold.wait(30)
-        return REAL["_cqp_lines"](index_dir, key, commands, timeout, cancel)
-
-    monkeypatch.setattr(cwb, "_cqp_lines", counting)
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 0.0001)
+@pytest.mark.parametrize("sort", ["position", "right3", "random"])
+def test_background_count_and_paging(real_cwb, owner, fake_engine, sort):
+    hold, calls = fake_engine.hold(), fake_engine.calls
     req = {
         "scope": {"corpus_id": real_cwb["id"]},
         "query": "language",
@@ -101,10 +84,10 @@ def test_background_count_and_paging(real_cwb, owner, monkeypatch, sort):
     for _ in range(3):
         again = owner.post("/api/search", json=polled).json()
         assert again["counts"]["complete"] is False and again["items"] == first["items"]
-    assert len(calls) == n  # polls do not run CQP
+    assert len(calls) == n  # polls do not search
     hold.set()
     done = wait_complete(owner, polled)
-    assert calls.count(search_api.FULL_TIMEOUT) == 1
+    assert fake_engine.counts() == 1
 
     expected = sum(len(re.findall(r"\blanguage\b", text(d))) for d in (0, 1))
     assert expected > 35
@@ -113,6 +96,7 @@ def test_background_count_and_paging(real_cwb, owner, monkeypatch, sort):
         "sentences": 60,
         "documents": 2,
         "complete": True,
+        "substring_hits": None,
     }
     n = len(calls)
     pages = [
@@ -123,29 +107,20 @@ def test_background_count_and_paging(real_cwb, owner, monkeypatch, sort):
     assert all(p["sort_applied"] for p in pages)
     paged = [h for p in pages for h in view(p["items"])]
 
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 60)
+    fake_engine.delay = 0
     once = owner.post("/api/search", json={**req, "page_size": 200}).json()
     assert once["counts"] == done["counts"]
     assert paged == view(once["items"])[:35] and len(set(paged)) == 35
 
 
-def test_condition_pages_full_before_count(real_cwb, owner, monkeypatch):
-    """Before the count, a same-sentence condition drops anchor hits: the prefix grows until the page is
-    full, and pages equal the pages after the count."""
-    from services.api import search as search_api
-
-    hold = threading.Event()
-
-    def held(index_dir, key, commands, timeout, cancel=None):
-        if timeout == search_api.FULL_TIMEOUT:
-            assert hold.wait(30)
-        return REAL["_cqp_lines"](index_dir, key, commands, timeout, cancel)
-
-    monkeypatch.setattr(cwb, "_cqp_lines", held)
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 0.0001)
+def test_condition_pages_full_before_count(real_cwb, owner, fake_engine):
+    """Before the count, a same-sentence condition drops hits: the prefix grows until the page is full, and
+    pages equal the pages after the count."""
+    hold = fake_engine.hold()
     req = {
         "scope": {"corpus_id": real_cwb["id"]},
         "query": "language +More",
+        "sort": "position",
         "page_size": 3,
     }
     first = owner.post("/api/search", json=req).json()

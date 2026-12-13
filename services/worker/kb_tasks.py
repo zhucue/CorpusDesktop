@@ -9,7 +9,8 @@ from pathlib import Path, PurePath
 
 from docx.shared import Pt
 from lxml import etree
-from sqlalchemy import delete, func, insert, literal_column, select
+from sqlalchemy import bindparam, delete, func, insert, literal_column, select
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
@@ -24,7 +25,6 @@ from services.api.db import session, transaction
 from services.api.effective import scope_clauses
 from services.api.metadata import field_types
 from services.api.models import (
-    Corpus,
     Document,
     KbChunk,
     KbDocument,
@@ -32,14 +32,17 @@ from services.api.models import (
     NoteRef,
     Sentence,
     SentenceAlignment,
-    Token,
-    User,
 )
-from services.api.search import Scope, resolve_scope, scope_filter
-from services.api.storage import corpus_key, export_path, index_dir, kb_dir
+from services.api.search import (
+    Scope,
+    resolve_scope,
+    scope_filter,
+)
+from services.api.storage import export_path, kb_dir
 from services.worker import llm
 from services.worker.errors import system_failure
 from services.worker.main import JobFailed, log
+from services.worker.reading import read
 
 INSERT_BATCH = 200
 # characters per model call (summary part, term extraction segment)
@@ -178,7 +181,10 @@ def run_kb_import(run):
                 result["warning"] = "EMBED_UNAVAILABLE"
             run.succeed(db, result)
     except BaseException as e:
-        message = (system_failure(e, "kb_import") or (None, getattr(e, "message", None) or str(e)[:500] or "导入已取消"))[1]
+        message = (
+            system_failure(e, "kb_import")
+            or (None, getattr(e, "message", None) or str(e)[:500] or "导入已取消")
+        )[1]
         with transaction() as db:
             doc = db.get(KbDocument, doc_id, with_for_update=True)
             if doc and doc.status != "ready":
@@ -305,10 +311,10 @@ CANDIDATES_PROMPT = (
 LITERATURE_PROMPT = "请从下面的文献中抽取不超过 {top} 条领域术语，给出另一种语言（中文或英文）的译名、简短定义和领域。\n\n标题：{title}\n\n{text}"
 
 
-def _aligned_pairs(db, corpus, filt, fields):
+def _aligned_pairs(reader, corpus, filt, fields):
     """Aligned sentence pairs of the scope (filter on the source side) as terms.translate() takes them,
     plus {sentence id: (text, document_id, start_cp, end_cp, title)} for examples."""
-    src = aliased(Sentence)
+    db, src = reader.db, aliased(Sentence)
     ids = db.execute(
         select(SentenceAlignment.src_sentence_id, SentenceAlignment.tgt_sentence_id)
         .join(src, src.id == SentenceAlignment.src_sentence_id)
@@ -316,12 +322,13 @@ def _aligned_pairs(db, corpus, filt, fields):
         .where(*scope_clauses(corpus, filt, fields))
     ).all()
     needed = sorted({i for pair in ids for i in pair})
-    info, toks = {}, {}
+    info, places, sentences = {}, {}, {}
     for k in range(0, len(needed), ALIGN_BATCH):
         batch = needed[k : k + ALIGN_BATCH]
-        for sid, text, doc_id, a, b, lang, title in db.execute(
+        for sid, idx, text, doc_id, a, b, lang, title in db.execute(
             select(
                 Sentence.id,
+                Sentence.idx,
                 Sentence.text,
                 Sentence.document_id,
                 Sentence.start_cp,
@@ -333,17 +340,18 @@ def _aligned_pairs(db, corpus, filt, fields):
             .where(Sentence.id.in_(batch))
         ):
             info[sid] = (text, doc_id, a, b, lang, title)
-        for sid, form, pos, lemma in db.execute(
-            select(Token.sentence_id, Token.form, Token.pos, Token.lemma)
-            .where(Token.sentence_id.in_(batch))
-            .order_by(Token.sentence_id, Token.idx)
-        ):
-            toks.setdefault(sid, []).append((form, pos, lemma))
-    pairs = [
-        ((info[s][4], toks.get(s, []), s), (info[t][4], toks.get(t, []), t))
-        for s, t in ids
-        if s in info and t in info
-    ]
+            places[sid] = str(doc_id), idx
+            sentences.setdefault(str(doc_id), set()).add(idx)
+    words = dict(stats.sentences(reader.words(corpus.id, [*sentences]), sentences))
+
+    def side(sid):
+        doc_id, idx = places[sid]
+        return info[sid][4], words[doc_id][idx], sid
+
+    def indexed(sid):
+        return sid in places and places[sid][0] in words
+
+    pairs = ((side(s), side(t)) for s, t in ids if indexed(s) and indexed(t))
     return pairs, info
 
 
@@ -392,36 +400,43 @@ def _clean_drafts(items, source):
 
 
 def _corpus_candidates(run, p):
-    with session() as db:
-        user = db.get(User, run.owner_id)
-        scope = Scope.model_validate(p["scope"])
-        corpus, restrict = resolve_scope(db, scope, user)
-        target = stats.Scope(index_dir(corpus.id), corpus_key(corpus.id), restrict)
+    run.progress(0, None, "统计候选")
+
+    def compute(reader):
+        db, scope = reader.db, Scope.model_validate(p["scope"])
+        corpus = resolve_scope(db, scope, reader.user)
         filt = scope_filter(db, scope)
         fields = field_types(db, corpus.id) if filt else {}
-        language, parallel, name = corpus.language, corpus.parallel, corpus.name
-    run.progress(0, None, "统计候选")
-    languages = [kbterms.lang_code(p["language"])] if p.get("language") else None
-    try:
-        pairs, unigrams = kbterms.scan_scope(target)
-    except ValueError as e:
-        raise JobFailed("STATS_INVALID", str(e)) from e
-    cands = kbterms.rank(pairs, unigrams, p["top"], p["min_freq"], languages, language)
-    info = {}
-    if parallel and cands:
-        run.progress(0, None, "对齐译名")
-        with session() as db:
-            corpus = db.get(Corpus, corpus.id)
-            aligned, info = _aligned_pairs(db, corpus, filt, fields)
-        kbterms.translate(cands, aligned)
-    where = {
-        "corpus_id": corpus.id,
-        "filt": filt,
-        "fields": fields,
-        "name": name,
-        "language": language,
-    }
-    return cands, info, where
+        languages = dict(
+            db.execute(
+                select(Document.id, Document.language).where(
+                    *scope_clauses(corpus, filt, fields)
+                )
+            ).all()
+        )
+        seq = reader.words(corpus.id, [str(d) for d in languages])
+        sentences = (
+            (languages[uuid.UUID(doc_id)], words)
+            for doc_id, found in stats.documents(seq)
+            for words in found
+        )
+        wanted = [kbterms.lang_code(p["language"])] if p.get("language") else None
+        cands = kbterms.candidates(
+            sentences, p["top"], p["min_freq"], wanted, corpus.language
+        )
+        info = {}
+        if corpus.parallel and cands:
+            run.progress(0, None, "对齐译名")
+            aligned, info = _aligned_pairs(reader, corpus, filt, fields)
+            kbterms.translate(cands, aligned)
+        where = {
+            "documents": [uuid.UUID(doc) for doc, _, _ in seq.entries],
+            "name": corpus.name,
+            "language": corpus.language,
+        }
+        return cands, info, where
+
+    return read(run, compute)
 
 
 def _find_examples(run, where, drafts):
@@ -431,8 +446,7 @@ def _find_examples(run, where, drafts):
         return
     run.progress(0, len(todo), "查找例句")
     with session() as db:
-        corpus = db.get(Corpus, where["corpus_id"])
-        clauses = scope_clauses(corpus, where["filt"], where["fields"])
+        docs = bindparam(None, where["documents"], type_=ARRAY(UUID))
         for i, d in enumerate(todo):
             like = (
                 "%"
@@ -451,7 +465,9 @@ def _find_examples(run, where, drafts):
                     Document.title,
                 )
                 .join(Document, Document.id == Sentence.document_id)
-                .where(*clauses, Sentence.text.ilike(like))
+                .where(
+                    Sentence.document_id == func.any(docs), Sentence.text.ilike(like)
+                )
                 .limit(1)
             ).first()
             if row:

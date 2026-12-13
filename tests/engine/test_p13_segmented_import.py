@@ -15,6 +15,7 @@ import pytest
 from engine import antconc, cwb, nlp
 from engine.model import Document
 from engine.query import JIEBA_TAGS
+from engine.words import project
 from tests.engine import test_antconc_acceptance as acc
 from tests.engine.antconc import loader
 from tests.engine.test_nlp import FIX, check_zh, sents
@@ -132,7 +133,7 @@ def test_signed_and_full_width_numbers_are_m():
 
 @cwb_only
 def test_two_long_words_differing_in_the_last_character(tmp_path):
-    """§3.6: tokens up to 1,000 characters are kept whole in both indexes (two words that differ only in the last
+    """§3.6: tokens up to 1,000 characters are kept whole in the index (two words that differ only in the last
     character stay two words); a longer token is reported so the import can fail."""
     a, b = "甲" * 999 + "乙", "甲" * 999 + "丙"
     assert not nlp.zh_overlong_token(f"{a} {b}")
@@ -141,11 +142,9 @@ def test_two_long_words_differing_in_the_last_character(tmp_path):
     d.import_settings = {"segmentation": "whitespace", "zh_script": "hans", "zh_dict": "hans"}
     nlp.annotate(d)
     assert [t.form for s in d.sentences for t in s.tokens] == [a, b, a, "。"]
-    cwb.build(tmp_path, "long", [d], ["d1"])
+    cwb.build(tmp_path, "long", [project(d, "text")], ["d1"])
     assert {a, b} <= set(cwb.lexicon(tmp_path, "long", "word"))
-    words = antconc.document_words(d, antconc.word_source("zh", d.import_settings, nlp.lang_code))
-    antconc.build(tmp_path, "long", [("d1", words)])
-    freq = antconc.frequency(antconc.word_list(tmp_path, "long"))
+    freq = antconc.frequency(antconc.word_sequence(tmp_path, "long").word_list())
     assert {r["key"]: r["values"]["freq"] for r in freq.rows} == {a: 2, b: 1}
 
 
@@ -215,7 +214,8 @@ def test_index_fingerprint_includes_dictionary_and_segmentation(tmp_path):
         for s in d.sentences:  # the same tokens and tags: only the fingerprint can tell them apart
             for t in s.tokens:
                 t.pos = "n"
-        return cwb.build(tmp_path / f"idx_{i}", "c", [d], ["doc1"]).index_version
+        doc = project(d, antconc.word_source("zh", settings, nlp.lang_code))
+        return cwb.build(tmp_path / f"idx_{i}", "c", [doc], ["doc1"]).index_version
 
     legacy = version({}, 0)  # stored before the dictionary was recorded: cut with the simplified one
     variants = [
@@ -249,8 +249,8 @@ def test_two_layers_and_detection_on_public_samples():
 
 def test_eeb_zh_icu_two_layer_counts_and_detection_rule(tmp_path):
     """§9.3 导入: eeb_zh_icu imported with segmentation='whitespace' & zh_script='hant' has platform token count
-    equal to whitespace-delimited strings and AntConc word count 32,938 / 2,869 types; §3.3 auto-detection selects
-    whitespace on eeb_zh_icu."""
+    equal to whitespace-delimited strings and AntConc word count 32,938 / 2,869 types, in the main index too
+    (contracts/p15.md §1.1); §3.3 auto-detection selects whitespace on eeb_zh_icu."""
     files = _benchmark_corpus("eeb.t1.size", "eeb_zh_icu")
     assert len(files) == 50
 
@@ -269,18 +269,22 @@ def test_eeb_zh_icu_two_layer_counts_and_detection_rule(tmp_path):
         nlp.annotate(d)
         docs.append((p.name, d))
 
-    doc_ids = [name for name, _ in docs]
-    doc_objs = [d for _, d in docs]
-    p_info = cwb.build(tmp_path, "eeb_zh", doc_objs, doc_ids)
-    assert p_info.tokens == expected_platform_tokens
+    assert (
+        sum(len(s.tokens) for _, d in docs for s in d.sentences)
+        == expected_platform_tokens
+    )
+    projected = [project(d, "text") for _, d in docs]
+    assert (
+        cwb.build(tmp_path, "eeb_zh", projected, [name for name, _ in docs]).tokens
+        == 32938
+    )
 
-    ac_docs = [
-        (name, antconc.document_words(d, antconc.word_source(d.language, d.import_settings, nlp.lang_code)))
-        for name, d in docs
+    sources = [
+        antconc.word_source("zh", d.import_settings, nlp.lang_code) for _, d in docs
     ]
-    ac_info = antconc.build(tmp_path, "eeb_zh", ac_docs)
-    assert ac_info.tokens == 32938
-    wl = antconc.word_list(tmp_path, "eeb_zh")
+    words = [antconc.document_words(d, s) for (_, d), s in zip(docs, sources)]
+    assert sum(map(len, words)) == 32938
+    wl = antconc.word_sequence(tmp_path, "eeb_zh").word_list()
     freq = antconc.frequency(wl)
     assert freq.totals["tokens"] == 32938
     assert freq.totals["types"] == 2869

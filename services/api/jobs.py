@@ -1,4 +1,5 @@
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -29,7 +30,7 @@ from services.api.models import (
     Subcorpus,
     User,
 )
-from services.api.storage import export_path
+from services.api.storage import corpus_key, export_path, index_dir, index_stage
 from services.api.usage import check_quota
 from services.api.views import job_summary, job_view
 
@@ -37,8 +38,7 @@ router = APIRouter(prefix="/api")
 
 ACTIVE = ("queued", "running")
 CORPUS_STATUS_FOR_KIND = {"import": "importing", "index": "indexing"}
-# long lane (embed_corpus, antconc_index: always)
-HEAVY_KINDS = ("import", "index", "embed_corpus", "antconc_index")
+HEAVY_KINDS = ("import", "index", "embed_corpus")  # long lane (embed_corpus: always)
 _HUGE = 2**62
 
 
@@ -113,6 +113,65 @@ def live_index(corpus) -> bool:
     return bool(corpus.index_version) and corpus.status in ("ready", "stale")
 
 
+def index_progress(db, corpus_id) -> dict | None:
+    """The running or else queued index build of a corpus, whoever started it: {state, done, total, unit}."""
+    job = db.scalar(
+        select(Job)
+        .where(
+            Job.kind == "index",
+            Job.state.in_(ACTIVE),
+            Job.params["corpus_id"].astext == str(corpus_id),
+        )
+        .order_by(Job.state == "queued", Job.created_at)
+        .limit(1)
+    )
+    if job is None:
+        return None
+    progress = {key: job.progress.get(key) for key in ("done", "total", "unit")}
+    return {"state": job.state, **progress}
+
+
+def check_ready(db, corpus) -> None:
+    """409 CORPUS_NOT_READY with what the corpus is waiting for (contracts/p15.md §4.5, §7.3) unless it has a
+    searchable index."""
+    if not live_index(corpus):
+        reason = f"「{corpus.name}」{_missing_index(db, corpus)}"
+        raise ApiError(409, "CORPUS_NOT_READY", reason)
+
+
+def index_missing(name: str) -> ApiError:
+    """409 for a corpus whose index files are gone although the database says it has an index."""
+    message = f"「{name}」的索引文件缺失，请重建索引"
+    return ApiError(409, "CORPUS_NOT_READY", message)
+
+
+def _missing_index(db, corpus) -> str:
+    later = "，完成后可检索和计算"
+    if build := index_progress(db, corpus.id):
+        if build["state"] == "queued":
+            return "等待建索引" + later
+        if not build["total"]:
+            return "正在建索引" + later
+        done = f"（{build['done']} / {build['total']} {build['unit'] or '篇'}）"
+        return "正在建索引" + done + later
+    if corpus.status == "importing":
+        return "正在导入" + later
+    if corpus.status == "empty":
+        return "还没有文档"
+    if not corpus.error:  # a cancelled build
+        return "还没有索引，请重建索引"
+    last = db.scalar(
+        select(Job.kind)
+        .where(
+            Job.kind.in_(CORPUS_STATUS_FOR_KIND),
+            Job.params["corpus_id"].astext == str(corpus.id),
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+    return f"{'导入' if last == 'import' else '建索引'}失败：{corpus.error}"
+
+
 def corpus_tokens(db, corpus_id) -> int:
     return int(
         db.scalar(
@@ -163,14 +222,35 @@ def has_active_job(db, corpus_id, kinds, exclude=None):
     return db.scalar(select(exists(stmt))) or False
 
 
+def recover_index(db, corpus, job):
+    """Called with the stopped job locked, before another build may publish."""
+    from engine import cwb
+
+    stage = index_stage(corpus.id, job.id)
+    if not stage.exists():
+        return False
+    rebuild = cwb.rollback_publish(
+        index_dir(corpus.id), corpus_key(corpus.id), stage, corpus.index_version
+    )
+    if rebuild:
+        if not has_active_job(db, corpus.id, ["index"], job.id):
+            enqueue(db, "index", job.params, job.owner_id, job.project_id)
+        corpus.status, corpus.error = "indexing", None
+    shutil.rmtree(stage, ignore_errors=True)
+    return rebuild
+
+
 def settle_corpus(db, corpus_id, stopped_job_id):
     """Corpus status after an import/index job stops without success."""
     corpus = db.get(Corpus, corpus_id)
     if not corpus:
         return
+    stopped = db.get(Job, stopped_job_id)
+    index = stopped is not None and stopped.kind == "index"
+    if index and recover_index(db, corpus, stopped):
+        return
     if live_index(corpus):  # the old index keeps serving
-        stopped = db.get(Job, stopped_job_id)
-        if stopped is not None and stopped.kind == "index":
+        if index:
             corpus.status = "stale"  # documents may have changed since it was built
         return
     if has_active_job(db, corpus_id, ["import"], stopped_job_id):
@@ -272,8 +352,8 @@ def _summary_refs(params) -> dict:
         ("stat_id", StatResult),
     ):
         refs[model].add(_uuid(p.get(key)))
-    for key in ("scope", "target", "reference"):
-        scope = p.get(key)
+    request = p.get("request") or {}  # search exports
+    for scope in (*map(p.get, ("scope", "target", "reference")), request.get("scope")):
         if isinstance(scope, dict):
             refs[Corpus].add(_uuid(scope.get("corpus_id")))
             refs[Subcorpus].add(_uuid(scope.get("subcorpus_id")))
@@ -335,12 +415,10 @@ def job_counts(db, stmt) -> dict:
     running, queued, failed, and succeeded since local midnight (server TZ)."""
     jobs = stmt.order_by(None).subquery()
     by_state = dict(
-        db.execute(
-            select(jobs.c.state, func.count()).group_by(jobs.c.state)
-        ).all()
+        db.execute(select(jobs.c.state, func.count()).group_by(jobs.c.state)).all()
     )
-    midnight = datetime.now().astimezone().replace(
-        hour=0, minute=0, second=0, microsecond=0
+    midnight = (
+        datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     )
     today = db.scalar(
         select(func.count())
@@ -353,6 +431,12 @@ def job_counts(db, stmt) -> dict:
         "failed": by_state.get("failed", 0),
         "succeeded_today": today or 0,
     }
+
+
+def _listed(of):
+    """The jobs people started, newest first: system jobs are in no list (contracts/p15.md §7.3)."""
+    stmt = select(Job).where(of, Job.owner_id.is_not(None))
+    return stmt.order_by(Job.created_at.desc(), Job.id)
 
 
 def _filtered(stmt, user, state, mine):
@@ -376,11 +460,7 @@ def list_jobs(
     mine: bool = False,
 ):
     require_project(db, project_id, user)
-    stmt = (
-        select(Job)
-        .where(Job.project_id == project_id)
-        .order_by(Job.created_at.desc(), Job.id)
-    )
+    stmt = _listed(Job.project_id == project_id)
     page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
     return {**page, "counts": job_counts(db, stmt)}
 
@@ -399,11 +479,7 @@ def list_builtin_jobs(
         raise forbidden()
     if not builtin:
         raise ApiError(422, "VALIDATION_ERROR", "须指定 builtin=1")
-    stmt = (
-        select(Job)
-        .where(Job.project_id.is_(None))
-        .order_by(Job.created_at.desc(), Job.id)
-    )
+    stmt = _listed(Job.project_id.is_(None))
     page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
     return {**page, "counts": job_counts(db, stmt)}
 

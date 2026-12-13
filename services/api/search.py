@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import logging
@@ -9,21 +10,31 @@ import subprocess
 import time
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field, replace
 from threading import Event, Lock
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import Integer, and_, bindparam, func, or_, select, tuple_
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import (
+    Integer,
+    Text,
+    and_,
+    bindparam,
+    cast,
+    func,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import aliased
 
 from engine import antconc, cwb, query
-from engine.metrics import lang_code
 from engine.model import Context
-from engine.query import antconc as antconc_query
+from engine.nlp import lang_code
 from services.api import effective
 from services.api.access import (
     READ,
@@ -38,7 +49,7 @@ from services.api.access import (
 from services.api.auth import CurrentUser, Db
 from services.api.db import data_dir, session
 from services.api.errors import ApiError, not_found
-from services.api.jobs import enqueue
+from services.api.jobs import check_ready, enqueue, index_missing
 from services.api.metadata import field_types, validate_filter
 from services.api.models import (
     Corpus,
@@ -51,14 +62,15 @@ from services.api.models import (
 )
 from services.api.storage import corpus_key, index_dir
 from services.api.subcorpora import project_corpus
-from services.api.views import document_view, job_view, saved_query_view
+from services.api.views import SCHEMA, document_view, job_view, saved_query_view
 
 router = APIRouter(prefix="/api")
 
 COUNT_TIMEOUT = float(os.environ.get("SEARCH_COUNT_TIMEOUT") or 20)  # seconds
 # background full count after COUNT_TIMEOUT (contracts/p7.md §1)
 FULL_TIMEOUT = float(os.environ.get("SEARCH_FULL_TIMEOUT") or 300)
-# more anchor hits fail the count; total size of the stored result sets
+LAYER_PREFIX_TIMEOUT = 5  # for a first page read through annotation layers
+# more hits of the main query fail the count; total size of the stored result sets
 MAX_HITS = int(os.environ.get("SEARCH_MAX_HITS") or 2_000_000)
 CACHE_MAX_BYTES = int(os.environ.get("SEARCH_CACHE_MAX_BYTES") or 2 * 1024**3)
 DEMO = "demo"  # count_owner of demo visitor sessions
@@ -66,8 +78,14 @@ DEMO = "demo"  # count_owner of demo visitor sessions
 log = logging.getLogger(__name__)
 
 
-class PositionInput(BaseModel):
-    """Part `bin` (from 0) of `bins` equal parts of each document's tokens: the hits a 文档位置 distribution row
+class StrictInput(BaseModel):
+    """A request body in which an unknown field is an error (contracts/p15.md §5.2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class PositionInput(StrictInput):
+    """Part `bin` (from 0) of `bins` equal parts of each document's words: the hits a 文档位置 distribution row
     counts (engine.stats.distribution)."""
 
     bin: int = Field(ge=0, le=99)
@@ -80,7 +98,7 @@ class PositionInput(BaseModel):
         return self
 
 
-class Scope(BaseModel):
+class Scope(StrictInput):
     """{corpus_id} | {subcorpus_id} | {corpus_id, filter}: filter is a temporary subcorpus filter, not saved.
     position: hits in one document-position part (回到例句 of a distribution row); search and export only."""
 
@@ -107,8 +125,8 @@ class Scope(BaseModel):
         return self
 
 
-class LayersInput(BaseModel):
-    """Annotation layers whose effective values answer `{pos=}` / `{dep=}` (omitted = system values) and `[标签]`
+class LayersInput(StrictInput):
+    """Annotation layers whose effective values answer `{pos=}` / `{dep=}` (omitted = the index) and `[标签]`
     (span; omitted = the corpus's most recently updated span layer in the user's projects); relation: the
     relation layer of `unit=relation_label` statistics."""
 
@@ -118,9 +136,9 @@ class LayersInput(BaseModel):
     relation: UUID | None = None
 
 
-class ContextInput(BaseModel):
+class ContextInput(StrictInput):
     unit: Literal["word", "char", "sentence", "paragraph"] = "char"
-    size: int | None = Field(default=None, ge=1, le=500)
+    size: int | None = Field(default=None, ge=1, le=500)  # word, char
 
     @model_validator(mode="after")
     def default_size_by_unit(self):
@@ -129,12 +147,15 @@ class ContextInput(BaseModel):
         return self
 
 
-class CollocateInput(BaseModel):
-    """Structured collocate drill-down condition (contracts/p13.md §4.5 "回到例句")."""
+class CollocateInput(StrictInput):
+    """Only hits with this word in a window around them (contracts/p13.md §4.5 "回到例句"). unit: what `word` is; pos:
+    the POS it has there, as in a query."""
 
     word: str = Field(min_length=1, max_length=200)
     window_left: int = Field(ge=0, le=10)
     window_right: int = Field(ge=0, le=10)
+    unit: Literal["word", "lemma"] = "word"
+    pos: str | None = Field(default=None, max_length=20)
 
     @model_validator(mode="after")
     def validate_collocate(self):
@@ -147,7 +168,7 @@ class CollocateInput(BaseModel):
         return self
 
 
-class AlignedInput(BaseModel):
+class AlignedInput(StrictInput):
     """Translation condition (contracts/p8.md §四): keep hits whose aligned sentences (either direction) contain
     (`+`) or do not contain (`-`) a hit of `query`, written in the same query language."""
 
@@ -155,415 +176,71 @@ class AlignedInput(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
 
 
-# contracts/p13.md §2.4: raw-input profile resolution for search, parse, export and saved queries
-SEARCH_ANTCONC_IGNORED = ("layers", "script_variants", "exclude_punct", "top")
-SEARCH_ANTCONC_REFUSED = {
-    "case_sensitive": (False, "AntConc 口径不区分大小写"),
-    "unit": ("word", "AntConc 口径只按词形统计"),
-    "pos": (None, "AntConc 口径不支持词性条件"),
-    "pos_pattern": (None, "AntConc 口径不支持词性条件"),
-    "dispersion": (False, "离散度只在平台口径提供"),
-    "parts": ("document", "离散度只在平台口径提供"),
-    "items": (None, "AntConc 口径不提供指定词对比"),
-    "measure": (None, "AntConc 口径用似然值与效应量，不用平台的关键词指标"),
-    "measures": (None, "AntConc 口径用似然值与效应量，不用平台的搭配指标"),
-    "direction": (None, "AntConc 口径用“显示负关键词”切换正负关键词"),
-}
+class QueryInput(StrictInput):
+    """What a search and a saved query share (contracts/p15.md §5.2)."""
 
-
-def _resolve_search_profile_raw(data, allowed_antconc_fields: frozenset[str]):
-    """Resolve profile on raw input before Pydantic validates or drops fields (contracts/p13.md §2.4)."""
-    if not isinstance(data, dict):
-        return data
-    raw_profile = data.get("profile")
-    if raw_profile not in (None, "platform", "antconc"):
-        return data
-    eff_profile = raw_profile or "platform"
-    if eff_profile == "platform":
-        if data.get("match") == "substring":
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "按字符匹配只在 AntConc 口径提供")
-        if data.get("sort") in ("right3", "left3"):
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "该排序方式只在 AntConc 口径提供")
-        if data.get("sort_mode") not in (None, ""):
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "排序模式只在 AntConc 口径提供")
-        if data.get("collocate") not in (None, "", [], {}):
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "搭配条件只在 AntConc 口径提供")
-        raw_ctx = data.get("context")
-        if isinstance(raw_ctx, dict) and raw_ctx.get("unit") == "word":
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "按词数语境只在 AntConc 口径提供")
-        return data
-
-    out = {}
-    for key, value in data.items():
-        if key in SEARCH_ANTCONC_IGNORED:
-            continue
-        if key in allowed_antconc_fields:
-            out[key] = value
-            continue
-        if key == "aligned":
-            if value not in (None, "", [], {}):
-                raise ApiError(
-                    422, "ANTCONC_QUERY_UNSUPPORTED", antconc_query.UNSUPPORTED_MESSAGE
-                )
-            continue
-        if (
-            key == "pos_pattern"
-            and isinstance(value, list)
-            and all(x in (None, "") for x in value)
-        ):
-            continue
-        neutral, message = SEARCH_ANTCONC_REFUSED.get(
-            key, (None, f"AntConc 口径不支持参数 {key}")
-        )
-        is_neutral = value in (None, "", [], {}) or (
-            value is neutral if isinstance(neutral, bool) else value == neutral
-        )
-        if not is_neutral:
-            raise ApiError(422, "PROFILE_UNSUPPORTED", message)
-    return out
-
-
-def _validate_profile_params(
-    *,
-    profile: str | None,
-    match: str | None,
-    sort: str | None,
-    sort_mode: str | None,
-    collocate: CollocateInput | None,
-    scope: Scope | None = None,
-    aligned: AlignedInput | None = None,
-    context: ContextInput | None = None,
-) -> tuple[str, str, str, str | None, ContextInput]:
-    eff_profile = profile or "platform"
-    if eff_profile == "platform":
-        if match == "substring":
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "按字符匹配只在 AntConc 口径提供")
-        if sort in ("right3", "left3"):
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "该排序方式只在 AntConc 口径提供")
-        if sort_mode is not None:
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "排序模式只在 AntConc 口径提供")
-        if collocate is not None:
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "搭配条件只在 AntConc 口径提供")
-        if context is not None and context.unit == "word":
-            raise ApiError(422, "PROFILE_UNSUPPORTED", "按词数语境只在 AntConc 口径提供")
-        eff_ctx = context if context is not None else ContextInput()
-        return eff_profile, match or "word", sort or "position", None, eff_ctx
-
-    if aligned is not None:
-        raise ApiError(
-            422, "ANTCONC_QUERY_UNSUPPORTED", antconc_query.UNSUPPORTED_MESSAGE
-        )
-    if sort in ("left", "right"):
-        raise ApiError(
-            422, "PROFILE_UNSUPPORTED", "AntConc 口径请用 right3 或 left3 排序"
-        )
-    if scope is not None and scope.position is not None:
-        raise ApiError(
-            422, "PROFILE_UNSUPPORTED", "文档位置区间只在平台口径提供"
-        )
-    eff_match = match or "word"
-    eff_sort = sort or "right3"
-    eff_mode = (
-        (sort_mode or "freq") if eff_sort in ("right3", "left3") else None
-    )
-    if context is None or context.unit == "word":
-        eff_ctx = ContextInput(unit="word", size=antconc.WORD_CONTEXT_SIZE)
-    else:
-        eff_ctx = context
-    return eff_profile, eff_match, eff_sort, eff_mode, eff_ctx
-
-
-class SearchInput(BaseModel):
-    ANTCONC_FIELDS: ClassVar[frozenset[str]] = frozenset(
-        (
-            "profile",
-            "scope",
-            "query",
-            "match",
-            "context",
-            "sort",
-            "sort_mode",
-            "seed",
-            "collocate",
-            "page",
-            "page_size",
-            "search_id",
-            "include_tokens",
-        )
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def profile_first(cls, data):
-        return _resolve_search_profile_raw(data, cls.ANTCONC_FIELDS)
-
-    profile: Literal["antconc", "platform"] | None = None
     scope: Scope
     query: str = Field(min_length=1, max_length=1000)
-    match: Literal["word", "substring"] | None = None
-    aligned: AlignedInput | None = None
-    context: ContextInput | None = None
-    sort: Literal["position", "left", "right", "right3", "left3", "random"] | None = (
-        None
+    match: Literal["word", "substring"] = "word"
+    no_cross: bool | None = None  # None: engine.query.default_no_cross
+    script_variants: bool = (
+        False  # 简繁通查: Han words also match their other spellings
     )
-    sort_mode: Literal["freq", "alpha"] | None = None
-    seed: int | None = None
     collocate: CollocateInput | None = None
+    sort: Literal["right3", "left3", "position", "random"] = "right3"
+    sort_mode: Literal["freq", "alpha"] = "freq"  # right3, left3
+    seed: int | None = None  # random
+
+
+class HitsInput(QueryInput):
+    """What a search and the export of its hits share."""
+
+    aligned: AlignedInput | None = None
+    layers: LayersInput | None = None
+    search_id: str | None = Field(default=None, max_length=64)
+
+
+class SearchInput(HitsInput):
+    context: ContextInput | None = None  # None: search_context
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=50, ge=1, le=200)
-    search_id: str | None = Field(default=None, max_length=64)
-    include_tokens: bool = (
-        False  # add Hit.tokens (sentence tokens with POS) to each item
-    )
-    layers: LayersInput | None = None
-    # 简繁通查: Han strings also match their other script (None: on for corpora with Chinese)
-    script_variants: bool | None = None
-
-    @model_validator(mode="after")
-    def apply_profile_defaults(self):
-        _, eff_match, eff_sort, eff_mode, eff_ctx = _validate_profile_params(
-            profile=self.profile,
-            match=self.match,
-            sort=self.sort,
-            sort_mode=self.sort_mode,
-            collocate=self.collocate,
-            scope=self.scope,
-            aligned=self.aligned,
-            context=self.context,
-        )
-        self.match = eff_match
-        self.sort = eff_sort
-        self.sort_mode = eff_mode
-        self.context = eff_ctx
-        if self.profile == "antconc":
-            # contracts/p13.md §2.4, §4.7: AntConc search ignores layers and script_variants
-            self.layers = None
-            self.script_variants = False
-        return self
+    include_tokens: bool = False  # attach_tokens
 
 
-class ExportInput(SearchInput):
-    ANTCONC_FIELDS: ClassVar[frozenset[str]] = SearchInput.ANTCONC_FIELDS | frozenset(
-        (
-            "format",
-            "project_id",
-            "source",
-            "rows_dir",
-            "rows_index_version",
-            "rows_antconc_version",
-            "rows_doc_sig",
-        )
-    )
+class ExportInput(HitsInput):
+    """Every hit, in the context of search_context."""
 
     format: Literal["csv", "xlsx"]
     project_id: UUID | None = None
 
 
-class ParseInput(BaseModel):
+class ParseInput(StrictInput):
     """scope: resolve POS against that corpus's tagset and check the annotation layers the query needs."""
 
-    ANTCONC_FIELDS: ClassVar[frozenset[str]] = frozenset(
-        ("profile", "query", "match", "scope")
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def profile_first(cls, data):
-        return _resolve_search_profile_raw(data, cls.ANTCONC_FIELDS)
-
-    profile: Literal["antconc", "platform"] | None = None
     query: str = Field(max_length=1000)
-    match: Literal["word", "substring"] | None = None
     scope: Scope | None = None
-
-    @model_validator(mode="after")
-    def check_parse_scope(self):
-        if (
-            self.profile == "antconc"
-            and self.scope is not None
-            and self.scope.position is not None
-        ):
-            raise ApiError(
-                422, "PROFILE_UNSUPPORTED", "文档位置区间只在平台口径提供"
-            )
-        return self
+    match: Literal["word", "substring"] = "word"
+    aligned: AlignedInput | None = None
 
 
-class SavedQueryInput(BaseModel):
-    ANTCONC_FIELDS: ClassVar[frozenset[str]] = frozenset(
-        (
-            "name",
-            "query",
-            "scope",
-            "profile",
-            "match",
-            "sort",
-            "sort_mode",
-            "seed",
-            "collocate",
-        )
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def profile_first(cls, data):
-        return _resolve_search_profile_raw(data, cls.ANTCONC_FIELDS)
-
+class SavedQueryInput(QueryInput):
     name: str = Field(min_length=1, max_length=200)
-    query: str = Field(min_length=1, max_length=1000)
-    scope: Scope
-    profile: Literal["antconc", "platform"] | None = None
-    match: Literal["word", "substring"] | None = None
-    sort: Literal["position", "left", "right", "right3", "left3", "random"] | None = (
-        None
+
+
+# ---- a checked query and its hits (API and worker) ----
+
+
+def query_error(e: query.QueryError, field="query") -> ApiError:
+    """422 of a query that does not parse; details point at the request field it came from."""
+    if e.code == "VALIDATION_ERROR":
+        return ApiError(422, e.code, e.message)
+    side = "译文条件" if field == "aligned.query" else ""
+    return ApiError(
+        422,
+        e.code,
+        f"{side}第 {e.position + 1} 个字符：{e.message}",
+        {"field": field, "position": e.position, "suggestion": e.suggestion},
     )
-    sort_mode: Literal["freq", "alpha"] | None = None
-    seed: int | None = None
-    collocate: CollocateInput | None = None
-
-    @model_validator(mode="after")
-    def check_saved_params(self):
-        eff_profile, eff_match, eff_sort, eff_mode, _ = _validate_profile_params(
-            profile=self.profile,
-            match=self.match,
-            sort=self.sort,
-            sort_mode=self.sort_mode,
-            collocate=self.collocate,
-            scope=self.scope,
-        )
-        if eff_profile == "antconc":
-            plan_antconc_query(self.query, eff_match)
-        self.profile = eff_profile
-        self.match = eff_match
-        self.sort = eff_sort
-        self.sort_mode = eff_mode
-        return self
-
-
-# ---- shared search steps (API and export worker) ----
-
-
-def parse_view(text, tagset="mixed"):
-    try:
-        ast = query.parse(text, tagset)
-    except query.QueryError as e:
-        return {
-            "ok": False,
-            "anchor": "",
-            "conditions": [],
-            "tokens": [],
-            "error": {"position": e.position, "message": e.message},
-        }
-    return {
-        "ok": True,
-        "anchor": ast.anchor.text,
-        "conditions": [{"op": c.op, "text": c.query.text} for c in ast.conditions],
-        "tokens": [{"kind": t.kind, "text": t.text} for t in ast.tokens],
-        "error": None,
-    }
-
-
-def antconc_parse_view(text: str, match: str = "word") -> dict:
-    try:
-        ast = antconc_query.parse(text)
-    except antconc_query.AntConcQueryUnsupported as e:
-        return {
-            "ok": False,
-            "anchor": "",
-            "conditions": [],
-            "tokens": [],
-            "error": {
-                "position": e.position,
-                "message": e.message,
-                "code": "ANTCONC_QUERY_UNSUPPORTED",
-            },
-        }
-    except query.QueryError as e:
-        return {
-            "ok": False,
-            "anchor": "",
-            "conditions": [],
-            "tokens": [],
-            "error": {
-                "position": e.position,
-                "message": e.message,
-                "code": "QUERY_INVALID",
-            },
-        }
-    if match == "substring" and not ast.can_substring:
-        return {
-            "ok": False,
-            "anchor": "",
-            "conditions": [],
-            "tokens": [],
-            "error": {
-                "position": 0,
-                "message": antconc.SUBSTRING_MESSAGE,
-                "code": "VALIDATION_ERROR",
-            },
-        }
-    return {
-        "ok": True,
-        "anchor": ast.text,
-        "conditions": [],
-        "tokens": [{"kind": t.kind, "text": t.text} for t in ast.tokens],
-        "error": None,
-    }
-
-
-def plan_antconc_query(
-    text: str, match: str = "word"
-) -> antconc_query.AntConcQuery:
-    try:
-        ast = antconc_query.parse(text)
-    except antconc_query.AntConcQueryUnsupported as e:
-        raise ApiError(422, "ANTCONC_QUERY_UNSUPPORTED", e.message) from None
-    except query.QueryError as e:
-        raise ApiError(
-            422, "QUERY_INVALID", f"第 {e.position + 1} 个字符：{e.message}"
-        ) from None
-    if match == "substring" and not ast.can_substring:
-        raise ApiError(422, "VALIDATION_ERROR", antconc.SUBSTRING_MESSAGE)
-    return ast
-
-
-def antconc_collocate(collocate: CollocateInput | None) -> antconc.CollocateFilter | None:
-    if collocate is None:
-        return None
-    return antconc.CollocateFilter(
-        word=collocate.word,
-        window_left=collocate.window_left,
-        window_right=collocate.window_right,
-    )
-
-
-def antconc_scope_doc_ids(db, corpus, scope: Scope) -> list[str]:
-    filt = scope_filter(db, scope)
-    fields = field_types(db, corpus.id) if filt else {}
-    clauses = effective.scope_clauses(corpus, filt, fields)
-    return [
-        str(did)
-        for did in db.scalars(
-            select(Document.id)
-            .where(*clauses)
-            .order_by(Document.created_at, Document.id)
-        )
-    ]
-
-
-def antconc_doc_sig(doc_ids: list[str]) -> str:
-    return hashlib.sha256("\n".join(sorted(doc_ids)).encode()).hexdigest()
-
-
-def antconc_scope_key(db, scope: Scope, doc_ids: list[str]) -> str:
-    filt = json.dumps(scope_filter(db, scope) or {}, sort_keys=True)
-    return f"{filt}\n#docs {antconc_doc_sig(doc_ids)}"
-
-
-def _check_antconc_ready(db, corpus) -> None:
-    from services.api.stats import check_antconc_index
-
-    check_antconc_index(db, corpus)
 
 
 def corpus_tagset(corpus) -> str:
@@ -571,41 +248,319 @@ def corpus_tagset(corpus) -> str:
     return cwb.tagset(index_dir(corpus.id), corpus_key(corpus.id))
 
 
-def plan_query(text, tagset="mixed"):
-    """(ast, compiled engine string); 422 QUERY_INVALID on syntax errors."""
+def only_conllu(corpus) -> bool:
+    """Every document's words come from CoNLL-U tokens, where n't is a token of its own."""
+    return set((corpus.stats or {}).get("word_sources") or ()) == {"conllu"}
+
+
+def parse_query(corpus, text, match="word", field="query") -> query.QueryAST:
+    """A query as typed, read for a corpus; 422 when it is not valid."""
     try:
-        ast = query.parse(text, tagset)
-        return ast, query.compile(ast)
+        return query.parse(
+            text, corpus_tagset(corpus), match=match, conllu=only_conllu(corpus)
+        )
     except query.QueryError as e:
-        raise ApiError(422, "QUERY_INVALID", f"第 {e.position + 1} 个字符：{e.message}")
+        raise query_error(e, field) from None
 
 
-def compile_query(text, tagset="mixed"):
-    return plan_query(text, tagset)[1]
+@dataclass
+class HitPlan:
+    """A checked query with everything that decides its hits (contracts/p15.md §十): the search, its export,
+    sampling and the statistics on hits all run one of these."""
+
+    corpus_id: UUID
+    corpus_name: str
+    doc_ids: list[str]  # the documents of the scope
+    text: str  # the query searched, 简繁通查 applied
+    ast: query.QueryAST
+    no_cross: bool
+    match: str = "word"
+    by_character: bool = False  # the query as typed could be matched by character
+    layers: dict = field(default_factory=dict)  # effective.check_layers
+    aligned: tuple[str, "HitPlan"] | None = None  # (op, the translation condition)
+    collocate: antconc.CollocateFilter | None = None
+    part: tuple[int, int] | None = None  # scope.position: (bin, bins)
+    spaced: frozenset[str] = frozenset()  # documents imported 保留原分词
+    chinese: bool = False  # the scope has Chinese documents
+
+    @property
+    def used_layers(self) -> dict:
+        """The layers the query reads."""
+        atoms = [a for slot in self.ast.anchor.slots for a in slot]
+        kinds = {k for a in atoms for k in a.attrs if k != "lemma"}
+        kinds |= {"span" for a in atoms if a.span}
+        return {k: v for k, v in self.layers.items() if v is not None and k in kinds}
+
+    @property
+    def reads_annotations(self) -> bool:
+        """A layer id identifies the layer, not a revision of its annotations."""
+        return bool(self.used_layers or (self.aligned and self.aligned[1].used_layers))
+
+    @property
+    def doc_sig(self) -> str:
+        return hashlib.sha256("\n".join(sorted(self.doc_ids)).encode()).hexdigest()
+
+    def key(self, version: str) -> str:
+        """Names the set of hits in one index version, whatever its order."""
+        op, other = self.aligned or (None, None)
+        data = [str(self.corpus_id), version, self.doc_sig, self.text, self.match]
+        data += [self.no_cross, {k: str(v) for k, v in self.used_layers.items()}]
+        data += [op, other and other.key(version), self.part]
+        data.append(self.collocate and asdict(self.collocate))
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+    def words(self) -> antconc.CwbWordSequence:
+        """The words of the scope in the current index version. Raises antconc.IndexChanged."""
+        try:
+            return antconc.word_sequence(
+                index_dir(self.corpus_id), corpus_key(self.corpus_id), self.doc_ids
+            )
+        except antconc.NotBuilt:
+            raise index_missing(self.corpus_name) from None
+
+    def criteria(self, db, keep=None) -> dict:
+        """The engine.antconc.Criteria fields of the plan; keep: aligned_keep of its translation condition."""
+        if self.aligned is not None and keep is None:
+            raise ValueError("缺少译文条件的句子")
+        used = self.used_layers
+        return {
+            "match": self.match,
+            "no_cross": self.no_cross,
+            "collocate": self.collocate,
+            "keep": keep,
+            "part": self.part,
+            "layers": effective.QueryLayers(db, used, self.doc_ids) if used else None,
+            "spaced": self.spaced,
+        }
+
+    def with_variants(self, tagset) -> "HitPlan":
+        """The same search with 简繁通查."""
+        text, ast = _spellings(tagset, self.text, self.ast, True)
+        op, other = self.aligned or (None, None)
+        aligned = other and (op, other.with_variants(tagset))
+        return replace(self, text=text, ast=ast, aligned=aligned)
+
+    def limit(self, db, seconds):
+        """Context manager: what the layers read from PostgreSQL stops after `seconds`, as the engine does."""
+        if not self.used_layers:
+            return contextlib.nullcontext()
+        return effective.statement_timeout(db, seconds)
+
+    def rows(
+        self,
+        db,
+        seq,
+        keep=None,
+        *,
+        timeout,
+        sort="position",
+        **options,
+    ) -> cwb.RowSet:
+        """Every hit; options of WordSequence.search_rows, max_hits MAX_HITS unless given. Raises
+        subprocess.TimeoutExpired, cwb.Cancelled, cwb.TooManyHits, antconc.IndexChanged."""
+        options = {"max_hits": MAX_HITS, **options, **self.criteria(db, keep)}
+        with self.limit(db, timeout):
+            return seq.search_rows(self.ast, sort=sort, timeout=timeout, **options)
+
+    def first_rows(self, db, seq, keep, need) -> list[cwb.Row]:
+        """The first `need` hits in corpus order, for pages shown before the count is done."""
+        seconds = max(COUNT_TIMEOUT, 60)
+        if self.used_layers:
+            seconds = min(LAYER_PREFIX_TIMEOUT, COUNT_TIMEOUT)
+        criteria = self.criteria(db, keep)
+        try:
+            with self.limit(db, seconds):
+                return seq.prefix_rows(
+                    self.ast, need, timeout=seconds, max_hits=MAX_HITS, **criteria
+                )
+        except subprocess.TimeoutExpired:
+            return []
+
+    def counted(self, db, seq, req: QueryInput, keep, timeout, cancel=None):
+        """(rows in the order req asks for, counts). counts.substring_hits: without hits, how many matching by
+        character has (contracts/p13.md §4.7); None for queries it does not apply to. counts.other_script: what
+        简繁通查 would add (contracts/p15.md §5.2)."""
+        deadline = time.monotonic() + timeout
+        rows = self.rows(
+            db,
+            seq,
+            keep,
+            sort=req.sort,
+            sort_mode=req.sort_mode,
+            seed=req.seed,
+            timeout=timeout,
+            cancel=cancel,
+        )
+        counts = {**asdict(cwb.count_rows(rows)), "substring_hits": None}
+        if not rows and self.match == "word" and self.by_character:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired("search", timeout)
+            criteria = {**self.criteria(db, keep), "match": "substring"}
+            counts["substring_hits"] = seq.substring_hits(
+                self.ast, timeout=left, cancel=cancel, **criteria
+            )
+        counts["other_script"] = None
+        if self.chinese and not req.script_variants:
+            more = self._other_script(db, seq, len(rows), deadline, cancel)
+            counts["other_script"] = more
+        return rows, counts
+
+    def _other_script(self, db, seq, hits, deadline, cancel) -> dict | None:
+        """{query: each Han word in its other spellings, hits: how many more 简繁通查 finds}; None when there are no
+        more or the time is up."""
+        text = query.script_variants(self.text, seq.tagset, replace=True)
+        if text == self.text:
+            return None
+        plan = self.with_variants(seq.tagset)
+        try:
+            left = deadline - time.monotonic()
+            keep = aligned_keep(db, plan, max(left, 0), cancel)
+            left = max(deadline - time.monotonic(), 0)
+            with plan.limit(db, left):
+                more = seq.count_hits(
+                    plan.ast, timeout=left, cancel=cancel, **plan.criteria(db, keep)
+                )
+        except (subprocess.TimeoutExpired, cwb.TooManyHits):
+            return None
+        return {"query": text, "hits": more - hits} if more > hits else None
 
 
-def zh_corpus(corpus) -> bool:
-    """The corpus has Chinese text (index profile languages, else its declared language)."""
-    langs = (corpus.meta or {}).get("languages") or [corpus.language]
-    return any(lang_code(x) == "zh" for x in langs if x)
+def check_pos(tagset, tag) -> tuple[str, ...]:
+    """The tags of the tagset a POS condition stands for; 422 for one it does not have or that no word has."""
+    try:
+        tags = query.resolve_pos(tag, tagset)
+    except query.QueryError as e:
+        raise ApiError(422, "VALIDATION_ERROR", e.message) from None
+    if set(tags) <= query.PUNCT_TAGS:
+        raise ApiError(422, "VALIDATION_ERROR", query.NOT_WORD)
+    return tags
 
 
-def variants_on(corpus, body) -> bool:
-    """Whether a search expands Han strings into simplified and traditional spellings (简繁通查)."""
-    flag = getattr(body, "script_variants", None)
-    return zh_corpus(corpus) if flag is None else flag
+def _collocate_filter(corpus, c: CollocateInput) -> antconc.CollocateFilter:
+    tags = check_pos(corpus_tagset(corpus), c.pos) if c.pos else ()
+    return antconc.CollocateFilter(c.word, c.window_left, c.window_right, c.unit, tags)
 
 
-def plan_search(corpus, body, tagset):
-    """(query text searched, ast, compiled) of a search request: the request's query, with 简繁通查 its Han
-    strings followed by their other spellings (engine.query.script_variants). Syntax errors point into the
-    query as typed."""
-    plan_query(body.query, tagset)
-    text = body.query
-    if variants_on(corpus, body):
-        text = query.script_variants(body.query, tagset)
-    ast, cqp = plan_query(text, tagset)
-    return text, ast, cqp
+def scope_documents(
+    db, corpus, scope: Scope, indexed
+) -> tuple[list[str], frozenset[str], set[str]]:
+    """(ids of the documents of a scope in corpus order, those imported 保留原分词, their languages)."""
+    filt = scope_filter(db, scope)
+    fields = field_types(db, corpus.id) if filt else {}
+    return _documents(db, effective.scope_clauses(corpus, filt, fields), indexed)
+
+
+def _documents(db, where, indexed) -> tuple[list[str], frozenset[str], set[str]]:
+    segmentation = Document.import_settings["segmentation"].astext
+    rows = db.execute(
+        select(Document.id, segmentation, Document.language)
+        .where(*where)
+        .order_by(Document.created_at, Document.id)
+    )
+    rows = [row for row in rows if str(row[0]) in indexed]
+    return (
+        [str(d) for d, _, _ in rows],
+        frozenset(str(d) for d, seg, _ in rows if seg == "whitespace"),
+        {lang_code(lang) for _, _, lang in rows},
+    )
+
+
+def plan_hits(
+    db,
+    user,
+    scope: Scope,
+    text: str,
+    *,
+    field="query",
+    match="word",
+    no_cross: bool | None = None,
+    script_variants=False,
+    aligned: AlignedInput | None = None,
+    layers: LayersInput | None = None,
+    collocate: CollocateInput | None = None,
+    position=False,
+) -> tuple[Corpus, HitPlan]:
+    """(corpus, plan) of a query in a scope, after the access checks; 422 for what cannot be searched, with the
+    place in the request field `field`. position: the caller counts scope.position (see resolve_scope)."""
+    corpus = resolve_scope(db, scope, user, position=position)
+    ast = parse_query(corpus, text, match, field)
+    by_character = query.suits_substring(ast)
+    searched, ast = _spellings(corpus_tagset(corpus), text, ast, script_variants)
+    chosen = effective.check_layers(db, layers, corpus, user)
+    chosen = _with_needed_layers(db, corpus, user, ast, chosen)
+    try:
+        indexed = cwb.document_ids(index_dir(corpus.id), corpus_key(corpus.id))
+    except (FileNotFoundError, ValueError):
+        raise index_missing(corpus.name) from None
+    doc_ids, spaced, languages = scope_documents(db, corpus, scope, indexed)
+    part = scope.position
+    plan = HitPlan(
+        corpus_id=corpus.id,
+        corpus_name=corpus.name,
+        doc_ids=doc_ids,
+        text=searched,
+        ast=ast,
+        no_cross=query.default_no_cross(ast, aligned is not None)
+        if no_cross is None
+        else no_cross,
+        match=match,
+        by_character=by_character,
+        layers=chosen,
+        collocate=collocate and _collocate_filter(corpus, collocate),
+        part=part and (part.bin, part.bins),
+        spaced=spaced,
+        chinese="zh" in languages,
+    )
+    if aligned is not None:
+        other = _plan_aligned(
+            db, corpus, user, aligned, chosen, scope, script_variants, indexed
+        )
+        plan.aligned = aligned.op, other
+    return corpus, plan
+
+
+def plan_request(db, user, body: HitsInput) -> tuple[Corpus, HitPlan]:
+    return plan_hits(
+        db,
+        user,
+        body.scope,
+        body.query,
+        match=body.match,
+        no_cross=body.no_cross,
+        script_variants=body.script_variants,
+        aligned=body.aligned,
+        layers=body.layers,
+        collocate=body.collocate,
+        position=True,
+    )
+
+
+def _spellings(tagset, text, ast, script_variants):
+    """(query searched, its syntax tree): with 简繁通查 each Han word followed by its other spellings."""
+    if not script_variants:
+        return text, ast
+    searched = query.script_variants(text, tagset)
+    return searched, query.parse(searched, tagset)
+
+
+def _plan_aligned(
+    db, corpus, user, aligned: AlignedInput, layers, scope, script_variants, indexed
+) -> HitPlan:
+    """The translation condition as a plan of its own, over the documents in the languages outside the scope (the
+    whole corpus when the scope has every language). Its phrases never cross punctuation."""
+    if not corpus.parallel:
+        raise ApiError(422, "NOT_PARALLEL", "译文条件只能用于平行语料")
+    ast = parse_query(corpus, aligned.query, field="aligned.query")
+    tagset = corpus_tagset(corpus)
+    searched, ast = _spellings(tagset, aligned.query, ast, script_variants)
+    own = _with_needed_layers(db, corpus, user, ast, layers, "译文条件")
+    where = [Document.corpus_id == corpus.id]
+    if languages := target_languages(db, corpus, scope, indexed):
+        where.append(func.coalesce(Document.language, "").in_(languages))
+    doc_ids, *_ = _documents(db, where, indexed)
+    found = corpus.id, corpus.name, doc_ids
+    return HitPlan(*found, searched, ast, no_cross=True, layers=own)
 
 
 TAGSET_NAMES = {"upos": "UPOS", "jieba": "jieba（北大标注）", "mixed": "UPOS + jieba"}
@@ -661,41 +616,26 @@ def layer_problem(db, corpus, user, ast, layers=None):
     return None
 
 
-def check_layer_problem(db, corpus, user, ast, layers):
+def _with_needed_layers(db, corpus, user, ast, layers, side="") -> dict:
+    """layers with the default span layer when the query has a `[标签]` and none was chosen; 422 INVALID_LAYER when
+    an annotation it needs is missing. side: 译文条件 for messages about that query."""
+    layers = dict(layers)
+    if layers.get("span") is None and any(t.kind == "span" for t in ast.tokens):
+        layers["span"] = effective.default_layer(db, corpus, user, "span")
     if problem := layer_problem(db, corpus, user, ast, layers):
         raise ApiError(
-            422, "INVALID_LAYER", f"第 {problem[0] + 1} 个字符：{problem[1]}"
+            422, "INVALID_LAYER", f"{side}第 {problem[0] + 1} 个字符：{problem[1]}"
         )
-
-
-def pure_attr(ast) -> bool:
-    """One `{…}` slot (optionally with `/pos`), no word and no +/- condition: answered from PostgreSQL."""
-    items = ast.anchor.items
-    return (
-        not ast.conditions
-        and len(items) == 1
-        and len(items[0]) == 1
-        and items[0][0].kind == "any"
-        and bool(items[0][0].attrs)
-    )
-
-
-def cache_key(cqp, layers):
-    """Search cache key text: attribute and span queries also depend on the layers they read."""
-    if not (query.attrs(cqp) or query.spans(cqp)) or not any(layers.values()):
-        return cqp
-    return f"{cqp}\n#layers {layers['pos']} {layers['dep']} {layers.get('span')}"
-
-
-def with_span_layer(db, cqp, layers, corpus, user):
-    """Span queries need a span layer: the requested one or the default (422 INVALID_LAYER when none)."""
-    if query.spans(cqp) and not layers.get("span"):
-        layers["span"] = effective.default_layer(db, corpus, user, "span")
-        if layers["span"] is None:
-            raise ApiError(
-                422, "INVALID_LAYER", "该语料库没有片段标注层，[标签] 查询需要片段层"
-            )
     return layers
+
+
+def pinned_layers(plan: HitPlan, layers: LayersInput | None) -> LayersInput | None:
+    """The requested layers with the span layer the plan uses, for jobs that run later."""
+    plans = [plan, *(plan.aligned or ())[1:]]
+    span = next((p.layers["span"] for p in plans if p.layers.get("span")), None)
+    if span is None:
+        return layers
+    return (layers or LayersInput()).model_copy(update={"span": span.id})
 
 
 def scope_filter(db, scope: Scope):
@@ -706,247 +646,53 @@ def scope_filter(db, scope: Scope):
 
 
 def resolve_scope(db, scope: Scope, user, position=False):
-    """Return (corpus, restrict) after access checks; corpus must have an index. position: the caller applies
-    scope.position (search, export); other callers answer 422 rather than ignore it."""
+    """The corpus of a scope after access checks; it must have an index. position: the caller applies scope.position
+    (search, export); other callers answer 422 rather than ignore it."""
     if scope.position is not None and not position:
         raise ApiError(
             422, "VALIDATION_ERROR", "文档位置区间只用于检索例句，请先清除临时筛选"
         )
-    restrict = None
     if scope.subcorpus_id:
         sub = load_subcorpus(db, scope.subcorpus_id, user)
         corpus = db.get(Corpus, sub.corpus_id)
         try:
-            restrict = (
-                query.compile_filter(sub.filter, field_types(db, corpus.id)) or None
-            )
-        except ValueError as e:
-            raise ApiError(409, "INVALID_FILTER", f"子库筛选条件已失效：{e}")
+            validate_filter(sub.filter, field_types(db, corpus.id))
+        except ApiError as e:
+            raise ApiError(409, e.code, f"子库筛选条件已失效：{e.message}") from None
     else:
         corpus = load_corpus(db, scope.corpus_id, user)
         if scope.filter is not None:
-            fields = field_types(db, corpus.id)
-            validate_filter(scope.filter, fields)
-            restrict = query.compile_filter(scope.filter, fields) or None
-    if corpus.status not in ("ready", "stale") or not corpus.index_version:
-        raise ApiError(409, "CORPUS_NOT_READY", "语料库尚未完成索引")
-    return corpus, restrict
+            validate_filter(scope.filter, field_types(db, corpus.id))
+    check_ready(db, corpus)
+    return corpus
 
 
-def position_rows(corpus, scope: Scope, rows, source):
-    """Rows of complete_rows kept by scope.position (all rows without one). source: "cwb" (cwb.query_rows)
-    or "pg" (PostgreSQL rows in code points)."""
-    p = scope.position
-    if p is None:
-        return rows
-    return cwb.position_rows(
-        index_dir(corpus.id), corpus_key(corpus.id), rows, p.bin, p.bins, source
-    )
-
-
-def search_key(cqp, layers, aligned, scope: Scope):
-    """Search cache key text: the query, its layers, translation condition and document-position part."""
-    key = aligned_cache_key(cache_key(cqp, layers), aligned)
-    if scope.position is not None:
-        key += f"\n#position {scope.position.bin}/{scope.position.bins}"
-    return key
-
-
-def search_context(corpus, req: SearchInput) -> Context:
-    if req.context.unit == "word":
-        return antconc.WORD_CONTEXT
-    # parallel corpora: neighbouring sentences are unrelated pairs, so context stays in the hit's sentence
+def search_context(corpus, context: ContextInput | None) -> Context:
+    """The context asked for; by default 10 words, in parallel corpora the sentence: neighbouring sentences there
+    are unrelated pairs, which no character or paragraph context runs into either."""
+    if context is None:
+        context = ContextInput(unit="sentence" if corpus.parallel else "word")
     return Context(
-        unit=req.context.unit, size=req.context.size, sentence_only=corpus.parallel
+        unit=context.unit,
+        size=context.size,
+        sentence_only=corpus.parallel and context.unit != "word",
     )
-
-
-def pg_answered(ast, cqp) -> bool:
-    """Pure span and pure attribute queries are answered from PostgreSQL (services.api.effective)."""
-    return bool(query.spans(cqp) and query.pure_span(ast)) or bool(
-        query.attrs(cqp) and pure_attr(ast)
-    )
-
-
-def attr_filter_for(db, cqp, layers):
-    """attr_filter for cwb: keep hits whose attribute / span slot tokens satisfy the constraints; None
-    without such slots."""
-    constraints = query.attrs(cqp)
-    span_constraints = query.spans(cqp)
-    if not constraints and not span_constraints:
-        return None
-
-    def attr_filter(slot, keys):
-        if slot in constraints:
-            keys = effective.filter_tokens(db, layers, constraints[slot], keys)
-        if slot in span_constraints:
-            keys = effective.filter_span_tokens(
-                db, layers["span"], span_constraints[slot], keys
-            )
-        return keys
-
-    return attr_filter
-
-
-def _pg_args(db, corpus, req):
-    filt = scope_filter(db, req.scope)
-    return filt, field_types(db, corpus.id) if filt else {}
-
-
-def complete_rows(
-    db, corpus, restrict, ast, cqp, layers, req, keep, timeout, cancel=None
-):
-    """The complete hit rows of a search, filtered (keep: sentences of a translation condition, aligned_keep)
-    and ordered by req.sort / req.seed. CWB queries give cwb rows (match, matchend, doc id, sentence); queries
-    answered from PostgreSQL (pg_answered: pure attribute and pure span queries, services.api.effective) give
-    rows (start_cp, end_cp, doc id, sentence) in document code points; both are stored and sliced alike.
-    Raises subprocess.TimeoutExpired past `timeout` seconds (PostgreSQL statement_timeout), cwb.Cancelled once
-    `cancel` is set (CWB) and cwb.TooManyHits past MAX_HITS."""
-    if pg_answered(ast, cqp):
-        filt, fields = _pg_args(db, corpus, req)
-        with effective.statement_timeout(db, timeout):
-            if query.spans(cqp) and query.pure_span(ast):
-                rows = effective.span_hit_rows(
-                    db,
-                    corpus,
-                    filt,
-                    fields,
-                    layers["span"],
-                    query.spans(cqp)[0],
-                    req.sort,
-                    req.seed,
-                    keep,
-                )
-                if len(rows) > MAX_HITS:
-                    raise cwb.TooManyHits(MAX_HITS)
-                return position_rows(corpus, req.scope, rows, "pg")
-            rows = effective.pg_hit_rows(
-                db,
-                corpus,
-                filt,
-                fields,
-                ast.anchor.items[0][0],
-                query.attrs(cqp)[0],
-                layers,
-                req.sort,
-                req.seed,
-                keep,
-                max_hits=MAX_HITS,
-            )
-            return position_rows(corpus, req.scope, rows, "pg")
-    rows = cwb.query_rows(
-        index_dir(corpus.id),
-        corpus_key(corpus.id),
-        cqp,
-        restrict=restrict,
-        sort=req.sort,
-        seed=req.seed,
-        timeout=timeout,
-        attr_filter=attr_filter_for(db, cqp, layers),
-        cancel=cancel,
-        max_hits=MAX_HITS,
-        **({"aligned": keep} if keep is not None else {}),
-    )
-    return position_rows(corpus, req.scope, rows, "cwb")
-
-
-PG_PREFIX_TIMEOUT = 5  # seconds for the corpus-order first page of a PostgreSQL query still being counted
-
-
-def prefix_rows(db, corpus, restrict, ast, cqp, layers, req, keep, need):
-    """The first `need` rows in corpus order while the complete rows are counted in the background: CWB through
-    cwb.prefix_rows; pure attribute queries through a limited PostgreSQL query ([] past PG_PREFIX_TIMEOUT);
-    pure span queries and searches with scope.position have none (their page waits for the count: a corpus-order
-    prefix cut before the part filter would leave pages short)."""
-    if req.scope.position is not None:
-        return []
-    if pg_answered(ast, cqp):
-        if query.spans(cqp):
-            return []
-        filt, fields = _pg_args(db, corpus, req)
-        try:
-            with effective.statement_timeout(db, min(PG_PREFIX_TIMEOUT, COUNT_TIMEOUT)):
-                return effective.pg_hit_rows(
-                    db,
-                    corpus,
-                    filt,
-                    fields,
-                    ast.anchor.items[0][0],
-                    query.attrs(cqp)[0],
-                    layers,
-                    keep=keep,
-                    limit=need,
-                )
-        except subprocess.TimeoutExpired:
-            return []
-    return cwb.prefix_rows(
-        index_dir(corpus.id),
-        corpus_key(corpus.id),
-        cqp,
-        need,
-        restrict=restrict,
-        timeout=max(COUNT_TIMEOUT, 60),
-        attr_filter=attr_filter_for(db, cqp, layers),
-        max_hits=MAX_HITS,
-        **({"aligned": keep} if keep is not None else {}),
-    )
-
-
-def rows_hits(db, corpus, ast, cqp, rows, ctx):
-    """Engine hits (text and context) of rows from complete_rows / prefix_rows."""
-    if pg_answered(ast, cqp):
-        return effective.cp_hits(db, corpus, rows, ctx)
-    return cwb.hits(index_dir(corpus.id), corpus_key(corpus.id), cqp, rows, ctx)
 
 
 # ---- translation condition (contracts/p8.md §四) ----
 
 
-def plan_aligned(
-    db, corpus, user, aligned: AlignedInput | None, layers, scope=None, variants=False
-):
-    """Checked translation condition {op, text, ast, cqp, layers, languages} or None. languages: the corpus
-    languages outside `scope`, where the condition query runs (None: the whole corpus). 422 NOT_PARALLEL outside parallel
-    corpora; QUERY_INVALID / INVALID_LAYER messages start with 译文条件 so the page points at that input."""
-    if aligned is None:
-        return None
-    if not corpus.parallel:
-        raise ApiError(422, "NOT_PARALLEL", "译文条件只能用于平行语料")
-    try:
-        tagset = corpus_tagset(corpus)
-        ast = query.parse(aligned.query, tagset)
-        if variants:
-            ast = query.parse(query.script_variants(aligned.query, tagset), tagset)
-        cqp = query.compile(ast)
-    except query.QueryError as e:
-        raise ApiError(
-            422, "QUERY_INVALID", f"译文条件第 {e.position + 1} 个字符：{e.message}"
-        )
-    own = dict(layers)
-    if query.spans(cqp) and not own.get("span"):
-        own["span"] = effective.default_layer(db, corpus, user, "span")
-    if problem := layer_problem(db, corpus, user, ast, own):
-        raise ApiError(
-            422, "INVALID_LAYER", f"译文条件第 {problem[0] + 1} 个字符：{problem[1]}"
-        )
-    return {
-        "op": aligned.op,
-        "text": aligned.query,
-        "ast": ast,
-        "cqp": cqp,
-        "layers": own,
-        "languages": target_languages(db, corpus, scope) if scope else None,
-    }
-
-
-def target_languages(db, corpus, scope):
+def target_languages(db, corpus, scope, indexed):
     """Languages of the corpus documents outside the scope's languages (the translation side); None when
     the scope covers every language of the corpus."""
 
     def langs(*where):
         return {
             lang or ""
-            for lang in db.scalars(select(Document.language).where(*where).distinct())
+            for doc, lang in db.execute(
+                select(Document.id, Document.language).where(*where)
+            )
+            if str(doc) in indexed
         }
 
     every = langs(Document.corpus_id == corpus.id)
@@ -966,60 +712,18 @@ def too_many_text(e):
     return too_many_message()
 
 
-def aligned_cache_key(key, plan):
-    """Cache key text of a search with a translation condition."""
-    if plan is None:
-        return key
-    return f"{key}\n#aligned {plan['op']} {cache_key(plan['cqp'], plan['layers'])}"
-
-
-def aligned_keep(db, corpus, plan, timeout, cancel=None):
-    """(op, {(document id str, sentence index)}): the sentences aligned (either direction) to the sentences
-    holding a hit of the condition query anywhere in the corpus. Raises subprocess.TimeoutExpired,
-    cwb.Cancelled and cwb.TooManyHits like cwb.query_rows."""
-    ast, cqp, layers = plan["ast"], plan["cqp"], plan["layers"]
-    languages = plan.get("languages")
-    if query.spans(cqp) and query.pure_span(ast):
-        spans = effective.scope_spans(
-            db, corpus, {}, {}, layers["span"], query.spans(cqp)[0]
-        )
-        found = {(str(s["document_id"]), s["sentence_index"]) for s in spans}
-    elif query.attrs(cqp) and pure_attr(ast):
-        rows = effective.pg_rows(
-            db,
-            corpus,
-            {},
-            {},
-            ast.anchor.items[0][0],
-            query.attrs(cqp)[0],
-            layers,
-            languages=languages,
-            limit=MAX_HITS + 1,
-        )
-        if len(rows) > MAX_HITS:
-            raise AlignedTooManyHits(MAX_HITS)
-        found = {(str(r[0]), r[1]) for r in rows}
-    else:
-        restrict = None
-        if languages:
-            restrict = " | ".join(
-                f'match.doc_lang = "{query.cqp_literal(lang)}"' for lang in languages
-            )
-        try:
-            rows = cwb.query_rows(
-                index_dir(corpus.id),
-                corpus_key(corpus.id),
-                cqp,
-                restrict=f"({restrict})" if restrict else None,
-                timeout=timeout,
-                attr_filter=attr_filter_for(db, cqp, layers),
-                cancel=cancel,
-                max_hits=MAX_HITS,
-            )
-        except cwb.TooManyHits as e:
-            raise AlignedTooManyHits(e.limit) from e
-        found = {(r[2], r[3]) for r in rows}
-    return plan["op"], aligned_sentences(db, found)
+def aligned_keep(db, plan: HitPlan, timeout, cancel=None, words=None):
+    """(op, {(document id str, sentence index)}): the sentences aligned (either direction) to those in which a
+    hit of the plan's translation condition begins; None without one. words: the opened words of the condition's
+    side. Raises as HitPlan.rows."""
+    if plan.aligned is None:
+        return None
+    op, other = plan.aligned
+    try:
+        rows = other.rows(db, words or other.words(), timeout=timeout, cancel=cancel)
+    except cwb.TooManyHits as e:
+        raise AlignedTooManyHits(e.limit) from e
+    return op, aligned_sentences(db, {(r.doc_id, r.sentence) for r in rows})
 
 
 def aligned_sentences(db, sentences) -> set:
@@ -1054,16 +758,28 @@ def aligned_sentences(db, sentences) -> set:
     return out
 
 
+def expired() -> ApiError:
+    return ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
+
+
+def row_order(req: QueryInput) -> list:
+    """What orders the rows of a search, its seed apart."""
+    mode = req.sort_mode if req.sort in ("right3", "left3") else None
+    return [req.sort, mode]
+
+
 class SearchCache:
     """search_id → seed, counts and the result set, so paging and count re-checks reuse the first search.
 
-    CWB searches (contracts/p7.md §1): the complete hit rows (filtered and sorted) are computed once and
+    The complete hit rows (contracts/p7.md §1), filtered and sorted, are computed once and
     stored under DATA_DIR/search-cache/<search_id>; pages are slices of it. When the first run exceeds
     COUNT_TIMEOUT, one background full count per search_id runs (at most WORKERS at a time; one per owner, where
     a new one cancels the previous unfinished count: a user and sign-in kind — browser session or agent token —
     or, for the demo visitor, one login session; demo counts together use at most one worker and queue).
     Until it finishes pages come from a corpus-order prefix (`partial`, the first `cut` rows). More than
-    MAX_HITS anchor hits fail the count. Entry state: None (not run) | running | done | failed.
+    MAX_HITS hits of the main query fail the count. Entry state: None (not run) | running | done | failed.
+
+    key: HitPlan.key, the same for every order of the same hits; order: row_order.
 
     Held in the single API process; after a restart an old search_id gets 409 and the page re-runs the
     search. Result sets are deleted with their entries (LRU by count, LIMIT, and by size, CACHE_MAX_BYTES);
@@ -1097,213 +813,69 @@ class SearchCache:
                 self._drop(self.entries.popitem(last=False)[1])
             self.bytes = 0
 
-    @staticmethod
-    def key(
-        corpus,
-        restrict,
-        cqp,
-        sort,
-        *,
-        profile: str = "platform",
-        antconc_version: str | None = None,
-        match: str = "word",
-        sort_mode: str | None = None,
-        collocate: dict | None = None,
-    ):
-        return hashlib.sha256(
-            json.dumps(
-                [
-                    profile,
-                    str(corpus.id),
-                    corpus.index_version,
-                    antconc_version,
-                    restrict,
-                    cqp,
-                    match,
-                    sort,
-                    sort_mode,
-                    collocate,
-                ],
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()
-
-    def done_rows(
-        self,
-        corpus,
-        restrict,
-        cqp,
-        sort="position",
-        *,
-        profile: str = "platform",
-        antconc_version: str | None = None,
-        match: str = "word",
-        sort_mode: str | None = None,
-        collocate: dict | None = None,
-    ):
-        """Directory of a finished result set with this key (any search_id), or None."""
-        key = self.key(
-            corpus,
-            restrict,
-            cqp,
-            sort,
-            profile=profile,
-            antconc_version=antconc_version,
-            match=match,
-            sort_mode=sort_mode,
-            collocate=collocate,
-        )
+    def done_rows(self, key):
+        """Directory of a finished result set of these hits (any search_id, any order), or None."""
         with self.lock:
             for entry in reversed(self.entries.values()):
-                if entry["key"] == key and entry["state"] == "done" and entry["dir"]:
+                if entry["key"] == key and entry["state"] == "done":
                     return entry["dir"]
         return None
 
-    def done_entry(
-        self,
-        corpus,
-        restrict,
-        cqp,
-        sort="position",
-        seed=None,
-        *,
-        profile: str = "platform",
-        antconc_version: str | None = None,
-        match: str = "word",
-        sort_mode: str | None = None,
-        collocate: dict | None = None,
-    ):
-        """{"dir", "seed", "counts"} of a finished result set with this key (any search_id; with sort random
-        and a seed given, that seed), or None."""
-        key = self.key(
-            corpus,
-            restrict,
-            cqp,
-            sort,
-            profile=profile,
-            antconc_version=antconc_version,
-            match=match,
-            sort_mode=sort_mode,
-            collocate=collocate,
-        )
+    def done_entry(self, key, req: QueryInput):
+        """The finished entry of these hits in the order req asks for (any search_id; with sort random and a seed
+        given, that seed), or None."""
         with self.lock:
             for entry in reversed(self.entries.values()):
-                if entry["key"] != key or entry["state"] != "done" or not entry["dir"]:
-                    continue
-                if sort == "random" and seed is not None and entry["seed"] != seed:
-                    continue
-                return {k: entry[k] for k in ("dir", "seed", "counts")}
+                if entry["state"] == "done" and self._same(entry, key, req):
+                    return entry
         return None
 
-    def entry_for_export(
-        self,
-        search_id: str,
-        corpus,
-        restrict,
-        cqp,
-        sort="position",
-        seed=None,
-        *,
-        profile: str = "platform",
-        antconc_version: str | None = None,
-        match: str = "word",
-        sort_mode: str | None = None,
-        collocate: dict | None = None,
-    ):
-        """Validate `search_id` against the export's profile, criteria and version, returning its pinned seed and
-        (when finished) stored rows directory; 409 SEARCH_EXPIRED on mismatch or eviction."""
-        key = self.key(
-            corpus,
-            restrict,
-            cqp,
-            sort,
-            profile=profile,
-            antconc_version=antconc_version,
-            match=match,
-            sort_mode=sort_mode,
-            collocate=collocate,
+    @staticmethod
+    def _same(entry, key, req: QueryInput) -> bool:
+        seeded = req.sort == "random" and req.seed is not None
+        return (
+            entry["key"] == key
+            and entry["order"] == row_order(req)
+            and (not seeded or entry["seed"] == req.seed)
         )
+
+    def find(self, search_id, key, req: QueryInput):
+        """The entry of a search_id; 409 when it is gone or belongs to other conditions or another index
+        version."""
         with self.lock:
             entry = self.entries.get(search_id)
-            if not entry or entry["key"] != key:
-                raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-            if sort == "random" and seed is not None and entry["seed"] != seed:
-                raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-            return {
-                "dir": entry["dir"] if entry["state"] == "done" else None,
-                "seed": entry["seed"],
-                "counts": entry["counts"],
-            }
+            if entry is None or not self._same(entry, key, req):
+                raise expired()
+            self.entries.move_to_end(search_id)
+            return entry
 
-    def open(
-        self,
-        corpus,
-        restrict,
-        cqp,
-        req: SearchInput,
-        *,
-        antconc_version: str | None = None,
-    ):
-        """Return (search_id, entry); entry = {"key", "seed", "counts", "state", ...}."""
-        eff_profile = req.profile or "platform"
-        eff_match = req.match or "word"
-        eff_sort = req.sort or ("right3" if eff_profile == "antconc" else "position")
-        eff_mode = (
-            (req.sort_mode or "freq")
-            if eff_profile == "antconc" and eff_sort in ("right3", "left3")
-            else None
-        )
-        eff_collocate = (
-            req.collocate.model_dump(mode="json") if req.collocate is not None else None
-        )
-        key = self.key(
-            corpus,
-            restrict,
-            cqp,
-            eff_sort,
-            profile=eff_profile,
-            antconc_version=antconc_version,
-            match=eff_match,
-            sort_mode=eff_mode,
-            collocate=eff_collocate,
-        )
+    def open(self, key, req: HitsInput):
+        """The entry of req.search_id, or a new one."""
+        if req.search_id:
+            return self.find(req.search_id, key, req)
+        seed = None
+        if req.sort == "random":
+            seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
+        entry = {
+            "sid": secrets.token_hex(8),
+            "key": key,
+            "order": row_order(req),
+            "seed": seed,
+            "counts": None,
+            "state": None,
+            "dir": None,
+            "bytes": 0,
+            "partial": [],
+            "cut": 0,
+            "message": None,
+            "cancel": Event(),
+            "keep": None,  # sentences of a translation condition, once computed
+        }
         with self.lock:
-            if req.search_id:
-                entry = self.entries.get(req.search_id)
-                if not entry or entry["key"] != key:
-                    raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-                if (
-                    eff_sort == "random"
-                    and req.seed is not None
-                    and entry["seed"] != req.seed
-                ):
-                    raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-                self.entries.move_to_end(req.search_id)
-                return req.search_id, entry
-            seed = req.seed
-            if eff_sort == "random" and seed is None:
-                seed = secrets.randbelow(2**31)
-            sid = secrets.token_hex(8)
-            entry = {
-                "sid": sid,
-                "key": key,
-                "profile": eff_profile,
-                "antconc_version": antconc_version,
-                "seed": seed,
-                "counts": None,
-                "state": None,
-                "dir": None,
-                "bytes": 0,
-                "partial": [],
-                "cut": 0,
-                "message": None,
-                "cancel": Event(),
-                "keep": None,  # sentences of a translation condition, once computed
-            }
-            self.entries[sid] = entry
+            self.entries[entry["sid"]] = entry
             while len(self.entries) > self.LIMIT:
                 self._drop(self.entries.popitem(last=False)[1])
-            return sid, entry
+        return entry
 
     def _drop(self, entry):
         """(under the lock) an entry left the cache: stop its count, delete its files."""
@@ -1318,16 +890,11 @@ class SearchCache:
             if entry is not None:
                 self._drop(entry)
 
-    def finish(self, entry, rows, counts=None):
+    def finish(self, entry, rows, counts):
         """Write the complete rows as the entry's result set and record the counts; then delete the least
         recently used result sets while the stored total exceeds CACHE_MAX_BYTES."""
         path = self.root() / entry["sid"]
         size = cwb.write_rows(path, rows)
-        if counts is None:
-            if entry.get("profile") == "antconc":
-                counts = antconc.count_rows(rows)
-            else:
-                counts = counts_view(cwb.count_rows(rows))
         with self.lock:
             if self.entries.get(entry["sid"]) is not entry:  # evicted meanwhile
                 shutil.rmtree(path, ignore_errors=True)
@@ -1350,7 +917,7 @@ class SearchCache:
                 entry.update(state="failed", message=message)
 
     def start(self, entry, owner, job):
-        """Run job(cancel) → complete rows in the background; owner = count_owner(user)."""
+        """Run job(cancel) → (complete rows, counts) in the background; owner = count_owner(user)."""
         with self.lock:
             prev = self.running.get(owner)
             if prev is not None and prev is not entry:
@@ -1374,14 +941,10 @@ class SearchCache:
         try:
             if entry["cancel"].is_set():
                 raise cwb.Cancelled()
-            res = job(entry["cancel"])
+            rows, counts = job(entry["cancel"])
             if entry["cancel"].is_set():
                 raise cwb.Cancelled()
-            if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], dict):
-                rows, counts = res
-                self.finish(entry, rows, counts=counts)
-            else:
-                self.finish(entry, res)
+            self.finish(entry, rows, counts)
         except subprocess.TimeoutExpired:
             self.fail(entry, timeout_message())
         except cwb.TooManyHits as e:
@@ -1405,15 +968,8 @@ class SearchCache:
 
     def counts(self, entry):
         """Counts of an unfinished entry: unknown, or failed with the reason."""
-        if entry.get("profile") == "antconc":
-            counts = {"hits": None, "documents": None, "complete": False}
-        else:
-            counts = {
-                "hits": None,
-                "sentences": None,
-                "documents": None,
-                "complete": False,
-            }
+        counts = dict.fromkeys(("hits", "sentences", "documents"))
+        counts.update(complete=False, substring_hits=None, other_script=None)
         with self.lock:
             if entry["state"] == "failed":
                 counts.update(failed=True, message=entry["message"])
@@ -1441,51 +997,30 @@ def too_many_message():
     return f"命中超过 {shown}，请缩小范围或加条件"
 
 
-def counts_view(c):
-    return {
-        "hits": c.hits,
-        "sentences": c.sentences,
-        "documents": c.documents,
-        "complete": c.complete,
-    }
-
-
-def page_hits(
-    db, user, entry, corpus, restrict, ast, cqp, layers, req: SearchInput, aligned=None
-):
-    """(engine hits, counts, sort_applied) of one page of a search, from the search_id's result set: CWB and
-    PostgreSQL queries alike (contracts/p7.md §1, contracts/p11.md §一).
+def page_hits(db, user, entry, corpus, plan: HitPlan, seq, req: SearchInput):
+    """(engine hits, counts, sort_applied) of one page of a search, from the search_id's result set
+    (contracts/p7.md §1, contracts/p11.md §一).
 
     First request: the complete rows with COUNT_TIMEOUT; on timeout a background count with FULL_TIMEOUT
     starts and pages come from a corpus-order prefix (sort not applied) until it is done. More than MAX_HITS
-    hits fail the count at once; pages still come from the prefix. aligned: a plan_aligned result; its
-    sentences are computed once per search_id (entry["keep"]); until then prefix pages are empty."""
-    ctx = search_context(corpus, req)
+    hits fail the count at once; pages still come from the prefix. The sentences of a translation condition are
+    computed once per search_id (entry["keep"]); until then prefix pages are empty."""
+    ctx = search_context(corpus, req.context)
     lo, hi = (req.page - 1) * req.page_size, req.page * req.page_size
     if entry["state"] is None:  # only the request that created the search_id gets here
         try:
-            if aligned is not None:
-                entry["keep"] = aligned_keep(db, corpus, aligned, COUNT_TIMEOUT)
-            rows = complete_rows(
-                db,
-                corpus,
-                restrict,
-                ast,
-                cqp,
-                layers,
-                req,
-                entry["keep"],
-                COUNT_TIMEOUT,
-            )
+            entry["keep"] = aligned_keep(db, plan, COUNT_TIMEOUT)
+            rows, counts = plan.counted(db, seq, req, entry["keep"], COUNT_TIMEOUT)
         except subprocess.TimeoutExpired:
-            job = full_count(corpus.id, restrict, ast, cqp, layers, req, aligned, entry)
-            searches.start(entry, count_owner(user), job)
+            searches.start(
+                entry, count_owner(user), full_count(plan, seq.version, req, entry)
+            )
         except cwb.TooManyHits as e:
             searches.fail(entry, too_many_text(e))
         else:
-            searches.finish(entry, rows)
-            hits = rows_hits(db, corpus, ast, cqp, rows[lo:hi], ctx)
-            return hits, entry["counts"], True
+            hits = seq.hits(rows[lo:hi], None, ctx)
+            searches.finish(entry, rows, counts)
+            return hits, counts, True
     with searches.lock:
         state, path, counts = entry["state"], entry["dir"], entry["counts"]
         partial, cut = entry["partial"], entry["cut"]
@@ -1493,38 +1028,29 @@ def page_hits(
         try:
             rows = cwb.read_rows(path, lo, hi)
         except FileNotFoundError:
-            raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-        return rows_hits(db, corpus, ast, cqp, rows, ctx), counts, True
-    if cut < hi and (aligned is None or entry["keep"] is not None):
-        partial = prefix_rows(
-            db, corpus, restrict, ast, cqp, layers, req, entry["keep"], hi
-        )
+            raise expired() from None
+        return seq.hits(rows, None, ctx), counts, True
+    if cut < hi and (plan.aligned is None or entry["keep"] is not None):
+        partial = plan.first_rows(db, seq, entry["keep"], hi)
         with searches.lock:
             if entry["state"] != "done" and entry["cut"] < hi:
                 entry.update(partial=partial, cut=hi)
-    hits = rows_hits(db, corpus, ast, cqp, partial[lo:hi], ctx)
+    hits = seq.hits(partial[lo:hi], None, ctx)
     return hits, searches.counts(entry), req.sort == "position"
 
 
-def full_count(
-    corpus_id, restrict, ast, cqp, layers, req: SearchInput, aligned=None, entry=None
-):
+def full_count(plan: HitPlan, version, req: SearchInput, entry):
     """Background job: the complete rows with FULL_TIMEOUT and MAX_HITS, in its own database session
     (with a translation condition, its sentences first when the first request did not get them)."""
 
     def job(cancel):
         with session() as db:
-            corpus = db.get(Corpus, corpus_id)
-            keep = None
-            if aligned is not None:
-                if entry["keep"] is None:
-                    entry["keep"] = aligned_keep(
-                        db, corpus, aligned, FULL_TIMEOUT, cancel
-                    )
-                keep = entry["keep"]
-            return complete_rows(
-                db, corpus, restrict, ast, cqp, layers, req, keep, FULL_TIMEOUT, cancel
-            )
+            if entry["keep"] is None:
+                entry["keep"] = aligned_keep(db, plan, FULL_TIMEOUT, cancel)
+            seq = plan.words()
+            if seq.version != version:
+                raise antconc.IndexChanged(str(plan.corpus_id))
+            return plan.counted(db, seq, req, entry["keep"], FULL_TIMEOUT, cancel)
 
     return job
 
@@ -1550,179 +1076,11 @@ def aligned_texts(db, sentence_ids):
     return aligned
 
 
-def _open_antconc_seq_once(corpus, doc_ids, *, for_existing: bool = False):
-    try:
-        return antconc.word_sequence(
-            index_dir(corpus.id), corpus_key(corpus.id), doc_ids
-        )
-    except antconc.NotBuilt:
-        if for_existing:
-            raise ApiError(
-                409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索"
-            ) from None
-        raise ApiError(
-            409, "ANTCONC_INDEX_PENDING", "该语料的 AntConc 口径索引尚未生成"
-        ) from None
-    except antconc.IndexChanged:
-        if for_existing:
-            raise ApiError(
-                409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索"
-            ) from None
-        raise
-
-
-def _antconc_counts_with_hint(
-    seq: antconc.WordSequence,
-    rows,
-    ast: antconc_query.AntConcQuery,
-    req: SearchInput,
-    coll: antconc.CollocateFilter | None,
-    *,
-    timeout: float,
-    cancel=None,
-) -> dict:
-    counts = antconc.count_rows(rows)
-    if counts["hits"] == 0 and req.match == "word" and ast.can_substring:
-        counts["substring_hits"] = seq.substring_hits(
-            ast, collocate=coll, timeout=timeout, cancel=cancel
-        )
-    return counts
-
-
-def antconc_full_count(
-    corpus_id,
-    doc_ids,
-    pinned_version: str | None,
-    ast: antconc_query.AntConcQuery,
-    req: SearchInput,
-    coll: antconc.CollocateFilter | None,
-):
-    def job(cancel):
-        deadline = time.monotonic() + FULL_TIMEOUT
-        try:
-            seq = antconc.word_sequence(
-                index_dir(corpus_id), corpus_key(corpus_id), doc_ids
-            )
-        except antconc.NotBuilt:
-            raise antconc.IndexChanged(str(corpus_id)) from None
-        if seq.version != pinned_version:
-            raise antconc.IndexChanged(str(corpus_id))
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            raise subprocess.TimeoutExpired("antconc-search", FULL_TIMEOUT)
-        rows = seq.search_rows(
-            ast,
-            match=req.match or "word",
-            sort=req.sort or "right3",
-            sort_mode=req.sort_mode or "freq",
-            seed=req.seed,
-            collocate=coll,
-            timeout=rem,
-            cancel=cancel,
-            max_hits=MAX_HITS,
-        )
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            raise subprocess.TimeoutExpired("antconc-search", FULL_TIMEOUT)
-        counts = _antconc_counts_with_hint(
-            seq,
-            rows,
-            ast,
-            req,
-            coll,
-            timeout=rem,
-            cancel=cancel,
-        )
-        return rows, counts
-
-    return job
-
-
-def antconc_page_hits(
-    db,
-    user,
-    entry,
-    corpus,
-    doc_ids,
-    seq: antconc.WordSequence,
-    ast: antconc_query.AntConcQuery,
-    req: SearchInput,
-):
-    ctx = search_context(corpus, req)
-    coll = antconc_collocate(req.collocate)
-    lo, hi = (req.page - 1) * req.page_size, req.page * req.page_size
-    texts = effective.doc_text(db, corpus)
-    if entry["state"] is None:
-        deadline = time.monotonic() + COUNT_TIMEOUT
-        try:
-            rows = seq.search_rows(
-                ast,
-                match=req.match or "word",
-                sort=req.sort or "right3",
-                sort_mode=req.sort_mode or "freq",
-                seed=req.seed,
-                collocate=coll,
-                timeout=COUNT_TIMEOUT,
-                max_hits=MAX_HITS,
-            )
-            rem = deadline - time.monotonic()
-            if rem <= 0:
-                raise subprocess.TimeoutExpired("antconc-search", COUNT_TIMEOUT)
-            counts = _antconc_counts_with_hint(
-                seq, rows, ast, req, coll, timeout=rem
-            )
-            hits = seq.hits(rows[lo:hi], texts, ctx)
-        except subprocess.TimeoutExpired:
-            job = antconc_full_count(
-                corpus.id, doc_ids, seq.version, ast, req, coll
-            )
-            searches.start(entry, count_owner(user), job)
-        except cwb.TooManyHits as e:
-            searches.fail(entry, too_many_text(e))
-        else:
-            searches.finish(entry, rows, counts=counts)
-            return hits, entry["counts"], True
-
-    with searches.lock:
-        state, path, counts = entry["state"], entry["dir"], entry["counts"]
-        partial, cut = entry["partial"], entry["cut"]
-    if state == "done":
-        try:
-            rows = cwb.read_rows(path, lo, hi)
-            return seq.hits(rows, texts, ctx), counts, True
-        except (FileNotFoundError, antconc.IndexChanged):
-            raise ApiError(
-                409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索"
-            ) from None
-    try:
-        if cut < hi:
-            partial = seq.prefix_rows(
-                ast,
-                hi,
-                match=req.match or "word",
-                collocate=coll,
-                timeout=max(COUNT_TIMEOUT, 60),
-                max_hits=MAX_HITS,
-            )
-            with searches.lock:
-                if entry["state"] != "done" and entry["cut"] < hi:
-                    entry.update(partial=partial, cut=hi)
-        hits = seq.hits(partial[lo:hi], texts, ctx)
-    except antconc.IndexChanged:
-        if req.search_id:
-            raise ApiError(
-                409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索"
-            ) from None
-        raise
-    return hits, searches.counts(entry), req.sort == "position"
-
-
 CROSS_SENTENCE_TEXT = "命中跨句，术语例句和证据篮只收单句"
 
 
 def crosses_sentence(start_cp: int, end_cp: int, s_start: int, s_end: int) -> bool:
-    """The hit [start_cp, end_cp) runs outside its sentence [s_start, s_end): AntConc hits may span a sentence
-    end, with or without punctuation (contracts/p13.md §4.7)."""
+    """The hit [start_cp, end_cp) runs outside its sentence [s_start, s_end)."""
     return start_cp < s_start or end_cp > s_end
 
 
@@ -1750,7 +1108,7 @@ def reject_cross_sentence(db, document_id, start_cp, end_cp, sentence_index=None
     return s
 
 
-def enrich(db, hits, *, profile: str = "platform"):
+def enrich(db, hits):
     """Engine hits → HTTP hits with document title, metadata, aligned sentences and cross_sentence (the hit runs
     past its sentence, judged by the sentences' code point spans: one query per page)."""
     doc_ids = {UUID(h.doc_id) for h in hits}
@@ -1791,174 +1149,149 @@ def enrich(db, hits, *, profile: str = "platform"):
             "cross_sentence": bool(
                 sent and crosses_sentence(h.start_cp, h.end_cp, sent[1], sent[2])
             ),
+            "kpf": h.kpf,
+            "word_index": h.word_index,
+            "text_map": h.text_map,
         }
-        if profile == "antconc":
-            item["kpf"] = h.kpf
-            item["word_index"] = h.word_index
         items.append(item)
     return items
 
 
-def attach_tokens(db, items):
-    """Hit.tokens: the hit sentence's tokens in order, part left/match/right by document code points."""
-    keys = {(UUID(i["document_id"]), i["sentence_index"]) for i in items}
-    by_sentence = {}
-    if keys:
-        rows = db.execute(
-            select(
-                Sentence.document_id,
-                Sentence.idx,
-                Token.start_cp,
-                Token.end_cp,
-                Token.form,
-                Token.pos,
+def attach_tokens(db, seq, items) -> None:
+    """Hit.tokens: every token that lies inside the displayed context, punctuation and numbers included."""
+    places = []  # (item, document, first and last sentence of the context, its code points)
+    for i, item in enumerate(items):
+        item["tokens"] = []
+        (_, start), (at, cp) = item["text_map"][0], item["text_map"][-1]
+        shown = sum(len(item[k]) for k in ("left", "match", "right"))
+        end = cp + shown - at
+        sentences = seq.sentences_of(item["document_id"], start, end)
+        places.append((i, item["document_id"], *sentences, start, end))
+    if not places:
+        return
+    names = ("item", "doc", "first", "last", "start", "end")
+    kinds = (Integer, PG_UUID, Integer, Integer, Integer, Integer)
+    shown = select(
+        *(
+            func.unnest(cast(bindparam(None, list(v), ARRAY(Text)), ARRAY(kind))).label(
+                k
             )
-            .join(Token, Token.sentence_id == Sentence.id)
-            .where(tuple_(Sentence.document_id, Sentence.idx).in_(keys))
-            .order_by(Sentence.document_id, Sentence.idx, Token.idx)
+            for k, kind, v in zip(names, kinds, zip(*(map(str, p) for p in places)))
         )
-        for doc, idx, start, end, form, pos in rows:
-            by_sentence.setdefault((doc, idx), []).append((start, end, form, pos))
-    for item in items:
-        a, b = item["start_cp"], item["end_cp"]
-        toks = by_sentence.get((UUID(item["document_id"]), item["sentence_index"]), [])
-        item["tokens"] = [
-            {
-                "part": "left" if end <= a else "right" if start >= b else "match",
-                "form": form,
-                "pos": pos,
-            }
-            for start, end, form, pos in toks
-        ]
-    return items
+    ).subquery()
+    rows = db.execute(
+        select(shown.c.item, Token.start_cp, Token.end_cp, Token.form, Token.pos)
+        .join(
+            Sentence,
+            and_(
+                Sentence.document_id == shown.c.doc,
+                Sentence.idx.between(shown.c.first, shown.c.last),
+            ),
+        )
+        .join(Token, Token.sentence_id == Sentence.id)
+        .where(Token.start_cp >= shown.c.start, Token.end_cp <= shown.c.end)
+        .order_by(shown.c.item, Sentence.idx, Token.idx)
+    )
+    for i, start, end, form, pos in rows:
+        token = {"start_cp": start, "end_cp": end, "form": form, "pos": pos}
+        items[i]["tokens"].append(token)
 
 
 # ---- routes ----
 
 
+def parse_view(corpus, body: ParseInput):
+    """The parse line: the query's parts, or where it or its translation condition fails."""
+    view = {"ok": False, "anchor": "", "conditions": [], "tokens": [], "error": None}
+    view["no_cross_default"] = None
+    read = {"tagset": "mixed"}
+    if corpus is not None:
+        read = {"tagset": corpus_tagset(corpus), "conllu": only_conllu(corpus)}
+    try:
+        ast = query.parse(body.query, match=body.match, **read)
+    except query.QueryError as e:
+        view["error"] = _parse_error(e, e.message)
+        return view, None
+    if body.aligned is not None:
+        try:
+            query.parse(body.aligned.query, **read)
+        except query.QueryError as e:
+            message = query_error(e, "aligned.query").message
+            view["error"] = _parse_error(e, message, "aligned.query")
+            return view, None
+    view.update(
+        ok=True,
+        anchor=ast.anchor.text,
+        conditions=[{"op": c.op, "text": c.query.text} for c in ast.conditions],
+        tokens=[{"kind": t.kind, "text": t.text} for t in ast.tokens],
+        no_cross_default=query.default_no_cross(ast, body.aligned is not None),
+    )
+    return view, ast
+
+
+def _parse_error(e: query.QueryError, message, field="query") -> dict:
+    return {
+        "field": field,
+        "code": e.code,
+        "position": e.position,
+        "message": message,
+        "suggestion": e.suggestion,
+    }
+
+
 @router.post("/search/parse")
 def parse(body: ParseInput, user: CurrentUser, db: Db):
-    if body.profile == "antconc":
-        view = antconc_parse_view(body.query, body.match or "word")
-        if body.scope is not None:
-            corpus, _ = resolve_scope(db, body.scope, user, position=True)
-            tagset = corpus_tagset(corpus)
-            view["corpus"] = corpus_info(db, corpus, user, tagset)
-        return view
-    if body.match == "substring":
-        raise ApiError(422, "PROFILE_UNSUPPORTED", "按字符匹配只在 AntConc 口径提供")
     if body.scope is None:
-        return parse_view(body.query)
-    corpus, _ = resolve_scope(db, body.scope, user, position=True)
-    tagset = corpus_tagset(corpus)
-    view = parse_view(body.query, tagset)
-    view["corpus"] = corpus_info(db, corpus, user, tagset)
-    if view["ok"]:
-        problem = layer_problem(db, corpus, user, query.parse(body.query, tagset))
-        if problem:
-            view["ok"] = False
-            view["error"] = {"position": problem[0], "message": problem[1]}
+        return parse_view(None, body)[0]
+    corpus = resolve_scope(db, body.scope, user, position=True)
+    view, ast = parse_view(corpus, body)
+    view["corpus"] = corpus_info(db, corpus, user, corpus_tagset(corpus))
+    if ast is not None and (problem := layer_problem(db, corpus, user, ast)):
+        error = query.QueryError(*problem, code="INVALID_LAYER")
+        view.update(ok=False, error=_parse_error(error, error.message))
     return view
 
 
 @router.post("/search")
 def search(body: SearchInput, user: CurrentUser, db: Db):
-    if body.profile == "antconc":
-        ast = plan_antconc_query(body.query, body.match or "word")
-        if body.search_id:
-            corpus, _ = resolve_scope(db, body.scope, user, position=False)
-            _check_antconc_ready(db, corpus)
-            doc_ids = antconc_scope_doc_ids(db, corpus, body.scope)
-            scope_key = antconc_scope_key(db, body.scope, doc_ids)
-            seq = _open_antconc_seq_once(corpus, doc_ids, for_existing=True)
-            sid, entry = searches.open(
-                corpus,
-                scope_key,
-                body.query,
-                body,
-                antconc_version=seq.version,
-            )
+    corpus, plan = plan_request(db, user, body)
+    for attempt in range(2):
+        entry = None
+        try:
+            seq = plan.words()
+            entry = searches.open(plan.key(seq.version), body)
             req = body.model_copy(update={"seed": entry["seed"]})
-            hits, counts, sort_applied = antconc_page_hits(
-                db, user, entry, corpus, doc_ids, seq, ast, req
+            hits, counts, sort_applied = page_hits(
+                db, user, entry, corpus, plan, seq, req
             )
-        else:
-            sid = ""
-            entry = {}
-            hits, counts, sort_applied = [], {}, False
-            for attempt in range(2):
-                if attempt:
-                    db.expire_all()
-                corpus, _ = resolve_scope(db, body.scope, user, position=False)
-                _check_antconc_ready(db, corpus)
-                doc_ids = antconc_scope_doc_ids(db, corpus, body.scope)
-                scope_key = antconc_scope_key(db, body.scope, doc_ids)
-                sid_opened: str | None = None
-                try:
-                    seq = _open_antconc_seq_once(corpus, doc_ids, for_existing=False)
-                    sid, entry = searches.open(
-                        corpus,
-                        scope_key,
-                        body.query,
-                        body,
-                        antconc_version=seq.version,
-                    )
-                    sid_opened = sid
-                    req = body.model_copy(update={"seed": entry["seed"]})
-                    hits, counts, sort_applied = antconc_page_hits(
-                        db, user, entry, corpus, doc_ids, seq, ast, req
-                    )
-                    break
-                except antconc.IndexChanged:
-                    if sid_opened is not None:
-                        searches.drop_sid(sid_opened)
-                    if attempt == 1:
-                        raise ApiError(
-                            409,
-                            "ANTCONC_INDEX_UPDATING",
-                            antconc.INDEX_UPDATING_MESSAGE,
-                        ) from None
-        items = enrich(db, hits, profile="antconc")
-        if body.include_tokens:
-            attach_tokens(db, items)
-        return {
-            "search_id": sid,
-            "profile": "antconc",
-            "parse": antconc_parse_view(body.query, body.match or "word"),
-            "script_variants": False,
-            "searched_query": body.query,
-            "counts": counts,
-            "sort_applied": sort_applied,
-            "items": items,
-            "page": body.page,
-            "page_size": body.page_size,
-            **({"seed": entry["seed"]} if entry.get("seed") is not None else {}),
-        }
-
-    corpus, restrict = resolve_scope(db, body.scope, user, position=True)
-    tagset = corpus_tagset(corpus)
-    text, ast, cqp = plan_search(corpus, body, tagset)
-    variants = variants_on(corpus, body)
-    layers = effective.check_layers(db, body.layers, corpus, user)
-    with_span_layer(db, cqp, layers, corpus, user)
-    check_layer_problem(db, corpus, user, ast, layers)
-    aligned = plan_aligned(db, corpus, user, body.aligned, layers, body.scope, variants)
-    sid, entry = searches.open(
-        corpus, restrict, search_key(cqp, layers, aligned, body.scope), body
-    )
-    req = body.model_copy(update={"seed": entry["seed"]})
-    hits, counts, sort_applied = page_hits(
-        db, user, entry, corpus, restrict, ast, cqp, layers, req, aligned
-    )
-    items = enrich(db, hits)
-    if body.include_tokens:
-        attach_tokens(db, items)
+            items = enrich(db, hits)
+            if body.include_tokens:
+                attach_tokens(db, seq, items)
+            break
+        except antconc.IndexChanged:
+            if body.search_id:
+                raise expired() from None
+            if entry is not None:
+                searches.drop_sid(entry["sid"])
+            if attempt:
+                raise ApiError(
+                    409, "INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE
+                ) from None
+            db.expire_all()  # the documents may have changed with the index
+            corpus, plan = plan_request(db, user, body)
+    counts = dict(counts)
+    other_script = counts.pop("other_script")
     return {
-        "search_id": sid,
-        "parse": parse_view(text, tagset),
-        "script_variants": variants,
-        "searched_query": text,
+        "search_id": entry["sid"],
+        "parse": parse_view(
+            corpus, ParseInput(query=body.query, match=body.match, aligned=body.aligned)
+        )[0],
+        "searched_query": plan.text,
+        "script_variants": body.script_variants,
+        "no_cross": plan.no_cross,
+        "seed": entry["seed"],
         "counts": counts,
+        "other_script": other_script,
         "sort_applied": sort_applied,
         "items": items,
         "page": body.page,
@@ -2004,12 +1337,12 @@ def context(
     return {"document": document_view(doc), "sentences": sentences}
 
 
-class SentenceRef(BaseModel):
+class SentenceRef(StrictInput):
     document_id: UUID
     sentence_index: int = Field(ge=0)
 
 
-class SpanMarksInput(BaseModel):
+class SpanMarksInput(StrictInput):
     layer_id: UUID
     sentences: list[SentenceRef] = Field(min_length=1, max_length=200)
 
@@ -2087,133 +1420,42 @@ def _export_project_id(db, user, corpus, body: ExportInput):
 
 @router.post("/search/export")
 def export(body: ExportInput, user: CurrentUser, db: Db):
-    """Export job of a search. When `search_id` is given, validate it against profile, criteria and version first,
-    pin its seed, and record its `search_id`, document-set signature and index version in job params so the worker
-    re-validates them; otherwise match by complete criteria and recompute on the live scope if changed."""
-    pinned_sid = body.search_id
-    if body.profile == "antconc":
-        corpus, _ = resolve_scope(db, body.scope, user, position=False)
-        plan_antconc_query(body.query, body.match or "word")
-        _check_antconc_ready(db, corpus)
-        ac_info = antconc.current(index_dir(corpus.id), corpus_key(corpus.id))
-        if ac_info is None:
-            if pinned_sid:
-                raise ApiError(409, "SEARCH_EXPIRED", "检索结果已失效，请重新检索")
-            raise ApiError(
-                409, "ANTCONC_INDEX_PENDING", "该语料的 AntConc 口径索引尚未生成"
-            )
-        ac_ver = ac_info.get("version")
-        doc_ids = antconc_scope_doc_ids(db, corpus, body.scope)
-        doc_sig = antconc_doc_sig(doc_ids)
-        scope_key = antconc_scope_key(db, body.scope, doc_ids)
-        coll_json = (
-            body.collocate.model_dump(mode="json")
-            if body.collocate is not None
-            else None
-        )
-        if pinned_sid:
-            done = searches.entry_for_export(
-                pinned_sid,
-                corpus,
-                scope_key,
-                body.query,
-                body.sort,
-                body.seed,
-                profile="antconc",
-                antconc_version=ac_ver,
-                match=body.match or "word",
-                sort_mode=body.sort_mode,
-                collocate=coll_json,
-            )
-        else:
-            done = searches.done_entry(
-                corpus,
-                scope_key,
-                body.query,
-                body.sort,
-                body.seed,
-                profile="antconc",
-                antconc_version=ac_ver,
-                match=body.match or "word",
-                sort_mode=body.sort_mode,
-                collocate=coll_json,
-            )
-        seed = body.seed
-        if done is not None:
-            seed = done["seed"]
-        elif body.sort == "random" and seed is None:
-            seed = secrets.randbelow(2**31)
-        # contracts/p13.md §4.7: export always uses word context (10 words, shared definition)
-        body = body.model_copy(
-            update={
-                "seed": seed,
-                "search_id": pinned_sid,
-                "script_variants": False,
-                "context": ContextInput(unit="word", size=antconc.WORD_CONTEXT_SIZE),
-            }
-        )
-        project_id = _export_project_id(db, user, corpus, body)
-        params = body.model_dump(mode="json", exclude={"project_id"})
-        has_rows = done is not None and done["dir"] is not None
-        if pinned_sid or has_rows:
-            params["rows_index_version"] = corpus.index_version
-            params["rows_antconc_version"] = ac_ver
-            params["rows_doc_sig"] = doc_sig
-        if has_rows:
-            params["rows_dir"] = str(done["dir"])
-        job = enqueue(db, "export", params, user.id, project_id)
-        db.commit()
-        return job_view(job)
-
-    corpus, restrict = resolve_scope(db, body.scope, user, position=True)
-    _, ast, cqp = plan_search(corpus, body, corpus_tagset(corpus))
-    variants = variants_on(corpus, body)
-    layers = effective.check_layers(db, body.layers, corpus, user)
-    with_span_layer(db, cqp, layers, corpus, user)
-    check_layer_problem(db, corpus, user, ast, layers)
-    aligned = plan_aligned(db, corpus, user, body.aligned, layers, body.scope, variants)
-    if layers.get("span"):
-        body = body.model_copy(
-            update={
-                "layers": (body.layers or LayersInput()).model_copy(
-                    update={"span": layers["span"].id}
-                )
-            }
-        )
-    skey = search_key(cqp, layers, aligned, body.scope)
-    if pinned_sid:
-        done = searches.entry_for_export(
-            pinned_sid,
-            corpus,
-            restrict,
-            skey,
-            body.sort,
-            body.seed,
-        )
+    """Export job of a search. params.request is the request with everything fixed that could change until the job
+    runs (seed, no_cross, span layer). With a search_id, the job exports that search's hits or fails once the
+    index or the documents changed; without one it takes a finished result set of the same search, or counts."""
+    corpus, plan = plan_request(db, user, body)
+    try:
+        version = plan.words().version
+    except antconc.IndexChanged:
+        raise ApiError(409, "INDEX_UPDATING", antconc.INDEX_UPDATING_MESSAGE) from None
+    key = plan.key(version)
+    if body.search_id:
+        found = searches.find(body.search_id, key, body)
+    elif plan.reads_annotations:
+        found = None
     else:
-        done = searches.done_entry(
-            corpus,
-            restrict,
-            skey,
-            body.sort,
-            body.seed,
-        )
-    seed = body.seed
-    if done is not None:
-        seed = done["seed"]
-    elif body.sort == "random" and seed is None:
+        found = searches.done_entry(key, body)
+    seed = body.seed if found is None else found["seed"]
+    if body.sort == "random" and seed is None:
         seed = secrets.randbelow(2**31)
-    body = body.model_copy(
-        update={"seed": seed, "search_id": pinned_sid, "script_variants": variants}
+    request = body.model_copy(
+        update={
+            "seed": seed,
+            "no_cross": plan.no_cross,
+            "layers": pinned_layers(plan, body.layers),
+        }
     )
-    project_id = _export_project_id(db, user, corpus, body)
-    params = body.model_dump(mode="json", exclude={"project_id"})
-    has_rows = done is not None and done["dir"] is not None
-    if pinned_sid or has_rows:
-        params["rows_index_version"] = corpus.index_version
-    if has_rows:  # the worker reads it while the index version is unchanged
-        params["rows_dir"] = str(done["dir"])
-    job = enqueue(db, "export", params, user.id, project_id)
+    params = {
+        "format": body.format,
+        "request": request.model_dump(mode="json", exclude={"project_id"}),
+    }
+    if found is not None:
+        params.update(rows_index_version=version, rows_doc_sig=plan.doc_sig)
+        if found["state"] == "done":
+            params["rows_dir"] = str(found["dir"])
+    job = enqueue(
+        db, "export", params, user.id, _export_project_id(db, user, corpus, body)
+    )
     db.commit()
     return job_view(job)
 
@@ -2238,23 +1480,22 @@ def create_query(project_id: UUID, body: SavedQueryInput, user: CurrentUser, db:
             raise not_found("子库")
     else:
         project_corpus(db, project_id, body.scope.corpus_id)
-    saved_params = {
-        "profile": body.profile or "platform",
-        "match": body.match or "word",
-        "sort": body.sort or "position",
-    }
-    if body.sort_mode is not None:
-        saved_params["sort_mode"] = body.sort_mode
-    if body.seed is not None and body.sort == "random":
-        saved_params["seed"] = body.seed
-    if body.collocate is not None:
-        saved_params["collocate"] = body.collocate.model_dump(mode="json")
+    tagset = "mixed"  # the corpus need not have an index yet
+    try:
+        query.parse(body.query, tagset, match=body.match)
+    except query.QueryError as e:
+        raise query_error(e) from None
     saved = SavedQuery(
         project_id=project_id,
         name=body.name.strip(),
         query=body.query,
         scope=body.scope.model_dump(mode="json", exclude_none=True),
-        params=saved_params,
+        params={
+            "schema": SCHEMA,
+            **body.model_dump(
+                mode="json", exclude={"name", "query", "scope"}, exclude_none=True
+            ),
+        },
         created_by=user.id,
     )
     db.add(saved)

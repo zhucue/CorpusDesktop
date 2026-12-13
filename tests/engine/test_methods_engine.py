@@ -42,27 +42,28 @@ KEYWORDS = {
         "target": {"corpus_id": "x"},
         "reference": {"corpus_id": "y"},
         "unit": "word",
-        "measure": "log_ratio",
-        "direction": "negative",
+        "likelihood": "ll2",
+        "threshold": "p05_bonf",
+        "effect": "log_ratio",
+        "show_negative": True,
         "min_freq": 3,
-        "top": 200,
-        "exclude_punct": True,
+        "min_range": 1,
+        "case_sensitive": False,
     },
     "scope": "学习者作文",
     "reference": "Tatoeba 中英",
-    "totals": {"tokens": 1000, "reference": {"tokens": 15342}},
+    "totals": {"target_tokens": 1000, "ref_tokens": 15342},
     "columns": [
+        "rank",
         "word",
         "target_freq",
         "ref_freq",
         "target_pm",
         "ref_pm",
-        "ll",
-        "log_ratio",
-        "pct_diff",
+        "likelihood",
+        "effect",
         "log_ratio_ci_low",
         "log_ratio_ci_high",
-        "bonferroni",
     ],
     "created_at": "2026-11-05 10:00 UTC",
 }
@@ -76,7 +77,8 @@ FREQUENCY = {
         "freq",
         "per_million",
         "range",
-        "range_pct",
+        "part_range",
+        "part_range_pct",
         "dp",
         "dp_norm",
         "juilland_d",
@@ -136,9 +138,11 @@ def test_sections_and_metric_formulas():
     )
     assert "## 3 检索" not in md  # no searches given: no section
     # corpus size, license, version, index version, subcorpus filter and size
-    assert "2 篇文档，1,200 句，15,342 词（含标点）" in md
+    assert "2 篇文档，1,200 句，15,342 词；" in md
     assert (
-        "许可：CC BY 2.0 FR" in md and "版本：2026-10-01" in md and "索引日期：2026-11-02" in md
+        "许可：CC BY 2.0 FR" in md
+        and "版本：2026-10-01" in md
+        and "索引日期：2026-11-02" in md
     )
     assert (
         '子库「新闻」：筛选条件 `{"genre": "news"}`；1 篇文档，600 句，7,000 词' in md
@@ -149,23 +153,29 @@ def test_sections_and_metric_formulas():
     assert "英文分词" not in md
     # parameters and only the metrics used
     assert "范围：学习者作文；参照：Tatoeba 中英" in md
-    assert (
-        "排序指标 log ratio" in md and "方向 参照多于目标" in md and "最低频次 3" in md
-    )
-    assert "规模：词数（含标点） 1,000；参照：词数（含标点） 15,342" in md
-    assert "%DIFF" in md and "（Gabrielatos & Marchi 2012）" in md
+    assert "似然公式 二项式对数似然比；显著性门槛 p < 0.05（Bonferroni 校正）" in md
+    assert "效应量 Log Ratio；包含负关键词；最低频次 3" in md
+    assert "规模：目标词数 1,000；参照词数 15,342" in md
+    # every result says what a word is; the sentence on annotations only where they decide the words
+    rule = "标点、数字不计入总词数"
+    keywords, frequency = md.split("### 3.1 ")[1].split("### 3.2 ")
+    assert rule in keywords and rule in frequency
+    annotated = "词性、词元和依存取该词第一个字所在分词的标注"
+    assert annotated not in keywords and annotated in frequency
+    assert "支配词为数字或符号的依存不计" not in md
     assert (
         "Bonferroni 校正" in md
         and "（Hardie 2014）" in md
         and "（Dunning 1993；Rayson & Garside 2000）" in md
     )
     assert "部分 按词数等分 10 段" in md and "部分数 10" in md
+    assert "不区分大小写" in md and "含标点" not in md and "口径" not in md
     assert (
         "DP = ½ Σ|vᵢ − sᵢ|" in md
         and "（Lijffijt & Gries 2012）" in md
         and "Juilland D" in md
     )
-    assert "MI3" not in md and "logDice" not in md
+    assert "MI3" not in md and "ogDice" not in md
     # sampling layer: method and coding with Wilson intervals
     assert "从全部 512 条命中中按随机种子 42 等概率无放回抽取 20 条" in md
     assert "已编码 18 / 抽样 20，拒绝（不计入）2" in md and "（Wilson 1927）" in md
@@ -275,19 +285,28 @@ def test_searches_agreement_and_minimal():
     assert any(c.startswith("Krippendorff, K. (2004).") for c in out["citations"])
     # a build without a release version names none (no "dev")
     assert "- 平台：语料检索、分析与标注研究平台\n" in md
-    assert out["citations"][-1] == "语料检索、分析与标注研究平台 [Computer software]. https://github.com/zhucue/CorpusDesktop"
+    assert (
+        out["citations"][-1]
+        == "语料检索、分析与标注研究平台 [Computer software]. https://github.com/zhucue/CorpusDesktop"
+    )
     gbt = methods.build(data, "gbt7714")["citations"][-1]
-    assert gbt == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+    assert (
+        gbt
+        == "语料检索、分析与标注研究平台[CP/OL]. https://github.com/zhucue/CorpusDesktop."
+    )
 
 
 def test_metric_detection_and_bad_style():
     stat = {
-        "columns": ["collocate", "freq", "mi3", "delta_p_node", "delta_p_coll", "z"],
-        "params": {"measures": ["mi3", "z"]},
+        "method": "collocations",
+        "columns": ["collocate", "freq", "likelihood", "effect"],
+        "params": {"likelihood": "ll4", "threshold": "p01", "effect": "delta_p_node"},
     }
-    assert methods.stat_metrics(stat) == ["mi3", "z", "delta_p"]
-    # AntConc snapshots and internal hashes never leak into the appendix text
-    ac = methods.build(
+    assert methods.stat_metrics(stat) == ["ll4", "chisq", "delta_p_node"]
+    stat["params"] = {"likelihood": "ll2", "threshold": "all", "effect": "mi3"}
+    assert methods.stat_metrics(stat) == ["ll2", "mi3"]
+    # snapshots and internal hashes never leak into the appendix text
+    out = methods.build(
         {
             "tools": {"platform": None},
             "stats": [
@@ -296,27 +315,71 @@ def test_metric_detection_and_bad_style():
                     "scope": "维基英文",
                     "reference": "BE06",
                     "params": {
-                        "profile": "antconc",
+                        "reference": {"wordlist": "be06", "name": "BE06"},
+                        "unit": "word",
+                        "likelihood": "ll4",
+                        "threshold": "p05_bonf",
+                        "effect": "dice",
                         "min_freq": 1,
                         "min_range": 2,
-                        "stoplist": {"id": "0000-uuid", "name": "功能词", "words": ["the"]},
-                        "snapshot": {"target": {"index_version": "deadbeef12345678", "antconc_version": "cafebabe87654321"}},
-                        "recomputed_from": "11111111-2222-3333-4444-555555555555",
+                        "stoplist": {
+                            "id": "0000-uuid",
+                            "name": "功能词",
+                            "words": ["the"],
+                        },
+                        "snapshot": {"target": {"index_version": "deadbeef12345678"}},
                     },
-                    "totals": {"target_tokens": 1000, "ref_tokens": 2000, "cutoff": {"key": "x"}},
+                    "totals": {"target_tokens": 1000, "ref_tokens": 2000},
                     "columns": [],
                 }
             ],
         },
         "gbt7714",
     )["markdown"]
-    assert "停用词表 功能词" in ac and "最低文档数 2" in ac
-    assert "deadbeef" not in ac and "cafebabe" not in ac and "11111111" not in ac and "0000-uuid" not in ac
+    assert "停用词表「功能词」" in out and "最低文档数 2" in out
+    assert "deadbeef" not in out and "0000-uuid" not in out
     with pytest.raises(ValueError):
         methods.build({}, "mla")
 
 
-def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
+def test_dependency_results_say_what_is_left_out_and_where_they_come_from():
+    """contracts/p15.md §5.6, §6.3."""
+
+    def section(**stat):
+        stat = {"scope": "作文", "totals": {}, "columns": [], **stat}
+        return methods.build({"tools": {}, "stats": [stat]})["markdown"]
+
+    rule = "支配词为数字或符号的依存不计"
+    layer = {"source": "layer", "layer_id": "0000-uuid", "name": "依存 1"}
+    text = section(method="word_sketch", params={"lemma": "做", "dependencies": layer})
+    assert rule in text and "依存来源 标注层「依存 1」" in text and "uuid" not in text
+    text = section(
+        method="frequency",
+        params={"unit": "deprel", "dependencies": {"source": "index"}},
+    )
+    assert rule in text and "依存来源 语料自带标注" in text
+    assert rule not in section(method="frequency", params={"unit": "pos"})
+    measured = {"columns": ["title", "ttr", "mean_dependency_distance"]}
+    assert rule in section(method="text_metrics", params={}, **measured)
+    assert rule not in section(method="text_metrics", params={}, columns=["ttr"])
+
+
+def test_annotated_queries_say_whose_annotation_a_word_takes():
+    rule = "词性、词元和依存取该词第一个字所在分词的标注"
+
+    def has(method, **params):
+        stat = {"method": method, "scope": "作文", "params": params, "columns": []}
+        return rule in methods.build({"tools": {}, "stats": [stat]})["markdown"]
+
+    assert has("distribution", query="需要/v", field="position")
+    assert has("compare", items=[{"label": "a", "query": "{lemma=do}"}])
+    assert has("ngrams", n=2, unit="word", pos_pattern=["NOUN", None])
+    assert not has("ngrams", n=2, unit="word", pos_pattern=[None, None])
+    assert not has("breakdown", query="需要", by="right1")
+    assert has("breakdown", query="需要", by="pos")
+
+
+def test_ngrams_collocations_breakdown_and_be06_appendix():
     out = methods.build(
         {
             "tools": {"platform": None},
@@ -325,11 +388,12 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
                     "method": "ngrams",
                     "scope": "环保署英文",
                     "params": {
-                        "profile": "antconc",
                         "n": 3,
                         "min_freq": 1,
                         "min_range": 1,
                         "contains": "waste",
+                        "unit": "word",
+                        "case_sensitive": False,
                         "stoplist": {"name": "虚词", "count": 57},
                     },
                     "totals": {
@@ -341,13 +405,19 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
                         "truncated": True,
                         "truncated_at": {"freq": 1, "key": "a b c"},
                     },
-                    "columns": ["rank", "ngram", "freq", "range", "per_million", "norm_range"],
+                    "columns": [
+                        "rank",
+                        "ngram",
+                        "freq",
+                        "range",
+                        "per_million",
+                        "norm_range",
+                    ],
                 },
                 {
                     "method": "collocations",
                     "scope": "鲁迅译作",
                     "params": {
-                        "profile": "antconc",
                         "node": "对于",
                         "window_left": 5,
                         "window_right": 5,
@@ -385,7 +455,6 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
                     "method": "breakdown",
                     "scope": "立法会英文",
                     "params": {
-                        "profile": "antconc",
                         "query": "electric",
                         "by": "right1",
                         "min_freq": 1,
@@ -404,7 +473,6 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
                     "scope": "环保署英文",
                     "reference": "BE06",
                     "params": {
-                        "profile": "antconc",
                         "reference": {"wordlist": "be06", "name": "BE06"},
                         "likelihood": "ll4",
                         "threshold": "p05_bonf",
@@ -412,7 +480,12 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
                         "min_freq": 1,
                         "min_range": 1,
                     },
-                    "totals": {"target_tokens": 35401, "ref_tokens": 1181501, "m": 2324, "critical": 18.081},
+                    "totals": {
+                        "target_tokens": 35401,
+                        "ref_tokens": 1181501,
+                        "m": 2324,
+                        "critical": 18.081,
+                    },
                     "columns": ["rank", "word", "likelihood", "effect"],
                 },
             ],
@@ -420,20 +493,25 @@ def test_antconc_profile_ngrams_collocations_breakdown_and_be06_appendix():
         "apa",
     )
     md, cites = out["markdown"], out["citations"]
-    assert "与 AntConc 4.4（Anthony 2024）一致的计数口径" in md
-    assert "对应 AntConc N-Gram 工具" in md
-    assert "对应 AntConc Collocate 工具" in md
-    assert "对应 AntConc Cluster 工具" in md
-    assert "S = 10 放大" in md and "Evert 2004" in md
+    assert md.count("标点、数字不计入总词数") == 4
+    assert "n-gram 在文档内连续取，跨句、跨标点，不跨文档" in md
+    assert "左 5、右 5 词窗口" in md and "S = 10 放大" in md and "Evert 2004" in md
     assert "四项式对数似然比" in md and "Dunning 1993" in md
-    assert "Bonferroni 校正" in md and "检验词型数 1,047" in md and "显著性临界值 19.635" in md
+    assert (
+        "Bonferroni 校正" in md
+        and "检验词型数 1,047" in md
+        and "显著性临界值 19.635" in md
+    )
     assert "上尾概率为 α/m 的临界值（即 1 − α/m 分位数）" in md
     assert "α / m 分位" not in md
     assert "MI = log₂(O₁₁ / E₁₁)" in md and "Church & Hanks 1990" in md
     assert "停用词表「虚词」，共 57 词，隐藏 4 项" in md
     assert "停用词表「代词」，共 2 词，隐藏 2 项" in md
-    assert "沿用 AntConc 内置 BE06 的计数" in md and "Baker 2009" in md
+    assert "沿用 AntConc（Anthony 2024）内置 BE06 的计数" in md and "Baker 2009" in md
     assert "truncated_at" not in md and "a b c" not in md
     assert any(c.startswith("Anthony, L. (2024). AntConc") for c in cites)
-    assert any(c.startswith("Baker, P. (2009).") and "10.1075/ijcl.14.3.02bak" in c for c in cites)
+    assert any(
+        c.startswith("Baker, P. (2009).") and "10.1075/ijcl.14.3.02bak" in c
+        for c in cites
+    )
     assert any(c.startswith("Evert, S. (2004).") for c in cites)

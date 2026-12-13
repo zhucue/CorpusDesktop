@@ -183,7 +183,7 @@ uv run --with mwparserfromhell --with opencc-python-reimplemented \
 
 ### BE06 参照词表
 
-AntConc 口径的关键词以 BE06 作参照，需先导入。数据是项目负责人从 AntConc 内置 BE06 库保存的导出（授权由负责人保存），导出目录含 `wordlist_lc.tsv` 与 `files.tsv`。
+关键词以 BE06 作参照时，需先导入。数据是项目负责人从 AntConc 内置 BE06 库保存的导出（授权由负责人保存），导出目录含 `wordlist_lc.tsv` 与 `files.tsv`。
 
 | 项 | 内容 |
 | --- | --- |
@@ -400,9 +400,65 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 
 | 项 | 内容 |
 | --- | --- |
-| 迁移 `0015` | 项目加默认统计口径，已有项目全部改为 AntConc 口径（项目负责人可改）；新表：停用词表、参照词表；任务可以没有发起人。同样先 `up -d api` 等健康后再启动 worker 与 agent |
-| 词序列补建 | 迁移为每个已建索引的语料（含内置语料）排一个后台系统任务，补建 AntConc 词序列：长任务道，不出现在任何人的任务列表，只读已存的文本与词元，不重跑分词标注，平台索引版本不变。已有待处理导入或建索引任务的语料由那次建索引补上。补建完成前，该语料按 AntConc 口径的统计返回“正在生成”，平台口径照常。耗时随语料规模增长 |
+| 迁移 `0015` | 新表：停用词表、参照词表；任务可以没有发起人。同样先 `up -d api` 等健康后再启动 worker 与 agent |
 | BE06 | 需要 BE06 作关键词参照时，按第四节“BE06 参照词表”导入 |
+
+从 P15 之前的版本升级：迁移 `0017` 改用新的词索引，已有语料（含内置语料）的索引全部重建。从升级到自己的重建完成为止，一个语料不能检索和计算，建好一个就能用一个；文档、标注、知识库、笔记和证据照常使用。不能直接 `up -d --build`：旧的 worker 没有先停，会取走重建任务并失败。按下面的顺序执行：
+
+1. 等运行中的导入和建索引任务结束，停掉 worker，给旧镜像另打标签，再备份：
+
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/compose.yaml stop worker worker-light
+   for s in api worker worker-light agent web; do docker tag corpus-$s:latest corpus-$s:pre-p15; done
+   scripts/backup.sh /backup/corpus/pre-p15
+   ```
+
+2. 更新代码并构建，只启动 api，等健康检查通过（迁移为秒级）：
+
+   ```bash
+   git pull && npm run web:build
+   docker compose --env-file deploy/.env -f deploy/compose.yaml build
+   docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --wait api
+   ```
+
+3. 修正已存的依存支配词。旧版本导入句对齐语料（TMX、Tatoeba 等）时，一个句子里有几句话的，后几句的支配词序号有误。先试运行，再正式写入：
+
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm --no-deps worker python -m services.worker.repair_heads --dry-run
+   docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm --no-deps worker python -m services.worker.repair_heads
+   ```
+
+   输出按语料列出需修正（已修正）、无需改动、跳过的句数，跳过的附原因。人工改过的依存标注不动。中断后可重新运行；再运行一次，已修正的句数应为 0。
+
+4. 启动其余服务，重建自动开始，项目语料在前，内置语料在后：
+
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/compose.yaml up -d
+   ```
+
+   重建任务不出现在任务列表，进度在语料页查看。失败的语料显示"失败"和原因，在语料详情点"重建索引"。
+
+5. 全部重建完成后，以示例项目负责人登录，重新保存示例查询。升级前的统计、保存的查询、抽样结果和检索证据标为旧版本结果，需要时重新计算或检索。
+
+预计耗时（实测 2026-12-13，16 核，worker 与 worker-light 各一个）：
+
+| 步骤 | 数据量 | 耗时 |
+| --- | --- | --- |
+| 修正支配词，试运行与正式写入各一遍 | 需修正 6,115 句（完整 Tatoeba 中英占 5,637 句） | 每遍约 7 分钟 |
+| 重建索引 | 240 个语料，共 680 万词 | 约 3 分钟；其中完整 Tatoeba 中英（218 万词）约 50 秒 |
+
+重建时 worker 内存峰值约 3 GiB（含文件缓存）。按"8 GB 服务器"设置的部署，重建全部由 worker 逐个执行，耗时更长。
+
+回退到升级前的版本：镜像、数据库和数据卷要一起换回，升级后新增的数据会丢失。
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml stop api worker worker-light agent web
+for s in api worker worker-light agent web; do docker tag corpus-$s:pre-p15 corpus-$s:latest; done
+git checkout <升级前的提交>
+scripts/restore.sh /backup/corpus/pre-p15
+```
+
+备份里的 `data.tar.gz` 含升级前的索引，恢复后可直接使用。只恢复了数据库、没有恢复卷 `data` 时，索引目录仍是新版本的，旧版本用它计数不对，要在旧版本中逐个语料点"重建索引"。
 
 ## 八 备份与恢复
 

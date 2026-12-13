@@ -94,7 +94,8 @@ def test_updating_corpus_stays_searchable(owner, corpus, fake_engine):
     drain()
     before = owner.get(f"/api/corpora/{corpus['id']}").json()
     assert before["status"] == "ready" and before["updating"] is False
-    assert before["meta"]["tagset"] == "upos" and before["meta"]["languages"] == ["en"]
+    assert before["meta"]["languages"] == ["en"]
+    assert before["meta"]["tagset"] == "mixed"  # no word here has a part of speech
     assert before["meta"]["indexed_at"]
 
     job = upload(owner, corpus["id"], {"b.txt": "Another language text."}).json()

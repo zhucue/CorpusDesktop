@@ -171,12 +171,12 @@ def bench_stats(api, corpus, project):
     scope = {"corpus_id": cid}
     sub = {"corpus_id": cid, "filter": {"part": 1, "tatoeba_lang": "cmn"}}
     plans = [
-        ("频次（词）", "frequency", {"scope": scope, "unit": "word", "top": 200}),
-        ("n-gram（2）", "ngrams", {"scope": scope, "n": 2, "unit": "word", "top": 200}),
+        ("频次（词）", "frequency", {"scope": scope}),
+        ("n-gram（2）", "ngrams", {"scope": scope, "n": 2}),
         (
             "搭配（翻译，±5）",
             "collocations",
-            {"scope": scope, "node": "翻译", "window": 5},
+            {"scope": scope, "node": "翻译"},
         ),
         (
             "关键词（第 1 批中文 vs 全库）",

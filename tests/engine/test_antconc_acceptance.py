@@ -6,8 +6,8 @@ subset carriers, status counts, integers exact, decimals within 0.0005 + 1e-9 an
 
 The benchmark data stays on the local machine (loader.py). ANTCONC_ACCEPTANCE=1 is the acceptance run: an empty
 manifest or missing local data (Lu Xun corpora, BE06) fails. Without it such items are skipped (daily development).
-Each item runs on two backends: "python" (in-memory words over the files) and "cwb" (the AntConc index built with
-engine.antconc.build and queried via cwb-scan-corpus / CQP / mmap lexicon, as the platform does; needs CWB).
+Each item runs on two backends: "python" (in-memory words over the files) and "cwb" (the corpus index engine.cwb
+builds from the projected documents, read as the platform does; needs CWB).
 
 Corpus files are read as AntConc reads them (utf-8-sig) and their words taken from the document text: English uses
 the default import, the Chinese benchmark corpora are segmented with spaces (the "保留原分词" import of §三, whose
@@ -23,9 +23,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from engine import antconc, cwb
-from engine.model import Context, Document
-from engine.query import antconc as antconc_query
+from engine import antconc, cwb, query
+from engine.model import Context, Document, Sentence
+from engine.words import project
 from tests.engine.antconc import loader
 
 ACCEPTANCE = os.environ.get("ANTCONC_ACCEPTANCE") == "1"
@@ -203,13 +203,14 @@ _built = {}
 def _ensure_cwb(key, root) -> tuple[antconc.WordList, antconc.WordSequence]:
     if key not in _built:
         ikey = "acc_" + key.lower()
+        raw_docs = _documents(key)
         docs = [
-            (name, antconc.document_words(Document(name, "", text, {}, []), "text"))
-            for name, text in _documents(key)
+            project(Document(name, "", text, {}, [Sentence(0, len(text), [])]), "text")
+            for name, text in raw_docs
         ]
-        antconc.build(root, ikey, docs)
+        cwb.build(root, ikey, docs, [name for name, _ in raw_docs])
         _built[key] = (
-            antconc.word_list(root, ikey),
+            antconc.word_sequence(root, ikey).word_list(),
             antconc.word_sequence(root, ikey),
         )
     return _built[key]
@@ -389,7 +390,7 @@ def _fmt3(v: float) -> str:
 
 def check_decimal(v, text, where):
     """|v − a| ≤ 0.0005 + 1e-9, and the 3-place display of v equals that of a (ASCII minus in CSV, U+2212 on the
-    page; a value rounding to zero takes no sign, matching format.ts and antconc_tasks.number_text); within 1e-9
+    page; a value rounding to zero takes no sign, matching format.ts and number_text); within 1e-9
     of a rounding boundary both roundings are accepted."""
     a = number(text)
     assert abs(v - a) <= TOL, (where, v, text)
@@ -935,12 +936,24 @@ def _kwic_sort_key(kpf: int | None, match_str: str, right_str: str) -> tuple:
     return (kpf if kpf is not None else -1, r1, r2, r3)
 
 
-def _kwic_result_from_seq(seq: antconc.WordSequence, doc_text: cwb.DocText, query_text: str):
-    pq = antconc_query.parse(query_text)
+def _spaced(key) -> frozenset[str]:
+    """The documents of a corpus that the platform imports as 保留原分词: all of a Chinese one."""
+    if loader.manifest()["corpora"][key]["language"] != "zh":
+        return frozenset()
+    return frozenset(p.name for p in loader.corpus_files(key))
+
+
+def _kwic_result_from_seq(
+    seq: antconc.WordSequence,
+    doc_text: cwb.DocText,
+    query_text: str,
+    spaced=frozenset(),
+):
+    pq = query.parse(query_text)
     rows = seq.search_rows(pq, sort="right3", sort_mode="freq")
     counts = antconc.count_rows(rows)
     if counts["hits"] == 0 and pq.can_substring:
-        counts["substring_hits"] = seq.substring_hits(pq)
+        counts["substring_hits"] = seq.substring_hits(pq, spaced=spaced)
     hits = seq.hits(rows, doc_text, Context(unit="word", size=10))
     items = [
         {
@@ -1006,8 +1019,13 @@ def check_kwic_carrier(
         want_hits = int(expected.meta["values"]["hits"])
         assert result.counts["hits"] == want_hits
         assert len(result.rows) == want_hits
-        if want_hits == 0 and it["id"] == "luxun.kwic_qiqikefu_trans_nohit":
-            assert result.counts.get("substring_hits") == 0
+        if it["id"] == "luxun.kwic_qiqikefu_trans_nohit":
+            # Not from AntConc, whose 0 hits are asserted above: what matching by character finds
+            # (contracts/p15.md §5.4). Counted in the raw files without platform code: default/luxun_trans, cut
+            # into words ("乞 乞 科夫"), has the string 0 times as it stands and 635 times with the spaces between
+            # characters ignored; clean/luxun_trans, the same texts not cut, has it 635 times.
+            assert result.counts["hits"] == 0
+            assert result.counts["substring_hits"] == 635
         return
     if fmt == "tsv":
         # kwic_id, file, token_index, hit (4-column location table without left/right context)
@@ -1119,7 +1137,7 @@ def check_kwic_item(it: dict, backend: str, root) -> None:
     q_text = _setting(it, "search_query", "")
     seq = word_sequence(ckey, backend, root)
     dt = _doc_text(ckey)
-    res = _kwic_result_from_seq(seq, dt, q_text)
+    res = _kwic_result_from_seq(seq, dt, q_text, _spaced(ckey))
     for entry in it["expected"]:
         check_kwic_carrier(it, res, entry, exact_tie_order=True)
 

@@ -1,13 +1,15 @@
-"""engine.antconc (contracts/p13.md §2.3, §4.1–4.3, §5.2): AntConc words, word sources, the Word and Keyword tools,
-their thresholds and stop words, the AntConc index; platform keywords with likelihood and threshold."""
+"""engine.antconc (contracts/p13.md §2.3, §4.1–4.7, §5.2): AntConc words, word sources, the AntConc tools with their
+thresholds and stop words, searches on the words of the corpus index and in memory; platform keywords with likelihood
+and threshold."""
 
 import json
 import math
 
 import pytest
 
-from engine import antconc, cwb, stats
+from engine import antconc, cwb, query
 from engine.model import Document, Sentence, Token
+from engine.words import project
 
 
 def wl(docs: dict) -> antconc.WordList:
@@ -136,7 +138,7 @@ def test_frequency_ranks_order_and_totals():
         "rows_visible": 5,
         "truncated": False,
     }
-    assert all(r["search_profile"] == "antconc" for r in table.rows)
+    assert not any("search_profile" in r for r in table.rows)
     assert [r["order"] for r in table.rows] == [1, 2, 3, 4, 5]
 
 
@@ -305,54 +307,57 @@ def test_reference_word_list_without_spellings():
 # ---------------------------------------------------------------- index (CWB)
 
 
-def _items(text):
-    return [
-        (w, a, b)
-        for w, a, b in antconc.document_words(Document("", "en", text, {}, []), "text")
-    ]
+def _lines(text) -> list[Sentence]:
+    """Each line a sentence, its tokens left out."""
+    out, pos = [], 0
+    for part in text.split("\n"):
+        out.append(Sentence(pos, pos + len(part), []))
+        pos += len(part) + 1
+    return out
+
+
+def index(root, key, texts: dict) -> cwb.IndexInfo:
+    """The corpus index of {document id: text}."""
+    docs = [Document(d, "en", t, {}, _lines(t)) for d, t in texts.items()]
+    return cwb.build(root, key, [project(d, "text") for d in docs], list(texts))
 
 
 @pytest.mark.cwb
 def test_index_build_and_word_list(tmp_path):
-    docs = [
-        ("d1", _items("The cat and THE dog")),
-        ("d2", _items("2024")),
-        ("d3", _items("cat cat")),
-    ]
-    info = antconc.build(tmp_path, "Ctest", docs)
+    docs = {"d1": "The cat and THE dog", "d2": "2024", "d3": "cat cat"}
+    info = index(tmp_path, "Ctest", docs)
     assert info.tokens == 7 and info.documents == 3
-    assert antconc.current(tmp_path, "Ctest")["version"] == info.version
-    full = antconc.word_list(tmp_path, "Ctest")
-    assert full.tokens == 7 and full.docs == 3 and full.version == info.version
+    full = antconc.word_sequence(tmp_path, "Ctest").word_list()
+    assert full.tokens == 7 and full.docs == 3 and full.version == info.index_version
     assert (
         full.types
         == wl({"d1": "The cat and THE dog", "d2": "2024", "d3": "cat cat"}).types
     )
     # The / THE tie: the lower-cased type, though no document writes it so (2.3)
     assert full.shown("cat") == "cat" and full.shown("the") == "the"
-    part = antconc.word_list(tmp_path, "Ctest", ["d2", "d3", "gone"])
+    part = antconc.word_sequence(tmp_path, "Ctest", ["d2", "d3", "gone"]).word_list()
     assert part.docs == 2 and part.tokens == 2 and part.types == {"cat": [2, 1]}
-    # same words: same version; other words: a new version replaces the old one
-    assert antconc.build(tmp_path, "Ctest", docs).version == info.version
-    other = antconc.build(tmp_path, "Ctest", docs[:1])
-    assert other.version != info.version
-    versions = [p.name for p in (tmp_path / "ctest_ac").iterdir()]
-    assert versions == [other.version]
+    # same documents: same version; others: a new version replaces the old one
+    assert index(tmp_path, "Ctest", docs).index_version == info.index_version
+    other = index(tmp_path, "Ctest", {"d1": docs["d1"]})
+    assert other.index_version != info.index_version
+    versions = [p.name for p in (tmp_path / "ctest").iterdir()]
+    assert versions == [other.index_version]
     with pytest.raises(antconc.NotBuilt):
-        antconc.word_list(tmp_path, "Cnone")
+        antconc.word_sequence(tmp_path, "Cnone").word_list()
 
 
 @pytest.mark.cwb
 def test_index_of_documents_without_words(tmp_path):
-    info = antconc.build(tmp_path, "Cempty", [("d1", []), ("d2", [])])
+    info = index(tmp_path, "Cempty", {"d1": "2024", "d2": "..."})
     assert info.tokens == 0
-    w = antconc.word_list(tmp_path, "Cempty")
+    w = antconc.word_sequence(tmp_path, "Cempty").word_list()
     assert w.tokens == 0 and w.docs == 2 and w.types == {}
     assert antconc.frequency(w).totals["ttr"] is None
 
 
 @pytest.mark.cwb
-def test_platform_keywords_likelihood_and_threshold(tmp_path):
+def test_lemma_keywords_likelihood_and_threshold(tmp_path):
     def doc(text, part):
         toks, pos = [], 0
         for w in text.split():
@@ -363,26 +368,33 @@ def test_platform_keywords_likelihood_and_threshold(tmp_path):
 
     t_text = "alpha " * 40 + "beta " * 5 + "gamma " * 60
     r_text = "alpha " * 2 + "beta " * 5 + "gamma " * 300
-    cwb.build(
-        tmp_path, "kw", [doc(t_text.strip(), "a"), doc(r_text.strip(), "b")], ["a", "b"]
-    )
-    from engine import query
+    docs = [
+        project(doc(t_text.strip(), "a"), "text"),
+        project(doc(r_text.strip(), "b"), "text"),
+    ]
+    cwb.build(tmp_path, "kw", docs, ["a", "b"])
 
-    def part(v):
-        return stats.Scope(
-            tmp_path, "kw", query.compile_filter({"part": v}, {"part": "string"})
+    unit = antconc.Unit.of("lemma", None, "upos", False)
+
+    def keywords(**kw):
+        lists = [
+            antconc.word_sequence(tmp_path, "kw", [part]).word_list(unit)
+            for part in ("a", "b")
+        ]
+        return antconc.keywords(
+            *lists, unit=unit, link=lambda item: unit.slot(item, "upos"), **kw
         )
 
-    base = stats.keywords(part("a"), part("b"), min_freq=1)
+    base = keywords(likelihood="ll2", threshold="all")
     assert base.totals["likelihood"] == "ll2" and base.totals["threshold"] == "all"
-    ll4 = stats.keywords(part("a"), part("b"), min_freq=1, likelihood="ll4")
-    a4 = next(r for r in ll4.rows if r["key"] == "alpha")["values"]["ll"]
+    ll4 = keywords(threshold="all")
+    a4 = next(r for r in ll4.rows if r["key"] == "alpha")["values"]["likelihood"]
     assert a4 == pytest.approx(antconc.log_likelihood(40, 2, 105, 307, "ll4"))
-    strict = stats.keywords(part("a"), part("b"), min_freq=1, threshold="p0001_bonf")
-    crit = antconc.critical("p0001_bonf", base.totals["types_compared"])
+    strict = keywords(likelihood="ll2", threshold="p0001_bonf")
+    crit = antconc.critical("p0001_bonf", base.totals["m"])
     assert strict.totals["critical"] == pytest.approx(crit)
     assert {r["key"] for r in strict.rows} == {
-        r["key"] for r in base.rows if r["values"]["ll"] >= crit
+        r["key"] for r in base.rows if r["values"]["likelihood"] >= crit
     }
 
 
@@ -395,12 +407,8 @@ def test_index_keeps_what_nfc_would_merge(tmp_path):
         "d2": "\u1100\u1161 \uac00 Å Å",
         "d3": "#x &amp <b>",
     }
-    docs = [
-        (k, antconc.document_words(Document("", "", t, {}, []), "text"))
-        for k, t in texts.items()
-    ]
-    antconc.build(tmp_path, "Cnfc", docs)
-    full = antconc.word_list(tmp_path, "Cnfc")
+    index(tmp_path, "Cnfc", texts)
+    full = antconc.word_sequence(tmp_path, "Cnfc").word_list()
     pure = wl(texts)
     assert full.types == pure.types and full.forms == pure.forms
     assert full.types["\uf98e"] == [1, 1] and full.types["\u5e74"] == [1, 1]
@@ -410,72 +418,58 @@ def test_index_keeps_what_nfc_would_merge(tmp_path):
 
 
 def seq_of(docs: dict) -> antconc.WordSequence:
-    return antconc.WordSequence.from_words({k: antconc.words(v) for k, v in docs.items()})
+    return antconc.WordSequence.from_words(
+        {k: antconc.words(v) for k, v in docs.items()}
+    )
 
 
-def test_antconc_query_supported_and_unsupported():
-    from engine import query
-    from engine.query import antconc as aq
+def test_queries_of_words():
+    def match(text, words):
+        seq = antconc.WordSequence.from_words({"d": words})
+        rows = seq.search_rows(query.parse(text), sort="position")
+        return [(r.match, r.matchend) for r in rows]
 
-    q = aq.parse("Language")
-    assert q.text == "language" and q.single_plain_word == "language"
-    assert not q.can_substring
-    assert q.match_words(["the", "language", "of", "language"]) == [(1, 1), (3, 3)]
-
-    zh = aq.parse("能源")
-    assert zh.single_plain_word == "能源" and zh.can_substring
-
-    quoted = aq.parse('"MUST"')
-    assert quoted.text == "must" and quoted.single_plain_word == "must"
-    assert quoted.match_words(["must", "should"]) == [(0, 0)]
-
-    wild = aq.parse("st*e | *waste")
-    assert wild.single_plain_word is None and not wild.can_substring
-    assert wild.match_words(["state", "foodwaste", "store", "cat"]) == [
-        (0, 0),
-        (1, 1),
-        (2, 2),
-    ]
-
-    multi = aq.parse("* ? * waste")
-    assert multi.width == 4
-    assert multi.match_words(["of", "a", "solid", "waste", "waste"]) == [(0, 3)]
-
+    assert match("Language", ["the", "language", "of", "language"]) == [(1, 1), (3, 3)]
+    assert not query.parse("Language").can_substring
+    assert query.parse("能源").can_substring
+    assert match('"MUST"', ["must", "should"]) == [(0, 0)]
+    wild = query.parse("st*e | *waste")
+    assert not wild.can_substring
+    words = ["state", "foodwaste", "store", "cat"]
+    assert match("st*e | *waste", words) == [(0, 0), (1, 1), (2, 2)]
+    assert len(query.parse("* ? * waste").anchor.slots) == 4
+    words = ["of", "a", "solid", "waste", "waste"]
+    assert match("* ? * waste", words) == [(0, 3)]
     # Non-NFC code points are preserved without NFC folding (§2.3)
-    compat = aq.parse("\uf98e")
-    assert compat.match_words(["\uf98e", "\u5e74"]) == [(0, 0)]
-
-    unsupported = [
+    assert match("\uf98e", ["\uf98e", "\u5e74"]) == [(0, 0)]
+    # conditions on annotations, gaps and sentences apply to the same words (contracts/p15.md §5.3)
+    for text in (
         "language/n",
         "/VERB",
         '"must"/v',
         "{pos=NOUN}",
         "word{dep=nsubj}",
-        "{be}",
         "[时态]",
-        "[abc,def]",
         "a $3 b",
         "a +b",
         "a -b",
-        "+culture",
-        "-culture",
-        "st+e",
-        "a+",
-        r"\w",
-        r"\*",
-        "(a|b)",
-        "#",
-        "@",
-    ]
-    for bad in unsupported:
-        with pytest.raises(aq.AntConcQueryUnsupported) as exc:
-            aq.parse(bad)
-        assert exc.value.message == aq.UNSUPPORTED_MESSAGE, bad
+    ):
+        assert query.parse(text), text
 
-    for syntax_err in ("", "   ", '"unclosed', '""', "|a", "a|", "a||b"):
-        with pytest.raises(query.QueryError) as exc:
-            aq.parse(syntax_err)
-        assert not isinstance(exc.value, aq.AntConcQueryUnsupported), syntax_err
+
+@pytest.mark.parametrize(
+    "text, code",
+    [
+        *((t, "QUERY_NOT_WORD") for t in ("st+e", "a+", r"\w", r"\*", "#", "@")),
+        *((t, "QUERY_INVALID") for t in ("{be}", "+culture", "-culture", "(a|b)")),
+        *((t, "QUERY_INVALID") for t in ("", "   ", '"unclosed', '""')),
+        *((t, "QUERY_INVALID") for t in ("|a", "a|", "a||b")),
+    ],
+)
+def test_queries_that_are_refused(text, code):
+    with pytest.raises(query.QueryError) as e:
+        query.parse(text)
+    assert e.value.code == code
 
 
 # ---------------------------------------------------------------- N-Gram (§4.4)
@@ -528,7 +522,11 @@ def test_ngrams_boundaries_denominator_stop_words_and_truncation(monkeypatch):
 
     # Empty / too-short scope: no error, no NaN
     short = antconc.ngrams(seq_of({"d1": "one", "d2": "2024 ..."}), n=3)
-    assert short.rows == [] and short.totals["ngram_tokens"] == 0 and short.totals["tokens"] == 1
+    assert (
+        short.rows == []
+        and short.totals["ngram_tokens"] == 0
+        and short.totals["tokens"] == 1
+    )
     json.dumps(short.totals, allow_nan=False)
 
     # Truncation at ROW_LIMIT
@@ -566,16 +564,34 @@ def test_collocations_measures_stop_words_and_negative_cells():
     by_k = {r["key"]: r["values"] for r in t.rows}
     # d1: hit at 1 (L: x; R: y, node), hit at 3 (L: node, y; R: z)
     # d2: hit at 50 (L: from, target; R: y)
-    assert by_k["y"]["freq_left"] == 1 and by_k["y"]["freq_right"] == 2 and by_k["y"]["freq"] == 3
+    assert (
+        by_k["y"]["freq_left"] == 1
+        and by_k["y"]["freq_right"] == 2
+        and by_k["y"]["freq"] == 3
+    )
     assert by_k["y"]["range"] == 2
-    assert by_k["node"]["freq_left"] == 1 and by_k["node"]["freq_right"] == 1 and by_k["node"]["freq"] == 2
+    assert (
+        by_k["node"]["freq_left"] == 1
+        and by_k["node"]["freq_right"] == 1
+        and by_k["node"]["freq"] == 2
+    )
     assert by_k["y"]["freq_scaled"] == 2 * 4  # corpus f(y)=2 (co-occurs 3 times), S=4
-    assert t.totals["scale"] == 4 and t.totals["node_hits"] == 3 and t.totals["excluded"] == 0
+    assert (
+        t.totals["scale"] == 4
+        and t.totals["node_hits"] == 3
+        and t.totals["excluded"] == 0
+    )
 
     # All 12 effect formulas + ll2 run cleanly without NaN
     for eff in antconc.ALL_COLLOCATION_EFFECTS:
         res = antconc.collocations(
-            s, "node", window_left=2, window_right=2, likelihood="ll2", threshold="all", effect=eff
+            s,
+            "node",
+            window_left=2,
+            window_right=2,
+            likelihood="ll2",
+            threshold="all",
+            effect=eff,
         )
         json.dumps([r["values"] for r in res.rows], allow_nan=False)
 
@@ -595,13 +611,25 @@ def test_collocations_measures_stop_words_and_negative_cells():
     assert next(r for r in stopped.rows if r["key"] == "y")["hidden"] is True
 
     # §9.3 负数格: "a a a", node "a", L=1, R=1 -> O11=4, O12=2, O21=2, O22=-2, R2=0 -> 0 rows, excluded=1, m=0
-    neg = antconc.collocations(seq_of({"d1": "a a a"}), "a", window_left=1, window_right=1)
+    neg = antconc.collocations(
+        seq_of({"d1": "a a a"}), "a", window_left=1, window_right=1
+    )
     assert neg.rows == []
-    assert neg.totals["excluded"] == 1 and neg.totals["m"] == 0 and neg.totals["rows_total"] == 0
+    assert (
+        neg.totals["excluded"] == 1
+        and neg.totals["m"] == 0
+        and neg.totals["rows_total"] == 0
+    )
 
     # Zero denominator R2=0 without negative cell ("a b", node "a|b", L=1, R=0) -> excluded
-    zero_r2 = antconc.collocations(seq_of({"d1": "a b"}), "a|b", window_left=1, window_right=0)
-    assert zero_r2.rows == [] and zero_r2.totals["excluded"] == 1 and zero_r2.totals["m"] == 0
+    zero_r2 = antconc.collocations(
+        seq_of({"d1": "a b"}), "a|b", window_left=1, window_right=0
+    )
+    assert (
+        zero_r2.rows == []
+        and zero_r2.totals["excluded"] == 1
+        and zero_r2.totals["m"] == 0
+    )
 
     with pytest.raises(ValueError, match="不能都为 0"):
         antconc.collocations(s, "node", window_left=0, window_right=0)
@@ -619,9 +647,16 @@ def test_breakdown_modes_boundaries_and_lowercasing():
     )
     # right1: the trailing "Electric" at the end of d1 has no right neighbour and does not form a row
     r1 = antconc.breakdown(s, "electric", by="right1")
-    assert r1.totals["hits"] == 4 and r1.totals["counted"] == 3 and r1.totals["rows_total"] == 3
+    assert (
+        r1.totals["hits"] == 4
+        and r1.totals["counted"] == 3
+        and r1.totals["rows_total"] == 3
+    )
     # Word-based breakdown rows always display lower-cased ("Hong" -> "hong")
-    assert [(r["key"], r["values"]["item"], r["values"]["freq"], r["values"]["rank"]) for r in r1.rows] == [
+    assert [
+        (r["key"], r["values"]["item"], r["values"]["freq"], r["values"]["rank"])
+        for r in r1.rows
+    ] == [
         ("buses", "buses", 1, 1),
         ("hong", "hong", 1, 1),
         ("vehicles", "vehicles", 1, 1),
@@ -632,7 +667,10 @@ def test_breakdown_modes_boundaries_and_lowercasing():
     l1 = antconc.breakdown(s, "electric", by="left1")
     assert l1.totals["hits"] == 4 and l1.totals["counted"] == 3
     assert {r["key"] for r in l1.rows} == {"hong", "buses", "stage"}
-    assert next(r for r in l1.rows if r["key"] == "hong")["search_query"] == "hong electric"
+    assert (
+        next(r for r in l1.rows if r["key"] == "hong")["search_query"]
+        == "hong electric"
+    )
 
     # word with wildcard
     w = antconc.breakdown(s, "st*e", by="word")
@@ -646,7 +684,10 @@ def test_breakdown_modes_boundaries_and_lowercasing():
     meta = antconc.breakdown(
         s, "electric", by="meta:year", doc_meta={"d1": {"year": 2024}}, numeric=True
     )
-    assert [(r["key"], r["values"]["freq"], r["search_query"], r.get("bin_value")) for r in meta.rows] == [
+    assert [
+        (r["key"], r["values"]["freq"], r["search_query"], r.get("bin_value"))
+        for r in meta.rows
+    ] == [
         ("2024", 3, "electric", 2024),
         ("（无）", 1, None, None),
     ]
@@ -663,21 +704,21 @@ def test_cwb_word_sequence_matches_memory_across_all_three_tools(tmp_path):
         "d2": "A cat and a dog. Store \u5e74",
         "d3": "123 ...",
     }
-    docs = [
-        (k, antconc.document_words(Document(k, "en", t, {}, []), "text"))
-        for k, t in texts.items()
-    ]
-    antconc.build(tmp_path, "Cs2a", docs)
+    index(tmp_path, "Cs2a", texts)
     mem = seq_of(texts)
     cwb_full = antconc.word_sequence(tmp_path, "Cs2a")
     for call in (
         lambda sq: antconc.ngrams(sq, n=2, stopwords={"the"}),
         lambda sq: antconc.ngrams(sq, n=3, contains="cat"),
-        lambda sq: antconc.collocations(sq, "cat|dog", 2, 3, threshold="all", effect="logdice", stopwords={"a"}),
+        lambda sq: antconc.collocations(
+            sq, "cat|dog", 2, 3, threshold="all", effect="logdice", stopwords={"a"}
+        ),
         lambda sq: antconc.breakdown(sq, "st*e|\uf98e", by="word"),
         lambda sq: antconc.breakdown(sq, "cat", by="left1"),
         lambda sq: antconc.breakdown(sq, "cat", by="right1"),
-        lambda sq: antconc.breakdown(sq, "cat", by="meta:part", doc_meta={"d1": "x", "d2": "y"}),
+        lambda sq: antconc.breakdown(
+            sq, "cat", by="meta:part", doc_meta={"d1": "x", "d2": "y"}
+        ),
     ):
         a, b = call(mem), call(cwb_full)
         assert a.totals == b.totals and a.rows == b.rows
@@ -690,40 +731,45 @@ def test_cwb_word_sequence_matches_memory_across_all_three_tools(tmp_path):
         antconc.collocations(mem_sub, "cat", 2, 2, threshold="all").rows
         == antconc.collocations(cwb_sub, "cat", 2, 2, threshold="all").rows
     )
-    assert antconc.breakdown(mem_sub, "st*e", by="right1").rows == antconc.breakdown(
-        cwb_sub, "st*e", by="right1"
-    ).rows
+    assert (
+        antconc.breakdown(mem_sub, "st*e", by="right1").rows
+        == antconc.breakdown(cwb_sub, "st*e", by="right1").rows
+    )
 
 
 def test_unicode_spaces_in_antconc_queries_python_and_cwb(tmp_path):
     """§4.7 / Review #5: U+00A0 (NBSP) and U+3000 (ideographic space) separate adjacent words and `a|b` tokens."""
     import shutil
 
-    from engine.query import antconc as aq
-
     texts = {"d1": "alpha beta gamma"}
     mem = seq_of(texts)
     for sp in ("\u00a0", "\u3000"):
-        q_adj = aq.parse(f"{sp}alpha{sp}beta{sp}")
-        assert q_adj.width == 2 and q_adj.text == "alpha beta"
-        assert [r["key"] for r in antconc.breakdown(mem, f"alpha{sp}beta", by="word").rows] == [
-            "alpha beta"
-        ]
-        q_or = aq.parse(f"alpha{sp}|{sp}gamma")
-        assert q_or.width == 1 and q_or.text == "alpha|gamma"
-        assert {r["key"] for r in antconc.breakdown(mem, f"alpha{sp}|{sp}gamma", by="word").rows} == {
+        assert len(query.parse(f"{sp}alpha{sp}beta{sp}").anchor.slots) == 2
+        assert [
+            r["key"] for r in antconc.breakdown(mem, f"alpha{sp}beta", by="word").rows
+        ] == ["alpha beta"]
+        assert len(query.parse(f"alpha{sp}|{sp}gamma").anchor.slots) == 1
+        assert {
+            r["key"]
+            for r in antconc.breakdown(mem, f"alpha{sp}|{sp}gamma", by="word").rows
+        } == {
             "alpha",
             "gamma",
         }
     if shutil.which("cqp"):
-        docs = [("d1", antconc.document_words(Document("d1", "en", texts["d1"], {}, []), "text"))]
-        antconc.build(tmp_path, "Cuws", docs)
+        index(tmp_path, "Cuws", texts)
         cwb_seq = antconc.word_sequence(tmp_path, "Cuws")
         for sp in ("\u00a0", "\u3000"):
-            assert [r["key"] for r in antconc.breakdown(cwb_seq, f"alpha{sp}beta", by="word").rows] == [
-                "alpha beta"
-            ]
-            assert {r["key"] for r in antconc.breakdown(cwb_seq, f"alpha{sp}|{sp}gamma", by="word").rows} == {
+            assert [
+                r["key"]
+                for r in antconc.breakdown(cwb_seq, f"alpha{sp}beta", by="word").rows
+            ] == ["alpha beta"]
+            assert {
+                r["key"]
+                for r in antconc.breakdown(
+                    cwb_seq, f"alpha{sp}|{sp}gamma", by="word"
+                ).rows
+            } == {
                 "alpha",
                 "gamma",
             }
@@ -748,28 +794,32 @@ def test_ngrams_disk_spill_matches_in_memory(monkeypatch):
 
     # With contains returning 0 rows, Pass 2 spelling scan is skipped cleanly
     empty = antconc.ngrams(s, n=3, contains="nonexistent")
-    assert empty.rows == [] and empty.totals["rows_total"] == 0 and empty.totals["types"] > 0
+    assert (
+        empty.rows == []
+        and empty.totals["rows_total"] == 0
+        and empty.totals["types"] > 0
+    )
 
 
 @pytest.mark.cwb
 def test_engine_raises_index_changed_without_internal_retry(tmp_path, monkeypatch):
     """Review2 #1–#2: engine.antconc does zero internal retries; any version switch before or during a read raises
     antconc.IndexChanged directly to the single task-layer retry entrypoint."""
-    v1_docs = [("A", _items("outside")), ("B", _items("my words"))]
-    v2_docs = [("A", _items("outside alpha beta")), ("B", _items("my words"))]
+    v1_docs = {"A": "outside", "B": "my words"}
+    v2_docs = {"A": "outside alpha beta", "B": "my words"}
 
-    info1 = antconc.build(tmp_path, "Crace", v1_docs)
+    info1 = index(tmp_path, "Crace", v1_docs)
     seq_b = antconc.word_sequence(tmp_path, "Crace", ["B"])
-    assert seq_b.version == info1.version
+    assert seq_b.version == info1.index_version
 
     # Publish V2 AFTER seq_b captured V1's positions for subcorpus B: raises IndexChanged immediately without reload
-    info2 = antconc.build(tmp_path, "Crace", v2_docs)
-    assert info2.version != info1.version
+    info2 = index(tmp_path, "Crace", v2_docs)
+    assert info2.index_version != info1.index_version
     with pytest.raises(antconc.IndexChanged):
         antconc.ngrams(seq_b, n=2)
 
     # Mid-scan publish during word_list raises IndexChanged immediately without internal retry
-    antconc.build(tmp_path, "Crace", v1_docs)
+    index(tmp_path, "Crace", v1_docs)
     real_iter_scan = antconc._iter_scan
     real_open = antconc._open_version
     opens = 0
@@ -786,7 +836,7 @@ def test_engine_raises_index_changed_without_internal_retry(tmp_path, monkeypatc
         gen = real_iter_scan(*args, **kwargs)
         first = next(gen, None)
         if calls == 1:
-            antconc.build(tmp_path, "Crace", v2_docs)
+            index(tmp_path, "Crace", v2_docs)
         if first is not None:
             yield first
         yield from gen
@@ -794,7 +844,7 @@ def test_engine_raises_index_changed_without_internal_retry(tmp_path, monkeypatc
     monkeypatch.setattr(antconc, "_open_version", tracked_open)
     monkeypatch.setattr(antconc, "_iter_scan", publish_mid_scan)
     with pytest.raises(antconc.IndexChanged):
-        antconc.word_list(tmp_path, "Crace", ["B"])
+        antconc.word_sequence(tmp_path, "Crace", ["B"]).word_list()
     assert opens == 1 and calls == 1
 
 
@@ -804,8 +854,8 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
     on both collocations and breakdown, while genuine missing files on an unchanged version keep FileNotFoundError."""
     from engine import stats
 
-    v1_docs = [("d1", _items("the cat sat on the mat"))]
-    v2_docs = [("d1", _items("the dog ran in the park"))]
+    v1_docs = {"d1": "the cat sat on the mat"}
+    v2_docs = {"d1": "the dog ran in the park"}
     orig_enter = stats._Attr.__enter__
 
     for fn in (
@@ -813,7 +863,7 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
         lambda seq: antconc.breakdown(seq, "cat", by="right1"),
         lambda seq: antconc.breakdown(seq, "cat", by="word"),
     ):
-        antconc.build(tmp_path, "Clow", v1_docs)
+        index(tmp_path, "Clow", v1_docs)
         seq = antconc.word_sequence(tmp_path, "Clow")
         published = False
 
@@ -821,7 +871,7 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
             nonlocal published
             if not published:
                 published = True
-                antconc.build(tmp_path, "Clow", v2_docs)
+                index(tmp_path, "Clow", v2_docs)
             return orig_enter(self)
 
         monkeypatch.setattr(stats._Attr, "__enter__", switch_before_open)
@@ -830,7 +880,7 @@ def test_open_lower_attr_version_switch_raises_index_changed(tmp_path, monkeypat
         monkeypatch.setattr(stats._Attr, "__enter__", orig_enter)
 
     # Unchanged version with lower.corpus missing must propagate FileNotFoundError, not IndexChanged
-    antconc.build(tmp_path, "Clow", v1_docs)
+    index(tmp_path, "Clow", v1_docs)
     seq = antconc.word_sequence(tmp_path, "Clow")
     (seq.home / "data" / "lower.corpus").unlink()
     with pytest.raises(FileNotFoundError):
@@ -843,7 +893,7 @@ def test_cqp_streaming_propagates_cqp_error_instead_of_empty_hits(tmp_path):
     rather than silently returning hits=0 on breakdown (including meta:) or collocations."""
     from engine import cwb
 
-    antconc.build(tmp_path, "Ccerr", [("d1", _items(" ".join(["cat"] * 200)))])
+    index(tmp_path, "Ccerr", {"d1": " ".join(["cat"] * 200)})
     seq = antconc.word_sequence(tmp_path, "Ccerr")
     reg_file = seq.reg_dir / seq.key
     orig_reg = reg_file.read_text(encoding="utf-8")
@@ -856,9 +906,14 @@ def test_cqp_streaming_propagates_cqp_error_instead_of_empty_hits(tmp_path):
         antconc.collocations(seq, "cat", 2, 2, threshold="all")
 
     # Counterexample 2: STRUCTURE doc declaration removed from registry
-    no_doc_reg = "\n".join(
-        ln for ln in orig_reg.splitlines() if not ln.strip().startswith("STRUCTURE doc")
-    ) + "\n"
+    no_doc_reg = (
+        "\n".join(
+            ln
+            for ln in orig_reg.splitlines()
+            if not ln.strip().startswith("STRUCTURE doc")
+        )
+        + "\n"
+    )
     reg_file.write_text(no_doc_reg, encoding="utf-8")
     with pytest.raises(cwb.CQPError):
         antconc.breakdown(seq, "cat", by="meta:part", doc_meta={"d1": {"part": "A"}})
@@ -893,7 +948,7 @@ def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypa
         with stats.cancellable(cancel):
             with pytest.raises(cwb.Cancelled):
                 for row in antconc._iter_scan(
-                    tmp_path, "cdelay_ac", [(0, 1)], ["lower", "doc_id"]
+                    tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"]
                 ):
                     yielded.append(row)
     finally:
@@ -914,7 +969,11 @@ def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypa
     try:
         with stats.cancellable(cancel2):
             with pytest.raises(cwb.Cancelled):
-                list(antconc._iter_scan(tmp_path, "cdelay_ac", [(0, 1)], ["lower", "doc_id"]))
+                list(
+                    antconc._iter_scan(
+                        tmp_path, "cdelay", [(0, 1)], ["lower", "doc_id"]
+                    )
+                )
     finally:
         timer2.cancel()
 
@@ -922,45 +981,34 @@ def test_scan_subprocess_async_cancellation_before_first_line(tmp_path, monkeypa
 # ================================================================ Slice 2b: search & KWIC (§4.7, §4.5)
 
 
+BACKENDS = ["python", pytest.param("cwb", marks=pytest.mark.cwb)]
+
+
 def _build_search_fixture(tmp_path, backend: str, docs: list[tuple[str, str]]):
-    """Build (WordSequence, DocText) over [(doc_id, text), ...] for either 'python' or 'cwb' backend."""
-    from engine.model import Context  # noqa: F401
-
-    doc_items = []
-    texts_map = {}
-    sent_map = {}
-    for did, text in docs:
-        texts_map[did] = text
-        # Split sentences on "\n" so multi-sentence tests can verify first-word sentence_index
-        sents = {}
-        pos = 0
-        for sidx, part in enumerate(text.split("\n")):
-            end = pos + len(part)
-            sents[sidx] = (pos, end)
-            pos = end + 1
-        sent_map[did] = sents
-        doc = Document(did, "en", text, {}, [])
-        doc_items.append((did, antconc.document_words(doc, "text")))
-
+    """(WordSequence, DocText) over [(doc_id, text), ...] for either 'python' or 'cwb'; each line of a text is a
+    sentence, so that the sentence of a hit's first word can be checked."""
+    texts = dict(docs)
     doc_text = cwb.DocText(
-        tmp_path, "no_plat", fallback=lambda d: (texts_map[d], sent_map[d])
+        tmp_path,
+        "no_plat",
+        fallback=lambda d: (
+            texts[d],
+            {n: (s.start, s.end) for n, s in enumerate(_lines(texts[d]))},
+        ),
     )
     if backend == "python":
-        seq = antconc.WordSequence.from_documents(doc_items, "v1", texts=texts_map)
-    else:
-        import shutil
-
-        if not shutil.which("cqp"):
-            pytest.skip("CWB not installed")
-        antconc.build(tmp_path, "kwic_t", doc_items)
-        seq = antconc.word_sequence(tmp_path, "kwic_t")
-    return seq, doc_text
+        items = [
+            (d, antconc.document_words(Document(d, "en", t, {}, []), "text"))
+            for d, t in docs
+        ]
+        return antconc.WordSequence.from_documents(items, "v1", texts=texts), doc_text
+    index(tmp_path, "kwic_t", texts)
+    return antconc.word_sequence(tmp_path, "kwic_t"), doc_text
 
 
-@pytest.mark.parametrize("backend", ["python", "cwb"])
+@pytest.mark.parametrize("backend", BACKENDS)
 def test_search_word_context_newlines_boundaries_and_long_hits(tmp_path, backend):
     from engine.model import Context
-    from engine.query import antconc as aq
 
     # d1 has 24 alphabetic words with punctuation and newlines; d2 is a separate document (never crossed)
     lw = ["wa", "wb", "wc", "wd", "we", "wf", "wg", "wh", "wi", "wj"]
@@ -976,7 +1024,7 @@ def test_search_word_context_newlines_boundaries_and_long_hits(tmp_path, backend
 
     # 1-word hit: 10 words left, max(0, 10 - 1) = 9 words right; newlines flattened to space;
     # each word owns its trailing non-letter separator up to the next word (or end of document).
-    rows1 = seq.search_rows(aq.parse("NODEA"), sort="position")
+    rows1 = seq.search_rows(query.parse("NODEA"), sort="position")
     assert antconc.count_rows(rows1) == {"hits": 2, "documents": 2, "complete": True}
     hits1 = seq.hits(rows1, doc_text, wctx)
     h0, h1 = hits1
@@ -987,7 +1035,11 @@ def test_search_word_context_newlines_boundaries_and_long_hits(tmp_path, backend
     assert antconc.words(h0.left) == lw
     assert "\n" not in h0.left and "wf wg" in h0.left and "wb, wc" in h0.left
     assert antconc.words(h0.right) == ["NODEB", *rw[:8]]
-    assert "\n" not in h0.right and h0.right.startswith("NODEB! ra,") and h0.right.endswith("rh (")
+    assert (
+        "\n" not in h0.right
+        and h0.right.startswith("NODEB! ra,")
+        and h0.right.endswith("rh (")
+    )
     # sentence_index is the sentence containing the hit's first word (line index 2 because of \n\n)
     assert h0.sentence_index == 2
     # d2 never leaks words from d1; trailing word at doc end owns up to end of d2
@@ -995,26 +1047,31 @@ def test_search_word_context_newlines_boundaries_and_long_hits(tmp_path, backend
     assert (h1.left, h1.match, h1.right) == ("othera ", "NODEA ", "NODEB otherb")
 
     # 2-word hit crossing newline & hyphen: 10 words left, max(0, 10 - 2) = 8 words right
-    rows2 = seq.search_rows(aq.parse("NODEA NODEB"), sort="position")
+    rows2 = seq.search_rows(query.parse("NODEA NODEB"), sort="position")
     hits2 = seq.hits(rows2, doc_text, wctx)
     assert d1[hits2[0].start_cp : hits2[0].end_cp] == "NODEA-\nNODEB"
     assert hits2[0].match == "NODEA- NODEB! "
-    assert hits2[0].sentence_index == 2  # sentence of first word NODEA, not NODEB's line 3
+    assert (
+        hits2[0].sentence_index == 2
+    )  # sentence of first word NODEA, not NODEB's line 3
     assert antconc.words(hits2[0].right) == rw[:8]
     assert hits2[0].right.endswith("rh (")
 
     # >= 10-word hit: right context has max(0, 10 - 11) = 0 words; hit owns trailing gap before `rh`
     q11 = "wi wj NODEA NODEB ra rb rc rd re rf rg"
-    h_long = seq.hits(seq.search_rows(aq.parse(q11), sort="position"), doc_text, wctx)[0]
+    h_long = seq.hits(
+        seq.search_rows(query.parse(q11), sort="position"), doc_text, wctx
+    )[0]
     assert antconc.words(h_long.left) == lw[:8]
     assert h_long.match.endswith("rg ")
     assert h_long.right == ""
 
 
-@pytest.mark.parametrize("backend", ["python", "cwb"])
-def test_search_sorts_multiword_anchor_kpf_and_disk_spill(tmp_path, backend, monkeypatch):
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_search_sorts_multiword_anchor_kpf_and_disk_spill(
+    tmp_path, backend, monkeypatch
+):
     from engine.model import Context
-    from engine.query import antconc as aq
 
     # Construct > 30 hits across 3 documents to test tie-breaks, doc-edge empty sort keys,
     # multi-word sort anchor from hit's FIRST word m, and disk-spill parity.
@@ -1025,7 +1082,9 @@ def test_search_sorts_multiword_anchor_kpf_and_disk_spill(tmp_path, backend, mon
     ]
     seq, doc_text = _build_search_fixture(tmp_path, backend, docs)
     ctx = Context(unit="word", size=10)
-    q_ab = aq.parse("a b")  # 10 hits; right1 from FIRST word `a` is ALWAYS `b` (S1 = 10)!
+    q_ab = query.parse(
+        "a b"
+    )  # 10 hits; right1 from FIRST word `a` is ALWAYS `b` (S1 = 10)!
 
     for sort in ("right3", "left3"):
         for mode in ("freq", "alpha"):
@@ -1040,7 +1099,9 @@ def test_search_sorts_multiword_anchor_kpf_and_disk_spill(tmp_path, backend, mon
     # Hits followed by "c d" (3 times: d1#0, d2#0, d2#2) have r2="c" (S2=5: 3x "c d" + 2x "c e"), r3="d" (S3=3)
     # -> KPF = 10 + 5 + 3 = 18, ordered by (doc_order, word_index): (d1,1), (d2,1), (d2,11).
     # Hits at doc end ("a b" at end of d1 and d2) have r1="b" (10), r2="" (2), r3="" (2) -> KPF = 14!
-    r_hits = seq.hits(seq.search_rows(q_ab, sort="right3", sort_mode="freq"), doc_text, ctx)
+    r_hits = seq.hits(
+        seq.search_rows(q_ab, sort="right3", sort_mode="freq"), doc_text, ctx
+    )
     assert len(r_hits) == 10
     assert [(h.doc_id, h.word_index, h.kpf) for h in r_hits[:3]] == [
         ("d1", 1, 18),
@@ -1058,10 +1119,15 @@ def test_search_sorts_multiword_anchor_kpf_and_disk_spill(tmp_path, backend, mon
     ]
 
     # Alpha mode and position/random have kpf=None
-    alpha_hits = seq.hits(seq.search_rows(q_ab, sort="right3", sort_mode="alpha"), doc_text, ctx)
+    alpha_hits = seq.hits(
+        seq.search_rows(q_ab, sort="right3", sort_mode="alpha"), doc_text, ctx
+    )
     assert all(h.kpf is None for h in alpha_hits)
     # In right3 alpha, r1 is always "b", and r2="" sorts before r2="c"
-    assert [(h.doc_id, h.word_index) for h in alpha_hits[:2]] == [("d1", 15), ("d2", 16)]
+    assert [(h.doc_id, h.word_index) for h in alpha_hits[:2]] == [
+        ("d1", 15),
+        ("d2", 16),
+    ]
 
     # Random sort with seed is deterministic across backends
     rand_a = list(seq.search_rows(q_ab, sort="random", seed=42))
@@ -1069,69 +1135,114 @@ def test_search_sorts_multiword_anchor_kpf_and_disk_spill(tmp_path, backend, mon
     assert rand_a == rand_b and len(rand_a) == 10
 
 
-@pytest.mark.parametrize("backend", ["python", "cwb"])
+@pytest.mark.parametrize("backend", BACKENDS)
 def test_search_substring_and_non_nfc_and_conllu_multiword(tmp_path, backend):
     from engine.model import Context
-    from engine.query import antconc as aq
 
-    # 1. Substring matching: whole-word hit once per containing word (even "哈哈哈" with "哈"),
-    # and non-NFC compatibility ideograph U+F98E 年 kept distinct from U+5E74 年.
+    # 1. Matching by character (contracts/p15.md §5.4): each occurrence of the string is a hit and spans just the
+    # string; the non-NFC compatibility ideograph U+F98E 年 is kept distinct from U+5E74 年.
     compat_nian = "\uf98e"  # U+F98E, NFC -> U+5E74 年
     d_zh = f"乞乞科夫说 乞乞科夫 哈哈哈 今年 跨{compat_nian}度"
     seq, doc_text = _build_search_fixture(tmp_path / "sub", backend, [("z1", d_zh)])
     ctx = Context(unit="word", size=10)
 
-    q_qi = aq.parse("乞乞科夫")
+    q_qi = query.parse("乞乞科夫")
     assert len(seq.search_rows(q_qi, match="word")) == 1
     sub_rows = seq.search_rows(q_qi, match="substring", sort="position")
     assert len(sub_rows) == 2 and seq.substring_hits(q_qi) == 2
     sub_hits = seq.hits(sub_rows, doc_text, ctx)
-    assert [d_zh[h.start_cp : h.end_cp] for h in sub_hits] == ["乞乞科夫说", "乞乞科夫"]
-    assert [h.match for h in sub_hits] == ["乞乞科夫说 ", "乞乞科夫 "]
+    # "乞乞科夫说 乞乞科夫 …": characters 0–3 and 6–9, in the words 0 and 1
+    assert [(h.start_cp, h.end_cp, h.word_index) for h in sub_hits] == [
+        (0, 4, 0),
+        (6, 10, 1),
+    ]
+    assert [h.match for h in sub_hits] == ["乞乞科夫", "乞乞科夫"]
+    assert sub_hits[0].right.startswith("说 乞乞科夫 ")
 
-    # Repeated character inside one word ("哈哈哈") counts once and spans the whole word
-    q_ha = aq.parse("哈")
-    ha_hits = seq.hits(seq.search_rows(q_ha, match="substring"), doc_text, ctx)
-    assert len(ha_hits) == 1 and d_zh[ha_hits[0].start_cp : ha_hits[0].end_cp] == "哈哈哈"
-    assert ha_hits[0].match == "哈哈哈 "
+    # 哈哈哈 stands at 11–13: three times 哈, once 哈哈 (no overlaps, from the left)
+    def spans(text):
+        rows = seq.search_rows(query.parse(text), match="substring", sort="position")
+        return [
+            (h.start_cp, h.end_cp, h.word_index) for h in seq.hits(rows, doc_text, ctx)
+        ]
+
+    assert spans("哈") == [(11, 12, 2), (12, 13, 2), (13, 14, 2)]
+    assert spans("哈哈") == [(11, 13, 2)]
 
     # Non-NFC compatibility ideograph substring does not match NFC 年 ("今年")
-    q_compat = aq.parse(compat_nian)
+    q_compat = query.parse(compat_nian)
     c_hits = seq.hits(seq.search_rows(q_compat, match="substring"), doc_text, ctx)
-    assert [h.match for h in c_hits] == [f"跨{compat_nian}度"]
-    q_nfc = aq.parse("年")
+    assert [(h.match, h.word_index) for h in c_hits] == [(compat_nian, 4)]
+    q_nfc = query.parse("年")
     n_hits = seq.hits(seq.search_rows(q_nfc, match="substring"), doc_text, ctx)
-    assert [h.match for h in n_hits] == ["今年 "]
+    assert [(h.match, h.word_index) for h in n_hits] == [("年", 3)]
 
     # Non-NFC wildcards, `#hex` escaped quotes, and Turkish `İ` single-letter wildcards match identically across backends
     edge_doc = f"\u0130zmir izmir {compat_nian} \u5e74 {compat_nian}\u5ea6 \u5e74\u5ea6"
-    edge_seq, edge_dt = _build_search_fixture(tmp_path / "edge", backend, [("e1", edge_doc)])
-    assert [edge_doc[h.start_cp : h.end_cp] for h in edge_seq.hits(edge_seq.search_rows(aq.parse(f"{compat_nian}*"), sort="position"), edge_dt, ctx)] == [
+    edge_seq, edge_dt = _build_search_fixture(
+        tmp_path / "edge", backend, [("e1", edge_doc)]
+    )
+    assert [
+        edge_doc[h.start_cp : h.end_cp]
+        for h in edge_seq.hits(
+            edge_seq.search_rows(query.parse(f"{compat_nian}*"), sort="position"),
+            edge_dt,
+            ctx,
+        )
+    ] == [
         compat_nian,
         f"{compat_nian}\u5ea6",
     ]
-    assert [edge_doc[h.start_cp : h.end_cp] for h in edge_seq.hits(edge_seq.search_rows(aq.parse(f"*{compat_nian}"), sort="position"), edge_dt, ctx)] == [
+    assert [
+        edge_doc[h.start_cp : h.end_cp]
+        for h in edge_seq.hits(
+            edge_seq.search_rows(query.parse(f"*{compat_nian}"), sort="position"),
+            edge_dt,
+            ctx,
+        )
+    ] == [
         compat_nian,
     ]
-    assert len(edge_seq.search_rows(aq.parse('"#f98e"'), sort="position")) == 0
-    assert [edge_doc[h.start_cp : h.end_cp] for h in edge_seq.hits(edge_seq.search_rows(aq.parse("?zmir"), sort="position"), edge_dt, ctx)] == [
+    with pytest.raises(query.QueryError):  # the escaped form of the index is no word
+        query.parse('"#f98e"')
+    assert [
+        edge_doc[h.start_cp : h.end_cp]
+        for h in edge_seq.hits(
+            edge_seq.search_rows(query.parse("?zmir"), sort="position"), edge_dt, ctx
+        )
+    ] == [
         "\u0130zmir",
         "izmir",
     ]
-    assert len(edge_seq.search_rows(aq.parse("??zmir"), sort="position")) == 0
-    assert [edge_doc[h.start_cp : h.end_cp] for h in edge_seq.hits(edge_seq.search_rows(aq.parse("i*"), sort="position"), edge_dt, ctx)] == [
+    assert len(edge_seq.search_rows(query.parse("??zmir"), sort="position")) == 0
+    assert [
+        edge_doc[h.start_cp : h.end_cp]
+        for h in edge_seq.hits(
+            edge_seq.search_rows(query.parse("i*"), sort="position"), edge_dt, ctx
+        )
+    ] == [
         "izmir",
     ]
-    assert [edge_doc[h.start_cp : h.end_cp] for h in edge_seq.hits(edge_seq.search_rows(aq.parse("\u0130*"), sort="position"), edge_dt, ctx)] == [
+    assert [
+        edge_doc[h.start_cp : h.end_cp]
+        for h in edge_seq.hits(
+            edge_seq.search_rows(query.parse("\u0130*"), sort="position"), edge_dt, ctx
+        )
+    ] == [
         "\u0130zmir",
     ]
 
     # Invalid substring queries raise ValueError
-    for bad in ("乞乞 科夫", "乞乞*", "乞?科夫", "乞|科", "must", '"乞 科"', '"乞*"'):
-        pq = aq.parse(bad)
+    for bad in ("乞乞 科夫", "乞乞*", "乞?科夫", "must"):
+        pq = query.parse(bad)
         assert pq.can_substring is False
         with pytest.raises(ValueError):
             seq.search_rows(pq, match="substring")
+    # alternatives are the spellings of 简繁通查; typed by the user they are refused
+    assert not query.suits_substring(query.parse("乞|科"))
+    for bad in ('"乞 科"', '"乞*"'):
+        with pytest.raises(query.QueryError):
+            query.parse(bad)
 
     # 2. French CoNLL-U multiword token: "au" (6..8) splits into "à" and "le" sharing span (6, 8)
     fr_text = "Il va au marché."
@@ -1144,29 +1255,32 @@ def test_search_substring_and_non_nfc_and_conllu_multiword(tmp_path, backend):
         Token(15, 16, "."),
     ]
     fr_doc = Document("fr1", "fr", fr_text, {}, [Sentence(0, 16, fr_toks)])
-    fr_items = [("fr1", antconc.document_words(fr_doc, "conllu"))]
-    fr_dt = cwb.DocText(tmp_path / "fr", "no_plat", fallback=lambda _: (fr_text, {0: (0, 16)}))
+    fr_dt = cwb.DocText(
+        tmp_path / "fr", "no_plat", fallback=lambda _: (fr_text, {0: (0, 16)})
+    )
     if backend == "python":
-        fr_seq = antconc.WordSequence.from_documents(fr_items, "vfr", texts={"fr1": fr_text})
+        fr_items = [("fr1", antconc.document_words(fr_doc, "conllu"))]
+        fr_seq = antconc.WordSequence.from_documents(
+            fr_items, "vfr", texts={"fr1": fr_text}
+        )
     else:
-        antconc.build(tmp_path / "fr", "fr_c", fr_items)
+        cwb.build(tmp_path / "fr", "fr_c", [project(fr_doc, "conllu")], ["fr1"])
         fr_seq = antconc.word_sequence(tmp_path / "fr", "fr_c")
 
-    h_a = fr_seq.hits(fr_seq.search_rows(aq.parse("à")), fr_dt, ctx)[0]
-    h_le = fr_seq.hits(fr_seq.search_rows(aq.parse("le")), fr_dt, ctx)[0]
+    h_a = fr_seq.hits(fr_seq.search_rows(query.parse("à")), fr_dt, ctx)[0]
+    h_le = fr_seq.hits(fr_seq.search_rows(query.parse("le")), fr_dt, ctx)[0]
     assert (h_a.word_index, h_a.start_cp, h_a.end_cp, h_a.match) == (2, 6, 8, "au ")
     assert (h_le.word_index, h_le.start_cp, h_le.end_cp, h_le.match) == (3, 6, 8, "au ")
     assert (h_a.left, h_a.right) == ("Il va ", "marché.")
     assert (h_le.left, h_le.right) == ("Il va ", "marché.")
 
 
-@pytest.mark.parametrize("backend", ["python", "cwb"])
+@pytest.mark.parametrize("backend", BACKENDS)
 def test_search_collocate_dedup_and_limits(tmp_path, backend):
     import subprocess
     import threading
 
     from engine.model import Context
-    from engine.query import antconc as aq
 
     # Hit 1 of "node": "coll" appears TWICE on left AND ONCE on right -> listed ONCE
     # Hit 2 of "node": no "coll" in 2L/2R window -> excluded
@@ -1180,49 +1294,47 @@ def test_search_collocate_dedup_and_limits(tmp_path, backend):
     assert coll_row["values"]["freq"] == 5  # 2 left + 3 right co-occurrences
 
     cf = antconc.CollocateFilter(**coll_row["search_collocate"])
-    rows = seq.search_rows(aq.parse("node"), collocate=cf, sort="position")
+    rows = seq.search_rows(query.parse("node"), collocate=cf, sort="position")
     assert len(rows) == 2  # 2 node hits, not 5!
     hits = seq.hits(rows, doc_text, Context(unit="word", size=10))
     assert [h.word_index for h in hits] == [2, 11]
 
     # prefix_rows grows cut past non-matching anchor hits
-    pref = seq.prefix_rows(aq.parse("node"), 2, collocate=cf)
-    assert len(pref) == 2 and [r[0] for r in pref] == [2, 11]
+    pref = seq.prefix_rows(query.parse("node"), 2, collocate=cf)
+    assert [r.match for r in pref] == [2, 11]
 
     # TooManyHits and pre-set cancel event
     with pytest.raises(cwb.TooManyHits):
-        seq.search_rows(aq.parse("x"), max_hits=2)
+        seq.search_rows(query.parse("x"), max_hits=2)
     ev = threading.Event()
     ev.set()
     with pytest.raises(cwb.Cancelled):
-        seq.search_rows(aq.parse("node"), cancel=ev)
+        seq.search_rows(query.parse("node"), cancel=ev)
     with pytest.raises(subprocess.TimeoutExpired):
-        seq.search_rows(aq.parse("node"), timeout=-1.0)
+        seq.search_rows(query.parse("node"), timeout=-1.0)
 
 
-def test_cwb_search_propagates_cqp_errors_and_detects_version_switch(tmp_path, monkeypatch):
-    import shutil
-
-    from engine.model import Context
-    from engine.query import antconc as aq
-
-    if not shutil.which("cqp"):
-        pytest.skip("CWB not installed")
-    seq, _doc_text = _build_search_fixture(tmp_path, "cwb", [("d1", "alpha beta alpha")])
+@pytest.mark.cwb
+def test_cwb_search_propagates_cqp_errors_and_detects_version_switch(
+    tmp_path, monkeypatch
+):
+    seq, _doc_text = _build_search_fixture(
+        tmp_path, "cwb", [("d1", "alpha beta alpha")]
+    )
     # 1. Version switch mid-read raises IndexChanged
-    antconc.build(tmp_path, "kwic_t", [("d1", [("gamma", 0, 5)])])
+    index(tmp_path, "kwic_t", {"d1": "gamma"})
     with pytest.raises(antconc.IndexChanged):
-        seq.search_rows(aq.parse("alpha"))
+        seq.search_rows(query.parse("alpha"))
 
     # 2. CQP syntax/runtime error is never swallowed
     seq2 = antconc.word_sequence(tmp_path, "kwic_t")
-    bad_q = aq.parse("gamma")
-    monkeypatch.setattr(bad_q, "compile_cqp", lambda *a, **kw: '[lower="unclosed')
-    with pytest.raises(cwb.CQPError):
-        seq2.search_rows(bad_q)
-    with pytest.raises(cwb.CQPError):
-        seq2.prefix_rows(bad_q, 5)
-    assert isinstance(Context(unit="word", size=10), Context)
+    bad_q = query.parse("gamma")
+    with monkeypatch.context() as m:
+        m.setattr(query, "_word_cqp", lambda *a, **kw: '[lower="unclosed')
+        with pytest.raises(cwb.CQPError):
+            seq2.search_rows(bad_q)
+        with pytest.raises(cwb.CQPError):
+            seq2.prefix_rows(bad_q, 5)
 
     # 3. word_sequence skips subcorpus restriction when doc_ids matches the full index,
     #    and restricts to remaining documents when any indexed document was deleted.
@@ -1231,15 +1343,15 @@ def test_cwb_search_propagates_cqp_errors_and_detects_version_switch(tmp_path, m
         "cwb",
         [("d1", "one cat 学生"), ("d2", "two cat 研究生")],
     )
-    full_seq = antconc.word_sequence(tmp_path / "m", "kwic_t", ["d1", "d2", "d_pending"])
+    full_seq = antconc.word_sequence(
+        tmp_path / "m", "kwic_t", ["d1", "d2", "d_pending"]
+    )
     assert full_seq.filtered is False
-    assert len(full_seq.search_rows(aq.parse("cat"), sort="position")) == 2
+    assert len(full_seq.search_rows(query.parse("cat"), sort="position")) == 2
 
     rem_seq = antconc.word_sequence(tmp_path / "m", "kwic_t", ["d1"])
     assert rem_seq.filtered is True
-    rem_rows = rem_seq.search_rows(aq.parse("cat"), sort="position")
-    assert [r[2] for r in rem_rows] == ["d1"]
-    assert [r[2] for r in rem_seq.prefix_rows(aq.parse("cat"), 5)] == ["d1"]
-    assert rem_seq.substring_hits(aq.parse("生")) == 1
-
-
+    rem_rows = rem_seq.search_rows(query.parse("cat"), sort="position")
+    assert [r.doc_id for r in rem_rows] == ["d1"]
+    assert [r.doc_id for r in rem_seq.prefix_rows(query.parse("cat"), 5)] == ["d1"]
+    assert rem_seq.substring_hits(query.parse("生")) == 1

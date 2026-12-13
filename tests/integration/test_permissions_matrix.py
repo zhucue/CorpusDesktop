@@ -432,9 +432,7 @@ def world():
 
 
 def run_stat(client, scope):
-    job = client.ok(
-        "POST", "/api/stats/frequency", json={"scope": scope, "unit": "word", "top": 20}
-    )
+    job = client.ok("POST", "/api/stats/frequency", json={"scope": scope})
     job = wait_job(client, job["id"])
     assert job["state"] == "succeeded", job
     return job["result"]["stat_id"]
@@ -992,9 +990,7 @@ def build_cases(w: World):
             "统计",
             "POST /stats/frequency",
             READ,
-            lambda c, x, r: c.post(
-                "/api/stats/frequency", json={"scope": scope, "unit": "word", "top": 5}
-            ),
+            lambda c, x, r: c.post("/api/stats/frequency", json={"scope": scope}),
         ),
         C(
             "统计",
@@ -1117,26 +1113,9 @@ def build_cases(w: World):
                 json={"scope": scope, "queries": ["language"], "format": "csv"},
             ),
         ),
-        # P13 (contracts/p13.md §十二): AntConc-profile statistics and recompute follow the statistics rule (READ
-        # starts a job); the default profile is the owner's; stop lists are written by owner / editor (cookie only)
-        # and read by members; the BE06 list is shown to everyone and imported by admins only (an invalid file
-        # here, so the stack's list is never replaced)
-        C(
-            "统计",
-            "POST /stats/frequency AntConc",
-            READ,
-            lambda c, x, r: c.post(
-                "/api/stats/frequency", json={"scope": scope, "profile": "antconc"}
-            ),
-        ),
-        C(
-            "统计",
-            "POST /stats/{id}/recompute",
-            READ,
-            lambda c, x, r: c.post(
-                f"/api/stats/{i['stat']}/recompute", json={"profile": "antconc"}
-            ),
-        ),
+        # P13 (contracts/p13.md §十二): stop lists are written by owner / editor (cookie only) and read by members;
+        # the BE06 list is shown to everyone and imported by admins only (an invalid file here, so the stack's list
+        # is never replaced)
         C(
             "统计",
             "GET /stats/reference-wordlists",
@@ -1151,14 +1130,6 @@ def build_cases(w: World):
                 "/api/admin/reference-wordlists/be06",
                 files={"file": ("wordlist_lc.tsv", b"x", "text/plain")},
                 data={"files": "500"},
-            ),
-        ),
-        C(
-            "项目",
-            "PATCH /projects/{id} 默认口径",
-            MANAGE_H,
-            lambda c, x, r: c.patch(
-                f"/api/projects/{p}", json={"stat_profile": "antconc"}
             ),
         ),
         C(

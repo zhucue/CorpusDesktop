@@ -5,36 +5,40 @@ import math
 import pytest
 
 from engine import agreement, align, annotate
-from engine.query import compile, parse, pure_span, spans
+from engine.query import parse, pure_span
 
 # ---- span label queries ----
 
 
-def test_span_queries_parse_and_compile():
-    c = compile(parse("[时态]"))
-    assert c.split("\n")[0] == "[]"
-    assert spans(c) == {0: {"path": ("时态",), "attrs": {}}}
-    assert "#target 0 @[]" in c
+def test_span_queries_parse():
+    """What they find: tests/api/test_p15_layers.py."""
+
+    def atoms(text):
+        return [slot[0] for slot in parse(text).anchor.slots]
+
+    def span(text):
+        return atoms(text)[0].span
+
+    assert span("[时态]") == {"path": ("时态",), "attrs": {}}
     assert pure_span(parse("[偏误:时态]"))
-    assert spans(compile(parse("[偏误:时态]")))[0]["path"] == ("偏误", "时态")
-    attrs = spans(compile(parse("[时态:tense=past|present,kind=a]")))[0]["attrs"]
+    assert span("[偏误:时态]")["path"] == ("偏误", "时态")
+    attrs = span("[时态:tense=past|present,kind=a]")["attrs"]
     assert attrs == {"tense": ("past", "present"), "kind": ("a",)}
 
-    anchored = parse("went[时态]")
-    assert not pure_span(anchored)
-    c = compile(anchored)
-    assert c.split("\n")[0] == '[word="went" %c]'
-    assert '#target 0 @[word="went" %c]' in c
-    both = compile(parse('"went"{pos=VERB}[时态]'))
-    assert "#attr 0 pos=VERB" in both and spans(both)[0]["path"] == ("时态",)
-    assert both.count("#target") == 1
+    assert not pure_span(parse("went[时态]"))
+    [went] = atoms("went[时态]")
+    assert (went.text, went.span["path"]) == ("went", ("时态",))
+    [both] = atoms('"went"{pos=VERB}[时态]')
+    assert both.attrs == {"pos": ("VERB",)} and both.span["path"] == ("时态",)
 
-    second = compile(parse("language [x] of"))
-    assert spans(second) == {1: {"path": ("x",), "attrs": {}}}
-    assert '#target 1 [word="language" %c] @[] [word="of" %c]' in second
-    assert not pure_span(parse("[x] +y"))
-    # a CJK word with a span label matches one whole token, like `/pos`
-    assert compile(parse("去[偏误:体]")).split("\n")[0] == '[word="去"]'
+    assert [a.span and a.span["path"] for a in atoms("language [x] of")] == [
+        None,
+        ("x",),
+        None,
+    ]
+    assert pure_span(parse("[x] +y"))  # the hits are spans, with conditions too
+    [chinese] = atoms("去[偏误:体]")
+    assert (chinese.text, chinese.span["path"]) == ("去", ("偏误", "体"))
     tokens = [t.kind for t in parse("学生[x] [y]").tokens]
     assert tokens == ["word", "span", "span"]
 

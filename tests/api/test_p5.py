@@ -184,9 +184,9 @@ def by_text(spans):
 
 
 def search(client, corpus, q, **kw):
-    r = client.post(
-        "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": q, **kw}
-    )
+    """Hits in document order."""
+    body = {"scope": {"corpus_id": corpus["id"]}, "query": q, "sort": "position"}
+    r = client.post("/api/search", json={**body, **kw})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -690,7 +690,7 @@ def reviewed(owner, project, essay, fake_llm):
     return layer, rel
 
 
-def test_span_queries_match_sql(owner, project, essay, reviewed, fake_engine):
+def test_span_queries_match_sql(owner, project, essay, reviewed):
     layer, _rel = reviewed
     lid = layer["id"]
     ids = [x["id"] for x in label_set(owner, "learner-errors")["labels"]]
@@ -725,14 +725,12 @@ def test_span_queries_match_sql(owner, project, essay, reviewed, fake_engine):
         },
     )
     assert bad.json()["error"]["code"] == "INVALID_LABEL"
-    # anchored: the word's token must lie inside a matching span
-    fake_engine.needle = "go"
+    # anchored: the word must begin inside a matching span
     assert search(owner, essay, "go[时态]", layers={"span": lid})["counts"]["hits"] == 1
     assert (
         search(owner, essay, "go[主谓一致]", layers={"span": lid})["counts"]["hits"]
         == 0
     )
-    fake_engine.needle = "was"
     assert (
         search(owner, essay, "was[主谓一致]", layers={"span": lid})["counts"]["hits"]
         == 0
@@ -768,11 +766,13 @@ def test_span_queries_match_sql(owner, project, essay, reviewed, fake_engine):
     stat_id = owner.get(f"/api/jobs/{r.json()['id']}").json()["result"]["stat_id"]
     rows = owner.get(f"/api/stats/{stat_id}").json()["rows"]
     assert {r["key"]: r["values"]["freq"] for r in rows} == {"correction": 1}
-    bad = owner.post(
-        "/api/stats/collocations",
-        json={"scope": {"corpus_id": essay["id"]}, "node": "go[时态]"},
-    )
-    assert bad.status_code == 422
+    # the collocates of a word that begins in a span; a span alone is no node
+    for node, status in (("go[时态]", 200), ("[时态]", 422)):
+        r = owner.post(
+            "/api/stats/collocations",
+            json={"scope": {"corpus_id": essay["id"]}, "node": node},
+        )
+        assert r.status_code == status, r.text
 
 
 def export(client, layer, fmt):
@@ -808,7 +808,7 @@ def test_span_exports(owner, project, essay, reviewed):
         assert txt[int(a) : int(b)] == body
     labels = {body: kind_range.split(" ")[0] for _, kind_range, body in t_lines}
     assert labels == {"go": "时态", "have": "主谓一致", "book": "用词", "fine": "时态"}
-    assert "# 导出口径：" in z.read("annotation.conf").decode("utf-8")
+    assert "# 导出范围：" in z.read("annotation.conf").decode("utf-8")
 
     # a confirmed relation whose endpoint span is not confirmed (was: rejected) is exported with that span
     spans_by_text = by_text(all_spans(owner, layer))
@@ -1501,7 +1501,7 @@ def test_layer_exports_carry_source_notice(owner, project, essay, reviewed, tmx)
     assert "README.txt" in z.namelist()
     assert z.read("README.txt").decode("utf-8") == notice + "\n"
     conf = z.read("annotation.conf").decode("utf-8")
-    assert conf.startswith(f"# {notice}\n# 导出口径：") and "\n[entities]\n" in conf
+    assert conf.startswith(f"# {notice}\n# 导出范围：") and "\n[entities]\n" in conf
 
     _, d = export(owner, layer, "xlsx")
     wb = load_workbook(io.BytesIO(d.content))

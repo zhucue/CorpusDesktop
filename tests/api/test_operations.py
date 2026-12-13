@@ -713,9 +713,11 @@ def test_export_expired(owner, project, monkeypatch):
 # ---- automatic index rebuild ----
 
 
-def test_index_rebuild_after_document_changes(owner, project, corpus, fake_engine):
+def test_index_rebuild_after_document_changes(owner, project, corpus):
+    from engine import antconc
     from services.api.db import transaction
     from services.api.models import Job
+    from services.api.storage import corpus_key, index_dir
 
     def index_jobs(state=None):
         with transaction() as db:
@@ -755,9 +757,8 @@ def test_index_rebuild_after_document_changes(owner, project, corpus, fake_engin
     c = owner.get(f"/api/corpora/{cid}").json()
     assert c["index_pending"] is False and c["status"] == "ready"
     assert c["stats"]["documents"] == 1
-    assert [d for d, _ in fake_engine.indexes[f"C{uuid.UUID(cid).hex.upper()}"]] == [
-        b["id"]
-    ]
+    words = antconc.word_sequence(index_dir(cid), corpus_key(cid))
+    assert [d for d, _, _ in words.entries] == [b["id"]]
 
 
 # ---- upload language ----

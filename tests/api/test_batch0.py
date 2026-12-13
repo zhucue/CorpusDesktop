@@ -144,8 +144,8 @@ def test_sample_items_carry_the_aligned_sentence(owner, project, parallel, span_
     by_sentence = {
         i["sentence"]["text"]: [a["text"] for a in i["aligned"]] for i in its
     }
-    assert by_sentence["我翻译书。"] == ["I translate books."]
-    assert by_sentence["书很旧。"] == ["The book is old."]
+    assert by_sentence["我 翻译 书 。"] == ["I translate books."]
+    assert by_sentence["书 很 旧 。"] == ["The book is old."]
     assert all(a["language"] for i in its for a in i["aligned"])
 
 

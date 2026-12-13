@@ -10,7 +10,6 @@ Regenerate tests/golden/p10-stats.json (SciPy only for the test values):
 import csv
 import json
 import math
-import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -18,14 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
 
-from engine_reference import load_docs, matches
-from stats_reference import value
-
-from engine.query import parse
+from engine_reference import document_hits, load_docs
+from engine_reference import words_of as sentence_words
+from stats_reference import g2
 
 GOLDEN = ROOT / "tests/golden/p10-stats.json"
 NGSL = ROOT / "engine/data/ngsl.csv"
-LETTER = re.compile(r"[^\W\d_]")  # a letter or CJK character
 
 
 def part_of(d):
@@ -39,12 +36,7 @@ def with_meta(docs):
 
 
 def words_of(doc):
-    return [
-        value(t.form).lower()
-        for s in doc.sentences
-        for t in s.tokens
-        if LETTER.search(value(t.form))
-    ]
+    return [w for words in sentence_words(doc) for w in words]
 
 
 # ---- §一 text metrics
@@ -78,10 +70,10 @@ def ref_syllables(word):
 
 
 def ref_metrics(doc, window):
-    words = words_of(doc)
-    toks = [t for s in doc.sentences for t in s.tokens if LETTER.search(value(t.form))]
+    toks = words_of(doc)
+    words = [w.low for w in toks]
     n = len(words)
-    sents = sum(1 for s in doc.sentences if s.tokens)
+    sents = sum(1 for s in sentence_words(doc) if s)  # those with a word (p15 §1.3)
     pieces = [words[i : i + window] for i in range(0, n - n % window, window)]
     content = sum(
         1
@@ -90,16 +82,16 @@ def ref_metrics(doc, window):
         or (t.pos or " ")[0] in "nvad"
     )
     dist = [
-        abs(t.head - i)
-        for s in doc.sentences
-        for i, t in enumerate(s.tokens, 1)
-        if t.head not in (None, 0)
+        abs(w.head - i)
+        for s in sentence_words(doc)
+        for i, w in enumerate(s, 1)
+        if w.head not in (None, 0)
     ]
     fwd, bwd = ref_mtld_one(words), ref_mtld_one(list(reversed(words)))
     syl = sum(ref_syllables(w) for w in words)
     return {
         "words": n,
-        "sentences": sents,
+        "sentences": len(doc.sentences),
         "ttr": len(set(words)) / n if n else None,
         "sttr": sum(len(set(p)) / window for p in pieces) / len(pieces)
         if n >= 100 and pieces
@@ -170,20 +162,12 @@ def vocab_profile(docs):
     per_doc = {}
     for i, doc in enumerate(docs):
         c = Counter()
-        for s in doc.sentences:
-            for t in s.tokens:
-                form = value(t.form)
-                if not LETTER.search(form):
-                    continue
-                key = (
-                    (t.lemma or form).lower()
-                    if t.lemma not in (None, "_")
-                    else form.lower()
-                )
-                band = table.get(key, "表外")
-                tok[band] += 1
-                typ[band].add(key)
-                c[band] += 1
+        for w in words_of(doc):
+            key = (w.lemma or w.form).lower()
+            band = table.get(key, "表外")
+            tok[band] += 1
+            typ[band].add(key)
+            c[band] += 1
         n = sum(c.values())
         per_doc[f"d{i}"] = {lv: c[lv] / n * 100 for lv in levels}
     total = sum(tok.values())
@@ -202,20 +186,14 @@ def vocab_profile(docs):
 
 
 def doc_hits(docs, text):
-    items = parse(text).anchor.items
-    return {
-        f"d{i}": sum(len(matches(items, s.tokens)) for s in doc.sentences)
-        for i, doc in enumerate(docs)
-    }
+    return {f"d{i}": len(document_hits(text, doc)[2]) for i, doc in enumerate(docs)}
 
 
 def compare(docs):
     from scipy import stats as ss
 
     hits = doc_hits(docs, "the")
-    sizes = {
-        f"d{i}": sum(len(s.tokens) for s in doc.sentences) for i, doc in enumerate(docs)
-    }
+    sizes = {f"d{i}": len(words_of(doc)) for i, doc in enumerate(docs)}
     groups = {
         g: [f"d{i}" for i in range(len(docs)) if part_of(i) == g] for g in ("a", "b")
     }
@@ -240,8 +218,6 @@ def compare(docs):
         items[0]["tokens"],
         items[1]["tokens"],
     )
-    e1, e2 = c * (a + b) / (c + d), d * (a + b) / (c + d)
-    ll = 2 * (a * math.log(a / e1) + b * math.log(b / e2))
     pm = {k: {dd: hits[dd] / sizes[dd] * 1e6 for dd in groups[k]} for k in groups}
     mw = ss.mannwhitneyu(
         list(pm["a"].values()), list(pm["b"].values()), method="asymptotic"
@@ -255,7 +231,7 @@ def compare(docs):
         "query": "the",
         "doc_hits": hits,
         "items": items,
-        "ll": ll,
+        "ll": g2(a, c - a, b, d - b),
         "log_ratio": math.log2((a / c) / (b / d)),
         "mann_whitney": {"u": float(mw.statistic), "p": float(mw.pvalue)},
         "spearman": spear,
@@ -269,11 +245,8 @@ def sketch_pairs(docs):
     """[(relation, node lemma, collocate lemma)] over all dependencies (independent of engine.sketch)."""
     out = []
     for doc in docs:
-        for s in doc.sentences:
-            toks = s.tokens
-            lem = [
-                t.lemma if t.lemma not in (None, "_") else value(t.form) for t in toks
-            ]
+        for toks in sentence_words(doc):
+            lem = [w.lemma or w.form for w in toks]
             for d, t in enumerate(toks):
                 if not t.head or not t.deprel:
                     continue
@@ -294,12 +267,8 @@ def sketch_pairs(docs):
                             ct.head == d + 1
                             and (ct.deprel or "").split(":")[0] == "case"
                         ):
-                            p = lem[c].lower()
-                            if LETTER.search(p):
-                                pairs.append(("pp:" + p, h, d))
-                for r, n, c in pairs:
-                    if LETTER.search(lem[c]):
-                        out.append((r, lem[n].lower(), lem[c]))
+                            pairs.append(("pp:" + lem[c].lower(), h, d))
+                out += [(r, lem[n].lower(), lem[c]) for r, n, c in pairs]
     return out
 
 
@@ -319,11 +288,7 @@ def word_sketch(docs, lemma, min_freq):
                 "logdice": 14 + math.log2(2 * f / (per_rel[r] + by_coll[(r, c)])),
             }
     node = sum(
-        1
-        for doc in docs
-        for s in doc.sentences
-        for t in s.tokens
-        if (t.lemma if t.lemma not in (None, "_") else value(t.form)).lower() == lemma
+        (w.lemma or w.form).lower() == lemma for doc in docs for w in words_of(doc)
     )
     return {
         "lemma": lemma,
@@ -353,6 +318,8 @@ def golden():
 
 if __name__ == "__main__":
     GOLDEN.write_text(
-        json.dumps(golden(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        json.dumps(golden(), ensure_ascii=False, indent=1) + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
     print("written", GOLDEN)

@@ -288,7 +288,7 @@ def _check_term_languages(corpus, language):
 def extract(project_id: UUID, body: ExtractInput, user: CurrentUser, db: Db):
     require_project(db, project_id, user, EDIT)
     if body.source == "corpus":
-        corpus, _ = resolve_scope(db, body.scope, user)  # access and index checks
+        corpus = resolve_scope(db, body.scope, user)  # access and index checks
         if (
             body.scope.subcorpus_id
             and db.get(Subcorpus, body.scope.subcorpus_id).project_id != project_id

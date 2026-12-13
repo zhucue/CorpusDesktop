@@ -8,29 +8,24 @@ import math
 import shutil
 
 import pytest
+from sqlalchemy import select
 
-from engine import cwb
 from tests.api.conftest import drain, upload
 
-REAL = {
-    n: getattr(cwb, n) for n in ("build", "search", "query_rows", "prefix_rows", "hits")
-}
 needs_cwb = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
 PAIRS = [
-    ("I translate books.", "我翻译书。"),
-    ("I read books.", "我看书。"),
-    ("Translate this book.", "翻译这本书。"),
-    ("The book is old.", "书很旧。"),
-    ("No book here.", "这里没有书。"),
-    ("Good translation.", "好译文。"),
+    ("I translate books.", "我 翻译 书 。"),
+    ("I read books.", "我 看 书 。"),
+    ("Translate this book.", "翻译 这本 书 。"),
+    ("The book is old.", "书 很 旧 。"),
+    ("No book here.", "这里 没有 书 。"),
+    ("Good translation.", "好 译文 。"),
 ]
 
 
 @pytest.fixture
-def parallel(monkeypatch, fake_engine, owner, project):
-    for name, fn in REAL.items():
-        monkeypatch.setattr(cwb, name, fn)
+def parallel(owner, project):
     c = owner.post(
         f"/api/projects/{project['id']}/corpora",
         json={"name": "双语", "language": "en"},
@@ -60,7 +55,7 @@ def test_aligned_condition_splits_hits(owner, parallel):
     with_ = count(owner, scope, "书", {"op": "+", "query": "translate"})
     without = count(owner, scope, "书", {"op": "-", "query": "translate"})
     assert plain["counts"]["hits"] == 5
-    assert with_["counts"]["hits"] == 2  # 我翻译书。 / 翻译这本书。
+    assert with_["counts"]["hits"] == 2  # 我 翻译 书 。 / 翻译 这本 书 。
     assert (
         with_["counts"]["hits"] + without["counts"]["hits"] == plain["counts"]["hits"]
     )
@@ -98,7 +93,8 @@ def test_aligned_errors(owner, project, parallel):
         json={"scope": scope, "query": "书", "aligned": {"op": "+", "query": '"open'}},
     )
     assert r.status_code == 422 and r.json()["error"]["code"] == "QUERY_INVALID"
-    assert r.json()["error"]["message"].startswith("译文条件")
+    assert r.json()["error"]["message"].startswith("译文条件第 1 个字符：")
+    assert r.json()["error"]["details"]["field"] == "aligned.query"
 
 
 def test_aligned_needs_parallel_corpus(owner, project):
@@ -133,7 +129,7 @@ def test_aligned_export_and_distribution(owner, project, parallel):
     assert job["result"]["rows"] == job["result"]["hits"] == 3
     d = owner.get(f"/api/jobs/{job['id']}/download")
     rows = list(csv.reader(io.StringIO(d.content.decode("utf-8-sig"))))
-    assert sum(1 for row in rows if len(row) > 7 and "书" in row[7]) == 3
+    assert sum(1 for row in rows if len(row) > 8 and "书" in row[8]) == 3
     assert (
         rows[0][0].startswith("查询式：书") and "译文条件：不含 translate" in rows[0][0]
     )
@@ -158,7 +154,7 @@ def test_aligned_export_and_distribution(owner, project, parallel):
     assert sum(row["values"]["hits"] for row in stat["rows"]) == 3
 
 
-# ---- sampling (fake engine: hits are the occurrences of "language") ----
+# ---- sampling (hits are the occurrences of "language") ----
 
 
 @pytest.fixture
@@ -319,15 +315,11 @@ def test_agreement_skips_uncoded_spans(owner, project, corpus, span_set):
     assert [r["label"] for r in rows] == ["lit"]
 
 
-def test_sample_permissions_and_errors(
-    owner, project, corpus, span_set, member, fake_engine
-):
+def test_sample_permissions_and_errors(owner, project, corpus, span_set, member):
     viewer = member("viewer")
     assert sample(viewer, project, corpus, span_set).status_code in (403, 404)
-    fake_engine.needle = "nothinghere"
     r = sample(owner, project, corpus, span_set, query="nothinghere")
     assert r.status_code == 422 and r.json()["error"]["code"] == "NO_HITS"
-    fake_engine.needle = "language"
     pos_set = next(
         s for s in owner.get("/api/label-sets").json()["items"] if s["kind"] == "pos"
     )
@@ -394,20 +386,28 @@ def test_aligned_condition_runs_on_the_other_language(owner, parallel, monkeypat
     """The condition query runs only on the languages outside the scope, with the hit limit."""
     from services.api import search as search_api
     from services.api.db import session
-    from services.api.models import Corpus
+    from services.api.models import Document, User
 
     with session() as db:
-        corpus = db.get(Corpus, __import__("uuid").UUID(parallel["id"]))
-        user = None
-        plan = search_api.plan_aligned(
-            db, corpus, user, search_api.AlignedInput(op="+", query="书"), {}
+        for doc in db.scalars(select(Document)):
+            doc.meta = {"side": doc.language}
+        db.commit()
+        _, plan = search_api.plan_hits(
+            db,
+            db.get(User, owner.user_id),
+            search_api.Scope(corpus_id=parallel["id"], filter={"side": "en"}),
+            "book",
+            aligned=search_api.AlignedInput(op="+", query="书"),
         )
-        zh = search_api.aligned_keep(db, corpus, {**plan, "languages": ["zh"]}, 20)[1]
-        en = search_api.aligned_keep(db, corpus, {**plan, "languages": ["en"]}, 20)[1]
-        assert len(zh) == 5 and en == set()  # 书 is only in the Chinese side
+        _, other = plan.aligned
+        # the English documents and the Chinese ones, none twice
+        assert other.doc_ids and not set(other.doc_ids) & set(plan.doc_ids)
+        rows = other.rows(db, other.words(), timeout=20)
+        assert len(rows) == 5  # 书 in five Chinese sentences
+        assert len(search_api.aligned_keep(db, plan, 20)[1]) == 5
         monkeypatch.setattr(search_api, "MAX_HITS", 2)
         with pytest.raises(search_api.AlignedTooManyHits):
-            search_api.aligned_keep(db, corpus, plan, 20)
+            search_api.aligned_keep(db, plan, 20)
     r = owner.post(
         "/api/search",
         json={

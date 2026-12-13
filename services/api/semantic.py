@@ -29,7 +29,7 @@ from services.api.access import (
 from services.api.auth import CurrentUser, Db
 from services.api.effective import scope_clauses
 from services.api.errors import ApiError
-from services.api.jobs import ACTIVE, enqueue, queue_ahead
+from services.api.jobs import ACTIVE, check_ready, enqueue, queue_ahead
 from services.api.metadata import field_types
 from services.api.models import Document, Job, Sentence, SentenceEmbedding
 from services.api.search import Scope, enrich, resolve_scope, scope_filter
@@ -194,8 +194,7 @@ def build_semantic_index(
 ):
     human_only(user)
     corpus = load_corpus(db, corpus_id, user, write=True)
-    if corpus.status not in SEARCHABLE or not corpus.index_version:
-        raise ApiError(409, "CORPUS_NOT_READY", "语料库尚未完成索引")
+    check_ready(db, corpus)
     language = ((body.language or "").strip() or None) if body else None
     if language and language not in by_language(db, corpus.id):
         raise ApiError(422, "VALIDATION_ERROR", f"语料中没有语言为 {language} 的文档")
@@ -273,7 +272,7 @@ def nearest(db, corpus, where, vec, top):
 
 @router.post("/search/semantic")
 def semantic_search(body: SemanticInput, user: CurrentUser, db: Db):
-    corpus, _ = resolve_scope(db, body.scope, user)
+    corpus = resolve_scope(db, body.scope, user)
     status = status_of(db, corpus)[0]
     sem = corpus.semantic or {}
     if sem.get("status") not in SEARCHABLE:
@@ -291,7 +290,7 @@ def semantic_search(body: SemanticInput, user: CurrentUser, db: Db):
         where.append(Document.language == sem["language"])
     rows = nearest(db, corpus, where, vec, body.top)
     hits = [
-        Hit(f"{doc}:{a}-{b}", str(doc), idx, a, b, "", sentence, "")
+        Hit(f"{doc}:{a}-{b}", str(doc), idx, a, b, "", sentence, "", text_map=[[0, a]])
         for _sid, doc, idx, a, b, sentence, _d in rows
     ]
     items = enrich(db, hits)

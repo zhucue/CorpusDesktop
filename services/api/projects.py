@@ -55,8 +55,6 @@ class ProjectInput(BaseModel):
 
 class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    # default statistics profile the pages send (contracts/p13.md §2.4)
-    stat_profile: Literal["antconc", "platform"] | None = None
 
 
 class MemberInput(BaseModel):
@@ -99,29 +97,13 @@ def get_project(project_id: UUID, user: CurrentUser, db: Db):
 
 
 @router.patch("/{project_id}")
-def update_project(
-    project_id: UUID, body: ProjectPatch, user: CurrentUser, db: Db, request: Request
-):
-    """Rename and / or change the default statistics profile (owner only; the profile change is audited)."""
+def update_project(project_id: UUID, body: ProjectPatch, user: CurrentUser, db: Db):
+    """Rename (owner only)."""
     human_only(user)
     role = require_project(db, project_id, user, MANAGE)
     project = db.get(Project, project_id)
     if body.name is not None:
         project.name = body.name.strip()
-    if body.stat_profile is not None and body.stat_profile != project.stat_profile:
-        before = project.stat_profile
-        project.stat_profile = body.stat_profile
-        audit.record(
-            db,
-            user,
-            "project_stat_profile",
-            "project",
-            project.id,
-            project.name,
-            project.id,
-            {"from": before, "to": body.stat_profile},
-            request,
-        )
     db.commit()
     return project_view(project, role)
 
@@ -268,7 +250,7 @@ def purge_project(db, project_id) -> bool:
     """Hard delete of a soft-deleted project: database rows (cascade) and its corpus, knowledge base, statistics,
     upload and export files; writes audit project_purge (no actor). Commits: pass a plain session
     (services.api.db.session()). False (nothing done) when the project is gone or was restored meanwhile."""
-    from services.api.stats import unlink_antconc_rows
+    from services.api.stats import unlink_rows
 
     project = db.get(Project, project_id, with_for_update=True)
     if project is None or project.deleted_at is None:
@@ -306,7 +288,7 @@ def purge_project(db, project_id) -> bool:
             f.unlink(missing_ok=True)
     for sp in stat_paths:
         if sp:
-            unlink_antconc_rows(Path(sp))
+            unlink_rows(Path(sp))
     return True
 
 

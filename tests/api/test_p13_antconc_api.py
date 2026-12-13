@@ -1,21 +1,17 @@
-"""P13 phase 1, slice 1 (contracts/p13.md §二, §4.1–4.3, §五–§七, §9.3): the AntConc word sequence built with
-the index and backfilled, its states, profile resolution, AntConc frequency and keywords through the api and
-worker, stop lists, the BE06 reference, empty input, recompute of old results, the default profile of a project.
-
-The AntConc index is the in-memory fake of conftest (same words as engine.antconc.document_words); the last
-tests run the real CWB index (skipped without CWB)."""
+"""The paged statistics (contracts/p13.md §4.1–4.7, §五, §六, §9.3; contracts/p15.md §六) through the api and worker:
+parameters, rows, stop lists, the BE06 reference, empty input, pages and exports, an index replaced while a job
+reads it, cancelling."""
 
 import csv
 import io
 import json
-import shutil
 import uuid
 
 import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
 
-from engine import antconc, cwb
+from engine import antconc
 from tests.api.conftest import drain, upload
 
 A1 = "The cat sat. The CAT ran 42 times!"
@@ -123,137 +119,33 @@ def scope(c):
 
 
 def rebuild(client, c):
-    """Re-index a corpus; the fake platform index keeps its version per corpus, so give it a new one."""
+    """Re-index a corpus after its annotations changed: the same words, another index version."""
+    from services.api.db import transaction
+    from services.api.models import Document, Sentence, Token
+
+    def version():
+        return client.get(f"/api/corpora/{c['id']}").json()["index_version"]
+
+    before = version()
+    with transaction() as db:
+        stmt = select(Token).join(Sentence).join(Document)
+        for t in db.scalars(stmt.where(Document.corpus_id == uuid.UUID(c["id"]))):
+            t.lemma = f"{t.lemma or t.form}x"
     client.post(f"/api/corpora/{c['id']}/reindex")
     drain()
-    set_corpus(c["id"], index_version=f"rebuilt-{uuid.uuid4().hex[:8]}")
+    assert version() != before
 
 
-# ---------------------------------------------------------------- word sequence and its states
-
-
-def test_index_builds_with_import(owner, ca, fake_antconc):
-    state = ca["antconc_index"]
-    assert state["state"] == "ready" and state["updating"] is False
-    version, docs = next(iter(fake_antconc.indexes.values()))
-    assert state["version"] == version
-    assert sorted(len(w) for w in docs.values()) == [
-        5,
-        7,
-    ]  # 42 and punctuation make no words
-    # a re-index with the same words keeps the version
-    owner.post(f"/api/corpora/{ca['id']}/reindex")
+def without_words(client, project, name):
+    """Scope of a document holding only numbers, in a corpus that has words elsewhere."""
+    c = make_corpus(client, project, name, {"n.txt": NUMBERS, "w.txt": "some words"})
+    docs = client.get(f"/api/corpora/{c['id']}/documents").json()["items"]
+    [n] = [d["id"] for d in docs if d["title"] == "n"]
+    url = f"/api/corpora/{c['id']}/documents/{n}"
+    r = client.patch(url, json={"metadata": {"part": "n"}})
+    assert r.status_code == 200, r.text
     drain()
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"]["version"] == version
-
-
-def test_backfill_keeps_platform_index_version(owner, project, ca, fake_antconc):
-    set_corpus(ca["id"], antconc_index={})
-    fake_antconc.indexes.clear()
-    job = add_job(
-        "antconc_index",
-        {"corpus_id": ca["id"], "backfill": True},
-        owner.user_id,
-        project["id"],
-    )
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"]["state"] == "building"
-    assert "progress" in c["antconc_index"]
-    message = error(
-        submit(owner, "frequency", {"scope": scope(ca), "profile": "antconc"}),
-        409,
-        "ANTCONC_INDEX_PENDING",
-    )
-    assert message.startswith("该语料的 AntConc 口径索引尚未生成")
-    # the platform profile does not wait for the word sequence
-    assert submit(owner, "frequency", {"scope": scope(ca)}).status_code == 200
-    drain()
-    assert owner.get(f"/api/jobs/{job}").json()["state"] == "succeeded"
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"]["state"] == "ready"
-    assert c["index_version"] == ca["index_version"]
-
-
-def test_backfill_waits_for_an_index_build(owner, project, ca):
-    from services.worker.main import claim
-
-    running = add_job(
-        "index", {"corpus_id": ca["id"]}, owner.user_id, project["id"], "running"
-    )
-    add_job("antconc_index", {"corpus_id": ca["id"]}, owner.user_id, project["id"])
-    assert claim() is None  # the backfill of the same corpus waits
-    from services.api.db import transaction
-    from services.api.models import Job
-
-    with transaction() as db:
-        db.get(Job, uuid.UUID(running)).state = "succeeded"
-    run = claim()
-    assert run is not None and run.kind == "antconc_index"
-
-
-def test_backfill_skipped_while_an_import_is_pending(owner, project, ca, fake_antconc):
-    add_job("import", {"corpus_id": ca["id"]}, owner.user_id, project["id"], "running")
-    job = add_job(
-        "antconc_index", {"corpus_id": ca["id"]}, owner.user_id, project["id"]
-    )
-    builds = fake_antconc.builds
-    from services.worker.main import run_once
-
-    assert run_once()
-    done = owner.get(f"/api/jobs/{job}").json()
-    assert done["state"] == "succeeded" and "skipped" in done["result"]
-    assert fake_antconc.builds == builds
-
-
-def test_failed_build_states(owner, project, ca, fake_antconc):
-    fake_antconc.fail = "磁盘已满"
-    owner.post(f"/api/corpora/{ca['id']}/reindex")
-    drain()
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    # the platform index build succeeds; the usable AntConc version keeps serving
-    assert c["status"] == "ready"
-    assert c["antconc_index"]["state"] == "ready"
-    assert "磁盘已满" in c["antconc_index"]["last_error"]
-    assert (
-        submit(
-            owner, "frequency", {"scope": scope(ca), "profile": "antconc"}
-        ).status_code
-        == 200
-    )
-    drain()
-    # without a usable version: failed, with the reason
-    set_corpus(ca["id"], antconc_index={"error": "磁盘已满"})
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"] == {"state": "failed", "error": "磁盘已满"}
-    error(
-        submit(owner, "frequency", {"scope": scope(ca), "profile": "antconc"}),
-        409,
-        "ANTCONC_INDEX_FAILED",
-        "该语料的 AntConc 口径索引生成失败：磁盘已满",
-    )
-    # a successful rebuild clears it
-    fake_antconc.fail = None
-    owner.post(f"/api/corpora/{ca['id']}/reindex")
-    drain()
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert (
-        c["antconc_index"]["state"] == "ready"
-        and "last_error" not in c["antconc_index"]
-    )
-
-
-def test_failed_backfill_records_the_error(owner, project, ca, fake_antconc):
-    set_corpus(ca["id"], antconc_index={})
-    fake_antconc.fail = "编码失败"
-    job = add_job(
-        "antconc_index", {"corpus_id": ca["id"]}, owner.user_id, project["id"]
-    )
-    drain()
-    assert owner.get(f"/api/jobs/{job}").json()["state"] == "failed"
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"]["state"] == "failed"
-    assert "编码失败" in c["antconc_index"]["error"]
+    return {"corpus_id": c["id"], "filter": {"part": "n"}}
 
 
 def test_editor_cannot_rebuild_builtin_corpus(owner, member, ca):
@@ -262,195 +154,170 @@ def test_editor_cannot_rebuild_builtin_corpus(owner, member, ca):
     assert editor.post(f"/api/corpora/{ca['id']}/reindex").status_code == 403
 
 
-# ---------------------------------------------------------------- profiles
+# ---------------------------------------------------------------- results
 
 
-def test_project_default_profile(owner, member, project):
-    assert project["stat_profile"] == "antconc"
-    assert (
-        owner.get(f"/api/projects/{project['id']}").json()["stat_profile"] == "antconc"
-    )
-    editor = member("editor")
-    r = editor.patch(
-        f"/api/projects/{project['id']}", json={"stat_profile": "platform"}
-    )
-    assert r.status_code == 403
-    r = owner.patch(f"/api/projects/{project['id']}", json={"stat_profile": "chisq"})
-    assert r.status_code == 422
-    r = owner.patch(f"/api/projects/{project['id']}", json={"stat_profile": "platform"})
-    assert r.status_code == 200 and r.json()["stat_profile"] == "platform"
-    assert r.json()["name"] == project["name"]
-    owner.patch(f"/api/projects/{project['id']}", json={"stat_profile": "platform"})
-    r = owner.patch(f"/api/projects/{project['id']}", json={"name": "新名"})
-    assert r.json()["stat_profile"] == "platform" and r.json()["name"] == "新名"
-
-    from services.api.db import session
-    from services.api.models import AuditLog
-
-    with session() as db:
-        logs = db.scalars(
-            select(AuditLog).where(AuditLog.action == "project_stat_profile")
-        ).all()
-    assert [(a.detail, a.target_name) for a in logs] == [
-        ({"from": "antconc", "to": "platform"}, project["name"])
-    ]
+LISTED = {"min_freq": 1, "min_range": 1, "case_sensitive": False, "stoplist": None}
 
 
-def test_profile_resolution(owner, project, ca, cb):
-    # without profile: platform, as before
-    r = submit(owner, "frequency", {"scope": scope(ca)})
-    assert job_params(r.json()["id"])["profile"] == "platform"
-    r = submit(owner, "keywords", {"target": scope(ca), "reference": scope(cb)})
-    p = job_params(r.json()["id"])
-    assert (p["profile"], p["min_freq"], p["likelihood"], p["threshold"]) == (
-        "platform",
-        3,
-        "ll2",
-        "all",
-    )
-    # AntConc defaults
-    r = submit(
-        owner,
-        "keywords",
-        {"target": scope(ca), "reference": scope(cb), "profile": "antconc"},
-    )
-    p = job_params(r.json()["id"])
-    assert {
-        k: p[k]
-        for k in (
-            "likelihood",
-            "threshold",
-            "effect",
-            "show_negative",
-            "min_freq",
-            "min_range",
-        )
-    } == {
-        "likelihood": "ll4",
-        "threshold": "p05_bonf",
-        "effect": "dice",
-        "show_negative": False,
-        "min_freq": 1,
-        "min_range": 1,
+def test_parameters_default_to_what_antconc_does(owner, project, ca, cb):
+    """contracts/p15.md §6.2; the job keeps every parameter."""
+
+    def params(method, body):
+        r = submit(owner, method, body)
+        assert r.status_code == 200, r.text
+        p = job_params(r.json()["id"])
+        assert "profile" not in p and "exclude_punct" not in p and "top" not in p
+        return p
+
+    def holds(p, **want):
+        assert {k: p[k] for k in want} == want
+
+    at = {"scope": scope(ca)}
+    spread = {"dispersion": False, "parts": "document"}
+    holds(params("frequency", at), unit="word", pos=None, **spread, **LISTED)
+    p = params("keywords", {"target": scope(ca), "reference": scope(cb)})
+    holds(p, unit="word", likelihood="ll4", threshold="p05_bonf", effect="dice")
+    holds(p, show_negative=False, items=None, **LISTED)
+    p = params("ngrams", at)
+    holds(p, n=2, unit="word", pos_pattern=None, contains=None, **LISTED)
+    p = params("collocations", {**at, "node": "cat"})
+    holds(p, window_left=5, window_right=5, unit="word", pos=None, effect="mi")
+    holds(p, likelihood="ll4", threshold="p05_bonf", **LISTED)
+    p = params("breakdown", {**at, "query": "cat"})
+    holds(p, by="word", min_freq=1, min_range=1, case_sensitive=False)
+    drain()
+
+
+def test_parameters_a_statistic_does_not_have_are_refused(owner, project, ca, cb):
+    """contracts/p15.md §6.1: nothing is dropped in silence."""
+    at = {"scope": scope(ca)}
+    bodies = {
+        "frequency": at,
+        "keywords": {"target": scope(ca), "reference": scope(cb)},
+        "ngrams": at,
+        "collocations": {**at, "node": "cat"},
+        "breakdown": {**at, "query": "cat"},
+        "distribution": {**at, "field": "position"},
+        "translations": {**at, "query": "cat"},
+        "text_metrics": at,
+        "vocab_profile": {**at, "list_id": str(uuid.uuid4())},
+        "compare": {"items": [{**at, "query": q, "label": q} for q in ("cat", "dog")]},
+        "word_sketch": {**at, "lemma": "cat"},
+        "sketch_diff": {**at, "lemma_a": "cat", "lemma_b": "dog"},
+        "tidy_export": {**at, "queries": ["cat"]},
     }
-    # ignored under AntConc: exclude_punct, top, whatever their value (resolved before any field check)
-    for top in (5, 200_000):
-        r = submit(
-            owner,
-            "frequency",
-            {"scope": scope(ca), "profile": "antconc", "exclude_punct": 1, "top": top},
-        )
-        assert r.status_code == 200 and "top" not in job_params(r.json()["id"])
-    # values that ask for nothing pass
-    r = submit(
-        owner,
-        "frequency",
-        {
-            "scope": scope(ca),
-            "profile": "antconc",
-            "unit": "word",
-            "case_sensitive": False,
-            "pos": None,
-            "dispersion": False,
-            "parts": "document",
-        },
-    )
-    assert r.status_code == 200, r.text
-    drain()
-
-    antconc_refused = [
-        ("frequency", {"unit": "lemma"}, "AntConc 口径只按词形统计"),
-        ("frequency", {"case_sensitive": True}, "AntConc 口径不区分大小写"),
-        ("frequency", {"pos": "NOUN"}, "AntConc 口径不支持词性条件"),
-        ("keywords", {"items": ["cat"]}, "AntConc 口径不提供指定词对比"),
-        ("keywords", {"measure": "log_ratio"}, "不用平台的关键词指标"),
-        ("keywords", {"direction": "negative"}, "显示负关键词"),
-        ("keywords", {"unit": "lemma"}, "AntConc 口径只按词形统计"),
-        # conditions are refused, never dropped: also those the profile's model has no field for
-        ("keywords", {"unit": "pos"}, "AntConc 口径只按词形统计"),
-        ("frequency", {"pos_pattern": ["NOUN"]}, "AntConc 口径不支持词性条件"),
-        ("keywords", {"pos": "NOUN"}, "AntConc 口径不支持词性条件"),
-        ("frequency", {"dispersion": True}, "离散度只在平台口径提供"),
-        ("frequency", {"parts": "segments"}, "离散度只在平台口径提供"),
-        ("frequency", {"layers": {"pos": str(uuid.uuid4())}}, "AntConc 口径不用标注层"),
-        ("frequency", {"window": 5}, "AntConc 口径不支持参数 window"),
+    gone = [
+        ("profile", "antconc"),
+        ("profile", "platform"),
+        ("exclude_punct", True),
+        ("match", "exact"),
+        ("no_cross", True),
+        ("script_variants", True),
     ]
-    for method, extra, text in antconc_refused:
-        body = (
-            {"scope": scope(ca)}
-            if method == "frequency"
-            else {"target": scope(ca), "reference": scope(cb)}
+    for method, body in bodies.items():
+        for name, value in gone:
+            r = submit(owner, method, {**body, name: value})
+            error(r, 422, "VALIDATION_ERROR", name)
+    for method in ("frequency", "keywords", "ngrams", "collocations", "breakdown"):
+        error(
+            submit(owner, method, {**bodies[method], "top": 50}),
+            422,
+            "VALIDATION_ERROR",
         )
-        r = submit(owner, method, {**body, **extra, "profile": "antconc"})
-        error(r, 422, "PROFILE_UNSUPPORTED", text)
-
-    platform_refused = [
-        ("frequency", {"min_range": 2}),
-        ("keywords", {"min_range": 2}),
-        ("keywords", {"effect": "dice"}),
-        ("keywords", {"show_negative": True}),
-    ]
-    for method, extra in platform_refused:
-        body = (
-            {"scope": scope(ca)}
-            if method == "frequency"
-            else {"target": scope(ca), "reference": scope(cb)}
-        )
-        for profile in (None, "platform"):
-            r = submit(
-                owner,
-                method,
-                {**body, **extra, **({"profile": profile} if profile else {})},
-            )
-            error(r, 422, "PROFILE_UNSUPPORTED")
-    # target and reference the same input: an empty filter restricts nothing
-    for profile in ("antconc", "platform"):
-        r = submit(
-            owner,
-            "keywords",
-            {
-                "target": scope(ca),
-                "reference": {**scope(ca), "filter": {}},
-                "profile": profile,
-            },
-        )
-        error(r, 422, "VALIDATION_ERROR", "参照与目标相同")
-    # the platform profile takes likelihood and threshold
-    r = submit(
-        owner,
-        "keywords",
-        {
-            "target": scope(ca),
-            "reference": scope(cb),
-            "likelihood": "ll4",
-            "threshold": "p01_bonf",
-        },
-    )
-    p = job_params(r.json()["id"])
-    assert (p["likelihood"], p["threshold"]) == ("ll4", "p01_bonf")
-    # ngrams, collocations and breakdown accept both profiles; methods without an AntConc profile refuse it
-    for method, body in (
-        ("ngrams", {"scope": scope(ca)}),
-        ("collocations", {"scope": scope(ca), "node": "cat"}),
-        ("breakdown", {"scope": scope(ca), "query": "cat"}),
+    for method, name, value in (
+        ("keywords", "measure", "ll"),
+        ("keywords", "direction", "positive"),
+        ("keywords", "pos", "NOUN"),
+        ("keywords", "layers", {}),
+        ("ngrams", "layers", {}),
+        ("collocations", "window", 5),
+        ("collocations", "measure", "mi"),
+        ("collocations", "measures", ["mi"]),
+        ("collocations", "layers", {}),
+        ("compare", "layers", {}),
+        ("tidy_export", "layers", {}),
+        ("breakdown", "stoplist_id", str(uuid.uuid4())),
     ):
-        for prof in ("antconc", "platform"):
-            assert submit(owner, method, {**body, "profile": prof}).status_code == 200
-    error(
-        submit(owner, "distribution", {"scope": scope(ca), "field": "year", "profile": "antconc"}),
-        422,
-        "PROFILE_UNSUPPORTED",
-        "没有 AntConc 口径",
-    )
+        r = submit(owner, method, {**bodies[method], name: value})
+        error(r, 422, "VALIDATION_ERROR", name)
+
+
+def test_options_without_an_effect_are_refused(owner, project, ca, cb):
+    s = owner.post(
+        f"/api/projects/{project['id']}/stoplists", json={"name": "表", "words": "a"}
+    ).json()
+    at = {"scope": scope(ca)}
+    node, keys = {**at, "node": "cat"}, {"target": scope(ca), "reference": scope(cb)}
+    for method, body, text in (
+        ("frequency", {**at, "unit": "pos", "case_sensitive": True}, "区分大小写"),
+        ("frequency", {**at, "unit": "pos", "stoplist_id": s["id"]}, "停用词表"),
+        ("frequency", {**at, "unit": "span_label", "pos": "NOUN"}, "词性条件"),
+        ("frequency", {**at, "parts": "segments"}, "离散度"),
+        (
+            "breakdown",
+            {**at, "query": "cat", "by": "pos", "case_sensitive": True},
+            "区分大小写",
+        ),
+        ("ngrams", {**at, "contains": "the cat"}, "须为一个词"),
+        ("ngrams", {**at, "pos_pattern": ["NOUN"]}, "长度须等于 n"),
+        ("keywords", {**keys, "items": ["cat", "42"]}, "须为一个词"),
+        (
+            "collocations",
+            {**node, "window_left": 0, "window_right": 0},
+            "左右窗口不能都为 0",
+        ),
+        ("collocations", {**node, "window_left": 11}, None),
+        ("keywords", {**keys, "reference": scope(ca)}, "参照与目标相同"),
+        # an empty filter restricts nothing
+        (
+            "keywords",
+            {**keys, "reference": {**scope(ca), "filter": {}}},
+            "参照与目标相同",
+        ),
+    ):
+        error(submit(owner, method, body), 422, "VALIDATION_ERROR", text)
+    for wl, wr in ((0, 3), (3, 0)):
+        r = submit(
+            owner, "collocations", {**node, "window_left": wl, "window_right": wr}
+        )
+        assert r.status_code == 200
+    r = submit(owner, "breakdown", {**at, "query": "cat", "by": "meta:missing"})
+    error(r, 422, "INVALID_FIELD")
     drain()
+
+
+def test_query_errors_name_the_field_and_the_place(owner, project, ca):
+    """contracts/p15.md §5.3: conditions and attributes are read; what is no word is refused."""
+    fields = (("collocations", "node"), ("breakdown", "query"))
+    for good in ("cat/NOUN", "{pos=NOUN}", "cat +dog", "cat $2 dog"):
+        for method, field in fields:
+            r = submit(owner, method, {"scope": scope(ca), field: good})
+            assert r.status_code == 200, good
+    drain()
+    for bad, code in (
+        ("{cat}", "QUERY_INVALID"),
+        ('[pos="NOUN"]', "QUERY_INVALID"),
+        ("[cat,dog]", "INVALID_LAYER"),
+        ("c+t", "QUERY_NOT_WORD"),
+        (r"cat\.", "QUERY_NOT_WORD"),
+        ("cat#", "QUERY_NOT_WORD"),
+        ('"unclosed', "QUERY_INVALID"),
+        ("a||b", "QUERY_INVALID"),
+    ):
+        for method, field in fields:
+            r = submit(owner, method, {"scope": scope(ca), field: bad})
+            error(r, 422, code)
+            if code != "INVALID_LAYER":
+                details = r.json()["error"]["details"]
+                assert details["field"] == field and details["position"] >= 0, bad
 
 
 # ---------------------------------------------------------------- frequency
 
 
-def test_antconc_frequency(owner, member, project, ca):
-    stat = run_stat(owner, "frequency", {"scope": scope(ca), "profile": "antconc"})
-    assert stat["params"]["profile"] == "antconc"
+def test_frequency_rows_totals_and_snapshot(owner, member, project, ca):
+    stat = run_stat(owner, "frequency", {"scope": scope(ca)})
     rows = stat["rows"]
     assert [(r["key"], r["values"]["freq"], r["values"]["rank"]) for r in rows] == [
         ("cat", 3, 1),
@@ -464,7 +331,7 @@ def test_antconc_frequency(owner, member, project, ca):
     ]
     the = rows[2]
     assert the["values"]["item"] == "The"  # the most frequent spelling
-    assert the["search_profile"] == "antconc" and the["search_query"] == "the"
+    assert the["search_query"] == "the" and "search_profile" not in the
     assert the["search_scope"] == scope(ca)
     assert the["values"]["per_million"] == pytest.approx(2 / 12 * 1e6)
     assert the["values"]["norm_range"] == pytest.approx(0.5)
@@ -479,17 +346,15 @@ def test_antconc_frequency(owner, member, project, ca):
     )
     snap = stat["params"]["snapshot"]["target"]
     assert snap["corpus_id"] == ca["id"] and snap["name"] == "语料甲"
-    assert snap["index_version"] == ca["index_version"]
-    assert snap["antconc_version"] == ca["antconc_index"]["version"]
+    assert snap["index_version"] == ca["index_version"] == stat["index_version"]
+    assert "antconc_version" not in snap
     # min_range
-    stat = run_stat(
-        owner, "frequency", {"scope": scope(ca), "profile": "antconc", "min_range": 2}
-    )
+    stat = run_stat(owner, "frequency", {"scope": scope(ca), "min_range": 2})
     assert [r["key"] for r in stat["rows"]] == ["cat"]
     assert stat["totals"]["types"] == 8
     # a viewer computes too
     viewer = member("viewer")
-    stat = run_stat(viewer, "frequency", {"scope": scope(ca), "profile": "antconc"})
+    stat = run_stat(viewer, "frequency", {"scope": scope(ca)})
     assert stat["totals"]["tokens"] == 12
 
 
@@ -502,16 +367,14 @@ def test_frequency_of_a_filtered_scope_and_subcorpus(owner, project):
     upload(owner, c["id"], {"b.txt": A2}, metadata=json.dumps({"part": "y"}))
     drain()
     flt = {"corpus_id": c["id"], "filter": {"part": "y"}}
-    stat = run_stat(owner, "frequency", {"scope": flt, "profile": "antconc"})
+    stat = run_stat(owner, "frequency", {"scope": flt})
     assert (stat["totals"]["tokens"], stat["totals"]["docs"]) == (5, 1)
     assert stat["params"]["snapshot"]["target"]["filter"] == {"part": "y"}
     sub = owner.post(
         f"/api/projects/{project['id']}/subcorpora",
         json={"name": "x 组", "corpus_id": c["id"], "filter": {"part": "x"}},
     ).json()
-    stat = run_stat(
-        owner, "frequency", {"scope": {"subcorpus_id": sub["id"]}, "profile": "antconc"}
-    )
+    stat = run_stat(owner, "frequency", {"scope": {"subcorpus_id": sub["id"]}})
     assert (stat["totals"]["tokens"], stat["totals"]["docs"]) == (7, 1)
     snap = stat["params"]["snapshot"]["target"]
     assert snap["subcorpus_id"] == sub["id"] and snap["subcorpus_filter"] == {
@@ -520,8 +383,8 @@ def test_frequency_of_a_filtered_scope_and_subcorpus(owner, project):
 
 
 def test_empty_frequency_and_keywords(owner, project, ca):
-    empty = make_corpus(owner, project, "数字", {"n.txt": NUMBERS})
-    stat = run_stat(owner, "frequency", {"scope": scope(empty), "profile": "antconc"})
+    empty = without_words(owner, project, "数字")
+    stat = run_stat(owner, "frequency", {"scope": empty})
     assert stat["rows"] == []
     t = stat["totals"]
     assert (t["tokens"], t["types"], t["ttr"], t["docs"]) == (0, 0, None, 1)
@@ -530,20 +393,17 @@ def test_empty_frequency_and_keywords(owner, project, ca):
         submit(
             owner,
             "keywords",
-            {"target": scope(empty), "reference": scope(ca), "profile": "antconc"},
+            {"target": empty, "reference": scope(ca)},
         ),
     )
     assert job["state"] == "failed" and job["error"]["code"] == "EMPTY_WORDS"
-    assert (
-        job["error"]["message"]
-        == "目标「数字」中没有可计数的词（AntConc 口径只计字母组成的词）"
-    )
+    assert job["error"]["message"] == "目标「数字」中没有可计数的词"
     job = job_of(
         owner,
         submit(
             owner,
             "keywords",
-            {"target": scope(ca), "reference": scope(empty), "profile": "antconc"},
+            {"target": scope(ca), "reference": empty},
         ),
     )
     assert job["error"]["code"] == "EMPTY_WORDS"
@@ -558,7 +418,7 @@ def test_export_visible_rows(owner, project, ca):
     stat = run_stat(
         owner,
         "frequency",
-        {"scope": scope(ca), "profile": "antconc", "stoplist_id": s["id"]},
+        {"scope": scope(ca), "stoplist_id": s["id"]},
     )
     assert stat["totals"]["hidden"] == 2 and stat["totals"]["rows_visible"] == 6
     assert [r["values"]["rank"] for r in stat["rows"] if not r["hidden"]] == [
@@ -574,8 +434,12 @@ def test_export_visible_rows(owner, project, ca):
     text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
     lines = list(csv.reader(io.StringIO(text)))
     head = [line[0] for line in lines if len(line) == 1]
-    assert any("AntConc 口径" in h for h in head)
-    assert any("停用词表「虚词」隐藏 2 项，总词数不变" in h for h in head)
+    assert head[:3] == [
+        "统计：频次（单位 词形；最低频次 1；最低文档数 1；区分大小写：否）",
+        "范围：语料甲，2 篇，12 词（不含标点和数字），8 种，TTR 66.67%",
+        "停用词表「虚词」隐藏 2 项，总词数不变",
+    ]
+    assert head[3].startswith(f"索引版本：{ca['index_version']}；计算时间：")
     table = lines[lines.index([c["label"] for c in stat["columns"]]) :]
     keys = [row[1] for row in table[1:]]
     assert keys == ["cat", "a", "dog", "ran", "sat", "times"]
@@ -606,7 +470,7 @@ def test_export_visible_rows(owner, project, ca):
 def test_row_limit(owner, project, monkeypatch):
     monkeypatch.setattr(antconc, "ROW_LIMIT", 3)
     c = make_corpus(owner, project, "多词", {"m.txt": "a a a b b c d e"})
-    stat = run_stat(owner, "frequency", {"scope": scope(c), "profile": "antconc"})
+    stat = run_stat(owner, "frequency", {"scope": scope(c)})
     t = stat["totals"]
     assert len(stat["rows"]) == 3 and stat["row_count"] == 5
     assert (t["truncated"], t["rows_total"], t["truncated_at"]) == (
@@ -623,11 +487,10 @@ def test_row_limit(owner, project, monkeypatch):
 # ---------------------------------------------------------------- keywords
 
 
-def test_antconc_keywords_between_corpora(owner, project, ca, cb):
+def test_keywords_between_corpora(owner, project, ca, cb):
     body = {
         "target": scope(ca),
         "reference": scope(cb),
-        "profile": "antconc",
         "threshold": "all",
     }
     stat = run_stat(owner, "keywords", body)
@@ -652,7 +515,7 @@ def test_antconc_keywords_between_corpora(owner, project, ca, cb):
     )
     assert stat["params"]["reference"]["name"] == "语料乙"
     snap = stat["params"]["snapshot"]
-    assert snap["reference"]["antconc_version"] == cb["antconc_index"]["version"]
+    assert snap["reference"]["index_version"] == cb["index_version"]
     neg = run_stat(
         owner, "keywords", {**body, "show_negative": True, "effect": "log_ratio"}
     )
@@ -687,7 +550,7 @@ def test_be06_reference(owner, project, ca, make_user, small_be06):
     listed = owner.get("/api/stats/reference-wordlists").json()
     assert [(w["id"], w["status"]) for w in listed] == [("be06", "not_imported")]
     be06 = {"wordlist": "be06"}
-    body = {"target": scope(ca), "reference": be06, "profile": "antconc"}
+    body = {"target": scope(ca), "reference": be06}
     error(submit(owner, "keywords", body), 409, "BE06_NOT_READY", "尚未导入")
 
     assert import_be06(owner, small_be06).status_code == 403
@@ -726,16 +589,17 @@ def test_be06_reference(owner, project, ca, make_user, small_be06):
         "version": version,
     }
 
-    # only as the reference of AntConc keywords
-    error(
-        submit(owner, "keywords", {"target": scope(ca), "reference": be06}),
-        422,
-        "PROFILE_UNSUPPORTED",
-        "BE06 只用于 AntConc 口径",
-    )
+    # a list of word forms, and only as a reference
+    for extra in ({"unit": "lemma"}, {"case_sensitive": True}):
+        r = submit(owner, "keywords", {**body, **extra})
+        assert r.status_code == 422
+        assert r.json()["error"] == {
+            "code": "VALIDATION_ERROR",
+            "message": "BE06 只有词形，不能按词元统计或区分大小写",
+        }
     for method, b in (
-        ("keywords", {"target": be06, "reference": scope(ca), "profile": "antconc"}),
-        ("frequency", {"scope": be06, "profile": "antconc"}),
+        ("keywords", {"target": be06, "reference": scope(ca)}),
+        ("frequency", {"scope": be06}),
         ("ngrams", {"scope": be06}),
     ):
         error(
@@ -863,7 +727,6 @@ def test_stoplist_snapshot_and_other_projects(owner, project, ca, cb):
         {
             "target": scope(ca),
             "reference": scope(cb),
-            "profile": "antconc",
             "threshold": "all",
             "stoplist_id": s["id"],
         },
@@ -874,7 +737,6 @@ def test_stoplist_snapshot_and_other_projects(owner, project, ca, cb):
         {
             "target": scope(ca),
             "reference": scope(cb),
-            "profile": "antconc",
             "threshold": "all",
         },
     )
@@ -900,238 +762,18 @@ def test_stoplist_snapshot_and_other_projects(owner, project, ca, cb):
     r = submit(
         owner,
         "frequency",
-        {"scope": scope(ca), "profile": "antconc", "stoplist_id": theirs["id"]},
+        {"scope": scope(ca), "stoplist_id": theirs["id"]},
     )
     assert r.status_code == 404
     r = submit(owner, "frequency", {"scope": scope(ca), "stoplist_id": theirs["id"]})
     assert r.status_code == 404
 
 
-# ---------------------------------------------------------------- recompute (contracts/p13.md §七)
-
-
-def old_result(owner, project, method, params, scope_info, index_version):
-    """A result as stored before profiles existed: no profile, no snapshot."""
-    from services.api.db import transaction
-    from services.api.models import StatResult
-    from services.api.storage import stats_path
-
-    sid = uuid.uuid4()
-    path = stats_path(sid)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"rows": [{"key": "x", "values": {}}]}), encoding="utf-8"
-    )
-    with transaction() as db:
-        db.add(
-            StatResult(
-                id=sid,
-                project_id=uuid.UUID(project["id"]),
-                method=method,
-                params={"method": method, **params},
-                scope=scope_info,
-                index_version=index_version,
-                totals={},
-                columns=[],
-                rows_path=str(path),
-                row_count=1,
-                created_by=uuid.UUID(owner.user_id),
-            )
-        )
-    return str(sid)
-
-
-def info(c, **kw):
-    return {"corpus_id": c["id"], "subcorpus_id": None, "name": c["name"], **kw}
-
-
-def recompute(client, stat_id):
-    return client.post(f"/api/stats/{stat_id}/recompute", json={"profile": "antconc"})
-
-
-def recomputed(client, stat_id):
-    job = job_of(client, recompute(client, stat_id))
-    assert job["state"] == "succeeded", job
-    return client.get(f"/api/stats/{job['result']['stat_id']}").json()
-
-
-def test_recompute_old_frequency(owner, member, project, ca):
-    old = old_result(
-        owner,
-        project,
-        "frequency",
-        {
-            "scope": scope(ca),
-            "unit": "word",
-            "top": 100,
-            "min_freq": 3,
-            "exclude_punct": True,
-        },
-        info(ca),
-        ca["index_version"],
-    )
-    view = owner.get(f"/api/stats/{old}").json()
-    assert view["params"]["profile"] == "platform"
-    assert view["rows"][0]["search_profile"] == "platform"
-    viewer = member("viewer")
-    new = recomputed(viewer, old)
-    assert new["id"] != old and new["params"]["profile"] == "antconc"
-    assert new["params"]["recomputed_from"] == old
-    assert (new["params"]["min_freq"], new["params"]["min_range"]) == (1, 1)
-    assert "top" not in new["params"] and "notes" not in new["totals"]
-    assert new["totals"]["tokens"] == 12
-    assert owner.get(f"/api/stats/{old}").json()["params"] == view["params"]
-    # the corpus rebuilt since: noted
-    rebuild(owner, ca)
-    new = recomputed(owner, old)
-    assert new["totals"]["notes"] == ["语料已更新，按当前版本重算"]
-
-
-def test_recompute_old_keywords(owner, project, ca, cb):
-    params = {
-        "target": scope(ca),
-        "reference": info(cb),
-        "unit": "word",
-        "measure": "ll",
-        "direction": "positive",
-        "min_freq": 3,
-        "top": 100,
-    }
-    old = old_result(owner, project, "keywords", params, info(ca), ca["index_version"])
-    new = recomputed(owner, old)
-    p = new["params"]
-    assert (p["likelihood"], p["threshold"], p["effect"], p["show_negative"]) == (
-        "ll4",
-        "p05_bonf",
-        "dice",
-        False,
-    )
-    assert new["totals"]["notes"] == ["参照库按当前版本重算"]
-    rebuild(owner, ca)
-    new = recomputed(owner, old)
-    assert new["totals"]["notes"] == ["语料与参照库已更新，按当前版本重算"]
-    neg = old_result(
-        owner, project, "keywords", {**params, "direction": "negative"}, info(ca), None
-    )
-    assert recomputed(owner, neg)["params"]["show_negative"] is True
-
-    # a complete AntConc result: same parameters; noted only when a word sequence changed
-    stat = run_stat(
-        owner,
-        "keywords",
-        {
-            "target": scope(ca),
-            "reference": scope(cb),
-            "profile": "antconc",
-            "min_range": 2,
-        },
-    )
-    again = recomputed(owner, stat["id"])
-    assert again["params"]["min_range"] == 2 and "notes" not in again["totals"]
-    rebuild(owner, cb)  # a platform re-index with the same words is no update
-    assert "notes" not in recomputed(owner, stat["id"])["totals"]
-    upload(owner, cb["id"], {"b3.txt": "Another moon."})
-    drain()
-    assert recomputed(owner, stat["id"])["totals"]["notes"] == ["参照库按当前版本重算"]
-    upload(owner, ca["id"], {"a3.txt": "Another cat."})
-    drain()
-    assert recomputed(owner, stat["id"])["totals"]["notes"] == [
-        "语料与参照库已更新，按当前版本重算"
-    ]
-
-
-def test_recompute_unsupported(owner, project, ca, cb):
-    def refused(method, params, text, scope_info=None):
-        sid = old_result(
-            owner, project, method, params, scope_info or info(ca), ca["index_version"]
-        )
-        error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", text)
-
-    base = {"scope": scope(ca), "unit": "word"}
-    refused(
-        "frequency",
-        {**base, "unit": "lemma"},
-        "该结果按词元统计，AntConc 口径只按词形统计",
-    )
-    refused("frequency", {**base, "case_sensitive": True}, "区分大小写")
-    refused("frequency", {**base, "pos": "NOUN"}, "该结果用了词性条件")
-    kw = {"target": scope(ca), "reference": info(cb), "unit": "word"}
-    refused("keywords", {**kw, "direction": "both"}, "AntConc 口径一次只列正或负关键词")
-    refused("keywords", {**kw, "items": ["cat"]}, "指定词对比")
-    refused("ngrams", {**base, "n": 2, "unit": "lemma"}, "AntConc 口径只按词形统计")
-    refused("distribution", {**base, "field": "year"}, "该方法没有 AntConc 口径")
-
-    # what is gone
-    gone = make_corpus(owner, project, "将删除", {"g.txt": B1})
-    sid = old_result(
-        owner, project, "keywords", {**kw, "reference": info(gone)}, info(ca), None
-    )
-    owner.delete(f"/api/corpora/{gone['id']}")
-    drain()
-    error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", "参照语料已删除")
-    sid = old_result(
-        owner, project, "frequency", {"scope": scope(gone)}, info(gone), None
-    )
-    error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", "目标语料已删除")
-
-    c = owner.post(
-        f"/api/projects/{project['id']}/corpora",
-        json={"name": "带字段", "language": "en"},
-    ).json()
-    upload(owner, c["id"], {"a.txt": A1}, metadata=json.dumps({"part": "x"}))
-    drain()
-    sub = owner.post(
-        f"/api/projects/{project['id']}/subcorpora",
-        json={"name": "x 组", "corpus_id": c["id"], "filter": {"part": "x"}},
-    ).json()
-    sid = old_result(
-        owner,
-        project,
-        "keywords",
-        {
-            **kw,
-            "reference": {
-                "corpus_id": c["id"],
-                "subcorpus_id": sub["id"],
-                "name": "x 组",
-            },
-        },
-        info(ca),
-        None,
-    )
-    assert recompute(owner, sid).status_code == 200
-    owner.delete(f"/api/subcorpora/{sub['id']}")
-    error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", "参照子库已删除")
-    sid = old_result(
-        owner,
-        project,
-        "keywords",
-        {**kw, "reference": info(c, filter={"genre": "news"})},
-        info(ca),
-        None,
-    )
-    error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", "筛选条件无法还原")
-    drain()
-
-
 # ---------------------------------------------------------------- the real CWB index
-
-
-REAL = {
-    n: getattr(cwb, n) for n in ("build", "search", "query_rows", "prefix_rows", "hits")
-}
-REAL_ANTCONC = {
-    n: getattr(antconc, n)
-    for n in ("Builder", "word_list", "word_sequence", "current")
-}
 
 
 @pytest.fixture
 def real(monkeypatch, fake_engine):
-    if not shutil.which("cqp"):
-        pytest.skip("CWB not installed")
-    for name, f in {**REAL, **REAL_ANTCONC}.items():
-        monkeypatch.setattr(cwb if name in REAL else antconc, name, f)
     from engine import nlp
 
     def annotate(doc, progress=None):
@@ -1152,8 +794,7 @@ def test_real_index_frequency_and_keywords(real, owner, project):
     zh = make_corpus(
         owner, project, "中文", {"z.txt": "我们 研究 语言。\n他们 研究 文化"}, "zh"
     )
-    assert a["antconc_index"]["state"] == "ready"
-    freq = run_stat(owner, "frequency", {"scope": scope(a), "profile": "antconc"})
+    freq = run_stat(owner, "frequency", {"scope": scope(a)})
     want = antconc.frequency(words_of(A1, A2))
     assert [(r["key"], r["values"]) for r in freq["rows"]] == [
         (r["key"], r["values"]) for r in want.rows
@@ -1165,82 +806,21 @@ def test_real_index_frequency_and_keywords(real, owner, project):
         {
             "target": scope(a),
             "reference": scope(b),
-            "profile": "antconc",
             "threshold": "all",
         },
     )
     expected = antconc.keywords(words_of(A1, A2), words_of(B1, B2), threshold="all")
     assert [r["key"] for r in kw["rows"]] == [r["key"] for r in expected.rows]
     # Chinese: words within the platform tokens (here whitespace tokens)
-    z = run_stat(owner, "frequency", {"scope": scope(zh), "profile": "antconc"})
+    z = run_stat(owner, "frequency", {"scope": scope(zh)})
     assert [(r["key"], r["values"]["freq"]) for r in z["rows"]][:1] == [("研究", 2)]
     assert z["totals"]["tokens"] == 6
-    # platform keywords: likelihood and threshold, stop list hides rows only
-    s = owner.post(
-        f"/api/projects/{project['id']}/stoplists",
-        json={"name": "名词", "words": "cat"},
-    ).json()
-    plat = run_stat(
-        owner,
-        "keywords",
-        {
-            "target": scope(a),
-            "reference": scope(b),
-            "min_freq": 1,
-            "likelihood": "ll4",
-            "threshold": "all",
-            "stoplist_id": s["id"],
-        },
-    )
-    assert plat["params"]["profile"] == "platform"
-    assert plat["totals"]["likelihood"] == "ll4" and plat["totals"]["critical"] is None
-    assert all(r["search_profile"] == "platform" for r in plat["rows"])
-    assert [r["key"] for r in plat["rows"] if r["hidden"]] == ["cat"]
-    assert plat["totals"]["hidden"] == 1
-    t = plat["totals"]
-    assert (t["rows_total"], t["rows_visible"]) == (
-        len(plat["rows"]),
-        len(plat["rows"]) - 1,
-    )
-    assert plat["params"]["stoplist"]["words"] == ["cat"]
 
 
 # ---------------------------------------------------------------- fixes after the first review
 
 
-def test_never_built_corpus_queues_its_build(owner, project, ca, fake_antconc):
-    from services.api.db import session
-    from services.api.models import Job
-
-    set_corpus(ca["id"], antconc_index={})
-    fake_antconc.indexes.clear()
-    c = owner.get(f"/api/corpora/{ca['id']}").json()
-    assert c["antconc_index"] == {"state": "missing"}
-    body = {"scope": scope(ca), "profile": "antconc"}
-    for _ in range(2):  # the second request finds the queued build
-        error(submit(owner, "frequency", body), 409, "ANTCONC_INDEX_PENDING")
-    with session() as db:
-        jobs = db.scalars(select(Job).where(Job.kind == "antconc_index")).all()
-        assert [(j.owner_id, str(j.project_id), j.state) for j in jobs] == [
-            (None, project["id"], "queued")
-        ]
-    assert (
-        owner.get(f"/api/corpora/{ca['id']}").json()["antconc_index"]["state"]
-        == "building"
-    )
-    listed = owner.get(f"/api/projects/{project['id']}/jobs").json()["items"]
-    system = [j for j in listed if j["kind"] == "antconc_index"]
-    assert [(j["owner_id"], j["owner_email"]) for j in system] == [(None, None)]
-    assert system[0]["summary"].startswith("AntConc 口径索引")
-    drain()
-    assert (
-        owner.get(f"/api/corpora/{ca['id']}").json()["antconc_index"]["state"]
-        == "ready"
-    )
-    assert run_stat(owner, "frequency", body)["totals"]["tokens"] == 12
-
-
-def test_antconc_result_pages(owner, project, monkeypatch):
+def test_result_pages(owner, project, monkeypatch):
     words = " ".join(f"w{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(250))
     c = make_corpus(owner, project, "多词种", {"m.txt": words})
     s = owner.post(
@@ -1252,7 +832,7 @@ def test_antconc_result_pages(owner, project, monkeypatch):
         submit(
             owner,
             "frequency",
-            {"scope": scope(c), "profile": "antconc", "stoplist_id": s["id"]},
+            {"scope": scope(c), "stoplist_id": s["id"]},
         ),
     )
     url = f"/api/stats/{job['result']['stat_id']}"
@@ -1282,14 +862,12 @@ def test_antconc_result_pages(owner, project, monkeypatch):
     assert len([line for line in csv.reader(io.StringIO(text)) if len(line) > 1]) == 249
 
 
-def test_migration_backfill_and_conllu_history(owner, project, ca, cb):
-    """0015 data steps on this database: one ownerless antconc_index job per indexed corpus (built-in ones
-    included, none while an import or index job is pending); CoNLL-U documents found from the import history."""
+def test_conllu_history(owner, ca):
+    """0015: CoNLL-U documents found from the import history."""
     import importlib.util
 
-    from services.api.db import engine as db_engine
     from services.api.db import session
-    from services.api.models import Document, Job
+    from services.api.models import Document
 
     spec = importlib.util.spec_from_file_location(
         "m0015", "services/api/migrations/versions/0015_antconc_profile.py"
@@ -1297,32 +875,14 @@ def test_migration_backfill_and_conllu_history(owner, project, ca, cb):
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
 
-    owner.post(
-        f"/api/projects/{project['id']}/corpora",
-        json={"name": "未索引", "language": "en"},
-    )
     upload(owner, ca["id"], {"s.conllu": "Il va."})
     upload(owner, ca["id"], {"m.conllu": "Mixte.", "n.txt": "Texte."})
     drain()
-    set_corpus(cb["id"], project_id=None)  # a built-in corpus
-    busy = make_corpus(owner, project, "导入中", {"x.txt": A1})
-    add_job(
-        "import", {"corpus_id": busy["id"]}, owner.user_id, project["id"], "running"
-    )
-    with db_engine().begin() as conn:
-        conn.execute(m.sa.text("DELETE FROM jobs WHERE kind = 'antconc_index'"))
-        m._queue_backfill(conn)
-        conllu = set(m._conllu_documents(conn))
     with session() as db:
-        jobs = db.scalars(select(Job).where(Job.kind == "antconc_index")).all()
-        got = sorted((j.params["corpus_id"], j.owner_id, j.project_id) for j in jobs)
+        conllu = set(m._conllu_documents(db.connection()))
         titles = {
             d.title for d in db.scalars(select(Document).where(Document.id.in_(conllu)))
         }
-    assert got == sorted(
-        [(ca["id"], None, uuid.UUID(project["id"])), (cb["id"], None, None)]
-    )
-    assert all(j.params["backfill"] is True for j in jobs)
     assert titles == {"s", "m"}
 
 
@@ -1345,7 +905,7 @@ def test_real_conllu_multiword_parts(real, owner, project, monkeypatch):
 
     monkeypatch.setattr(parsers, "parse", REAL_PARSE)
     c = make_corpus(owner, project, "法语树库", {"fr.conllu": CONLLU_FR}, "fr")
-    stat = run_stat(owner, "frequency", {"scope": scope(c), "profile": "antconc"})
+    stat = run_stat(owner, "frequency", {"scope": scope(c)})
     assert sorted(r["key"] for r in stat["rows"]) == ["il", "le", "marché", "va", "à"]
     assert stat["totals"]["tokens"] == 5
 
@@ -1375,12 +935,9 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
         "reference": scope(theirs),
         "project_id": project["id"],
     }
-    for profile in ("antconc", "platform"):
-        r = submit(owner, "keywords", {**body, "profile": profile})
-        error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
-    r = submit(
-        owner, "keywords", {**body, "project_id": other["id"], "profile": "antconc"}
-    )
+    r = submit(owner, "keywords", body)
+    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
+    r = submit(owner, "keywords", {**body, "project_id": other["id"]})
     assert r.status_code == 200 and r.json()["project_id"] == other["id"]
     # a named subcorpus is its project's, also on a built-in corpus
     set_corpus(cb["id"], project_id=None)
@@ -1388,13 +945,8 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
         f"/api/projects/{other['id']}/subcorpora",
         json={"name": "他组", "corpus_id": cb["id"], "filter": {}},
     ).json()
-    for profile in ("antconc", "platform"):
-        r = submit(
-            owner,
-            "keywords",
-            {**body, "reference": {"subcorpus_id": sub["id"]}, "profile": profile},
-        )
-        error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
+    r = submit(owner, "keywords", {**body, "reference": {"subcorpus_id": sub["id"]}})
+    error(r, 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内")
     # compare: the first scope fixes the project, the others must be in it
     item = {"query": "cat", "label": "甲"}
     r = submit(
@@ -1409,19 +961,6 @@ def test_result_project_holds_every_scope(owner, project, ca, cb):
         },
     )
     error(r, 422, "VALIDATION_ERROR", "对比的范围须在同一项目内")
-    # recompute keeps the old result's project
-    sid = old_result(
-        owner,
-        project,
-        "keywords",
-        {"target": scope(cb), "reference": scope(theirs), "unit": "word"},
-        info(cb),
-        cb["index_version"],
-    )
-    error(
-        recompute(owner, sid), 422, "VALIDATION_ERROR", "目标与参照范围须在同一项目内"
-    )
-    drain()
 
 
 def test_claims_of_one_corpus_take_turns(project):
@@ -1432,10 +971,7 @@ def test_claims_of_one_corpus_take_turns(project):
     from services.worker import main
 
     corpus = str(uuid.uuid4())
-    jobs = {
-        add_job("antconc_index", {"corpus_id": corpus}, None, project["id"])
-        for _ in "ab"
-    }
+    jobs = {add_job("index", {"corpus_id": corpus}, None, project["id"]) for _ in "ab"}
     inside, go = threading.Event(), threading.Event()
     real_now = main.now
 
@@ -1469,27 +1005,7 @@ def test_claims_of_one_corpus_take_turns(project):
     assert states == ["queued", "running"]
 
 
-def test_platform_export_visible_rows(real, owner, project):
-    """A platform result's export holds the visible rows only, as the page does, and says what is hidden."""
-    ca = make_corpus(owner, project, "甲", {"a1.txt": A1, "a2.txt": A2})
-    s = owner.post(
-        f"/api/projects/{project['id']}/stoplists",
-        json={"name": "冠词", "words": "the"},
-    ).json()
-    freq = run_stat(owner, "frequency", {"scope": scope(ca), "stoplist_id": s["id"]})
-    assert freq["totals"]["hidden"] == 1
-    r = owner.post(f"/api/stats/{freq['id']}/export", json={"format": "csv"})
-    drain()
-    text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
-    assert "停用词表：冠词，隐藏 1 项" in text
-    rows = [line for line in csv.reader(io.StringIO(text)) if len(line) > 2]
-    k = rows[0].index("项")
-    words = {line[k] for line in rows[1:]}
-    assert "the" not in words and "cat" in words
-    assert len(rows) - 1 == freq["totals"]["rows_visible"]
-
-
-# ================================================================ Slice 2a: n-gram, collocations, breakdown
+# ---------------------------------------------------------------- n-gram, collocations, breakdown
 
 
 def seq_of(*texts):
@@ -1498,167 +1014,7 @@ def seq_of(*texts):
     )
 
 
-def test_slice2a_profile_validation_and_query_errors(owner, project, ca, fake_antconc):
-    # Profile defaults: min_freq differs by profile for ngrams (2 vs 1) and collocations (3 vs 1)
-    r = submit(owner, "ngrams", {"scope": scope(ca)})
-    assert (job_params(r.json()["id"])["profile"], job_params(r.json()["id"])["min_freq"]) == ("platform", 2)
-    r = submit(owner, "ngrams", {"scope": scope(ca), "profile": "antconc"})
-    p = job_params(r.json()["id"])
-    assert (p["profile"], p["min_freq"], p["min_range"], p["n"]) == ("antconc", 1, 1, 2)
-
-    r = submit(owner, "collocations", {"scope": scope(ca), "node": "cat"})
-    assert (job_params(r.json()["id"])["profile"], job_params(r.json()["id"])["min_freq"]) == ("platform", 3)
-    r = submit(owner, "collocations", {"scope": scope(ca), "node": "cat", "profile": "antconc"})
-    p = job_params(r.json()["id"])
-    assert {
-        k: p[k]
-        for k in ("window_left", "window_right", "likelihood", "threshold", "effect", "min_freq", "min_range")
-    } == {
-        "window_left": 5,
-        "window_right": 5,
-        "likelihood": "ll4",
-        "threshold": "p05_bonf",
-        "effect": "mi",
-        "min_freq": 1,
-        "min_range": 1,
-    }
-
-    r = submit(owner, "breakdown", {"scope": scope(ca), "query": "cat", "profile": "antconc"})
-    p = job_params(r.json()["id"])
-    assert (p["profile"], p["by"], p["min_freq"], p["min_range"]) == ("antconc", "word", 1, 1)
-    # top and exclude_punct are ignored under AntConc; neutral platform defaults pass
-    assert (
-        submit(
-            owner,
-            "ngrams",
-            {
-                "scope": scope(ca),
-                "profile": "antconc",
-                "unit": "word",
-                "case_sensitive": False,
-                "exclude_punct": True,
-                "top": 50,
-            },
-        ).status_code
-        == 200
-    )
-    drain()
-
-    # ANTCONC_FIELDS refusals
-    antconc_refused = [
-        ("ngrams", {"unit": "lemma"}, "AntConc 口径只按词形统计"),
-        ("ngrams", {"case_sensitive": True}, "AntConc 口径不区分大小写"),
-        ("ngrams", {"pos_pattern": ["NOUN"]}, "AntConc 口径不支持词性条件"),
-        ("ngrams", {"layers": {"pos": str(uuid.uuid4())}}, "AntConc 口径不用标注层"),
-        ("collocations", {"node": "cat", "unit": "lemma"}, "AntConc 口径只按词形统计"),
-        ("collocations", {"node": "cat", "case_sensitive": True}, "AntConc 口径不区分大小写"),
-        ("collocations", {"node": "cat", "pos": "NOUN"}, "AntConc 口径不支持词性条件"),
-        ("collocations", {"node": "cat", "window": 3}, "AntConc 口径不支持参数 window"),
-        ("collocations", {"node": "cat", "measure": "mi"}, "AntConc 口径用似然值与效应量"),
-        ("collocations", {"node": "cat", "measures": ["mi"]}, "AntConc 口径用似然值与效应量"),
-        ("collocations", {"node": "cat", "layers": {"pos": str(uuid.uuid4())}}, "AntConc 口径不用标注层"),
-        ("breakdown", {"query": "cat", "by": "lemma"}, "AntConc 口径只按词形、左一词、右一词或元数据分解"),
-        ("breakdown", {"query": "cat", "by": "pos"}, "AntConc 口径只按词形、左一词、右一词或元数据分解"),
-        ("breakdown", {"query": "cat", "case_sensitive": True}, "AntConc 口径不区分大小写"),
-        ("breakdown", {"query": "cat", "layers": {"pos": str(uuid.uuid4())}}, "AntConc 口径不用标注层"),
-        ("breakdown", {"query": "cat", "stoplist_id": str(uuid.uuid4())}, "AntConc 口径不支持参数 stoplist_id"),
-    ]
-    for method, extra, text in antconc_refused:
-        error(
-            submit(owner, method, {"scope": scope(ca), "profile": "antconc", **extra}),
-            422,
-            "PROFILE_UNSUPPORTED",
-            text,
-        )
-
-    # ANTCONC_ONLY refusals on platform profile
-    platform_refused = [
-        ("ngrams", {"min_range": 2}),
-        ("collocations", {"node": "cat", "min_range": 2}),
-        ("collocations", {"node": "cat", "window_left": 3}),
-        ("collocations", {"node": "cat", "window_right": 3}),
-        ("collocations", {"node": "cat", "likelihood": "ll4"}),
-        ("collocations", {"node": "cat", "threshold": "p05_bonf"}),
-        ("collocations", {"node": "cat", "effect": "dice"}),
-        ("breakdown", {"query": "cat", "min_range": 2}),
-    ]
-    for method, extra in platform_refused:
-        for prof in (None, "platform"):
-            body = {"scope": scope(ca), **extra, **({"profile": prof} if prof else {})}
-            error(submit(owner, method, body), 422, "PROFILE_UNSUPPORTED")
-
-    # Window validation: 0..10 allowed on one side, (0, 0) refused
-    error(
-        submit(
-            owner,
-            "collocations",
-            {"scope": scope(ca), "node": "cat", "profile": "antconc", "window_left": 0, "window_right": 0},
-        ),
-        422,
-        "VALIDATION_ERROR",
-        "左右窗口不能都为 0",
-    )
-    for wl, wr in ((0, 3), (3, 0)):
-        assert (
-            submit(
-                owner,
-                "collocations",
-                {"scope": scope(ca), "node": "cat", "profile": "antconc", "window_left": wl, "window_right": wr},
-            ).status_code
-            == 200
-        )
-    drain()
-
-    # AntConc query parser rejections (§4.7): unsupported conditions vs plain syntax error
-    for bad in ("cat/NOUN", '{cat}', '[pos="NOUN"]', "cat +dog", "cat $2 dog", "c+t", "[cat,dog]", r"cat\.", "cat#"):
-        error(
-            submit(owner, "collocations", {"scope": scope(ca), "node": bad, "profile": "antconc"}),
-            422,
-            "ANTCONC_QUERY_UNSUPPORTED",
-            "AntConc 口径不支持词性等条件，可切换到平台口径",
-        )
-        error(
-            submit(owner, "breakdown", {"scope": scope(ca), "query": bad, "profile": "antconc"}),
-            422,
-            "ANTCONC_QUERY_UNSUPPORTED",
-            "AntConc 口径不支持词性等条件，可切换到平台口径",
-        )
-    for invalid in ('"unclosed', "a||b"):
-        error(
-            submit(owner, "collocations", {"scope": scope(ca), "node": invalid, "profile": "antconc"}),
-            422,
-            "QUERY_INVALID",
-        )
-        error(
-            submit(owner, "breakdown", {"scope": scope(ca), "query": invalid, "profile": "antconc"}),
-            422,
-            "QUERY_INVALID",
-        )
-
-    # Missing metadata field on breakdown
-    error(
-        submit(owner, "breakdown", {"scope": scope(ca), "query": "cat", "by": "meta:missing", "profile": "antconc"}),
-        422,
-        "INVALID_FIELD",
-    )
-
-    # Unbuilt AntConc index triggers backfill and returns 409 ANTCONC_INDEX_PENDING for all 3 methods
-    for method, extra in (
-        ("ngrams", {}),
-        ("collocations", {"node": "cat"}),
-        ("breakdown", {"query": "cat"}),
-    ):
-        set_corpus(ca["id"], antconc_index={})
-        fake_antconc.indexes.clear()
-        error(
-            submit(owner, method, {"scope": scope(ca), "profile": "antconc", **extra}),
-            409,
-            "ANTCONC_INDEX_PENDING",
-        )
-        drain()
-
-
-def test_antconc_ngrams_api_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
+def test_ngrams_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
     from docx import Document as DocxDocument
 
     s = owner.post(
@@ -1668,7 +1024,7 @@ def test_antconc_ngrams_api_stoplist_export_and_truncation(owner, project, ca, m
     stat = run_stat(
         owner,
         "ngrams",
-        {"scope": scope(ca), "profile": "antconc", "n": 2, "stoplist_id": s["id"]},
+        {"scope": scope(ca), "n": 2, "stoplist_id": s["id"]},
     )
     want = antconc.ngrams(seq_of(A1, A2), n=2, stopwords={"the"})
     assert stat["totals"] == want.totals
@@ -1685,7 +1041,10 @@ def test_antconc_ngrams_api_stoplist_export_and_truncation(owner, project, ca, m
     r = owner.post(f"/api/stats/{stat['id']}/export", json={"format": "csv"})
     drain()
     csv_text = owner.get(f"/api/jobs/{r.json()['id']}/download").content.decode("utf-8-sig")
-    assert "统计：n-gram（AntConc 口径；n = 2" in csv_text
+    assert (
+        "统计：n-gram（n = 2；单位 词形；最低频次 1；最低文档数 1；区分大小写：否）"
+        in csv_text
+    )
     assert f"停用词表「冠词」隐藏 {stat['totals']['hidden']} 项，总词数不变" in csv_text
     lines = list(csv.reader(io.StringIO(csv_text)))
     tbl = lines[lines.index([c["label"] for c in stat["columns"]]) :]
@@ -1712,13 +1071,13 @@ def test_antconc_ngrams_api_stoplist_export_and_truncation(owner, project, ca, m
     assert sum(1 for p in paras if p.startswith("n-gram：")) == stat["totals"]["rows_visible"]
 
     # Empty words corpus returns empty table without NaN
-    empty = make_corpus(owner, project, "仅数字", {"n.txt": NUMBERS})
-    estat = run_stat(owner, "ngrams", {"scope": scope(empty), "profile": "antconc", "n": 2})
+    empty = without_words(owner, project, "仅数字")
+    estat = run_stat(owner, "ngrams", {"scope": empty, "n": 2})
     assert estat["rows"] == [] and estat["totals"]["ngram_tokens"] == 0
 
     # Truncation at ROW_LIMIT
     monkeypatch.setattr(antconc, "ROW_LIMIT", 3)
-    tstat = run_stat(owner, "ngrams", {"scope": scope(ca), "profile": "antconc", "n": 2})
+    tstat = run_stat(owner, "ngrams", {"scope": scope(ca), "n": 2})
     assert tstat["totals"]["truncated"] is True and len(tstat["rows"]) == 3
     r = owner.post(f"/api/stats/{tstat['id']}/export", json={"format": "csv"})
     drain()
@@ -1726,8 +1085,8 @@ def test_antconc_ngrams_api_stoplist_export_and_truncation(owner, project, ca, m
     assert f"结果共 {tstat['totals']['rows_total']} 行，只保存并导出前 3 行" in tcsv
 
 
-def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, project):
-    from services.worker.antconc_tasks import number_text
+def test_collocations_measures_negative_cells_and_stoplist(owner, project):
+    from services.worker.stats_tasks import number_text
 
     assert number_text(-0.0004) == "0.000" and number_text(-0.001) == "-0.001"
 
@@ -1750,7 +1109,6 @@ def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, pr
         "collocations",
         {
             "scope": scope(c),
-            "profile": "antconc",
             "node": 'cat|"bird"',
             "window_left": 3,
             "window_right": 2,
@@ -1772,16 +1130,27 @@ def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, pr
         "likelihood",
         "effect",
     ]
-    assert plain["rows"][0]["search_profile"] == "antconc"
-    assert plain["rows"][0]["search_collocate"]["window_left"] == 3
-    assert plain["rows"][0]["search_collocate"]["window_right"] == 2
+    assert plain["rows"][0]["search_query"] == 'cat|"bird"'
+    assert plain["rows"][0]["search_collocate"] == {
+        "word": plain["rows"][0]["key"],
+        "window_left": 3,
+        "window_right": 2,
+    }
 
-    # All four public effects work through the API
-    for eff in ("mi", "t", "dice", "logdice"):
+    for eff in (
+        "mi",
+        "mi3",
+        "t",
+        "z",
+        "dice",
+        "logdice",
+        "delta_p_node",
+        "delta_p_coll",
+    ):
         res = run_stat(
             owner,
             "collocations",
-            {"scope": scope(c), "profile": "antconc", "node": "c?t", "threshold": "all", "effect": eff},
+            {"scope": scope(c), "node": "c?t", "threshold": "all", "effect": eff},
         )
         assert res["totals"]["effect"] == eff and len(res["rows"]) > 0
 
@@ -1791,7 +1160,6 @@ def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, pr
         "collocations",
         {
             "scope": scope(c),
-            "profile": "antconc",
             "node": 'cat|"bird"',
             "window_left": 3,
             "window_right": 2,
@@ -1820,7 +1188,6 @@ def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, pr
         "collocations",
         {
             "scope": scope(aaa),
-            "profile": "antconc",
             "node": "a",
             "window_left": 1,
             "window_right": 1,
@@ -1835,7 +1202,7 @@ def test_antconc_collocations_api_measures_negative_cells_and_stoplist(owner, pr
     assert "1 行因列联表负数格或分母为 0 无法计算，未列出" in neg_csv
 
 
-def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
+def test_breakdown_modes_boundaries_and_metadata(owner, project):
     c = owner.post(
         f"/api/projects/{project['id']}/corpora",
         json={"name": "分解语料", "language": "en"},
@@ -1858,7 +1225,7 @@ def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
     w = run_stat(
         owner,
         "breakdown",
-        {"scope": {"corpus_id": c["id"]}, "profile": "antconc", "query": "t*t", "by": "word"},
+        {"scope": {"corpus_id": c["id"]}, "query": "t*t", "by": "word"},
     )
     assert w["rows"][0]["key"] == "target" and w["rows"][0]["values"]["item"] == "target"
     assert (w["totals"]["hits"], w["totals"]["counted"], w["totals"]["rows_total"]) == (3, 3, 1)
@@ -1867,7 +1234,7 @@ def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
     left = run_stat(
         owner,
         "breakdown",
-        {"scope": {"corpus_id": c["id"]}, "profile": "antconc", "query": "target", "by": "left1"},
+        {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "left1"},
     )
     assert (left["totals"]["hits"], left["totals"]["counted"], left["totals"]["rows_total"]) == (3, 2, 2)
     assert {r["values"]["item"] for r in left["rows"]} == {"alpha", "beta"}
@@ -1878,7 +1245,7 @@ def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
     right = run_stat(
         owner,
         "breakdown",
-        {"scope": {"corpus_id": c["id"]}, "profile": "antconc", "query": "target", "by": "right1"},
+        {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "right1"},
     )
     assert (right["totals"]["hits"], right["totals"]["counted"], right["totals"]["rows_total"]) == (3, 2, 2)
     assert {r["values"]["item"] for r in right["rows"]} == {"alpha", "gamma"}
@@ -1887,7 +1254,7 @@ def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
     meta_stat = run_stat(
         owner,
         "breakdown",
-        {"scope": {"corpus_id": c["id"]}, "profile": "antconc", "query": "target", "by": "meta:genre"},
+        {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "meta:genre"},
     )
     by_genre = {r["key"]: r for r in meta_stat["rows"]}
     assert by_genre["news"]["values"]["freq"] == 2
@@ -1896,143 +1263,12 @@ def test_antconc_breakdown_api_modes_boundaries_and_metadata(owner, project):
     year_stat = run_stat(
         owner,
         "breakdown",
-        {"scope": {"corpus_id": c["id"]}, "profile": "antconc", "query": "target", "by": "meta:year"},
+        {"scope": {"corpus_id": c["id"]}, "query": "target", "by": "meta:year"},
     )
     assert len(year_stat["rows"]) >= 1 and "filter" in year_stat["rows"][0]["search_scope"]
 
 
-def test_recompute_ngrams_collocations_and_breakdown(owner, project, ca):
-    # 1. ngrams: convertible vs §七 unsupported
-    old_ng = old_result(
-        owner,
-        project,
-        "ngrams",
-        {
-            "scope": scope(ca),
-            "n": 3,
-            "unit": "word",
-            "contains": "cat",
-            "exclude_punct": False,
-            "min_freq": 2,
-            "top": 50,
-        },
-        info(ca),
-        ca["index_version"],
-    )
-    new_ng = recomputed(owner, old_ng)
-    assert (new_ng["params"]["profile"], new_ng["params"]["n"], new_ng["params"]["contains"]) == (
-        "antconc",
-        3,
-        "cat",
-    )
-    assert (new_ng["params"]["min_freq"], new_ng["params"]["min_range"]) == (1, 1)
-    assert "top" not in new_ng["params"] and "exclude_punct" not in new_ng["params"]
-
-    for bad_params, msg in (
-        ({"scope": scope(ca), "n": 2, "unit": "lemma"}, "AntConc 口径只按词形统计"),
-        ({"scope": scope(ca), "n": 2, "unit": "pos"}, "AntConc 口径只按词形统计"),
-        ({"scope": scope(ca), "n": 2, "case_sensitive": True}, "区分大小写"),
-        ({"scope": scope(ca), "n": 2, "pos_pattern": ["NOUN"]}, "词性条件"),
-        ({"scope": scope(ca), "n": 2, "layers": {"pos": str(uuid.uuid4())}}, "标注层"),
-    ):
-        sid = old_result(owner, project, "ngrams", bad_params, info(ca), ca["index_version"])
-        error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", msg)
-
-    # 2. collocations: window <= 10 converts to window_left = window_right = window; window > 10 refused
-    old_co = old_result(
-        owner,
-        project,
-        "collocations",
-        {
-            "scope": scope(ca),
-            "node": '"cat"',
-            "window": 4,
-            "unit": "word",
-            "measure": "mi",
-            "min_freq": 3,
-            "top": 50,
-        },
-        info(ca),
-        ca["index_version"],
-    )
-    new_co = recomputed(owner, old_co)
-    p = new_co["params"]
-    assert (p["window_left"], p["window_right"], p["likelihood"], p["threshold"], p["effect"]) == (
-        4,
-        4,
-        "ll4",
-        "p05_bonf",
-        "mi",
-    )
-    assert (p["min_freq"], p["min_range"]) == (1, 1)
-
-    for bad_params, msg in (
-        ({"scope": scope(ca), "node": "cat", "window": 11}, "窗口超过 10 词"),
-        ({"scope": scope(ca), "node": "cat", "window": 5, "unit": "lemma"}, "AntConc 口径只按词形统计"),
-        ({"scope": scope(ca), "node": "cat", "window": 5, "case_sensitive": True}, "区分大小写"),
-        ({"scope": scope(ca), "node": "cat", "window": 5, "pos": "NOUN"}, "词性条件"),
-        ({"scope": scope(ca), "node": '[pos="NOUN"]', "window": 5}, "节点含 AntConc 口径不支持"),
-    ):
-        sid = old_result(owner, project, "collocations", bad_params, info(ca), ca["index_version"])
-        error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", msg)
-
-    # 3. breakdown: word / left1 / right1 / meta:<field> convert; lemma / pos / deleted meta / bad query refused
-    cm = owner.post(
-        f"/api/projects/{project['id']}/corpora",
-        json={"name": "元数据重算", "language": "en"},
-    ).json()
-    doc_res = upload(owner, cm["id"], {"a.txt": A1}, metadata=json.dumps({"part": "x"})).json()
-    drain()
-    cm = owner.get(f"/api/corpora/{cm['id']}").json()
-    for by in ("word", "left1", "right1", "meta:part"):
-        sid = old_result(
-            owner,
-            project,
-            "breakdown",
-            {"scope": scope(cm), "query": '"cat"', "by": by, "top": 20, "min_freq": 2},
-            info(cm),
-            cm["index_version"],
-        )
-        res = recomputed(owner, sid)
-        assert res["params"]["by"] == by and res["params"]["profile"] == "antconc"
-
-    for bad_params, msg in (
-        ({"scope": scope(ca), "query": "cat", "by": "lemma"}, "只按词形、左一词、右一词或元数据分解"),
-        ({"scope": scope(ca), "query": "cat", "by": "pos"}, "只按词形、左一词、右一词或元数据分解"),
-        ({"scope": scope(ca), "query": "cat", "by": "word", "case_sensitive": True}, "区分大小写"),
-        ({"scope": scope(ca), "query": "cat/NOUN", "by": "word"}, "查询式含 AntConc 口径不支持"),
-        ({"scope": scope(cm), "query": "cat", "by": "meta:deleted_field"}, "已不存在"),
-    ):
-        sid = old_result(owner, project, "breakdown", bad_params, info(ca), ca["index_version"])
-        error(recompute(owner, sid), 422, "RECOMPUTE_UNSUPPORTED", msg)
-
-    # Existing AntConc collocations result preserves its AntConc parameters on recompute
-    ac_co = run_stat(
-        owner,
-        "collocations",
-        {
-            "scope": scope(ca),
-            "profile": "antconc",
-            "node": "cat",
-            "window_left": 2,
-            "window_right": 3,
-            "likelihood": "ll2",
-            "threshold": "all",
-            "effect": "dice",
-        },
-    )
-    ac_again = recomputed(owner, ac_co["id"])
-    assert (
-        ac_again["params"]["window_left"],
-        ac_again["params"]["window_right"],
-        ac_again["params"]["likelihood"],
-        ac_again["params"]["effect"],
-    ) == (2, 3, "ll2", "dice")
-    assert "notes" not in ac_again["totals"]
-    _ = doc_res
-
-
-def test_method_appendix_and_permissions_for_slice2a(owner, member, project, ca, make_user):
+def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     from fastapi.testclient import TestClient
 
     from services.api.db import transaction
@@ -2046,14 +1282,13 @@ def test_method_appendix_and_permissions_for_slice2a(owner, member, project, ca,
     ng = run_stat(
         owner,
         "ngrams",
-        {"scope": scope(ca), "profile": "antconc", "n": 2, "contains": "cat", "stoplist_id": stop["id"]},
+        {"scope": scope(ca), "n": 2, "contains": "cat", "stoplist_id": stop["id"]},
     )
     co = run_stat(
         owner,
         "collocations",
         {
             "scope": scope(ca),
-            "profile": "antconc",
             "node": "cat",
             "window_left": 2,
             "window_right": 3,
@@ -2066,42 +1301,51 @@ def test_method_appendix_and_permissions_for_slice2a(owner, member, project, ca,
     bd = run_stat(
         owner,
         "breakdown",
-        {"scope": scope(ca), "profile": "antconc", "query": "cat", "by": "left1"},
+        {"scope": scope(ca), "query": "cat", "by": "left1"},
     )
 
     url = f"/api/projects/{project['id']}/method-appendix"
     out = owner.post(url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "apa"}).json()
     md, cites = out["markdown"], out["citations"]
-    assert "与 AntConc 4.4（Anthony 2024）一致的计数口径" in md
+    assert "连续的字母（含汉字）为一个词" in md and "口径" not in md
     assert "左 2、右 3 词窗口" in md and "2×2 列联表按窗口宽度 S = 5 放大" in md
     assert "四项式对数似然比" in md and "LogDice" in md
     assert "上尾概率为 α/m 的临界值（即 1 − α/m 分位数）" in md
     assert "停用词表「停用表」，共 2 词" in md
     assert "分解方式 左一词" in md
-    assert any("Anthony, L. (2024)." in c for c in cites)
+    assert not any("Anthony, L." in c for c in cites)
     assert any("Dunning, T. (1993)." in c for c in cites)
     assert any("Rychlý, P. (2008)." in c for c in cites)
     gbt = owner.post(url, json={"stat_ids": [ng["id"], co["id"], bd["id"]], "style": "gbt7714"}).json()
-    assert any("ANTHONY L." in c and "AntConc" in c for c in gbt["citations"])
+    assert any("DUNNING T." in c for c in gbt["citations"])
     assert owner.post(url, params={"format": "docx"}, json={"stat_ids": [ng["id"], co["id"], bd["id"]]}).status_code == 200
 
-    # Permissions (§十二): viewer, annotator, editor and agent Bearer token can run/recompute; demo & outsider cannot
+    # viewer, annotator, editor and the agent's token may run statistics; the demo visitor and outsiders may not
     viewer, annotator, editor = member("viewer"), member("annotator"), member("editor")
     token = owner.post("/api/auth/agent-token", json={"project_id": project["id"]}).json()["token"]
     agent = TestClient(app, headers={"Authorization": f"Bearer {token}"})
     for client in (viewer, annotator, editor, agent):
-        assert submit(client, "ngrams", {"scope": scope(ca), "profile": "antconc"}).status_code == 200
-        assert submit(client, "collocations", {"scope": scope(ca), "node": "cat", "profile": "antconc"}).status_code == 200
-        assert submit(client, "breakdown", {"scope": scope(ca), "query": "cat", "profile": "antconc"}).status_code == 200
-        assert recompute(client, bd["id"]).status_code == 200
+        assert submit(client, "ngrams", {"scope": scope(ca)}).status_code == 200
+        assert (
+            submit(
+                client, "collocations", {"scope": scope(ca), "node": "cat"}
+            ).status_code
+            == 200
+        )
+        assert (
+            submit(
+                client, "breakdown", {"scope": scope(ca), "query": "cat"}
+            ).status_code
+            == 200
+        )
     drain()
 
     outsider = make_user("outsider2a@example.edu")
     for method, extra in (("ngrams", {}), ("collocations", {"node": "cat"}), ("breakdown", {"query": "cat"})):
-        assert submit(outsider, method, {"scope": scope(ca), "profile": "antconc", **extra}).status_code == 404
-    assert recompute(outsider, bd["id"]).status_code == 404
+        assert (
+            submit(outsider, method, {"scope": scope(ca), **extra}).status_code == 404
+        )
 
-    # Demo visitor: 403 DEMO_READ_ONLY on stats submission and recompute
     demo_client = make_user("demo2a@example.edu")
     with transaction() as db:
         u = db.get(User, uuid.UUID(demo_client.user_id))
@@ -2109,14 +1353,13 @@ def test_method_appendix_and_permissions_for_slice2a(owner, member, project, ca,
         db.add(ProjectMember(project_id=uuid.UUID(project["id"]), user_id=u.id, role="viewer"))
     for method, extra in (("ngrams", {}), ("collocations", {"node": "cat"}), ("breakdown", {"query": "cat"})):
         error(
-            submit(demo_client, method, {"scope": scope(ca), "profile": "antconc", **extra}),
+            submit(demo_client, method, {"scope": scope(ca), **extra}),
             403,
             "DEMO_READ_ONLY",
         )
-    error(recompute(demo_client, bd["id"]), 403, "DEMO_READ_ONLY")
 
 
-def test_real_index_ngrams_collocations_breakdown_and_platform_stoplist(real, owner, project):
+def test_real_index_ngrams_collocations_breakdown_and_stoplist(real, owner, project):
     a = make_corpus(owner, project, "真索引甲", {"a1.txt": A1, "a2.txt": A2})
     zh = make_corpus(
         owner,
@@ -2130,8 +1373,7 @@ def test_real_index_ngrams_collocations_breakdown_and_platform_stoplist(real, ow
         json={"name": "冠词", "words": "the"},
     ).json()
 
-    # Real CWB AntConc ngrams, collocations, breakdown
-    ng = run_stat(owner, "ngrams", {"scope": scope(a), "profile": "antconc", "n": 2})
+    ng = run_stat(owner, "ngrams", {"scope": scope(a), "n": 2})
     want_ng = antconc.ngrams(seq_of(A1, A2), n=2)
     assert [(r["key"], r["values"]) for r in ng["rows"]] == [(r["key"], r["values"]) for r in want_ng.rows]
     assert ng["totals"] == want_ng.totals
@@ -2139,7 +1381,13 @@ def test_real_index_ngrams_collocations_breakdown_and_platform_stoplist(real, ow
     co = run_stat(
         owner,
         "collocations",
-        {"scope": scope(zh), "profile": "antconc", "node": "语言", "window_left": 2, "window_right": 2, "threshold": "all"},
+        {
+            "scope": scope(zh),
+            "node": "语言",
+            "window_left": 2,
+            "window_right": 2,
+            "threshold": "all",
+        },
     )
     want_co = antconc.collocations(
         seq_of("我们 研究 语言 教学。\n他们 研究 语言 文化"),
@@ -2153,33 +1401,22 @@ def test_real_index_ngrams_collocations_breakdown_and_platform_stoplist(real, ow
     bd = run_stat(
         owner,
         "breakdown",
-        {"scope": scope(zh), "profile": "antconc", "query": "研究 *", "by": "right1"},
+        {"scope": scope(zh), "query": "研究 *", "by": "right1"},
     )
     assert {r["key"]: r["values"]["freq"] for r in bd["rows"]} == {"教学": 1, "文化": 1}
 
-    # Platform profile ngrams & collocations also accept stoplist_id (§5.2)
-    plat_ng = run_stat(
-        owner,
-        "ngrams",
-        {"scope": scope(a), "profile": "platform", "n": 2, "min_freq": 1, "stoplist_id": stop["id"]},
-    )
-    assert plat_ng["totals"]["hidden"] > 0
-    assert all(
-        ("the" in r["key"].lower().split("\t")) == r["hidden"]
-        for r in plat_ng["rows"]
-    )
-    plat_co = run_stat(
-        owner,
-        "collocations",
-        {"scope": scope(a), "profile": "platform", "node": "cat", "min_freq": 1, "stoplist_id": stop["id"]},
-    )
-    assert plat_co["totals"]["hidden"] == 1
-    assert [r["key"].lower() for r in plat_co["rows"] if r["hidden"]] == ["the"]
+    stopped = {"scope": scope(a), "stoplist_id": stop["id"]}
+    ng = run_stat(owner, "ngrams", stopped)
+    assert ng["totals"]["hidden"] > 0
+    assert all(("the" in r["key"].split(" ")) == r["hidden"] for r in ng["rows"])
+    co = run_stat(owner, "collocations", {**stopped, "node": "cat", "threshold": "all"})
+    assert co["totals"]["hidden"] == 1
+    assert [r["key"] for r in co["rows"] if r["hidden"]] == ["the"]
 
 
-def test_indexed_jsonl_pages_legacy_slice1_compatibility_and_cleanup(owner, project):
-    """Review #11: new AntConc results write JSONL + .idx and decode only the requested page; legacy Slice 1
-    `{"rows": [...]}` files without `.idx` continue to read and export transparently; DELETE unlinks both files."""
+def test_stored_pages_and_cleanup(owner, project):
+    """Paged results are JSONL with an .idx of line offsets, of which a page reads its own lines; DELETE unlinks
+    both files."""
     from pathlib import Path
 
     from services.api.db import session
@@ -2196,7 +1433,7 @@ def test_indexed_jsonl_pages_legacy_slice1_compatibility_and_cleanup(owner, proj
         submit(
             owner,
             "frequency",
-            {"scope": scope(c), "profile": "antconc", "stoplist_id": stop["id"]},
+            {"scope": scope(c), "stoplist_id": stop["id"]},
         ),
     )
     sid = job["result"]["stat_id"]
@@ -2212,237 +1449,192 @@ def test_indexed_jsonl_pages_legacy_slice1_compatibility_and_cleanup(owner, proj
     assert len(p3["rows"]) == 27
     assert all_p["paging"]["total"] == 130 and len(all_p["rows"]) == 130
 
-    # Replace JSONL + .idx with Slice 1 legacy `{"rows": [...]}` (no .idx): reads and exports identically
-    idx_path.unlink()
-    rpath.write_text(json.dumps({"rows": all_p["rows"]}, ensure_ascii=False), encoding="utf-8")
-    assert not idx_path.exists()
-    legacy_p1 = owner.get(f"/api/stats/{sid}", params={"page": 1, "page_size": 50}).json()
-    legacy_all = owner.get(f"/api/stats/{sid}", params={"page": 1, "page_size": 200, "show_hidden": "true"}).json()
-    assert legacy_p1["rows"] == p1["rows"] and legacy_p1["paging"] == p1["paging"]
-    assert legacy_all["rows"] == all_p["rows"]
     exp = owner.post(f"/api/stats/{sid}/export", json={"format": "csv"})
     drain()
     csv_text = owner.get(f"/api/jobs/{exp.json()['id']}/download").content.decode("utf-8-sig")
     assert len([ln for ln in csv.reader(io.StringIO(csv_text)) if len(ln) > 1]) == 128
 
-    # Delete cleans up both .json and .idx when present
-    from services.api.stats import write_antconc_rows
-
-    write_antconc_rows(rpath, all_p["rows"])
-    assert rpath.is_file() and idx_path.is_file()
     assert owner.delete(f"/api/stats/{sid}").status_code == 204
     assert not rpath.exists() and not idx_path.exists()
 
 
-def test_worker_retries_or_fails_when_index_publishes_mid_job(owner, project, ca, cb, fake_antconc, monkeypatch):
-    """Review #1: worker retries the whole task (including Slice 1 keywords across target & reference) when a
-    corpus index switches mid-computation, and fails with ANTCONC_INDEX_UPDATING if it switches again."""
-    from services.api.storage import corpus_key
+# ---------------------------------------------------------------- an index replaced while a job reads it
 
-    key_b = corpus_key(uuid.UUID(cb["id"]))
-    orig_wl = fake_antconc.word_list
-    calls = 0
 
-    def switch_ref_once(idir, ckey, doc_ids=None):
-        nonlocal calls
-        wl = orig_wl(idir, ckey, doc_ids)
-        if ckey == key_b and calls == 0:
-            calls += 1
-            fake_antconc.indexes[key_b] = ("v_new_ref_123456", fake_antconc.indexes[key_b][1])
-        return wl
+def add_text(client, corpus, name, text):
+    """Another document, and with it another index."""
+    r = upload(client, corpus["id"], {name: text})
+    assert r.status_code == 200, r.text
+    drain()
 
-    monkeypatch.setattr(antconc, "word_list", switch_ref_once)
-    kw = run_stat(
-        owner,
+
+def publish_after_reading(monkeypatch, client, corpus, times):
+    """The corpus gets another document, and a new index, right after a job has opened its words: in each of its
+    first `times` readings. Returns the index versions the job had opened."""
+    from services.worker.reading import Reader
+
+    opened, seen, words = [], [], Reader.words
+
+    def watched(reader, corpus_id, doc_ids):
+        seq = words(reader, corpus_id, doc_ids)
+        if str(corpus_id) != corpus["id"] or reader in seen:
+            return seq
+        seen.append(reader)
+        if len(opened) < times:
+            opened.append(seq.version)
+            n = len(opened)
+            add_text(
+                client, corpus, f"more{times}{n}.txt", f"Moon {'x' * (9 * times + n)}."
+            )
+        return seq
+
+    monkeypatch.setattr(Reader, "words", watched)
+    return opened
+
+
+UPDATING = {"code": "INDEX_UPDATING", "message": "语料索引正在更新，请稍后重试"}
+
+
+def reading_body(client, method, c, other):
+    at = {"scope": scope(c)}
+    if method == "vocab_profile":
+        lists = client.get(f"/api/projects/{c['project_id']}/vocab-lists").json()
+        return {**at, "list_id": lists["items"][0]["id"]}
+    return {
+        "frequency": at,
+        "keywords": {"target": scope(other), "reference": scope(c), "threshold": "all"},
+        "ngrams": at,
+        "collocations": {**at, "node": "cat", "threshold": "all"},
+        "breakdown": {**at, "query": "cat"},
+        "distribution": {**at, "field": "position", "query": "cat"},
+        "text_metrics": at,
+        "compare": {
+            "items": [
+                {"scope": scope(c), "query": "dog", "label": "甲"},
+                {"scope": scope(other), "query": "dog", "label": "乙"},
+            ]
+        },
+    }[method]
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "frequency",
         "keywords",
-        {"target": scope(ca), "reference": scope(cb), "profile": "antconc", "threshold": "all"},
-    )
-    assert calls == 1
-    assert kw["params"]["snapshot"]["reference"]["antconc_version"] == "v_new_ref_123456"
+        "ngrams",
+        "collocations",
+        "breakdown",
+        "distribution",
+        "text_metrics",
+        "vocab_profile",
+        "compare",
+    ],
+)
+def test_an_index_replaced_while_a_statistic_reads_it(
+    owner, ca, cb, monkeypatch, method
+):
+    """contracts/p15.md §7.1: the job reads once more, and all it says is of the new version: the result is that of
+    a job started afterwards. A second replacement ends it."""
+    body = reading_body(owner, method, ca, cb)
+    opened = publish_after_reading(monkeypatch, owner, ca, 1)
+    during = run_stat(owner, method, body)
+    assert opened == [ca["index_version"]]
+    now = owner.get(f"/api/corpora/{ca['id']}").json()["index_version"]
+    assert now != opened[0]
+    if method == "keywords":  # the reference was replaced
+        assert during["params"]["snapshot"]["reference"]["index_version"] == now
+    else:
+        assert during["index_version"] == now
+    after = run_stat(owner, method, body)
+    for part in ("rows", "totals", "columns", "params", "index_version"):
+        assert during[part] == after[part], part
 
-    # Two consecutive switches fail cleanly with ANTCONC_INDEX_UPDATING and exact message
-    switches = 0
-
-    def switch_ref_twice(idir, ckey, doc_ids=None):
-        nonlocal switches
-        wl = orig_wl(idir, ckey, doc_ids)
-        if ckey == key_b and switches < 2:
-            switches += 1
-            fake_antconc.indexes[key_b] = (f"v_churn_{switches}", fake_antconc.indexes[key_b][1])
-        return wl
-
-    monkeypatch.setattr(antconc, "word_list", switch_ref_twice)
-    failed = job_of(
-        owner,
-        submit(
-            owner,
-            "keywords",
-            {"target": scope(ca), "reference": scope(cb), "profile": "antconc", "threshold": "all"},
-        ),
-    )
-    assert failed["state"] == "failed"
-    assert failed["error"] == {
-        "code": "ANTCONC_INDEX_UPDATING",
-        "message": "语料索引正在更新，请稍后重试",
-    }
+    opened = publish_after_reading(monkeypatch, owner, ca, 2)
+    job = job_of(owner, submit(owner, method, body))
+    assert len(opened) == 2 and opened[0] != opened[1]
+    assert (job["state"], job["error"]) == ("failed", UPDATING)
 
 
-def test_real_whole_corpus_new_doc_retry_refreshes_scope_and_snapshot(
+@pytest.mark.parametrize("kind", ["hits", "tidy"])
+def test_an_index_replaced_while_an_export_reads_it(owner, ca, monkeypatch, kind):
+    if kind == "hits":
+        url, body = "/api/search/export", {"query": "cat|moon", "format": "csv"}
+    else:
+        url = "/api/stats/tidy_export"
+        body = {"queries": ["cat|moon"], "format": "xlsx"}
+
+    def export():
+        return job_of(owner, owner.post(url, json={"scope": scope(ca), **body}))
+
+    def rows(job):
+        content = owner.get(f"/api/jobs/{job['id']}/download").content
+        if kind == "hits":
+            lines = csv.reader(io.StringIO(content.decode("utf-8-sig")))
+            return [line for line in lines if len(line) > 3][1:]
+        return [
+            [c.value for c in row]
+            for row in load_workbook(io.BytesIO(content)).active.rows
+        ]
+
+    opened = publish_after_reading(monkeypatch, owner, ca, 1)
+    during = export()
+    assert during["state"] == "succeeded", during
+    assert opened == [ca["index_version"]]
+    found = rows(during)
+    assert "Moon" in str(found) if kind == "hits" else "more11" in str(found)
+    assert found == rows(export())
+
+    publish_after_reading(monkeypatch, owner, ca, 2)
+    job = export()
+    assert (job["state"], job["error"]) == ("failed", UPDATING)
+
+
+def test_an_index_replaced_between_two_files_of_one_reading(
     real, owner, project, monkeypatch
 ):
-    """Review2 #1: whole-corpus stats during which a new document is uploaded & indexed re-resolves DB documents,
-    metadata, and platform index_version on retry, producing consistent rows and snapshot."""
-    c = make_corpus(owner, project, "全库新增", {"d1.txt": "my words"})
-    iv1 = c["index_version"]
-    av1 = c["antconc_index"]["version"]
-    r = submit(owner, "ngrams", {"scope": scope(c), "profile": "antconc", "n": 2})
-    assert r.status_code == 200, r.text
-    stat_job_id = r.json()["id"]
-
-    orig_iter_scan = antconc._iter_scan
-    uploaded = False
-
-    def upload_during_first_scan(*args, **kwargs):
-        nonlocal uploaded
-        out = list(orig_iter_scan(*args, **kwargs))
-        if not uploaded:
-            uploaded = True
-            up = upload(owner, c["id"], {"d2.txt": "fresh words"})
-            assert up.status_code == 200, up.text
-            drain()  # drains queued import + index jobs while stat_job_id is running
-        return iter(out)
-
-    monkeypatch.setattr(antconc, "_iter_scan", upload_during_first_scan)
-    drain()
-    monkeypatch.setattr(antconc, "_iter_scan", orig_iter_scan)
-
-    c2 = owner.get(f"/api/corpora/{c['id']}").json()
-    assert c2["index_version"] != iv1 and c2["antconc_index"]["version"] != av1
-    job = owner.get(f"/api/jobs/{stat_job_id}").json()
-    assert job["state"] == "succeeded", job
-    stat = owner.get(f"/api/stats/{job['result']['stat_id']}").json()
-    assert stat["totals"]["docs"] == 2 and stat["totals"]["tokens"] == 4
-    assert {row["key"] for row in stat["rows"]} == {"my words", "fresh words"}
-    assert stat["index_version"] == c2["index_version"]
-    assert stat["params"]["snapshot"]["target"]["index_version"] == c2["index_version"]
-    assert stat["params"]["snapshot"]["target"]["antconc_version"] == c2["antconc_index"]["version"]
-
-    again = recomputed(owner, stat["id"])
-    assert "notes" not in again["totals"]
-    assert again["totals"] == stat["totals"]
-    assert [row["key"] for row in again["rows"]] == [row["key"] for row in stat["rows"]]
-    assert again["params"]["snapshot"] == stat["params"]["snapshot"]
-
-
-def test_real_two_publishes_across_job_fail_with_index_updating(
-    real, owner, project, monkeypatch
-):
-    """Review2 #2: one switch mid-scan and a second switch before final worker verification fail with
-    ANTCONC_INDEX_UPDATING (single retry budget across the entire task)."""
-    from services.worker import antconc_tasks
-
-    c = make_corpus(owner, project, "两次切换", {"d1.txt": "my words"})
-    r = submit(owner, "ngrams", {"scope": scope(c), "profile": "antconc", "n": 2})
-    assert r.status_code == 200, r.text
-    stat_job_id = r.json()["id"]
-
-    orig_iter_scan = antconc._iter_scan
-    orig_check = antconc_tasks._check_side_version
-    first_published = False
-    second_published = False
-
-    def publish_first_in_scan(*args, **kwargs):
-        nonlocal first_published
-        out = list(orig_iter_scan(*args, **kwargs))
-        if not first_published:
-            first_published = True
-            up = upload(owner, c["id"], {"d2.txt": "fresh words"})
-            assert up.status_code == 200, up.text
-            drain()
-        return iter(out)
-
-    def publish_second_before_final_check(db, side):
-        nonlocal second_published
-        if first_published and not second_published and side is not None:
-            second_published = True
-            up = upload(owner, c["id"], {"d3.txt": "third words"})
-            assert up.status_code == 200, up.text
-            drain()
-        return orig_check(db, side)
-
-    monkeypatch.setattr(antconc, "_iter_scan", publish_first_in_scan)
-    monkeypatch.setattr(antconc_tasks, "_check_side_version", publish_second_before_final_check)
-    drain()
-    job = owner.get(f"/api/jobs/{stat_job_id}").json()
-    assert first_published and second_published
-    assert job["state"] == "failed"
-    assert job["error"] == {
-        "code": "ANTCONC_INDEX_UPDATING",
-        "message": "语料索引正在更新，请稍后重试",
-    }
-
-
-def test_real_publish_before_open_lower_attr_retries_cleanly(
-    real, owner, project, monkeypatch
-):
-    """Review2 #3: publishing a new index right before stats._Attr.__enter__() opens lower.corpus retries once in the
-    worker and succeeds with consistent results and snapshot for both collocations and breakdown."""
+    """The words are read from files one after the other: a replacement before the next is opened, and one after the
+    last, start the reading over as well."""
     from engine import stats as engine_stats
+    from services.worker.reading import Reader
 
     c = make_corpus(owner, project, "属性切换", {"d1.txt": "the cat sat on the mat"})
-    orig_enter = engine_stats._Attr.__enter__
+    enter, verify = engine_stats._Attr.__enter__, Reader.verify
+    switched = []
 
-    # 1) Collocations
-    col_switched = False
+    def once(name, text, then):
+        def switch(self):
+            if name not in switched:
+                switched.append(name)
+                add_text(owner, c, f"{name}.txt", text)
+            return then(self)
 
-    def switch_before_colloc(self):
-        nonlocal col_switched
-        if not col_switched:
-            col_switched = True
-            up = upload(owner, c["id"], {"d2.txt": "the cat jumped"})
-            assert up.status_code == 200, up.text
-            drain()
-        return orig_enter(self)
+        return switch
 
-    monkeypatch.setattr(engine_stats._Attr, "__enter__", switch_before_colloc)
-    col = run_stat(
-        owner,
-        "collocations",
-        {"scope": scope(c), "profile": "antconc", "node": "cat", "threshold": "all"},
+    body = {"scope": scope(c), "node": "cat", "threshold": "all"}
+    monkeypatch.setattr(
+        engine_stats._Attr, "__enter__", once("d2", "the cat jumped", enter)
     )
-    monkeypatch.setattr(engine_stats._Attr, "__enter__", orig_enter)
-    c_after_col = owner.get(f"/api/corpora/{c['id']}").json()
-    assert col_switched
-    assert col["totals"]["node_hits"] == 2
-    assert "jumped" in {row["key"] for row in col["rows"]}
-    assert col["params"]["snapshot"]["target"]["index_version"] == c_after_col["index_version"]
-    assert col["params"]["snapshot"]["target"]["antconc_version"] == c_after_col["antconc_index"]["version"]
+    stat = run_stat(owner, "collocations", body)
+    assert switched == ["d2"] and stat["totals"]["node_hits"] == 2
+    assert "jumped" in {r["key"] for r in stat["rows"]}
 
-    # 2) Breakdown
-    brk_switched = False
-
-    def switch_before_breakdown(self):
-        nonlocal brk_switched
-        if not brk_switched:
-            brk_switched = True
-            up = upload(owner, c["id"], {"d3.txt": "the cat slept"})
-            assert up.status_code == 200, up.text
-            drain()
-        return orig_enter(self)
-
-    monkeypatch.setattr(engine_stats._Attr, "__enter__", switch_before_breakdown)
-    brk = run_stat(
-        owner,
-        "breakdown",
-        {"scope": scope(c), "profile": "antconc", "query": "cat", "by": "right1"},
+    monkeypatch.setattr(Reader, "verify", once("d3", "the cat slept", verify))
+    stat = run_stat(
+        owner, "breakdown", {"scope": scope(c), "query": "cat", "by": "right1"}
     )
-    monkeypatch.setattr(engine_stats._Attr, "__enter__", orig_enter)
-    c_after_brk = owner.get(f"/api/corpora/{c['id']}").json()
-    assert brk_switched
-    assert brk["totals"]["docs"] == 3 and brk["totals"]["hits"] == 3
-    assert {row["key"] for row in brk["rows"]} == {"sat", "jumped", "slept"}
-    assert brk["params"]["snapshot"]["target"]["index_version"] == c_after_brk["index_version"]
-    assert brk["params"]["snapshot"]["target"]["antconc_version"] == c_after_brk["antconc_index"]["version"]
+    assert switched == ["d2", "d3"] and stat["totals"]["docs"] == 3
+    assert {r["key"] for r in stat["rows"]} == {"sat", "jumped", "slept"}
+    now = owner.get(f"/api/corpora/{c['id']}").json()["index_version"]
+    assert stat["params"]["snapshot"]["target"]["index_version"] == now
+
+    # one retry for the whole task: a replacement in the first reading, another at the end of the second
+    switched.clear()
+    monkeypatch.setattr(engine_stats._Attr, "__enter__", once("d4", "a cat ran", enter))
+    monkeypatch.setattr(Reader, "verify", once("d5", "a cat hid", verify))
+    job = job_of(owner, submit(owner, "collocations", body))
+    assert switched == ["d4", "d5"]
+    assert (job["state"], job["error"]) == ("failed", UPDATING)
 
 
 def test_real_cqp_error_fails_stats_job_instead_of_empty_result(
@@ -2476,7 +1668,7 @@ def test_real_cqp_error_fails_stats_job_instead_of_empty_result(
         submit(
             owner,
             "breakdown",
-            {"scope": scope(c), "profile": "antconc", "query": "cat", "by": "meta:part"},
+            {"scope": scope(c), "query": "cat", "by": "meta:part"},
         ),
     )
     assert j1["state"] == "failed", j1
@@ -2500,7 +1692,7 @@ def test_real_cqp_error_fails_stats_job_instead_of_empty_result(
         submit(
             owner,
             "breakdown",
-            {"scope": scope(c), "profile": "antconc", "query": "cat", "by": "meta:part"},
+            {"scope": scope(c), "query": "cat", "by": "meta:part"},
         ),
     )
     assert j2["state"] == "failed", j2
@@ -2509,7 +1701,7 @@ def test_real_cqp_error_fails_stats_job_instead_of_empty_result(
 def test_worker_cancels_delayed_scan_within_three_seconds(
     real, owner, project, monkeypatch
 ):
-    """Review2 #5: cancelling a running AntConc stats job 0.1s into a 6s first-line-delayed scan releases the worker
+    """Review2 #5: cancelling a running statistics job 0.1s into a 6s first-line-delayed scan releases the worker
     within 3 seconds with state == 'cancelled' and no result saved."""
     import sys
     import threading
@@ -2527,7 +1719,7 @@ def test_worker_cancels_delayed_scan_within_three_seconds(
             "import time; time.sleep(6); print('1\\talpha\\td1', flush=True)",
         ),
     )
-    r = submit(owner, "frequency", {"scope": scope(c), "profile": "antconc"})
+    r = submit(owner, "frequency", {"scope": scope(c)})
     assert r.status_code == 200, r.text
     jid = r.json()["id"]
 
@@ -2549,9 +1741,8 @@ def test_worker_cancels_delayed_scan_within_three_seconds(
     assert elapsed < 3.0, f"worker cancel release exceeded 3s: {elapsed:.3f}s"
 
 
-def test_purge_project_deletes_antconc_and_platform_stat_files(real, owner):
-    """Review2 #6: purge_project deletes StatResult rows AND cleans up both AntConc (.json + .idx) and platform
-    (.json) result files on disk."""
+def test_purge_project_deletes_stat_files(real, owner):
+    """purge_project deletes the results and their files, paged (.json and .idx) and not (.json)."""
     from datetime import UTC, datetime, timedelta
     from pathlib import Path
 
@@ -2562,14 +1753,14 @@ def test_purge_project_deletes_antconc_and_platform_stat_files(real, owner):
     proj = owner.post("/api/projects", json={"name": "待硬删项目"}).json()
     pid = uuid.UUID(proj["id"])
     corp = make_corpus(owner, proj, "待硬删语料", {"a1.txt": A1, "a2.txt": A2})
-    ac_stat = run_stat(owner, "frequency", {"scope": scope(corp), "profile": "antconc"})
-    pl_stat = run_stat(owner, "frequency", {"scope": scope(corp), "profile": "platform"})
+    paged = run_stat(owner, "frequency", {"scope": scope(corp)})
+    other = run_stat(owner, "text_metrics", {"scope": scope(corp)})
 
     with session() as db:
-        ac_path = Path(db.get(StatResult, uuid.UUID(ac_stat["id"])).rows_path)
-        pl_path = Path(db.get(StatResult, uuid.UUID(pl_stat["id"])).rows_path)
-    ac_idx = ac_path.with_suffix(".idx")
-    assert ac_path.is_file() and ac_idx.is_file() and pl_path.is_file()
+        paged_path = Path(db.get(StatResult, uuid.UUID(paged["id"])).rows_path)
+        other_path = Path(db.get(StatResult, uuid.UUID(other["id"])).rows_path)
+    paged_idx = paged_path.with_suffix(".idx")
+    assert paged_path.is_file() and paged_idx.is_file() and other_path.is_file()
 
     assert owner.delete(f"/api/projects/{proj['id']}").status_code == 204
     with transaction() as db:
@@ -2579,9 +1770,9 @@ def test_purge_project_deletes_antconc_and_platform_stat_files(real, owner):
     with session() as db:
         assert pid in expired_project_ids(db)
         assert purge_project(db, pid) is True
-        assert db.get(StatResult, uuid.UUID(ac_stat["id"])) is None
-        assert db.get(StatResult, uuid.UUID(pl_stat["id"])) is None
+        assert db.get(StatResult, uuid.UUID(paged["id"])) is None
+        assert db.get(StatResult, uuid.UUID(other["id"])) is None
 
-    assert not ac_path.exists()
-    assert not ac_idx.exists()
-    assert not pl_path.exists()
+    assert not paged_path.exists()
+    assert not paged_idx.exists()
+    assert not other_path.exists()

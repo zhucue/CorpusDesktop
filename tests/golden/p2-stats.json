@@ -6,189 +6,1346 @@
    "name": "frequency-word",
    "method": "frequency",
    "params": {
-    "unit": "word",
-    "min_freq": 1
+    "unit": "word"
    },
-   "row_count": 1499,
+   "row_count": 1366,
+   "totals": {
+    "tokens": 3931,
+    "types": 1366,
+    "docs": 16
+   },
    "rows": [
-    {
-     "key": ",",
-     "values": {
-      "item": ",",
-      "freq": 234,
-      "per_million": 51473.82314122305,
-      "doc_freq": 12
-     }
-    },
     {
      "key": "the",
      "values": {
+      "rank": 1,
       "item": "the",
-      "freq": 227,
-      "per_million": 49934.00791904971,
-      "doc_freq": 14
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "item": ".",
-      "freq": 166,
-      "per_million": 36515.6181258249,
-      "doc_freq": 15
+      "freq": 254,
+      "range": 14,
+      "per_million": 64614.601882472656,
+      "norm_range": 0.875
      }
     },
     {
      "key": "of",
      "values": {
+      "rank": 2,
       "item": "of",
-      "freq": 107,
-      "per_million": 23537.175538935327,
-      "doc_freq": 13
+      "freq": 109,
+      "range": 13,
+      "per_million": 27728.31340625795,
+      "norm_range": 0.8125
      }
     },
     {
      "key": "and",
      "values": {
+      "rank": 3,
       "item": "and",
-      "freq": 96,
-      "per_million": 21117.46590409151,
-      "doc_freq": 13
+      "freq": 100,
+      "range": 14,
+      "per_million": 25438.81963876876,
+      "norm_range": 0.875
      }
     },
     {
      "key": "to",
      "values": {
+      "rank": 4,
       "item": "to",
-      "freq": 88,
-      "per_million": 19357.67707875055,
-      "doc_freq": 14
+      "freq": 90,
+      "range": 14,
+      "per_million": 22894.937674891884,
+      "norm_range": 0.875
      }
     },
     {
      "key": "in",
      "values": {
+      "rank": 5,
       "item": "in",
-      "freq": 77,
-      "per_million": 16937.96744390673,
-      "doc_freq": 13
+      "freq": 79,
+      "range": 13,
+      "per_million": 20096.667514627323,
+      "norm_range": 0.8125
      }
     },
     {
      "key": "a",
      "values": {
+      "rank": 6,
       "item": "a",
-      "freq": 72,
-      "per_million": 15838.099428068632,
-      "doc_freq": 14
+      "freq": 73,
+      "range": 14,
+      "per_million": 18570.338336301196,
+      "norm_range": 0.875
      }
     },
     {
      "key": "that",
      "values": {
+      "rank": 7,
       "item": "that",
-      "freq": 61,
-      "per_million": 13418.389793224813,
-      "doc_freq": 14
-     }
-    },
-    {
-     "key": "-",
-     "values": {
-      "item": "-",
-      "freq": 55,
-      "per_million": 12098.548174219093,
-      "doc_freq": 11
+      "freq": 62,
+      "range": 14,
+      "per_million": 15772.068176036631,
+      "norm_range": 0.875
      }
     },
     {
      "key": "is",
      "values": {
+      "rank": 8,
       "item": "is",
-      "freq": 45,
-      "per_million": 9898.812142542894,
-      "doc_freq": 12
-     }
-    },
-    {
-     "key": "\"",
-     "values": {
-      "item": "\"",
-      "freq": 42,
-      "per_million": 9238.891333040036,
-      "doc_freq": 7
+      "freq": 46,
+      "range": 12,
+      "per_million": 11701.85703383363,
+      "norm_range": 0.75
      }
     },
     {
      "key": "on",
      "values": {
+      "rank": 9,
       "item": "on",
-      "freq": 35,
-      "per_million": 7699.076110866696,
-      "doc_freq": 11
-     }
-    },
-    {
-     "key": "with",
-     "values": {
-      "item": "with",
-      "freq": 33,
-      "per_million": 7259.128904531456,
-      "doc_freq": 10
-     }
-    },
-    {
-     "key": "'s",
-     "values": {
-      "item": "'s",
-      "freq": 31,
-      "per_million": 6819.1816981962165,
-      "doc_freq": 9
-     }
-    },
-    {
-     "key": "The",
-     "values": {
-      "item": "The",
-      "freq": 27,
-      "per_million": 5939.2872855257365,
-      "doc_freq": 8
-     }
-    },
-    {
-     "key": "have",
-     "values": {
-      "item": "have",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 10
-     }
-    },
-    {
-     "key": "was",
-     "values": {
-      "item": "was",
-      "freq": 25,
-      "per_million": 5499.340079190497,
-      "doc_freq": 9
-     }
-    },
-    {
-     "key": "al",
-     "values": {
-      "item": "al",
-      "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 3
+      "freq": 41,
+      "range": 11,
+      "per_million": 10429.916051895192,
+      "norm_range": 0.6875
      }
     },
     {
      "key": "it",
      "values": {
+      "rank": 10,
+      "item": "it",
+      "freq": 38,
+      "range": 14,
+      "per_million": 9666.751462732129,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 11,
+      "item": "s",
+      "freq": 36,
+      "range": 10,
+      "per_million": 9157.975069956754,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 12,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 13,
+      "item": "have",
+      "freq": 25,
+      "range": 10,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 13,
+      "item": "he",
+      "freq": 25,
+      "range": 6,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "was",
+     "values": {
+      "rank": 13,
+      "item": "was",
+      "freq": 25,
+      "range": 9,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.5625
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 16,
+      "item": "al",
+      "freq": 24,
+      "range": 3,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "rank": 16,
+      "item": "I",
+      "freq": 24,
+      "range": 10,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "this",
+     "values": {
+      "rank": 16,
+      "item": "this",
+      "freq": 24,
+      "range": 11,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 19,
+      "item": "as",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 19,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875
+     }
+    }
+   ]
+  },
+  {
+   "name": "frequency-word-exact",
+   "method": "frequency",
+   "params": {
+    "unit": "word",
+    "case_sensitive": true,
+    "min_range": 2
+   },
+   "row_count": 341,
+   "totals": {
+    "tokens": 3931,
+    "types": 1440,
+    "docs": 16
+   },
+   "rows": [
+    {
+     "key": "the",
+     "values": {
+      "rank": 1,
+      "item": "the",
+      "freq": 227,
+      "range": 14,
+      "per_million": 57746.12058000509,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "of",
+     "values": {
+      "rank": 2,
+      "item": "of",
+      "freq": 107,
+      "range": 13,
+      "per_million": 27219.537013482575,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "and",
+     "values": {
+      "rank": 3,
+      "item": "and",
+      "freq": 96,
+      "range": 13,
+      "per_million": 24421.26685321801,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "to",
+     "values": {
+      "rank": 4,
+      "item": "to",
+      "freq": 88,
+      "range": 14,
+      "per_million": 22386.16128211651,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "in",
+     "values": {
+      "rank": 5,
+      "item": "in",
+      "freq": 77,
+      "range": 13,
+      "per_million": 19587.891121851946,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "a",
+     "values": {
+      "rank": 6,
+      "item": "a",
+      "freq": 72,
+      "range": 14,
+      "per_million": 18315.950139913508,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "that",
+     "values": {
+      "rank": 7,
+      "item": "that",
+      "freq": 61,
+      "range": 14,
+      "per_million": 15517.679979648945,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "is",
+     "values": {
+      "rank": 8,
+      "item": "is",
+      "freq": 45,
+      "range": 12,
+      "per_million": 11447.468837445942,
+      "norm_range": 0.75
+     }
+    },
+    {
+     "key": "on",
+     "values": {
+      "rank": 9,
+      "item": "on",
+      "freq": 35,
+      "range": 11,
+      "per_million": 8903.586873569066,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 10,
+      "item": "s",
+      "freq": 34,
+      "range": 10,
+      "per_million": 8649.198677181379,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 11,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "The",
+     "values": {
+      "rank": 12,
+      "item": "The",
+      "freq": 27,
+      "range": 8,
+      "per_million": 6868.481302467566,
+      "norm_range": 0.5
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 13,
+      "item": "have",
+      "freq": 25,
+      "range": 10,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "was",
+     "values": {
+      "rank": 13,
+      "item": "was",
+      "freq": 25,
+      "range": 9,
+      "per_million": 6359.70490969219,
+      "norm_range": 0.5625
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 15,
+      "item": "al",
+      "freq": 23,
+      "range": 3,
+      "per_million": 5850.928516916815,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "it",
+     "values": {
+      "rank": 15,
       "item": "it",
       "freq": 23,
-      "per_million": 5059.392872855257,
-      "doc_freq": 10
+      "range": 10,
+      "per_million": 5850.928516916815,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 17,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 18,
+      "item": "as",
+      "freq": 21,
+      "range": 10,
+      "per_million": 5342.15212414144,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 18,
+      "item": "he",
+      "freq": 21,
+      "range": 6,
+      "per_million": 5342.15212414144,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "not",
+     "values": {
+      "rank": 18,
+      "item": "not",
+      "freq": 21,
+      "range": 9,
+      "per_million": 5342.15212414144,
+      "norm_range": 0.5625
+     }
+    }
+   ]
+  },
+  {
+   "name": "frequency-lemma",
+   "method": "frequency",
+   "params": {
+    "unit": "lemma"
+   },
+   "row_count": 1208,
+   "totals": {
+    "tokens": 3931,
+    "types": 1208,
+    "docs": 16
+   },
+   "rows": [
+    {
+     "key": "the",
+     "values": {
+      "rank": 1,
+      "item": "the",
+      "freq": 254,
+      "range": 14,
+      "per_million": 64614.601882472656,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "be",
+     "values": {
+      "rank": 2,
+      "item": "be",
+      "freq": 152,
+      "range": 14,
+      "per_million": 38667.005850928515,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "of",
+     "values": {
+      "rank": 3,
+      "item": "of",
+      "freq": 109,
+      "range": 13,
+      "per_million": 27728.31340625795,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "and",
+     "values": {
+      "rank": 4,
+      "item": "and",
+      "freq": 100,
+      "range": 14,
+      "per_million": 25438.81963876876,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "a",
+     "values": {
+      "rank": 5,
+      "item": "a",
+      "freq": 92,
+      "range": 14,
+      "per_million": 23403.71406766726,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "to",
+     "values": {
+      "rank": 6,
+      "item": "to",
+      "freq": 91,
+      "range": 14,
+      "per_million": 23149.325871279572,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "in",
+     "values": {
+      "rank": 7,
+      "item": "in",
+      "freq": 79,
+      "range": 13,
+      "per_million": 20096.667514627323,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "that",
+     "values": {
+      "rank": 8,
+      "item": "that",
+      "freq": 63,
+      "range": 14,
+      "per_million": 16026.45637242432,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "have",
+     "values": {
+      "rank": 9,
+      "item": "have",
+      "freq": 59,
+      "range": 13,
+      "per_million": 15008.903586873568,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "on",
+     "values": {
+      "rank": 10,
+      "item": "on",
+      "freq": 41,
+      "range": 11,
+      "per_million": 10429.916051895192,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "it",
+     "values": {
+      "rank": 11,
+      "item": "it",
+      "freq": 38,
+      "range": 14,
+      "per_million": 9666.751462732129,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "not",
+     "values": {
+      "rank": 12,
+      "item": "not",
+      "freq": 36,
+      "range": 11,
+      "per_million": 9157.975069956754,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "with",
+     "values": {
+      "rank": 13,
+      "item": "with",
+      "freq": 33,
+      "range": 10,
+      "per_million": 8394.81048079369,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "rank": 14,
+      "item": "I",
+      "freq": 31,
+      "range": 11,
+      "per_million": 7886.034088018316,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "he",
+     "values": {
+      "rank": 15,
+      "item": "he",
+      "freq": 29,
+      "range": 6,
+      "per_million": 7377.257695242941,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "this",
+     "values": {
+      "rank": 16,
+      "item": "this",
+      "freq": 28,
+      "range": 11,
+      "per_million": 7122.869498855253,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 17,
+      "item": "al",
+      "freq": 24,
+      "range": 3,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "they",
+     "values": {
+      "rank": 17,
+      "item": "they",
+      "freq": 24,
+      "range": 10,
+      "per_million": 6105.316713304503,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "as",
+     "values": {
+      "rank": 19,
+      "item": "as",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "for",
+     "values": {
+      "rank": 19,
+      "item": "for",
+      "freq": 22,
+      "range": 11,
+      "per_million": 5596.540320529128,
+      "norm_range": 0.6875
+     }
+    }
+   ]
+  },
+  {
+   "name": "frequency-lemma-verbs",
+   "method": "frequency",
+   "params": {
+    "unit": "lemma",
+    "pos": "v",
+    "min_freq": 2
+   },
+   "row_count": 78,
+   "totals": {
+    "tokens": 3931,
+    "types": 225,
+    "docs": 16
+   },
+   "rows": [
+    {
+     "key": "have",
+     "values": {
+      "rank": 1,
+      "item": "have",
+      "freq": 16,
+      "range": 10,
+      "per_million": 4070.2111422030016,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "say",
+     "values": {
+      "rank": 2,
+      "item": "say",
+      "freq": 14,
+      "range": 6,
+      "per_million": 3561.4347494276267,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "join",
+     "values": {
+      "rank": 3,
+      "item": "join",
+      "freq": 12,
+      "range": 3,
+      "per_million": 3052.6583566522513,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "go",
+     "values": {
+      "rank": 4,
+      "item": "go",
+      "freq": 9,
+      "range": 6,
+      "per_million": 2289.4937674891885,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "know",
+     "values": {
+      "rank": 5,
+      "item": "know",
+      "freq": 8,
+      "range": 3,
+      "per_million": 2035.1055711015008,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "come",
+     "values": {
+      "rank": 6,
+      "item": "come",
+      "freq": 7,
+      "range": 2,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "make",
+     "values": {
+      "rank": 6,
+      "item": "make",
+      "freq": 7,
+      "range": 5,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "need",
+     "values": {
+      "rank": 6,
+      "item": "need",
+      "freq": 7,
+      "range": 4,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "take",
+     "values": {
+      "rank": 6,
+      "item": "take",
+      "freq": 7,
+      "range": 6,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "use",
+     "values": {
+      "rank": 6,
+      "item": "use",
+      "freq": 7,
+      "range": 6,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "want",
+     "values": {
+      "rank": 6,
+      "item": "want",
+      "freq": 7,
+      "range": 5,
+      "per_million": 1780.7173747138133,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "be",
+     "values": {
+      "rank": 12,
+      "item": "be",
+      "freq": 6,
+      "range": 4,
+      "per_million": 1526.3291783261257,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "believe",
+     "values": {
+      "rank": 13,
+      "item": "believe",
+      "freq": 5,
+      "range": 3,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "call",
+     "values": {
+      "rank": 13,
+      "item": "call",
+      "freq": 5,
+      "range": 4,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "file",
+     "values": {
+      "rank": 13,
+      "item": "file",
+      "freq": 5,
+      "range": 1,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "see",
+     "values": {
+      "rank": 13,
+      "item": "see",
+      "freq": 5,
+      "range": 5,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "try",
+     "values": {
+      "rank": 13,
+      "item": "try",
+      "freq": 5,
+      "range": 2,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "commit",
+     "values": {
+      "rank": 18,
+      "item": "commit",
+      "freq": 4,
+      "range": 3,
+      "per_million": 1017.5527855507504,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "get",
+     "values": {
+      "rank": 18,
+      "item": "get",
+      "freq": 4,
+      "range": 4,
+      "per_million": 1017.5527855507504,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "give",
+     "values": {
+      "rank": 18,
+      "item": "give",
+      "freq": 4,
+      "range": 2,
+      "per_million": 1017.5527855507504,
+      "norm_range": 0.125
+     }
+    }
+   ]
+  },
+  {
+   "name": "frequency-pos",
+   "method": "frequency",
+   "params": {
+    "unit": "pos"
+   },
+   "row_count": 14,
+   "totals": {
+    "tokens": 3931,
+    "types": 14,
+    "docs": 16
+   },
+   "rows": [
+    {
+     "key": "NOUN",
+     "values": {
+      "rank": 1,
+      "item": "NOUN",
+      "freq": 630,
+      "range": 16,
+      "per_million": 160264.5637242432,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "PROPN",
+     "values": {
+      "rank": 2,
+      "item": "PROPN",
+      "freq": 583,
+      "range": 15,
+      "per_million": 148308.31849402186,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "ADP",
+     "values": {
+      "rank": 3,
+      "item": "ADP",
+      "freq": 448,
+      "range": 16,
+      "per_million": 113965.91198168405,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "VERB",
+     "values": {
+      "rank": 4,
+      "item": "VERB",
+      "freq": 432,
+      "range": 16,
+      "per_million": 109895.70083948105,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "DET",
+     "values": {
+      "rank": 5,
+      "item": "DET",
+      "freq": 387,
+      "range": 15,
+      "per_million": 98448.2320020351,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "ADJ",
+     "values": {
+      "rank": 6,
+      "item": "ADJ",
+      "freq": 324,
+      "range": 15,
+      "per_million": 82421.77562961078,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "PRON",
+     "values": {
+      "rank": 7,
+      "item": "PRON",
+      "freq": 282,
+      "range": 16,
+      "per_million": 71737.47138132791,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "AUX",
+     "values": {
+      "rank": 8,
+      "item": "AUX",
+      "freq": 258,
+      "range": 14,
+      "per_million": 65632.1546680234,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "ADV",
+     "values": {
+      "rank": 9,
+      "item": "ADV",
+      "freq": 198,
+      "range": 16,
+      "per_million": 50368.862884762144,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "CCONJ",
+     "values": {
+      "rank": 10,
+      "item": "CCONJ",
+      "freq": 129,
+      "range": 14,
+      "per_million": 32816.0773340117,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "PART",
+     "values": {
+      "rank": 11,
+      "item": "PART",
+      "freq": 123,
+      "range": 15,
+      "per_million": 31289.748155685575,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "SCONJ",
+     "values": {
+      "rank": 12,
+      "item": "SCONJ",
+      "freq": 98,
+      "range": 15,
+      "per_million": 24930.043245993387,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "NUM",
+     "values": {
+      "rank": 13,
+      "item": "NUM",
+      "freq": 34,
+      "range": 10,
+      "per_million": 8649.198677181379,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "INTJ",
+     "values": {
+      "rank": 14,
+      "item": "INTJ",
+      "freq": 5,
+      "range": 3,
+      "per_million": 1271.940981938438,
+      "norm_range": 0.1875
+     }
+    }
+   ]
+  },
+  {
+   "name": "frequency-deprel",
+   "method": "frequency",
+   "params": {
+    "unit": "deprel"
+   },
+   "row_count": 45,
+   "totals": {
+    "tokens": 3931,
+    "types": 45,
+    "docs": 16
+   },
+   "rows": [
+    {
+     "key": "case",
+     "values": {
+      "rank": 1,
+      "item": "case",
+      "freq": 424,
+      "range": 16,
+      "per_million": 107860.59526837955,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "det",
+     "values": {
+      "rank": 2,
+      "item": "det",
+      "freq": 382,
+      "range": 15,
+      "per_million": 97176.29102009667,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "nsubj",
+     "values": {
+      "rank": 3,
+      "item": "nsubj",
+      "freq": 324,
+      "range": 16,
+      "per_million": 82421.77562961078,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "amod",
+     "values": {
+      "rank": 4,
+      "item": "amod",
+      "freq": 258,
+      "range": 14,
+      "per_million": 65632.1546680234,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "advmod",
+     "values": {
+      "rank": 5,
+      "item": "advmod",
+      "freq": 242,
+      "range": 16,
+      "per_million": 61561.9435258204,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "root",
+     "values": {
+      "rank": 6,
+      "item": "root",
+      "freq": 221,
+      "range": 16,
+      "per_million": 56219.791401678965,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "obl",
+     "values": {
+      "rank": 7,
+      "item": "obl",
+      "freq": 197,
+      "range": 16,
+      "per_million": 50114.47468837446,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "obj",
+     "values": {
+      "rank": 8,
+      "item": "obj",
+      "freq": 185,
+      "range": 15,
+      "per_million": 47061.816331722206,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "nmod",
+     "values": {
+      "rank": 9,
+      "item": "nmod",
+      "freq": 176,
+      "range": 14,
+      "per_million": 44772.32256423302,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "mark",
+     "values": {
+      "rank": 10,
+      "item": "mark",
+      "freq": 155,
+      "range": 16,
+      "per_million": 39430.17044009158,
+      "norm_range": 1.0
+     }
+    },
+    {
+     "key": "compound",
+     "values": {
+      "rank": 11,
+      "item": "compound",
+      "freq": 145,
+      "range": 15,
+      "per_million": 36886.2884762147,
+      "norm_range": 0.9375
+     }
+    },
+    {
+     "key": "conj",
+     "values": {
+      "rank": 12,
+      "item": "conj",
+      "freq": 136,
+      "range": 14,
+      "per_million": 34596.794708725516,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "aux",
+     "values": {
+      "rank": 13,
+      "item": "aux",
+      "freq": 133,
+      "range": 14,
+      "per_million": 33833.630119562455,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "flat",
+     "values": {
+      "rank": 14,
+      "item": "flat",
+      "freq": 130,
+      "range": 10,
+      "per_million": 33070.465530399386,
+      "norm_range": 0.625
+     }
+    },
+    {
+     "key": "cc",
+     "values": {
+      "rank": 15,
+      "item": "cc",
+      "freq": 129,
+      "range": 14,
+      "per_million": 32816.0773340117,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "cop",
+     "values": {
+      "rank": 16,
+      "item": "cop",
+      "freq": 93,
+      "range": 14,
+      "per_million": 23658.10226405495,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "advcl",
+     "values": {
+      "rank": 17,
+      "item": "advcl",
+      "freq": 66,
+      "range": 14,
+      "per_million": 16789.62096158738,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "xcomp",
+     "values": {
+      "rank": 18,
+      "item": "xcomp",
+      "freq": 62,
+      "range": 13,
+      "per_million": 15772.068176036631,
+      "norm_range": 0.8125
+     }
+    },
+    {
+     "key": "nmod:poss",
+     "values": {
+      "rank": 19,
+      "item": "nmod:poss",
+      "freq": 56,
+      "range": 14,
+      "per_million": 14245.738997710507,
+      "norm_range": 0.875
+     }
+    },
+    {
+     "key": "ccomp",
+     "values": {
+      "rank": 20,
+      "item": "ccomp",
+      "freq": 52,
+      "range": 12,
+      "per_million": 13228.186212159755,
+      "norm_range": 0.75
      }
     }
    ]
@@ -201,166 +1358,946 @@
     "unit": "word",
     "min_freq": 2
    },
-   "row_count": 381,
+   "row_count": 327,
+   "totals": {
+    "tokens": 3931,
+    "ngram_tokens": 3915,
+    "types": 3278
+   },
    "rows": [
     {
-     "key": ",\tand",
+     "key": "of the",
      "values": {
-      "ngram": ", and",
-      "freq": 32,
-      "per_million": 7039.155301363837
-     }
-    },
-    {
-     "key": "of\tthe",
-     "values": {
+      "rank": 1,
       "ngram": "of the",
-      "freq": 30,
-      "per_million": 6599.208095028596
+      "freq": 31,
+      "range": 11,
+      "per_million": 7918.263090676884,
+      "norm_range": 0.6875
      }
     },
     {
-     "key": "al\t-",
+     "key": "in the",
      "values": {
-      "ngram": "al -",
-      "freq": 22,
-      "per_million": 4839.419269687637
-     }
-    },
-    {
-     "key": "in\tthe",
-     "values": {
+      "rank": 2,
       "ngram": "in the",
       "freq": 19,
-      "per_million": 4179.498460184778
+      "range": 8,
+      "per_million": 4853.128991060025,
+      "norm_range": 0.5
      }
     },
     {
-     "key": "-\tQaeda",
+     "key": "al qaeda",
      "values": {
-      "ngram": "- Qaeda",
+      "rank": 3,
+      "ngram": "al Qaeda",
+      "freq": 16,
+      "range": 3,
+      "per_million": 4086.845466155811,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "n t",
+     "values": {
+      "rank": 4,
+      "ngram": "n t",
       "freq": 15,
-      "per_million": 3299.604047514298
+      "range": 6,
+      "per_million": 3831.417624521073,
+      "norm_range": 0.375
      }
     },
     {
-     "key": ",\tLondon",
+     "key": "on the",
      "values": {
-      "ngram": ", London",
+      "rank": 5,
+      "ngram": "on the",
+      "freq": 13,
+      "range": 7,
+      "per_million": 3320.5619412515966,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "london e",
+     "values": {
+      "rank": 6,
+      "ngram": "London E",
       "freq": 12,
-      "per_million": 2639.683238011439
+      "range": 1,
+      "per_million": 3065.1340996168583,
+      "norm_range": 0.0625
      }
     },
     {
-     "key": "that\tthe",
+     "key": "that the",
      "values": {
+      "rank": 7,
       "ngram": "that the",
-      "freq": 10,
-      "per_million": 2199.7360316761988
+      "freq": 11,
+      "range": 7,
+      "per_million": 2809.70625798212,
+      "norm_range": 0.4375
      }
     },
     {
-     "key": "to\tthe",
+     "key": "to the",
      "values": {
+      "rank": 7,
       "ngram": "to the",
-      "freq": 10,
-      "per_million": 2199.7360316761988
+      "freq": 11,
+      "range": 7,
+      "per_million": 2809.70625798212,
+      "norm_range": 0.4375
      }
     },
     {
-     "key": ",\tthe",
+     "key": "and the",
      "values": {
-      "ngram": ", the",
-      "freq": 9,
-      "per_million": 1979.762428508579
-     }
-    },
-    {
-     "key": "London\tE17",
-     "values": {
-      "ngram": "London E17",
-      "freq": 9,
-      "per_million": 1979.762428508579
-     }
-    },
-    {
-     "key": "and\tthe",
-     "values": {
+      "rank": 9,
       "ngram": "and the",
       "freq": 9,
-      "per_million": 1979.762428508579
+      "range": 5,
+      "per_million": 2298.8505747126437,
+      "norm_range": 0.3125
      }
     },
     {
-     "key": "is\ta",
+     "key": "is a",
      "values": {
+      "rank": 9,
       "ngram": "is a",
       "freq": 9,
-      "per_million": 1979.762428508579
+      "range": 5,
+      "per_million": 2298.8505747126437,
+      "norm_range": 0.3125
      }
     },
     {
-     "key": ",\t\"",
+     "key": "bin laden",
      "values": {
-      "ngram": ", \"",
+      "rank": 11,
+      "ngram": "Bin Laden",
       "freq": 8,
-      "per_million": 1759.7888253409592
+      "range": 2,
+      "per_million": 2043.4227330779056,
+      "norm_range": 0.125
      }
     },
     {
-     "key": ",\tin",
+     "key": "in which",
      "values": {
-      "ngram": ", in",
-      "freq": 8,
-      "per_million": 1759.7888253409592
-     }
-    },
-    {
-     "key": "in\twhich",
-     "values": {
+      "rank": 11,
       "ngram": "in which",
       "freq": 8,
-      "per_million": 1759.7888253409592
+      "range": 1,
+      "per_million": 2043.4227330779056,
+      "norm_range": 0.0625
      }
     },
     {
-     "key": "on\tthe",
+     "key": "it s",
      "values": {
-      "ngram": "on the",
+      "rank": 11,
+      "ngram": "it s",
       "freq": 8,
-      "per_million": 1759.7888253409592
+      "range": 4,
+      "per_million": 2043.4227330779056,
+      "norm_range": 0.25
      }
     },
     {
-     "key": "the\tUS",
+     "key": "the us",
      "values": {
+      "rank": 11,
       "ngram": "the US",
       "freq": 8,
-      "per_million": 1759.7888253409592
+      "range": 5,
+      "per_million": 2043.4227330779056,
+      "norm_range": 0.3125
      }
     },
     {
-     "key": ",\t24",
+     "key": "a few",
      "values": {
-      "ngram": ", 24",
+      "rank": 15,
+      "ngram": "a few",
       "freq": 7,
-      "per_million": 1539.8152221733392
+      "range": 6,
+      "per_million": 1787.9948914431673,
+      "norm_range": 0.375
      }
     },
     {
-     "key": ",\tbut",
+     "key": "from the",
      "values": {
-      "ngram": ", but",
+      "rank": 15,
+      "ngram": "from the",
       "freq": 7,
-      "per_million": 1539.8152221733392
+      "range": 7,
+      "per_million": 1787.9948914431673,
+      "norm_range": 0.4375
      }
     },
     {
-     "key": "Bin\tLaden",
+     "key": "as the",
      "values": {
+      "rank": 17,
+      "ngram": "as the",
+      "freq": 6,
+      "range": 5,
+      "per_million": 1532.5670498084291,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "at the",
+     "values": {
+      "rank": 17,
+      "ngram": "at the",
+      "freq": 6,
+      "range": 6,
+      "per_million": 1532.5670498084291,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "for the",
+     "values": {
+      "rank": 17,
+      "ngram": "for the",
+      "freq": 6,
+      "range": 4,
+      "per_million": 1532.5670498084291,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "he s",
+     "values": {
+      "rank": 17,
+      "ngram": "he s",
+      "freq": 6,
+      "range": 2,
+      "per_million": 1532.5670498084291,
+      "norm_range": 0.125
+     }
+    }
+   ]
+  },
+  {
+   "name": "trigrams-word-contains",
+   "method": "ngrams",
+   "params": {
+    "n": 3,
+    "unit": "word",
+    "contains": "The"
+   },
+   "row_count": 719,
+   "totals": {
+    "tokens": 3931,
+    "ngram_tokens": 3899,
+    "types": 3768
+   },
+   "rows": [
+    {
+     "key": "participate in the",
+     "values": {
+      "rank": 1,
+      "ngram": "participate in the",
+      "freq": 3,
+      "range": 2,
+      "per_million": 769.4280584765324,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the iranian government",
+     "values": {
+      "rank": 1,
+      "ngram": "the Iranian Government",
+      "freq": 3,
+      "range": 1,
+      "per_million": 769.4280584765324,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the united nations",
+     "values": {
+      "rank": 1,
+      "ngram": "the United Nations",
+      "freq": 3,
+      "range": 2,
+      "per_million": 769.4280584765324,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "and the media",
+     "values": {
+      "rank": 4,
+      "ngram": "and the media",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "forces in the",
+     "values": {
+      "rank": 4,
+      "ngram": "forces in the",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "in the assault",
+     "values": {
+      "rank": 4,
+      "ngram": "in the assault",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "in the attack",
+     "values": {
+      "rank": 4,
+      "ngram": "in the attack",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "of the al",
+     "values": {
+      "rank": 4,
+      "ngram": "of the al",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "of the taliban",
+     "values": {
+      "rank": 4,
+      "ngram": "of the Taliban",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "on the other",
+     "values": {
+      "rank": 4,
+      "ngram": "On the other",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "out of the",
+     "values": {
+      "rank": 4,
+      "ngram": "out of the",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the al qaeda",
+     "values": {
+      "rank": 4,
+      "ngram": "the al Qaeda",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the americans in",
+     "values": {
+      "rank": 4,
+      "ngram": "the americans in",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the assault on",
+     "values": {
+      "rank": 4,
+      "ngram": "the assault on",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the association of",
+     "values": {
+      "rank": 4,
+      "ngram": "the association of",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the attack on",
+     "values": {
+      "rank": 4,
+      "ngram": "the attack on",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the fact that",
+     "values": {
+      "rank": 4,
+      "ngram": "the fact that",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the iraqi islamic",
+     "values": {
+      "rank": 4,
+      "ngram": "the iraqi islamic",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the msm and",
+     "values": {
+      "rank": 4,
+      "ngram": "the MSM and",
+      "freq": 2,
+      "range": 1,
+      "per_million": 512.952038984355,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the other hand",
+     "values": {
+      "rank": 4,
+      "ngram": "the other hand",
+      "freq": 2,
+      "range": 2,
+      "per_million": 512.952038984355,
+      "norm_range": 0.125
+     }
+    }
+   ]
+  },
+  {
+   "name": "bigrams-lemma",
+   "method": "ngrams",
+   "params": {
+    "n": 2,
+    "unit": "lemma",
+    "min_range": 2
+   },
+   "row_count": 191,
+   "totals": {
+    "tokens": 3931,
+    "ngram_tokens": 3448,
+    "types": 2739
+   },
+   "rows": [
+    {
+     "key": "of the",
+     "values": {
+      "rank": 1,
+      "ngram": "of the",
+      "freq": 31,
+      "range": 11,
+      "per_million": 8990.719257540602,
+      "norm_range": 0.6875
+     }
+    },
+    {
+     "key": "be a",
+     "values": {
+      "rank": 2,
+      "ngram": "be a",
+      "freq": 19,
+      "range": 7,
+      "per_million": 5510.4408352668215,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "in the",
+     "values": {
+      "rank": 2,
+      "ngram": "in the",
+      "freq": 19,
+      "range": 8,
+      "per_million": 5510.4408352668215,
+      "norm_range": 0.5
+     }
+    },
+    {
+     "key": "al qaeda",
+     "values": {
+      "rank": 4,
+      "ngram": "al Qaeda",
+      "freq": 16,
+      "range": 3,
+      "per_million": 4640.371229698376,
+      "norm_range": 0.1875
+     }
+    },
+    {
+     "key": "it be",
+     "values": {
+      "rank": 4,
+      "ngram": "it be",
+      "freq": 16,
+      "range": 9,
+      "per_million": 4640.371229698376,
+      "norm_range": 0.5625
+     }
+    },
+    {
+     "key": "not t",
+     "values": {
+      "rank": 6,
+      "ngram": "not t",
+      "freq": 15,
+      "range": 6,
+      "per_million": 4350.348027842228,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "do not",
+     "values": {
+      "rank": 7,
+      "ngram": "do not",
+      "freq": 13,
+      "range": 8,
+      "per_million": 3770.3016241299306,
+      "norm_range": 0.5
+     }
+    },
+    {
+     "key": "on the",
+     "values": {
+      "rank": 7,
+      "ngram": "on the",
+      "freq": 13,
+      "range": 7,
+      "per_million": 3770.3016241299306,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "that the",
+     "values": {
+      "rank": 9,
+      "ngram": "that the",
+      "freq": 11,
+      "range": 7,
+      "per_million": 3190.2552204176336,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "to the",
+     "values": {
+      "rank": 9,
+      "ngram": "to the",
+      "freq": 11,
+      "range": 7,
+      "per_million": 3190.2552204176336,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "and the",
+     "values": {
+      "rank": 11,
+      "ngram": "and the",
+      "freq": 9,
+      "range": 5,
+      "per_million": 2610.2088167053366,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "bin laden",
+     "values": {
+      "rank": 12,
       "ngram": "Bin Laden",
+      "freq": 8,
+      "range": 2,
+      "per_million": 2320.185614849188,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the us",
+     "values": {
+      "rank": 12,
+      "ngram": "the US",
+      "freq": 8,
+      "range": 5,
+      "per_million": 2320.185614849188,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "they be",
+     "values": {
+      "rank": 12,
+      "ngram": "they be",
+      "freq": 8,
+      "range": 5,
+      "per_million": 2320.185614849188,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "this be",
+     "values": {
+      "rank": 12,
+      "ngram": "this be",
+      "freq": 8,
+      "range": 5,
+      "per_million": 2320.185614849188,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "a few",
+     "values": {
+      "rank": 16,
+      "ngram": "a few",
       "freq": 7,
-      "per_million": 1539.8152221733392
+      "range": 6,
+      "per_million": 2030.1624129930394,
+      "norm_range": 0.375
+     }
+    },
+    {
+     "key": "be not",
+     "values": {
+      "rank": 16,
+      "ngram": "be not",
+      "freq": 7,
+      "range": 5,
+      "per_million": 2030.1624129930394,
+      "norm_range": 0.3125
+     }
+    },
+    {
+     "key": "from the",
+     "values": {
+      "rank": 16,
+      "ngram": "from the",
+      "freq": 7,
+      "range": 7,
+      "per_million": 2030.1624129930394,
+      "norm_range": 0.4375
+     }
+    },
+    {
+     "key": "have a",
+     "values": {
+      "rank": 16,
+      "ngram": "have a",
+      "freq": 7,
+      "range": 4,
+      "per_million": 2030.1624129930394,
+      "norm_range": 0.25
+     }
+    },
+    {
+     "key": "have be",
+     "values": {
+      "rank": 16,
+      "ngram": "have be",
+      "freq": 7,
+      "range": 3,
+      "per_million": 2030.1624129930394,
+      "norm_range": 0.1875
+     }
+    }
+   ]
+  },
+  {
+   "name": "trigrams-word-pattern",
+   "method": "ngrams",
+   "params": {
+    "n": 3,
+    "unit": "word",
+    "pos_pattern": [
+     "DET",
+     null,
+     "n"
+    ]
+   },
+   "row_count": 136,
+   "totals": {
+    "tokens": 3931,
+    "ngram_tokens": 3004,
+    "types": 136
+   },
+   "rows": [
+    {
+     "key": "a dissenting opinion",
+     "values": {
+      "rank": 1,
+      "ngram": "a dissenting opinion",
+      "freq": 3,
+      "range": 1,
+      "per_million": 998.6684420772303,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the iranian government",
+     "values": {
+      "rank": 1,
+      "ngram": "the Iranian Government",
+      "freq": 3,
+      "range": 1,
+      "per_million": 998.6684420772303,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the united nations",
+     "values": {
+      "rank": 1,
+      "ngram": "the United Nations",
+      "freq": 3,
+      "range": 2,
+      "per_million": 998.6684420772303,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "a gmail account",
+     "values": {
+      "rank": 4,
+      "ngram": "a Gmail account",
+      "freq": 2,
+      "range": 1,
+      "per_million": 665.7789613848203,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the al qaeda",
+     "values": {
+      "rank": 4,
+      "ngram": "the al Qaeda",
+      "freq": 2,
+      "range": 1,
+      "per_million": 665.7789613848203,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "the other hand",
+     "values": {
+      "rank": 4,
+      "ngram": "the other hand",
+      "freq": 2,
+      "range": 2,
+      "per_million": 665.7789613848203,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "the united states",
+     "values": {
+      "rank": 4,
+      "ngram": "the united states",
+      "freq": 2,
+      "range": 2,
+      "per_million": 665.7789613848203,
+      "norm_range": 0.125
+     }
+    },
+    {
+     "key": "a cancerous tumor",
+     "values": {
+      "rank": 8,
+      "ngram": "a cancerous tumor",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a concurring opinion",
+     "values": {
+      "rank": 8,
+      "ngram": "a concurring opinion",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a disproportionate share",
+     "values": {
+      "rank": 8,
+      "ngram": "a disproportionate share",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a distinctive coloration",
+     "values": {
+      "rank": 8,
+      "ngram": "a distinctive coloration",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a excellent slide",
+     "values": {
+      "rank": 8,
+      "ngram": "a excellent slide",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a few months",
+     "values": {
+      "rank": 8,
+      "ngram": "a few months",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a few nerves",
+     "values": {
+      "rank": 8,
+      "ngram": "a few nerves",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a few weeks",
+     "values": {
+      "rank": 8,
+      "ngram": "a few weeks",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a foiled plot",
+     "values": {
+      "rank": 8,
+      "ngram": "a foiled plot",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a friendly fire",
+     "values": {
+      "rank": 8,
+      "ngram": "a friendly fire",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a general strike",
+     "values": {
+      "rank": 8,
+      "ngram": "a general strike",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a good idea",
+     "values": {
+      "rank": 8,
+      "ngram": "a good idea",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
+     }
+    },
+    {
+     "key": "a good thing",
+     "values": {
+      "rank": 8,
+      "ngram": "a good thing",
+      "freq": 1,
+      "range": 1,
+      "per_million": 332.88948069241013,
+      "norm_range": 0.0625
      }
     }
    ]
@@ -370,256 +2307,297 @@
    "method": "collocations",
    "params": {
     "node": "the",
-    "window": 5,
-    "unit": "word",
-    "measures": [
-     "mi",
-     "logdice",
-     "t",
-     "ll"
-    ],
-    "min_freq": 3
+    "min_freq": 3,
+    "threshold": "p05",
+    "effect": "mi"
    },
-   "row_count": 122,
+   "row_count": 38,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 254,
+    "scale": 10,
+    "critical": 3.841458820694126,
+    "excluded": 0
+   },
    "rows": [
     {
-     "key": "United",
+     "key": "of",
      "values": {
-      "collocate": "United",
-      "freq": 5,
-      "coll_freq": 5,
-      "mi": 1.2924009736902757,
-      "logdice": 9.305119807200807,
-      "t": 1.3231462515341912,
-      "ll": 8.966221492948048
+      "rank": 1,
+      "collocate": "of",
+      "freq": 116,
+      "freq_left": 61,
+      "freq_right": 55,
+      "range": 12,
+      "freq_scaled": 1090,
+      "likelihood": 27.593338744854293,
+      "effect": 0.7198645371152113
      }
     },
     {
      "key": "government",
      "values": {
+      "rank": 2,
       "collocate": "government",
+      "freq": 13,
+      "freq_left": 5,
+      "freq_right": 8,
+      "range": 3,
+      "freq_scaled": 80,
+      "likelihood": 9.192057047677366,
+      "effect": 1.330507584905658
+     }
+    },
+    {
+     "key": "fallujah",
+     "values": {
+      "rank": 3,
+      "collocate": "Fallujah",
+      "freq": 19,
+      "freq_left": 10,
+      "freq_right": 9,
+      "range": 3,
+      "freq_scaled": 140,
+      "likelihood": 9.110770621216805,
+      "effect": 1.0706404581505469
+     }
+    },
+    {
+     "key": "media",
+     "values": {
+      "rank": 4,
+      "collocate": "media",
+      "freq": 7,
+      "freq_left": 2,
+      "freq_right": 5,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 8.837484816555797,
+      "effect": 1.8524602881010137
+     }
+    },
+    {
+     "key": "msm",
+     "values": {
+      "rank": 5,
+      "collocate": "MSM",
       "freq": 5,
-      "coll_freq": 5,
-      "mi": 1.2924009736902757,
-      "logdice": 9.305119807200807,
-      "t": 1.3231462515341912,
-      "ll": 8.966221492948048
+      "freq_left": 3,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 20,
+      "likelihood": 6.909433804411021,
+      "effect": 1.951995961651928
      }
     },
     {
-     "key": "Americans",
+     "key": "on",
      "values": {
+      "rank": 6,
+      "collocate": "on",
+      "freq": 40,
+      "freq_left": 25,
+      "freq_right": 15,
+      "range": 10,
+      "freq_scaled": 410,
+      "likelihood": 6.5061536463362835,
+      "effect": 0.5944439570338451
+     }
+    },
+    {
+     "key": "end",
+     "values": {
+      "rank": 7,
+      "collocate": "end",
+      "freq": 6,
+      "freq_left": 3,
+      "freq_right": 3,
+      "range": 2,
+      "freq_scaled": 30,
+      "likelihood": 6.060823797363501,
+      "effect": 1.6300678667645656
+     }
+    },
+    {
+     "key": "the",
+     "values": {
+      "rank": 8,
+      "collocate": "the",
+      "freq": 136,
+      "freq_left": 68,
+      "freq_right": 68,
+      "range": 11,
+      "freq_scaled": 2540,
+      "likelihood": 5.805956364848306,
+      "effect": -0.271153978757261
+     }
+    },
+    {
+     "key": "s",
+     "values": {
+      "rank": 9,
+      "collocate": "s",
+      "freq": 13,
+      "freq_left": 6,
+      "freq_right": 7,
+      "range": 6,
+      "freq_scaled": 360,
+      "likelihood": 5.748906067564686,
+      "effect": -0.8394174165366546
+     }
+    },
+    {
+     "key": "americans",
+     "values": {
+      "rank": 10,
       "collocate": "Americans",
-      "freq": 4,
-      "coll_freq": 4,
-      "mi": 1.2924009736902757,
-      "logdice": 8.988772744576746,
-      "t": 1.183457985041795,
-      "ll": 7.171699007501323
-     }
-    },
-    {
-     "key": "One",
-     "values": {
-      "collocate": "One",
-      "freq": 4,
-      "coll_freq": 4,
-      "mi": 1.2924009736902757,
-      "logdice": 8.988772744576746,
-      "t": 1.183457985041795,
-      "ll": 7.171699007501323
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 3,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 1.43742278882217
      }
     },
     {
      "key": "city",
      "values": {
+      "rank": 10,
       "collocate": "city",
-      "freq": 4,
-      "coll_freq": 4,
-      "mi": 1.2924009736902757,
-      "logdice": 8.988772744576746,
-      "t": 1.183457985041795,
-      "ll": 7.171699007501323
-     }
-    },
-    {
-     "key": "forces",
-     "values": {
-      "collocate": "forces",
-      "freq": 4,
-      "coll_freq": 4,
-      "mi": 1.2924009736902757,
-      "logdice": 8.988772744576746,
-      "t": 1.183457985041795,
-      "ll": 7.171699007501323
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 2,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 1.43742278882217
      }
     },
     {
      "key": "threat",
      "values": {
+      "rank": 10,
       "collocate": "threat",
-      "freq": 4,
-      "coll_freq": 4,
-      "mi": 1.2924009736902757,
-      "logdice": 8.988772744576746,
-      "t": 1.183457985041795,
-      "ll": 7.171699007501323
+      "freq": 7,
+      "freq_left": 3,
+      "freq_right": 4,
+      "range": 1,
+      "freq_scaled": 40,
+      "likelihood": 5.669089904013401,
+      "effect": 1.43742278882217
      }
     },
     {
-     "key": "AMS",
+     "key": "he",
      "values": {
-      "collocate": "AMS",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "rank": 13,
+      "collocate": "he",
+      "freq": 8,
+      "freq_left": 2,
+      "freq_right": 6,
+      "range": 4,
+      "freq_scaled": 250,
+      "likelihood": 5.37321166803903,
+      "effect": -1.013788323010159
      }
     },
     {
-     "key": "Darfur",
+     "key": "condemning",
      "values": {
-      "collocate": "Darfur",
+      "rank": 14,
+      "collocate": "condemning",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "Government",
+     "key": "demonstrates",
      "values": {
-      "collocate": "Government",
+      "rank": 14,
+      "collocate": "demonstrates",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "Iranian",
+     "key": "gunning",
      "values": {
-      "collocate": "Iranian",
+      "rank": 14,
+      "collocate": "gunning",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "Iraqis",
+     "key": "iip",
      "values": {
-      "collocate": "Iraqis",
+      "rank": 14,
+      "collocate": "IIP",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "Jihad",
+     "key": "internationals",
      "values": {
-      "collocate": "Jihad",
+      "rank": 14,
+      "collocate": "internationals",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "Nations",
+     "key": "obvious",
      "values": {
-      "collocate": "Nations",
+      "rank": 14,
+      "collocate": "obvious",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     },
     {
-     "key": "article",
+     "key": "offing",
      "values": {
-      "collocate": "article",
+      "rank": 14,
+      "collocate": "offing",
       "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
-     }
-    },
-    {
-     "key": "assault",
-     "values": {
-      "collocate": "assault",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
-     }
-    },
-    {
-     "key": "clerics",
-     "values": {
-      "collocate": "clerics",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
-     }
-    },
-    {
-     "key": "company",
-     "values": {
-      "collocate": "company",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
-     }
-    },
-    {
-     "key": "during",
-     "values": {
-      "collocate": "during",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
-     }
-    },
-    {
-     "key": "elections",
-     "values": {
-      "collocate": "elections",
-      "freq": 3,
-      "coll_freq": 3,
-      "mi": 1.2924009736902757,
-      "logdice": 8.579337951527275,
-      "t": 1.0249046793577388,
-      "ll": 5.37781610105612
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.156089424904254,
+      "effect": 2.215030367485722
      }
     }
    ]
@@ -629,256 +2607,447 @@
    "method": "collocations",
    "params": {
     "node": "/v",
-    "window": 5,
-    "unit": "word",
-    "measures": [
-     "ll",
-     "mi",
-     "logdice",
-     "t"
-    ],
-    "min_freq": 3
+    "min_freq": 3,
+    "threshold": "all",
+    "effect": "logdice"
    },
-   "row_count": 185,
+   "row_count": 339,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 432,
+    "scale": 10,
+    "critical": null,
+    "excluded": 0
+   },
    "rows": [
     {
      "key": "to",
      "values": {
+      "rank": 1,
       "collocate": "to",
-      "freq": 83,
-      "coll_freq": 88,
-      "mi": 0.6240830769852361,
-      "logdice": 12.35267161831847,
-      "t": 3.1992925598666853,
-      "ll": 53.39705240077795
-     }
-    },
-    {
-     "key": ".",
-     "values": {
-      "collocate": ".",
-      "freq": 63,
-      "coll_freq": 166,
-      "mi": -0.6892842435713996,
-      "logdice": 11.753278249301813,
-      "t": -4.861435699401715,
-      "ll": 37.93330290082493
-     }
-    },
-    {
-     "key": ",",
-     "values": {
-      "collocate": ",",
-      "freq": 110,
-      "coll_freq": 234,
-      "mi": -0.38052974178313625,
-      "logdice": 12.401981346453397,
-      "t": -3.165512575223465,
-      "ll": 20.334058292578312
-     }
-    },
-    {
-     "key": "is",
-     "values": {
-      "collocate": "is",
-      "freq": 15,
-      "coll_freq": 45,
-      "mi": -0.8764872364455476,
-      "logdice": 10.009045139603009,
-      "t": -3.2374255863590373,
-      "ll": 14.39310028147058
-     }
-    },
-    {
-     "key": "could",
-     "values": {
-      "collocate": "could",
-      "freq": 11,
-      "coll_freq": 11,
-      "mi": 0.7084752642756087,
-      "logdice": 9.668268730082278,
-      "t": 1.2869613132835296,
-      "ll": 10.820620929821061
-     }
-    },
-    {
-     "key": "will",
-     "values": {
-      "collocate": "will",
-      "freq": 11,
-      "coll_freq": 11,
-      "mi": 0.7084752642756087,
-      "logdice": 9.668268730082278,
-      "t": 1.2869613132835296,
-      "ll": 10.820620929821061
+      "freq": 174,
+      "freq_left": 77,
+      "freq_right": 97,
+      "range": 14,
+      "freq_scaled": 900,
+      "likelihood": 55.17077646273188,
+      "effect": 10.09310940439148
      }
     },
     {
      "key": "he",
      "values": {
+      "rank": 2,
       "collocate": "he",
-      "freq": 19,
-      "coll_freq": 21,
-      "mi": 0.5640853549404339,
-      "logdice": 10.42456027339735,
-      "t": 1.410609017410898,
-      "ll": 9.274102165711728
+      "freq": 48,
+      "freq_left": 28,
+      "freq_right": 20,
+      "range": 5,
+      "freq_scaled": 250,
+      "likelihood": 14.577191780357154,
+      "effect": 8.426984050775722
      }
     },
     {
-     "key": "(",
+     "key": "tremendous",
      "values": {
-      "collocate": "(",
-      "freq": 4,
-      "coll_freq": 16,
-      "mi": -1.2915247357243913,
-      "logdice": 8.192645077942396,
-      "t": -2.895732512098548,
-      "ll": 8.685019840536551
+      "rank": 3,
+      "collocate": "tremendous",
+      "freq": 5,
+      "freq_left": 2,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 9.387417788293568,
+      "effect": 5.241776785273274
      }
     },
     {
-     "key": "be",
+     "key": "is",
      "values": {
-      "collocate": "be",
-      "freq": 14,
-      "coll_freq": 15,
-      "mi": 0.6089395907246944,
-      "logdice": 10.003223900874287,
-      "t": 1.2883332281717703,
-      "ll": 8.31719022990441
+      "rank": 4,
+      "collocate": "is",
+      "freq": 32,
+      "freq_left": 18,
+      "freq_right": 14,
+      "range": 11,
+      "freq_scaled": 460,
+      "likelihood": 8.757579397549435,
+      "effect": 7.777205097131889
      }
     },
     {
-     "key": "n't",
+     "key": "of",
      "values": {
-      "collocate": "n't",
-      "freq": 14,
-      "coll_freq": 15,
-      "mi": 0.6089395907246944,
-      "logdice": 10.003223900874287,
-      "t": 1.2883332281717703,
-      "ll": 8.31719022990441
-     }
-    },
-    {
-     "key": "they",
-     "values": {
-      "collocate": "they",
-      "freq": 8,
-      "coll_freq": 8,
-      "mi": 0.7084752642756087,
-      "logdice": 9.21864028647534,
-      "t": 1.0975242956560227,
-      "ll": 7.866182650128657
-     }
-    },
-    {
-     "key": "that",
-     "values": {
-      "collocate": "that",
-      "freq": 47,
-      "coll_freq": 61,
-      "mi": 0.33232677839035973,
-      "logdice": 11.609145015299724,
-      "t": 1.4105202433452362,
-      "ll": 7.036492647099671
+      "rank": 5,
+      "collocate": "of",
+      "freq": 92,
+      "freq_left": 40,
+      "freq_right": 52,
+      "range": 13,
+      "freq_scaled": 1090,
+      "likelihood": 8.005598337184779,
+      "effect": 9.122149077342835
      }
     },
     {
      "key": "you",
      "values": {
+      "rank": 6,
       "collocate": "you",
-      "freq": 16,
-      "coll_freq": 18,
-      "mi": 0.5385502628332964,
-      "logdice": 10.186218808782963,
-      "t": 1.2461504619445667,
-      "ll": 6.96628362176246
+      "freq": 38,
+      "freq_left": 24,
+      "freq_right": 14,
+      "range": 7,
+      "freq_scaled": 220,
+      "likelihood": 7.76952268289401,
+      "effect": 8.099450931265308
      }
     },
     {
-     "key": "me",
+     "key": "nuclear",
      "values": {
-      "collocate": "me",
-      "freq": 7,
-      "coll_freq": 7,
-      "mi": 0.7084752642756087,
-      "logdice": 9.029277792522247,
-      "t": 1.026639972001306,
-      "ll": 6.881930622946785
+      "rank": 7,
+      "collocate": "nuclear",
+      "freq": 12,
+      "freq_left": 3,
+      "freq_right": 9,
+      "range": 1,
+      "freq_scaled": 50,
+      "likelihood": 6.748060287794106,
+      "effect": 6.491544936333193
      }
     },
     {
-     "key": "up",
+     "key": "opinion",
      "values": {
-      "collocate": "up",
-      "freq": 7,
-      "coll_freq": 7,
-      "mi": 0.7084752642756087,
-      "logdice": 9.029277792522247,
-      "t": 1.026639972001306,
-      "ll": 6.881930622946785
+      "rank": 8,
+      "collocate": "opinion",
+      "freq": 18,
+      "freq_left": 3,
+      "freq_right": 15,
+      "range": 1,
+      "freq_scaled": 90,
+      "likelihood": 6.2047571157655845,
+      "effect": 7.063362060997429
      }
     },
     {
-     "key": "who",
+     "key": "iraqis",
      "values": {
-      "collocate": "who",
-      "freq": 7,
-      "coll_freq": 7,
-      "mi": 0.7084752642756087,
-      "logdice": 9.029277792522247,
-      "t": 1.026639972001306,
-      "ll": 6.881930622946785
-     }
-    },
-    {
-     "key": "for",
-     "values": {
-      "collocate": "for",
-      "freq": 19,
-      "coll_freq": 22,
-      "mi": 0.49697115908189693,
-      "logdice": 10.421379026152671,
-      "t": 1.270214259023766,
-      "ll": 6.843944344903882
+      "rank": 9,
+      "collocate": "Iraqis",
+      "freq": 8,
+      "freq_left": 5,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 5.664756791843045,
+      "effect": 5.913200314376548
      }
     },
     {
      "key": "do",
      "values": {
+      "rank": 10,
       "collocate": "do",
+      "freq": 13,
+      "freq_left": 10,
+      "freq_right": 3,
+      "range": 5,
+      "freq_scaled": 60,
+      "likelihood": 5.648879762366832,
+      "effect": 6.6037245636525554
+     }
+    },
+    {
+     "key": "we",
+     "values": {
+      "rank": 11,
+      "collocate": "we",
+      "freq": 29,
+      "freq_left": 16,
+      "freq_right": 13,
+      "range": 8,
+      "freq_scaled": 170,
+      "likelihood": 5.616259014103605,
+      "effect": 7.725481265499063
+     }
+    },
+    {
+     "key": "education",
+     "values": {
+      "rank": 12,
+      "collocate": "education",
+      "freq": 4,
+      "freq_left": 3,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.6047442277368305,
+      "effect": 4.919848690385912
+     }
+    },
+    {
+     "key": "here",
+     "values": {
+      "rank": 12,
+      "collocate": "here",
+      "freq": 4,
+      "freq_left": 2,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.6047442277368305,
+      "effect": 4.919848690385912
+     }
+    },
+    {
+     "key": "n",
+     "values": {
+      "rank": 14,
+      "collocate": "n",
+      "freq": 26,
+      "freq_left": 19,
+      "freq_right": 7,
+      "range": 6,
+      "freq_scaled": 150,
+      "likelihood": 5.382862315735451,
+      "effect": 7.574380602070411
+     }
+    },
+    {
+     "key": "which",
+     "values": {
+      "rank": 15,
+      "collocate": "which",
+      "freq": 30,
+      "freq_left": 15,
+      "freq_right": 15,
+      "range": 9,
+      "freq_scaled": 180,
+      "likelihood": 5.243667286749542,
+      "effect": 7.7711813095041204
+     }
+    },
+    {
+     "key": "him",
+     "values": {
+      "rank": 16,
+      "collocate": "him",
+      "freq": 9,
+      "freq_left": 4,
+      "freq_right": 5,
+      "range": 3,
+      "freq_scaled": 40,
+      "likelihood": 4.318267874642144,
+      "effect": 6.0798125817780235
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 17,
+      "collocate": "al",
+      "freq": 17,
+      "freq_left": 8,
+      "freq_right": 9,
+      "range": 3,
+      "freq_scaled": 240,
+      "likelihood": 4.245581696635675,
+      "effect": 6.932644732198234
+     }
+    },
+    {
+     "key": "would",
+     "values": {
+      "rank": 18,
+      "collocate": "would",
+      "freq": 19,
+      "freq_left": 13,
+      "freq_right": 6,
+      "range": 7,
+      "freq_scaled": 110,
+      "likelihood": 3.8722159692586615,
+      "effect": 7.134836530001204
+     }
+    },
+    {
+     "key": "it",
+     "values": {
+      "rank": 19,
+      "collocate": "it",
+      "freq": 54,
+      "freq_left": 28,
+      "freq_right": 26,
+      "range": 14,
+      "freq_scaled": 380,
+      "likelihood": 3.7683769918820396,
+      "effect": 8.556442460711107
+     }
+    },
+    {
+     "key": "alito",
+     "values": {
+      "rank": 20,
+      "collocate": "ALITO",
+      "freq": 7,
+      "freq_left": 6,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 3.6774976396726258,
+      "effect": 5.720555236434153
+     }
+    }
+   ]
+  },
+  {
+   "name": "collocations-of-lemma-nouns",
+   "method": "collocations",
+   "params": {
+    "node": "of",
+    "window_left": 0,
+    "window_right": 3,
+    "unit": "lemma",
+    "pos": "n",
+    "likelihood": "ll2",
+    "threshold": "p05",
+    "effect": "t"
+   },
+   "row_count": 9,
+   "totals": {
+    "tokens": 3931,
+    "node_hits": 109,
+    "scale": 3,
+    "critical": 3.841458820694126,
+    "excluded": 0
+   },
+   "rows": [
+    {
+     "key": "course",
+     "values": {
+      "rank": 1,
+      "collocate": "course",
+      "freq": 4,
+      "freq_left": 0,
+      "freq_right": 4,
+      "range": 3,
+      "freq_scaled": 12,
+      "likelihood": 13.855989916412497,
+      "effect": 1.8336301195624523
+     }
+    },
+    {
+     "key": "century",
+     "values": {
+      "rank": 2,
+      "collocate": "century",
+      "freq": 2,
+      "freq_left": 0,
+      "freq_right": 2,
+      "range": 2,
+      "freq_scaled": 6,
+      "likelihood": 6.9279949582062486,
+      "effect": 1.2965722917305098
+     }
+    },
+    {
+     "key": "scholar",
+     "values": {
+      "rank": 2,
+      "collocate": "Scholar",
+      "freq": 2,
+      "freq_left": 0,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 6,
+      "likelihood": 6.9279949582062486,
+      "effect": 1.2965722917305098
+     }
+    },
+    {
+     "key": "taliban",
+     "values": {
+      "rank": 2,
+      "collocate": "Taliban",
+      "freq": 2,
+      "freq_left": 0,
+      "freq_right": 2,
+      "range": 2,
+      "freq_scaled": 6,
+      "likelihood": 6.9279949582062486,
+      "effect": 1.2965722917305098
+     }
+    },
+    {
+     "key": "qaeda",
+     "values": {
+      "rank": 5,
+      "collocate": "Qaeda",
+      "freq": 5,
+      "freq_left": 0,
+      "freq_right": 5,
+      "range": 3,
+      "freq_scaled": 48,
+      "likelihood": 6.19362451221822,
+      "effect": 1.640844998192799
+     }
+    },
+    {
+     "key": "al",
+     "values": {
+      "rank": 6,
+      "collocate": "al",
       "freq": 6,
-      "coll_freq": 6,
-      "mi": 0.7084752642756087,
-      "logdice": 8.81017544111998,
-      "t": 0.9504839213087388,
-      "ll": 5.8979586908105945
+      "freq_left": 0,
+      "freq_right": 6,
+      "range": 3,
+      "freq_scaled": 72,
+      "likelihood": 5.4310734402822085,
+      "effect": 1.6344471115035049
      }
     },
     {
-     "key": "-",
+     "key": "syria",
      "values": {
-      "collocate": "-",
-      "freq": 25,
-      "coll_freq": 55,
-      "mi": -0.42902825947432627,
-      "logdice": 10.716078227692382,
-      "t": -1.7316322041355037,
-      "ll": 5.633027148856655
+      "rank": 7,
+      "collocate": "Syria",
+      "freq": 2,
+      "freq_left": 0,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 9,
+      "likelihood": 5.200173398436073,
+      "effect": 1.2377516564092172
      }
     },
     {
-     "key": "out",
+     "key": "fallujah",
      "values": {
-      "collocate": "out",
-      "freq": 10,
-      "coll_freq": 11,
-      "mi": 0.5709717405256737,
-      "logdice": 9.530765206332344,
-      "t": 1.0335486466076063,
-      "ll": 5.022803242452029
+      "rank": 8,
+      "collocate": "Fallujah",
+      "freq": 4,
+      "freq_left": 0,
+      "freq_right": 4,
+      "range": 2,
+      "freq_scaled": 42,
+      "likelihood": 4.402185085148025,
+      "effect": 1.4177054184685831
+     }
+    },
+    {
+     "key": "year",
+     "values": {
+      "rank": 9,
+      "collocate": "year",
+      "freq": 2,
+      "freq_left": 0,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 12,
+      "likelihood": 4.090135972412394,
+      "effect": 1.1789310210879247
      }
     }
    ]
@@ -888,10 +3057,18 @@
    "method": "keywords",
    "params": {
     "unit": "word",
-    "measure": "ll",
-    "min_freq": 3
+    "min_freq": 3,
+    "threshold": "p05"
    },
-   "row_count": 87,
+   "row_count": 50,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 84,
+    "critical": 3.841458820694126
+   },
    "rows": [
     {
      "key": "opinion",
@@ -899,37 +3076,15 @@
       "word": "opinion",
       "target_freq": 9,
       "ref_freq": 0,
-      "target_pm": 6351.446718419195,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 7211.538461538462,
       "ref_pm": 0.0,
-      "ll": 20.982703764992543,
-      "log_ratio": 5.312786901765215,
-      "significance": "***"
-     }
-    },
-    {
-     "key": "I",
-     "values": {
-      "word": "I",
-      "target_freq": 16,
-      "ref_freq": 4,
-      "target_pm": 11291.460832745237,
-      "ref_pm": 1278.363694471077,
-      "ll": 20.274761615519196,
-      "log_ratio": 3.1428619003229032,
-      "significance": "***"
-     }
-    },
-    {
-     "key": "Google",
-     "values": {
-      "word": "Google",
-      "target_freq": 6,
-      "ref_freq": 0,
-      "target_pm": 4234.297812279464,
-      "ref_pm": 0.0,
-      "ll": 13.988469176661697,
-      "log_ratio": 4.727824401044059,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 20.696767619614263,
+      "effect": 0.014319809069212411,
+      "rank": 1
      }
     },
     {
@@ -937,38 +3092,50 @@
      "values": {
       "word": "joined",
       "target_freq": 8,
-      "ref_freq": 1,
-      "target_pm": 5645.7304163726185,
-      "ref_pm": 319.59092361776925,
-      "ll": 13.119383031861567,
-      "log_ratio": 4.142861900322903,
-      "significance": "***"
-     }
-    },
-    {
-     "key": "which",
-     "values": {
-      "word": "which",
-      "target_freq": 12,
-      "ref_freq": 4,
-      "target_pm": 8468.595624558928,
-      "ref_pm": 1278.363694471077,
-      "ll": 12.970487811470377,
-      "log_ratio": 2.7278244010440593,
-      "significance": "***"
-     }
-    },
-    {
-     "key": "Parts",
-     "values": {
-      "word": "Parts",
-      "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 6410.25641025641,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 18.392725304525776,
+      "effect": 0.012738853503184714,
+      "rank": 2
+     }
+    },
+    {
+     "key": "google",
+     "values": {
+      "word": "Google",
+      "target_freq": 6,
+      "ref_freq": 0,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.787948773021592,
+      "effect": 0.009569377990430622,
+      "rank": 3
+     }
+    },
+    {
+     "key": "i",
+     "values": {
+      "word": "I",
+      "target_freq": 16,
+      "ref_freq": 8,
+      "target_range": 6,
+      "ref_range": 4,
+      "target_pm": 12820.51282051282,
+      "ref_pm": 2981.736861721953,
+      "target_norm_range": 0.75,
+      "ref_norm_range": 0.5,
+      "likelihood": 12.356964178949625,
+      "effect": 0.025157232704402517,
+      "rank": 4
      }
     },
     {
@@ -977,11 +3144,32 @@
       "word": "filed",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 0.007980845969672785,
+      "rank": 5
+     }
+    },
+    {
+     "key": "news",
+     "values": {
+      "word": "news",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 0.007980845969672785,
+      "rank": 6
      }
     },
     {
@@ -990,76 +3178,168 @@
       "word": "nuclear",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 0.007980845969672785,
+      "rank": 7
      }
     },
     {
-     "key": "BREYER",
+     "key": "parts",
+     "values": {
+      "word": "Parts",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 0.007980845969672785,
+      "rank": 8
+     }
+    },
+    {
+     "key": "two",
+     "values": {
+      "word": "two",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.487212219115339,
+      "effect": 0.007980845969672785,
+      "rank": 9
+     }
+    },
+    {
+     "key": "which",
+     "values": {
+      "word": "which",
+      "target_freq": 12,
+      "ref_freq": 6,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 9615.384615384615,
+      "ref_pm": 2236.302646291465,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 9.252063265313781,
+      "effect": 0.018957345971563982,
+      "rank": 10
+     }
+    },
+    {
+     "key": "breyer",
      "values": {
       "word": "BREYER",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 11
      }
     },
     {
-     "key": "GINSBURG",
+     "key": "d",
+     "values": {
+      "word": "D",
+      "target_freq": 4,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 12
+     }
+    },
+    {
+     "key": "ginsburg",
      "values": {
       "word": "GINSBURG",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 13
      }
     },
     {
-     "key": "John",
+     "key": "john",
      "values": {
       "word": "John",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 14
      }
     },
     {
-     "key": "SOUTER",
+     "key": "kennedy",
      "values": {
-      "word": "SOUTER",
+      "word": "KENNEDY",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 15
      }
     },
     {
-     "key": "VI",
+     "key": "post",
      "values": {
-      "word": "VI",
+      "word": "post",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 16
      }
     },
     {
@@ -1068,89 +3348,66 @@
       "word": "read",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 4,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 17
      }
     },
     {
-     "key": "two",
+     "key": "security",
      "values": {
-      "word": "two",
+      "word": "security",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 18
      }
     },
     {
-     "key": "ALITO",
+     "key": "souter",
      "values": {
-      "word": "ALITO",
-      "target_freq": 3,
+      "word": "SOUTER",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 19
      }
     },
     {
-     "key": "D",
+     "key": "use",
      "values": {
-      "word": "D",
-      "target_freq": 3,
+      "word": "use",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "Darfur",
-     "values": {
-      "word": "Darfur",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "Falluja",
-     "values": {
-      "word": "Falluja",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "Government",
-     "values": {
-      "word": "Government",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.187575251486034,
+      "effect": 0.006389776357827476,
+      "rank": 20
      }
     }
    ]
@@ -1160,10 +3417,20 @@
    "method": "keywords",
    "params": {
     "unit": "word",
-    "measure": "log_ratio",
-    "min_freq": 3
+    "min_freq": 3,
+    "likelihood": "ll2",
+    "threshold": "all",
+    "effect": "log_ratio"
    },
-   "row_count": 87,
+   "row_count": 84,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 554,
+    "ref_tokens": 2683,
+    "ref_types": 1034,
+    "m": 84,
+    "critical": null
+   },
    "rows": [
     {
      "key": "opinion",
@@ -1171,37 +3438,74 @@
       "word": "opinion",
       "target_freq": 9,
       "ref_freq": 0,
-      "target_pm": 6351.446718419195,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 7211.538461538462,
       "ref_pm": 0.0,
-      "ll": 20.982703764992543,
-      "log_ratio": 5.312786901765215,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 20.652328376864773,
+      "effect": 5.274154121840586,
+      "log_ratio_ci_low": 1.1657025157964522,
+      "log_ratio_ci_high": 9.38260572788472,
+      "rank": 1
      }
     },
     {
-     "key": "Google",
+     "key": "joined",
+     "values": {
+      "word": "joined",
+      "target_freq": 8,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 6410.25641025641,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 18.357625223879797,
+      "effect": 5.104229120398273,
+      "log_ratio_ci_low": 0.9822850261259273,
+      "log_ratio_ci_high": 9.226173214670618,
+      "rank": 2
+     }
+    },
+    {
+     "key": "google",
      "values": {
       "word": "Google",
       "target_freq": 6,
       "ref_freq": 0,
-      "target_pm": 4234.297812279464,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
       "ref_pm": 0.0,
-      "ll": 13.988469176661697,
-      "log_ratio": 4.727824401044059,
-      "significance": "***"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.768218917909849,
+      "effect": 4.68919162111943,
+      "log_ratio_ci_low": 0.5270324858139572,
+      "log_ratio_ci_high": 8.851350756424903,
+      "rank": 3
      }
     },
     {
-     "key": "Parts",
+     "key": "i",
      "values": {
-      "word": "Parts",
-      "target_freq": 5,
-      "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
-      "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "word": "I",
+      "target_freq": 16,
+      "ref_freq": 8,
+      "target_range": 6,
+      "ref_range": 4,
+      "target_pm": 12820.51282051282,
+      "ref_pm": 2981.736861721953,
+      "target_norm_range": 0.75,
+      "ref_norm_range": 0.5,
+      "likelihood": 12.273902769548357,
+      "effect": 2.104229120398273,
+      "log_ratio_ci_low": 0.8798292752289802,
+      "log_ratio_ci_high": 3.3286289655675656,
+      "rank": 4
      }
     },
     {
@@ -1210,11 +3514,36 @@
       "word": "filed",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.473515764924873,
+      "effect": 4.426157215285635,
+      "log_ratio_ci_low": 0.23210367382399788,
+      "log_ratio_ci_high": 8.620210756747273,
+      "rank": 5
+     }
+    },
+    {
+     "key": "news",
+     "values": {
+      "word": "news",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.473515764924873,
+      "effect": 4.426157215285635,
+      "log_ratio_ci_low": 0.23210367382399788,
+      "log_ratio_ci_high": 8.620210756747273,
+      "rank": 6
      }
     },
     {
@@ -1223,89 +3552,188 @@
       "word": "nuclear",
       "target_freq": 5,
       "ref_freq": 0,
-      "target_pm": 3528.5815102328866,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
       "ref_pm": 0.0,
-      "ll": 11.657057647218082,
-      "log_ratio": 4.464789995210266,
-      "significance": "***"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.473515764924873,
+      "effect": 4.426157215285635,
+      "log_ratio_ci_low": 0.23210367382399788,
+      "log_ratio_ci_high": 8.620210756747273,
+      "rank": 7
      }
     },
     {
-     "key": "joined",
+     "key": "parts",
      "values": {
-      "word": "joined",
-      "target_freq": 8,
-      "ref_freq": 1,
-      "target_pm": 5645.7304163726185,
-      "ref_pm": 319.59092361776925,
-      "ll": 13.119383031861567,
-      "log_ratio": 4.142861900322903,
-      "significance": "***"
+      "word": "Parts",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.473515764924873,
+      "effect": 4.426157215285635,
+      "log_ratio_ci_low": 0.23210367382399788,
+      "log_ratio_ci_high": 8.620210756747273,
+      "rank": 8
      }
     },
     {
-     "key": "BREYER",
+     "key": "two",
+     "values": {
+      "word": "two",
+      "target_freq": 5,
+      "ref_freq": 0,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 4006.4102564102564,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 11.473515764924873,
+      "effect": 4.426157215285635,
+      "log_ratio_ci_low": 0.23210367382399788,
+      "log_ratio_ci_high": 8.620210756747273,
+      "rank": 9
+     }
+    },
+    {
+     "key": "which",
+     "values": {
+      "word": "which",
+      "target_freq": 12,
+      "ref_freq": 6,
+      "target_range": 5,
+      "ref_range": 6,
+      "target_pm": 9615.384615384615,
+      "ref_pm": 2236.302646291465,
+      "target_norm_range": 0.625,
+      "ref_norm_range": 0.75,
+      "likelihood": 9.205427077161268,
+      "effect": 2.1042291203982737,
+      "log_ratio_ci_low": 0.6904139599898194,
+      "log_ratio_ci_high": 3.518044280806728,
+      "rank": 10
+     }
+    },
+    {
+     "key": "breyer",
      "values": {
       "word": "BREYER",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 11
      }
     },
     {
-     "key": "GINSBURG",
+     "key": "d",
+     "values": {
+      "word": "D",
+      "target_freq": 4,
+      "ref_freq": 0,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 12
+     }
+    },
+    {
+     "key": "ginsburg",
      "values": {
       "word": "GINSBURG",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 13
      }
     },
     {
-     "key": "John",
+     "key": "john",
      "values": {
       "word": "John",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 14
      }
     },
     {
-     "key": "SOUTER",
+     "key": "kennedy",
      "values": {
-      "word": "SOUTER",
+      "word": "KENNEDY",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 15
      }
     },
     {
-     "key": "VI",
+     "key": "post",
      "values": {
-      "word": "VI",
+      "word": "post",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 16
      }
     },
     {
@@ -1314,115 +3742,145 @@
       "word": "read",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 4,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.5,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 17
      }
     },
     {
-     "key": "two",
+     "key": "security",
      "values": {
-      "word": "two",
+      "word": "security",
       "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2822.8652081863092,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 9.325646117774465,
-      "log_ratio": 4.142861900322904,
-      "significance": "**"
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 18
      }
     },
     {
-     "key": "ALITO",
+     "key": "souter",
      "values": {
-      "word": "ALITO",
-      "target_freq": 3,
+      "word": "SOUTER",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 1,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.125,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 19
      }
     },
     {
-     "key": "D",
+     "key": "use",
      "values": {
-      "word": "D",
-      "target_freq": 3,
+      "word": "use",
+      "target_freq": 4,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 3205.128205128205,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 9.178812611939899,
+      "effect": 4.104229120398273,
+      "log_ratio_ci_low": -0.13721636082709132,
+      "log_ratio_ci_high": 8.345674601623637,
+      "rank": 20
+     }
+    }
+   ]
+  },
+  {
+   "name": "keywords-lemma",
+   "method": "keywords",
+   "params": {
+    "unit": "lemma",
+    "effect": "dice",
+    "min_range": 2
+   },
+   "row_count": 3,
+   "totals": {
+    "target_tokens": 1248,
+    "target_types": 501,
+    "ref_tokens": 2683,
+    "ref_types": 929,
+    "m": 90,
+    "critical": 11.919293187158615
+   },
+   "rows": [
+    {
+     "key": "join",
+     "values": {
+      "word": "join",
+      "target_freq": 10,
+      "ref_freq": 0,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 8012.820512820513,
+      "ref_pm": 0.0,
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 23.001914195970826,
+      "effect": 0.01589825119236884,
+      "rank": 1
      }
     },
     {
-     "key": "Darfur",
+     "key": "fallujah",
      "values": {
-      "word": "Darfur",
-      "target_freq": 3,
+      "word": "Fallujah",
+      "target_freq": 7,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 2,
+      "ref_range": 0,
+      "target_pm": 5608.974358974359,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.25,
+      "ref_norm_range": 0.0,
+      "likelihood": 16.08978607891497,
+      "effect": 0.011155378486055778,
+      "rank": 2
      }
     },
     {
-     "key": "Falluja",
+     "key": "google",
      "values": {
-      "word": "Falluja",
-      "target_freq": 3,
+      "word": "Google",
+      "target_freq": 6,
       "ref_freq": 0,
-      "target_pm": 2117.148906139732,
+      "target_range": 3,
+      "ref_range": 0,
+      "target_pm": 4807.692307692308,
       "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "Government",
-     "values": {
-      "word": "Government",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "Iranian",
-     "values": {
-      "word": "Iranian",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
-     }
-    },
-    {
-     "key": "KENNEDY",
-     "values": {
-      "word": "KENNEDY",
-      "target_freq": 3,
-      "ref_freq": 0,
-      "target_pm": 2117.148906139732,
-      "ref_pm": 0.0,
-      "ll": 6.9942345883308485,
-      "log_ratio": 3.72782440104406,
-      "significance": "**"
+      "target_norm_range": 0.375,
+      "ref_norm_range": 0.0,
+      "likelihood": 13.787948773021592,
+      "effect": 0.009569377990430622,
+      "rank": 3
      }
     }
    ]
@@ -1435,14 +3893,17 @@
     "field": "newdoc"
    },
    "row_count": 16,
+   "totals": {
+    "tokens": 3931
+   },
    "rows": [
     {
      "key": "email-enronsent23_09",
      "values": {
       "bin": "email-enronsent23_09",
       "hits": 2,
-      "tokens": 25,
-      "per_million": 80000.0
+      "tokens": 23,
+      "per_million": 86956.52173913043
      }
     },
     {
@@ -1450,7 +3911,7 @@
      "values": {
       "bin": "email-enronsent23_10",
       "hits": 0,
-      "tokens": 26,
+      "tokens": 22,
       "per_million": 0.0
      }
     },
@@ -1459,8 +3920,8 @@
      "values": {
       "bin": "weblog-blogspot.com_aggressivevoicedaily_20060629164800_ENG_20060629_164800",
       "hits": 8,
-      "tokens": 276,
-      "per_million": 28985.507246376812
+      "tokens": 226,
+      "per_million": 35398.23008849558
      }
     },
     {
@@ -1468,8 +3929,8 @@
      "values": {
       "bin": "weblog-blogspot.com_aggressivevoicedaily_20060811122000_ENG_20060811_122000",
       "hits": 10,
-      "tokens": 533,
-      "per_million": 18761.726078799253
+      "tokens": 393,
+      "per_million": 25445.292620865137
      }
     },
     {
@@ -1477,8 +3938,8 @@
      "values": {
       "bin": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010",
       "hits": 10,
-      "tokens": 137,
-      "per_million": 72992.700729927
+      "tokens": 128,
+      "per_million": 78125.0
      }
     },
     {
@@ -1486,8 +3947,8 @@
      "values": {
       "bin": "weblog-blogspot.com_floppingaces_20050313182621_ENG_20050313_182621",
       "hits": 35,
-      "tokens": 375,
-      "per_million": 93333.33333333334
+      "tokens": 336,
+      "per_million": 104166.66666666667
      }
     },
     {
@@ -1495,8 +3956,8 @@
      "values": {
       "bin": "weblog-blogspot.com_grandpasgripes_20060413051000_ENG_20060413_051000",
       "hits": 12,
-      "tokens": 201,
-      "per_million": 59701.49253731343
+      "tokens": 190,
+      "per_million": 63157.89473684211
      }
     },
     {
@@ -1504,8 +3965,8 @@
      "values": {
       "bin": "weblog-blogspot.com_marketview_20050224181500_ENG_20050224_181500",
       "hits": 4,
-      "tokens": 154,
-      "per_million": 25974.025974025975
+      "tokens": 134,
+      "per_million": 29850.746268656716
      }
     },
     {
@@ -1513,8 +3974,8 @@
      "values": {
       "bin": "weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700",
       "hits": 3,
-      "tokens": 92,
-      "per_million": 32608.695652173912
+      "tokens": 77,
+      "per_million": 38961.03896103896
      }
     },
     {
@@ -1522,8 +3983,8 @@
      "values": {
       "bin": "weblog-blogspot.com_marketview_20060625150800_ENG_20060625_150800",
       "hits": 19,
-      "tokens": 366,
-      "per_million": 51912.56830601093
+      "tokens": 329,
+      "per_million": 57750.759878419456
      }
     },
     {
@@ -1531,8 +3992,8 @@
      "values": {
       "bin": "weblog-blogspot.com_tacitusproject_20040715092419_ENG_20040715_092419",
       "hits": 21,
-      "tokens": 289,
-      "per_million": 72664.3598615917
+      "tokens": 249,
+      "per_million": 84337.34939759035
      }
     },
     {
@@ -1540,7 +4001,7 @@
      "values": {
       "bin": "weblog-blogspot.com_zentelligence_20040423000200_ENG_20040423_000200",
       "hits": 0,
-      "tokens": 39,
+      "tokens": 32,
       "per_million": 0.0
      }
     },
@@ -1549,8 +4010,8 @@
      "values": {
       "bin": "weblog-juancole.com_juancole_20030914114200_ENG_20030914_114200",
       "hits": 16,
-      "tokens": 229,
-      "per_million": 69868.99563318778
+      "tokens": 212,
+      "per_million": 75471.69811320755
      }
     },
     {
@@ -1558,8 +4019,8 @@
      "values": {
       "bin": "weblog-juancole.com_juancole_20040722101300_ENG_20040722_101300",
       "hits": 38,
-      "tokens": 792,
-      "per_million": 47979.79797979798
+      "tokens": 686,
+      "per_million": 55393.586005830904
      }
     },
     {
@@ -1567,8 +4028,8 @@
      "values": {
       "bin": "weblog-juancole.com_juancole_20041018060600_ENG_20041018_060600",
       "hits": 35,
-      "tokens": 597,
-      "per_million": 58626.465661641545
+      "tokens": 522,
+      "per_million": 67049.80842911877
      }
     },
     {
@@ -1576,8 +4037,8 @@
      "values": {
       "bin": "weblog-juancole.com_juancole_20041109060653_ENG_20041109_060653",
       "hits": 41,
-      "tokens": 415,
-      "per_million": 98795.18072289156
+      "tokens": 372,
+      "per_million": 110215.05376344085
      }
     }
    ]
@@ -1591,68 +4052,71 @@
     "bins": 10
    },
    "row_count": 10,
+   "totals": {
+    "tokens": 3931
+   },
    "rows": [
     {
      "key": "0–10%",
      "values": {
       "bin": "0–10%",
-      "hits": 27,
-      "tokens": 462,
-      "per_million": 58441.55844155844
+      "hits": 25,
+      "tokens": 401,
+      "per_million": 62344.13965087282
      }
     },
     {
      "key": "10–20%",
      "values": {
       "bin": "10–20%",
-      "hits": 28,
-      "tokens": 454,
-      "per_million": 61674.00881057269
+      "hits": 31,
+      "tokens": 393,
+      "per_million": 78880.40712468194
      }
     },
     {
      "key": "20–30%",
      "values": {
       "bin": "20–30%",
-      "hits": 33,
-      "tokens": 455,
-      "per_million": 72527.47252747254
+      "hits": 31,
+      "tokens": 391,
+      "per_million": 79283.88746803069
      }
     },
     {
      "key": "30–40%",
      "values": {
       "bin": "30–40%",
-      "hits": 23,
-      "tokens": 453,
-      "per_million": 50772.626931567334
+      "hits": 22,
+      "tokens": 394,
+      "per_million": 55837.56345177665
      }
     },
     {
      "key": "40–50%",
      "values": {
       "bin": "40–50%",
-      "hits": 20,
-      "tokens": 454,
-      "per_million": 44052.86343612335
+      "hits": 24,
+      "tokens": 389,
+      "per_million": 61696.65809768638
      }
     },
     {
      "key": "50–60%",
      "values": {
       "bin": "50–60%",
-      "hits": 29,
-      "tokens": 457,
-      "per_million": 63457.33041575492
+      "hits": 28,
+      "tokens": 399,
+      "per_million": 70175.43859649122
      }
     },
     {
      "key": "60–70%",
      "values": {
       "bin": "60–70%",
-      "hits": 29,
-      "tokens": 456,
-      "per_million": 63596.491228070176
+      "hits": 28,
+      "tokens": 394,
+      "per_million": 71065.98984771574
      }
     },
     {
@@ -1660,8 +4124,8 @@
      "values": {
       "bin": "70–80%",
       "hits": 21,
-      "tokens": 452,
-      "per_million": 46460.176991150445
+      "tokens": 391,
+      "per_million": 53708.43989769821
      }
     },
     {
@@ -1669,8 +4133,8 @@
      "values": {
       "bin": "80–90%",
       "hits": 22,
-      "tokens": 457,
-      "per_million": 48140.04376367615
+      "tokens": 393,
+      "per_million": 55979.64376590331
      }
     },
     {
@@ -1678,8 +4142,8 @@
      "values": {
       "bin": "90–100%",
       "hits": 22,
-      "tokens": 446,
-      "per_million": 49327.35426008968
+      "tokens": 386,
+      "per_million": 56994.81865284974
      }
     }
    ]

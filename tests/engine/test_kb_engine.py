@@ -6,10 +6,13 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from engine_reference import words_of
 
-from engine import cwb, stats
+from engine import antconc, stats
 from engine.kb import chunk, parse, terms, text
 from engine.parsers import conllu
+from engine.stats import Word
+from tests.engine.searching import build
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -191,29 +194,29 @@ def test_highlight_escapes_and_marks():
 def _sentences(name, language):
     docs = conllu.parse(FIXTURES / name, language, {})
     return [
-        (d.language, [(t.form, t.pos, t.lemma) for t in s.tokens])
+        (d.language, [Word(w.form, w.pos, w.lemma, punct=w.punct) for w in words])
         for d in docs
-        for s in d.sentences
+        for words in words_of(d)
     ]
 
 
 def _reference(sents, first, second):
     """Independent count of ADJ/NOUN + NOUN pairs as lower-cased form + lemma, and the logDice inputs."""
     pairs, fx, fy = Counter(), Counter(), Counter()
-    for _, toks in sents:
-        for f, _, lemma in toks:
-            fx[f.lower()] += 1
-            fy[(lemma if lemma not in (None, "_") else f).lower()] += 1
-        for (f1, p1, _), (f2, p2, l2) in pairwise(toks):
-            if (p1, p2) in (("ADJ", "NOUN"), ("NOUN", "NOUN")):
-                pairs[(f1.lower(), (l2 or f2).lower())] += 1
+    for _, words in sents:
+        for w in words:
+            fx[w.form.lower()] += 1
+            fy[(w.lemma or w.form).lower()] += 1
+        for x, y in pairwise(words):
+            if (x.pos, y.pos) in (("ADJ", "NOUN"), ("NOUN", "NOUN")) and not y.punct:
+                pairs[(x.form.lower(), (y.lemma or y.form).lower())] += 1
     n = pairs[(first, second)]
     return n, 14 + math.log2(2 * n / (fx[first] + fy[second]))
 
 
 def test_terms_english_patterns_reference():
     sents = _sentences("ud-en-ewt-sample.conllu", "en")
-    cands = terms.from_sentences(sents, top=10, min_freq=2)
+    cands = terms.candidates(sents, top=10, min_freq=2)
     assert [c.term for c in cands[:2]] == ["iranian government", "islamic fascist"]
     assert all(c.language == "en" and c.pattern in ("a+n", "n+n") for c in cands)
     assert [c.freq for c in cands] == sorted((c.freq for c in cands), reverse=True)
@@ -226,15 +229,13 @@ def test_terms_english_patterns_reference():
 
 
 def test_terms_chinese_patterns():
-    cands = terms.from_sentences(_sentences("zh-sample.conllu", "zh"), min_freq=1)
+    cands = terms.candidates(_sentences("zh-sample.conllu", "zh"), min_freq=1)
     found = {c.term: c.pattern for c in cands}
     assert found["社会语言学"] == "n+n"
     assert found["研究语言"] == "v+n"
     assert all(c.language == "zh" for c in cands)
-    jieba = [
-        ("zh", [("统计", "vn", "统计"), ("方法", "n", "方法"), ("张三", "nr", "张三")])
-    ]
-    assert [c.term for c in terms.from_sentences(jieba, min_freq=1)] == ["统计方法"]
+    jieba = [("zh", [Word("统计", "vn"), Word("方法", "n"), Word("张三", "nr")])]
+    assert [c.term for c in terms.candidates(jieba, min_freq=1)] == ["统计方法"]
     assert terms.pos_class("nr") is None and terms.pos_class("PROPN") is None
 
 
@@ -243,27 +244,27 @@ def test_terms_chinese_light_verbs_excluded():
         (
             "zh",
             [
-                ("是", "v", "是"),
-                ("语言", "n", "语言"),
-                ("进行", "v", "进行"),
-                ("研究", "vn", "研究"),
-                ("做", "v", "做"),
-                ("实验", "n", "实验"),
-                ("学", "v", "学"),
-                ("汉语", "nz", "汉语"),
-                ("分析", "v", "分析"),
-                ("语料", "n", "语料"),
+                Word("是", "v"),
+                Word("语言", "n"),
+                Word("进行", "v"),
+                Word("研究", "vn"),
+                Word("做", "v"),
+                Word("实验", "n"),
+                Word("学", "v"),
+                Word("汉语", "nz"),
+                Word("分析", "v"),
+                Word("语料", "n"),
             ],
         )
     ]
-    found = {c.term: c.pattern for c in terms.from_sentences(sents, min_freq=1)}
+    found = {c.term: c.pattern for c in terms.candidates(sents, min_freq=1)}
     assert found == {"分析语料": "v+n"}
     assert "进行研究" not in terms.units("zh", sents[0][1])
 
 
 def test_translations_by_cooccurrence():
-    zh = lambda *w: ("zh", [(x, "n", x) for x in w])
-    en = lambda *w: ("en", [(x, "NOUN", x) for x in w])
+    zh = lambda *w: ("zh", [Word(x, "n", x) for x in w])
+    en = lambda *w: ("en", [Word(x, "NOUN", x) for x in w])
     pairs = [
         (zh("机器", "翻译"), en("machine", "translation")),
         (zh("机器", "翻译", "质量"), en("machine", "translation", "quality")),
@@ -271,9 +272,7 @@ def test_translations_by_cooccurrence():
         (zh("翻译", "质量"), en("translation", "quality")),
     ]
     aligned = [((a[0], a[1], i), (b[0], b[1], -i)) for i, (a, b) in enumerate(pairs)]
-    cands = terms.from_sentences(
-        [zh_ for zh_, _ in pairs], min_freq=1, languages=["zh"]
-    )
+    cands = terms.candidates([zh_ for zh_, _ in pairs], min_freq=1, languages=["zh"])
     terms.translate(cands, aligned)
     got = {
         c.term: (c.translations[0]["text"] if c.translations else None, c.example)
@@ -283,19 +282,32 @@ def test_translations_by_cooccurrence():
     assert got["翻译质量"][0] == "translation quality"
 
 
+def test_terms_do_not_span_punctuation():
+    """contracts/p15.md §6.4: 发展经济、社会。 twice gives 发展经济 (2) and no 经济社会."""
+    sentence = [
+        Word("发展", "v", "发展"),
+        Word("经济", "n", "经济"),
+        Word("社会", "n", "社会", punct=True),
+    ]
+    cands = terms.candidates([("zh", sentence)] * 2, min_freq=1)
+    assert [(c.term, c.freq) for c in cands] == [("发展经济", 2)]
+    assert terms.units("zh", sentence) == {"发展经济", "经济", "社会"}
+
+
 @pytest.fixture(scope="module")
 def ud_index(tmp_path_factory):
     d = tmp_path_factory.mktemp("kbterms")
     docs = conllu.parse(FIXTURES / "ud-en-ewt-sample.conllu", "en", {})
-    cwb.build(d, "ud_terms", docs, [f"d{i}" for i in range(len(docs))])
+    build(d, docs, "conllu", "ud_terms")
     return d
 
 
 @pytest.mark.cwb
 def test_terms_from_cwb_scope_match_pure(ud_index):
-    scope = stats.Scope(ud_index, "ud_terms")
-    got = terms.rank(*terms.scan_scope(scope), top=30, min_freq=2)
-    want = terms.from_sentences(
+    seq = antconc.word_sequence(ud_index, "ud_terms")
+    words = [("en", s) for _, doc in stats.sentences(seq) for s in doc.values()]
+    got = terms.candidates(words, top=30, min_freq=2)
+    want = terms.candidates(
         _sentences("ud-en-ewt-sample.conllu", "en"), top=30, min_freq=2
     )
     assert [(c.term, c.freq, round(c.logdice, 9)) for c in got] == [

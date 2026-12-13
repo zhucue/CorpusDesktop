@@ -3,6 +3,7 @@
 import pytest
 
 from engine import cwb, query
+from engine.words import project
 
 
 def test_word_cut_drops_half_words_at_outer_edges():
@@ -24,15 +25,15 @@ def test_word_cut_drops_half_words_at_outer_edges():
 
 def test_pos_resolves_against_corpus_tagset():
     """词/标签 on a UD (UPOS) corpus and on a jieba corpus (QA Q21)."""
-    upos = query.compile(query.parse("中國/PROPN", "upos"))
-    assert upos.split("\n")[0] == '[word="中國" & pos="PROPN"]'
-    assert query.compile(query.parse("中國/n", "upos")).split("\n")[0] == (
-        '[word="中國" & pos="NOUN|PROPN"]'
-    )
-    jieba = query.compile(query.parse("中国/PROPN", "jieba")).split("\n")[0]
-    assert jieba == '[word="中国" & pos="nr|nrfg|nrt|ns|nt|nz"]'
-    mixed = query.compile(query.parse("中国/PROPN", "mixed")).split("\n")[0]
-    assert mixed == '[word="中国" & pos="PROPN|nr|nrfg|nrt|ns|nt|nz"]'
+
+    def pos(text, tagset):
+        return query.parse(text, tagset).anchor.items[0][0].pos
+
+    names = ("nr", "nrfg", "nrt", "ns", "nt", "nz")
+    assert pos("中國/PROPN", "upos") == ("PROPN",)
+    assert pos("中國/n", "upos") == ("NOUN", "PROPN")
+    assert pos("中国/PROPN", "jieba") == names
+    assert pos("中国/PROPN", "mixed") == ("PROPN", *names)
     with pytest.raises(query.QueryError):
         query.parse(
             "中国/ns", "upos"
@@ -42,8 +43,7 @@ def test_pos_resolves_against_corpus_tagset():
 
 @pytest.mark.cwb
 def test_doc_text_context_matches_cwb_hits(tmp_path):
-    """cwb.DocText (hits answered from PostgreSQL) gives the context cwb.hits gives, without whole documents;
-    sentence_only keeps parallel corpora inside the hit's sentence; documents missing from the index come
+    """cwb.DocText: the context of a hit, without reading whole documents; sentence_only keeps parallel corpora inside the hit's sentence; documents missing from the index come
     from the fallback."""
     from engine.model import Context, Document, Sentence, Token
 
@@ -55,7 +55,8 @@ def test_doc_text_context_matches_cwb_hits(tmp_path):
             toks.append(Token(pos, pos + len(w), w, "NOUN", w))
             pos += len(w) + 1
         sents.append(Sentence(a, b, toks))
-    cwb.build(tmp_path, "dt", [Document("d", "en", text, {}, sents)], ["d0"])
+    doc = Document("d", "en", text, {}, sents)
+    cwb.build(tmp_path, "dt", [project(doc, "text")], ["d0"])
     start = text.index("target")
     end = start + len("target")
     texts = cwb.DocText(tmp_path, "dt")

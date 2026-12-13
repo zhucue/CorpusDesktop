@@ -1,6 +1,5 @@
-"""Word Sketch and sketch diff over UD dependencies (contracts/p10.md §五). Pure computation over documents
-(engine.metrics.Doc, tokens (form, pos, lemma, head, deprel)); the worker reads them from the index (system
-dependencies) or from a dependency layer in PostgreSQL.
+"""Word Sketch and sketch diff over UD dependencies (contracts/p10.md §五). Pure computation over the words of
+documents (engine.metrics.Doc), whose dependencies are those of the index or of a dependency layer.
 
 Relations, read from every dependency d → head h (deprel base = the part before ":"); node = the side whose
 lemma is looked up, collocate = the other side:
@@ -12,8 +11,8 @@ lemma is looked up, collocate = the other side:
   conj         conj, both directions
   pp:<case>    obl / nmod dependent d with a `case` child p: node = h, collocate = d, one column per p's lemma
                (`with + N`)
-Lemmas: the token lemma, else its form; the node matches case-insensitively (and its POS, when given, is one of
-the resolved tags). Collocates made only of punctuation, symbols and digits are left out.
+Lemmas: the word's lemma, else its form; the node matches case-insensitively (and its POS, when given, is one of
+the resolved tags).
   f(n,r,c) = instances of relation r between node n and collocate c; f(n,r,*) = Σc; f(*,r,c) = instances of r with
   collocate c and any node; logDice = 14 + log₂(2 f(n,r,c) / (f(n,r,*) + f(*,r,c)))   (Rychlý 2008, per relation)
 Rows: per relation the collocates with f(n,r,c) ≥ min_freq, the `top` best by logDice (then frequency, lemma).
@@ -28,7 +27,7 @@ Sketch diff: per relation, collocates with f ≥ min_freq for either lemma; diff
 import math
 from collections import Counter, defaultdict
 
-from engine.stats import Table, _col, _rank, _row, is_punct
+from engine.stats import Table, _col, _rank, _row
 
 MODIFIERS = ("amod", "advmod", "nmod", "compound")
 FIXED = (
@@ -51,18 +50,18 @@ def label(rel) -> str:
     return dict(FIXED + LAST).get(rel, rel)
 
 
-def _lemma(tok):
-    return tok[2] or tok[0]
+def _lemma(word):
+    return word.lemma or word.form
 
 
 def instances(sent):
     """(relation, node index, collocate index, dependent index, case index or None) of a sentence (0-based)."""
     children = defaultdict(list)
-    for i, tok in enumerate(sent):
-        if tok[3]:
-            children[tok[3] - 1].append(i)
-    for d, tok in enumerate(sent):
-        h, dep = (tok[3] or 0) - 1, tok[4]
+    for i, word in enumerate(sent):
+        if word.head:
+            children[word.head - 1].append(i)
+    for d, word in enumerate(sent):
+        h, dep = (word.head or 0) - 1, word.deprel
         if h < 0 or h >= len(sent) or not dep:
             continue
         base = dep.split(":")[0]
@@ -79,11 +78,9 @@ def instances(sent):
             yield f"{base}_of", d, h, d, None
         if base in ("obl", "nmod"):
             for c in children.get(d, ()):
-                cdep = sent[c][4] or ""
+                cdep = sent[c].deprel or ""
                 if cdep.split(":")[0] == "case":
-                    p = _lemma(sent[c]).lower()
-                    if p and not is_punct(p):
-                        yield f"pp:{p}", h, d, d, c
+                    yield f"pp:{_lemma(sent[c]).lower()}", h, d, d, c
 
 
 class _Seen:
@@ -106,26 +103,24 @@ def collect(docs, lemmas, pos_tags=None, check=None):
             check()
         for sent in doc.sentences:
             keys = [_lemma(t) for t in sent]
-            for i, tok in enumerate(sent):
+            for i, word in enumerate(sent):
                 k = keys[i].lower()
-                if k in targets and (not pos_tags or tok[1] in pos_tags):
+                if k in targets and (not pos_tags or word.pos in pos_tags):
                     node_freq[k] += 1
             for rel, n, c, d, case in instances(sent):
                 coll = keys[c]
-                if is_punct(coll):
-                    continue
                 background[rel][coll] += 1
                 k = keys[n].lower()
-                if k not in targets or (pos_tags and sent[n][1] not in pos_tags):
+                if k not in targets or (pos_tags and sent[n].pos not in pos_tags):
                     continue
                 pairs[k][rel][coll] += 1
                 s = seen[k].setdefault((rel, coll), _Seen())
-                s.node_forms.add(sent[n][0])
-                s.coll_forms.add(sent[c][0])
+                s.node_forms.add(sent[n].form)
+                s.coll_forms.add(sent[c].form)
                 s.dep_side.add("node" if d == n else "coll")
-                s.deprels.add(sent[d][4])
+                s.deprels.add(sent[d].deprel)
                 if case is not None:
-                    s.case_forms.add(sent[case][0])
+                    s.case_forms.add(sent[case].form)
     return node_freq, pairs, seen, background
 
 

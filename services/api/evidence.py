@@ -21,7 +21,8 @@ from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import enqueue
 from services.api.models import Corpus, Document, Evidence, StatResult
 from services.api.search import aligned_texts, reject_cross_sentence
-from services.api.views import evidence_view, job_view
+from services.api.stats import check_current
+from services.api.views import SCHEMA, evidence_view, is_outdated, job_view
 
 router = APIRouter(prefix="/api")
 
@@ -192,6 +193,7 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
         stat = db.get(StatResult, ref.stat_id)
         if not stat or stat.project_id != project_id:
             raise not_found("统计结果")
+        check_current(stat)
     if (
         body.kind == "hit"
         and ref.document_id
@@ -202,7 +204,14 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
         ref = ref.model_copy(
             update={"hit_id": f"{ref.document_id}:{ref.start_cp}-{ref.end_cp}"}
         )
+    stored = {
+        "schema": SCHEMA,
+        **ref.model_dump(mode="json", exclude_none=True),
+    } | extra
     if existing := _existing(db, project_id, body.kind, ref):
+        if is_outdated(existing.ref):  # the note and what refers to the item stay
+            existing.text, existing.source, existing.ref = text, source, stored
+            db.commit()
         return evidence_view(existing) | {"existing": True}
     # a concurrent pin of the same hit / stat row may win the unique index (uq_evidence_hit,
     # uq_evidence_stat_row): then that item is returned
@@ -211,7 +220,7 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
         .values(
             project_id=project_id,
             kind=body.kind,
-            ref=ref.model_dump(mode="json", exclude_none=True) | extra,
+            ref=stored,
             text=text,
             source=source,
             note=body.note,
@@ -231,7 +240,8 @@ def create_evidence(project_id: UUID, body: EvidenceInput, user: CurrentUser, db
 
 def _existing(db, project_id, kind, ref):
     """The basket keeps one item per hit (document + match offsets) and per stat row: pinning it again from the
-    search page or the assistant returns that item instead of adding a duplicate."""
+    search page or the assistant returns that item, brought up to date when it is outdated, instead of adding a
+    duplicate."""
     if kind == "hit" and ref.document_id and None not in (ref.start_cp, ref.end_cp):
         key = {
             "document_id": str(ref.document_id),

@@ -1,4 +1,4 @@
-"""P2 api: stats jobs (engine.stats stubbed), evidence, agent tokens, temporary-filter scope."""
+"""P2 api: statistics jobs, evidence, agent tokens, temporary-filter scope."""
 
 import csv
 import io
@@ -13,11 +13,6 @@ from tests.api.conftest import drain, upload
 
 TEXT_A = "Language is a system.\nThe language of science."
 TEXT_B = "Grammar rules apply.\nA language again."
-COLUMNS = [
-    {"key": "item", "label": "项", "type": "string"},
-    {"key": "freq", "label": "频次", "type": "number"},
-]
-TOTALS = {"tokens": 14, "sentences": 4, "documents": 2}
 
 
 @pytest.fixture
@@ -33,43 +28,6 @@ def corpus(owner, project):
     return c
 
 
-@pytest.fixture
-def fake_stats(monkeypatch):
-    from engine import stats
-
-    calls = []
-
-    def fake(method):
-        def run(*args, **kw):
-            calls.append({"method": method, "args": args, "kw": kw})
-            if method == "distribution":
-                rows = [
-                    {
-                        "key": str(y),
-                        "values": {"bin": str(y), "hits": 2},
-                        "search_query": args[1],
-                        "bin_value": y,
-                    }
-                    for y in (2001, 2010)
-                ]
-            else:
-                rows = [
-                    {
-                        "key": w,
-                        "values": {"item": w, "freq": 9 - i},
-                        "search_query": f'"{w}"',
-                    }
-                    for i, w in enumerate(["language", "is", "a"])
-                ]
-            return stats.Table(COLUMNS, rows, 7, TOTALS)
-
-        return run
-
-    for m in ("frequency", "ngrams", "collocations", "keywords", "distribution"):
-        monkeypatch.setattr(stats, m, fake(m))
-    return calls
-
-
 def run_stat(client, method, body):
     r = client.post(f"/api/stats/{method}", json=body)
     assert r.status_code == 200, r.text
@@ -81,16 +39,10 @@ def run_stat(client, method, body):
     return job["result"]["stat_id"]
 
 
-def test_stats_job_lifecycle(owner, project, corpus, member, fake_stats):
+def test_stats_job_lifecycle(owner, project, corpus, member):
+    """14 words (8 in TEXT_A, 6 in TEXT_B) of 11 types: language 3 times and a twice, in both texts."""
     scope = {"corpus_id": corpus["id"]}
-    stat_id = run_stat(owner, "frequency", {"scope": scope, "unit": "word", "top": 2})
-    assert fake_stats[-1]["args"][1:3] == ("word", None)
-    assert fake_stats[-1]["kw"] == {
-        "exclude_punct": True,  # punctuation left out by default
-        "parts": "document",
-        "dispersion": True,
-        "case_sensitive": False,  # case variants merged by default (P11)
-    }
+    stat_id = run_stat(owner, "frequency", {"scope": scope, "min_range": 2})
     stat = owner.get(f"/api/stats/{stat_id}").json()
     assert stat["method"] == "frequency" and stat["project_id"] == project["id"]
     assert stat["scope"] == {
@@ -98,12 +50,12 @@ def test_stats_job_lifecycle(owner, project, corpus, member, fake_stats):
         "subcorpus_id": None,
         "name": "作文",
     }
-    assert stat["params"]["top"] == 2 and stat["params"]["unit"] == "word"
-    assert stat["totals"] == TOTALS and stat["columns"] == COLUMNS
-    assert stat["row_count"] == 7 and stat["index_version"]
-    assert [r["key"] for r in stat["rows"]] == ["language", "is"]  # capped at top
+    assert stat["params"]["min_range"] == 2 and stat["params"]["unit"] == "word"
+    assert (stat["totals"]["tokens"], stat["totals"]["types"]) == (14, 11)
+    assert stat["row_count"] == 2 and stat["index_version"]
+    rows = [(r["key"], r["values"]["freq"], r["search_query"]) for r in stat["rows"]]
+    assert rows == [("language", 3, "language"), ("a", 2, "a")]
     assert stat["rows"][0]["search_scope"] == scope
-    assert stat["rows"][0]["search_query"] == '"language"'
 
     listed = owner.get(f"/api/projects/{project['id']}/stats").json()
     assert listed["total"] == 1 and "rows" not in listed["items"][0]
@@ -116,17 +68,16 @@ def test_stats_job_lifecycle(owner, project, corpus, member, fake_stats):
     r = viewer.get(f"/api/jobs/{job['id']}/download")
     assert r.status_code == 200, r.text
     rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
-    # parameters, scope and token total (punctuation included) above the table
+    # parameters, scope and number of words above the table
     assert rows[0] == [
-        "统计：频次（单位 词形；离散度部分 文档；最低频次 1；显示前 2；排除标点和数字；区分大小写：否）"
+        "统计：频次（单位 词形；最低频次 1；最低文档数 2；区分大小写：否）"
     ]
-    assert rows[1] == ["范围：作文，14 词（含标点）"]
+    assert rows[1] == ["范围：作文，2 篇，14 词（不含标点和数字），11 种，TTR 78.57%"]
     assert rows[2][0].startswith("索引版本：")
-    head = rows.index(["项", "频次", "查询式"])
+    head = rows.index(["名次", "词", "频次", "文档数", "每百万", "NormRange"])
     assert rows[head + 1 :] == [
-        ["language", "9", '"language"'],
-        ["is", "8", '"is"'],
-        ["a", "7", '"a"'],
+        ["1", "language", "3", "2", "214285.714", "1.000"],
+        ["2", "a", "2", "2", "142857.143", "1.000"],
     ]
     assert job["summary"].startswith("频次")
     assert (
@@ -140,31 +91,19 @@ def test_stats_job_lifecycle(owner, project, corpus, member, fake_stats):
     assert owner.get(f"/api/stats/{stat_id}").status_code == 404
 
 
-def test_stats_other_methods_and_validation(owner, project, corpus, fake_stats):
+def test_keywords_of_a_subcorpus_and_validation(owner, project, corpus):
     scope = {"corpus_id": corpus["id"]}
-    run_stat(owner, "ngrams", {"scope": scope, "n": 3, "pos_pattern": ["v", None, "n"]})
-    run_stat(
-        owner,
-        "ngrams",
-        {"scope": scope, "n": 2, "contains": "language", "exclude_punct": False},
-    )
-    assert fake_stats[-1]["kw"] == {
-        "contains": "language",
-        "exclude_punct": False,
-        "case_sensitive": False,
-    }
-    run_stat(owner, "collocations", {"scope": scope, "node": "language", "pos": "n"})
-    assert fake_stats[-1]["args"][1:3] == ("language", 5)
     sub = owner.post(
         f"/api/projects/{project['id']}/subcorpora",
         json={"name": "新闻", "corpus_id": corpus["id"], "filter": {"genre": "news"}},
     ).json()
     stat_id = run_stat(
-        owner, "keywords", {"target": {"subcorpus_id": sub["id"]}, "reference": scope}
+        owner,
+        "keywords",
+        {"target": {"subcorpus_id": sub["id"]}, "reference": scope, "threshold": "all"},
     )
-    target, reference = fake_stats[-1]["args"][:2]
-    assert "genre" in target.restrict and reference.restrict is None
     stat = owner.get(f"/api/stats/{stat_id}").json()
+    assert (stat["totals"]["target_tokens"], stat["totals"]["ref_tokens"]) == (8, 14)
     assert stat["scope"]["name"] == "新闻"
     assert stat["params"]["reference"]["name"] == "作文"
     assert stat["rows"][0]["search_scope"] == {"subcorpus_id": sub["id"]}
@@ -189,7 +128,7 @@ def test_stats_other_methods_and_validation(owner, project, corpus, fake_stats):
         )
 
 
-def test_distribution_rows_use_temporary_filter(owner, project, corpus, fake_stats):
+def test_distribution_rows_use_temporary_filter(owner, project, corpus):
     sub = owner.post(
         f"/api/projects/{project['id']}/subcorpora",
         json={
@@ -203,9 +142,9 @@ def test_distribution_rows_use_temporary_filter(owner, project, corpus, fake_sta
         "distribution",
         {"scope": {"subcorpus_id": sub["id"]}, "query": "language", "field": "year"},
     )
-    call = fake_stats[-1]
-    assert call["args"][1:3] == ("language", "year") and call["kw"]["numeric"] is True
     rows = owner.get(f"/api/stats/{stat_id}").json()["rows"]
+    got = [(r["key"], r["values"]["hits"], r["values"]["tokens"]) for r in rows]
+    assert got == [("2001", 2, 8), ("2010", 1, 6)]
     assert "bin_value" not in rows[0]
     assert rows[0]["search_scope"] == {
         "corpus_id": corpus["id"],
@@ -217,9 +156,10 @@ def test_distribution_rows_use_temporary_filter(owner, project, corpus, fake_sta
         json={"scope": rows[0]["search_scope"], "query": rows[0]["search_query"]},
     )
     assert r.status_code == 200, r.text
+    assert r.json()["counts"]["hits"] == 2
 
 
-def test_search_temporary_filter_scope(owner, project, corpus, fake_engine):
+def test_search_temporary_filter_scope(owner, project, corpus):
     r = owner.post(
         "/api/search",
         json={
@@ -228,7 +168,8 @@ def test_search_temporary_filter_scope(owner, project, corpus, fake_engine):
         },
     )
     assert r.status_code == 200, r.text
-    assert "int(" in fake_engine.calls[-1]["restrict"]
+    metadata = [h["metadata"] for h in r.json()["items"]]
+    assert metadata and all(m["year"] >= 2005 for m in metadata)
     r = owner.post(
         "/api/search",
         json={
@@ -252,9 +193,8 @@ def test_search_temporary_filter_scope(owner, project, corpus, fake_engine):
 
 
 def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
-    hit = owner.post(
-        "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": "language"}
-    ).json()
+    query = {"scope": {"corpus_id": corpus["id"]}, "query": "language"}
+    hit = owner.post("/api/search", json={**query, "sort": "position"}).json()
     h = hit["items"][0]
     body = {
         "kind": "hit",
@@ -349,7 +289,7 @@ def bearer_client(token):
     )  # no Origin, no cookie
 
 
-def test_agent_token(owner, project, corpus, make_user, fake_stats):
+def test_agent_token(owner, project, corpus, make_user):
     other = owner.post("/api/projects", json={"name": "另一个"}).json()
     r = owner.post("/api/auth/agent-token", json={"project_id": project["id"]})
     assert r.status_code == 200, r.text
@@ -413,7 +353,7 @@ def test_agent_token(owner, project, corpus, make_user, fake_stats):
     )
 
 
-def test_pos_validated_against_corpus_tagset(owner, corpus, fake_stats, monkeypatch):
+def test_pos_validated_against_corpus_tagset(owner, corpus, monkeypatch):
     from engine import cwb
     from services.api.storage import corpus_key
 
@@ -439,9 +379,7 @@ def test_pos_validated_against_corpus_tagset(owner, corpus, fake_stats, monkeypa
     assert code("/api/search", {"scope": scope, "query": "语言/zz"}) == "QUERY_INVALID"
 
 
-def test_agent_token_cannot_delete_or_change_corpora(
-    owner, project, corpus, fake_stats
-):
+def test_agent_token_cannot_delete_or_change_corpora(owner, project, corpus):
     """Deletions, uploads and reindexing stay with the signed-in user (contracts/p2.md §九)."""
     pid, cid = project["id"], corpus["id"]
     token = owner.post("/api/auth/agent-token", json={"project_id": pid}).json()
@@ -491,7 +429,7 @@ def test_agent_token_cannot_delete_or_change_corpora(
     assert owner.delete(f"/api/corpora/{cid}").status_code == 204
 
 
-def test_job_creator_manages_own_job(owner, project, corpus, member, fake_stats):
+def test_job_creator_manages_own_job(owner, project, corpus, member):
     """Any member may cancel / retry the jobs they started; owner / editor manage all."""
     annotator, other, editor = (
         member("annotator"),
@@ -619,7 +557,7 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
         stat = StatResult(
             project_id=pid,
             method="frequency",
-            params={},
+            params={"schema": 2},
             scope={"corpus_id": corpus["id"]},
             index_version="v1",
             totals={},
@@ -680,18 +618,22 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     assert owner.post(f"{url}/lookup", json={"hit_ids": ["x" * 201]}).status_code == 422
 
 
-def test_stat_view_returns_created_by_in_list_and_detail(owner, project, corpus, member, fake_stats):
+def test_stat_view_returns_created_by_in_list_and_detail(
+    owner, project, corpus, member
+):
     scope = {"corpus_id": corpus["id"]}
     viewer = member("viewer")
     owner_id = owner.get("/api/auth/me").json()["id"]
     viewer_id = viewer.get("/api/auth/me").json()["id"]
 
-    owner_stat_id = run_stat(owner, "frequency", {"scope": scope, "unit": "word", "top": 2})
-    viewer_stat_id = run_stat(viewer, "frequency", {"profile": "antconc", "scope": scope})
+    owner_stat_id = run_stat(owner, "text_metrics", {"scope": scope})
+    viewer_stat_id = run_stat(viewer, "frequency", {"scope": scope})
 
     owner_detail = viewer.get(f"/api/stats/{owner_stat_id}").json()
     viewer_detail = viewer.get(f"/api/stats/{viewer_stat_id}").json()
-    viewer_paged = viewer.get(f"/api/stats/{viewer_stat_id}?page=1&page_size=100").json()
+    viewer_paged = viewer.get(
+        f"/api/stats/{viewer_stat_id}?page=1&page_size=100"
+    ).json()
     assert owner_detail["created_by"] == owner_id
     assert viewer_detail["created_by"] == viewer_id
     assert viewer_paged["created_by"] == viewer_id

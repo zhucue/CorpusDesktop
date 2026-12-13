@@ -11,13 +11,10 @@ import zipfile
 import pytest
 from openpyxl import load_workbook
 
-from engine import cwb
 from tests.api.conftest import drain, upload
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
-NAMES = ("build", "search", "query_rows", "prefix_rows", "hits")
-REAL = {n: getattr(cwb, n) for n in NAMES}
 LEMMAS = {"makes": "make", "made": "make", "takes": "take", "decisions": "decision"}
 EN_A = "I make decisions\nShe makes decisions\nThey make mistakes\nWe take decisions"
 EN_B = "He takes notes\nYou make plans\nThey take decisions"
@@ -34,8 +31,6 @@ def parse3(sentence):
 
 @pytest.fixture
 def real(monkeypatch, fake_engine):
-    for name in NAMES:
-        monkeypatch.setattr(cwb, name, REAL[name])
     from engine import nlp
 
     def annotate(doc, progress=None):
@@ -285,8 +280,9 @@ def test_compare(owner, en, project):
     a, b = (r["values"] for r in stat["rows"])
     assert (a["hits"], a["tokens"], b["hits"], b["tokens"]) == (3, 12, 1, 9)
     assert a["doc_freq_pct"] == 100 and a["documents"] == 1
-    e1, e2 = 12 * 4 / 21, 9 * 4 / 21
-    ll = 2 * (3 * math.log(3 / e1) + 1 * math.log(1 / e2))
+    # four terms, as the keywords (contracts/p15.md §6.2): 3 of 12 words, 1 of 9
+    cells = ((3, 12 * 4 / 21), (9, 12 * 17 / 21), (1, 9 * 4 / 21), (8, 9 * 17 / 21))
+    ll = 2 * sum(o * math.log(o / e) for o, e in cells)
     assert stat["totals"]["comparison"]["ll"] == pytest.approx(ll)
     assert stat["totals"]["comparison"]["log_ratio"] == pytest.approx(
         math.log2((3 / 12) / (1 / 9))
@@ -384,18 +380,20 @@ def test_word_sketch_chinese_needs_a_dependency_layer(owner, project, zh, monkey
     )
     layer = make_layer(owner, project, zh, "dep")
     assert layer["status"] == "ready"
-    stat = run_stat(
-        owner, "word_sketch", {"scope": scope, "lemma": "研究", "min_freq": 1}
-    )
-    assert stat["params"]["layers"]["dep"] == layer["id"]
-    got = {(r["values"]["relation"], r["values"]["collocate"]) for r in stat["rows"]}
-    assert {
-        ("subject", "我们"),
-        ("subject", "他们"),
-        ("object", "语言"),
-        ("object", "文化"),
-    } <= got
-    assert all(r["search_layers"] == {"dep": layer["id"]} for r in stat["rows"])
+    # the layer's labels are in the index too (contracts/p15.md §5.6), which comes first (contracts/p10.md §五)
+    for layers in (None, {"dep": layer["id"]}):
+        body = {"scope": scope, "lemma": "研究", "min_freq": 1, "layers": layers}
+        stat = run_stat(owner, "word_sketch", body)
+        got = {
+            (r["values"]["relation"], r["values"]["collocate"]) for r in stat["rows"]
+        }
+        assert {
+            ("subject", "我们"),
+            ("subject", "他们"),
+            ("object", "语言"),
+            ("object", "文化"),
+        } <= got
+        assert all(r.get("search_layers") == layers for r in stat["rows"])
 
 
 def test_pure_attribute_queries_project_scope_and_formulas(

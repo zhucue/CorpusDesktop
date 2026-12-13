@@ -23,4 +23,3 @@ def system_failure(e: BaseException, kind: str | None = None) -> tuple[str, str]
             return "DISK_FULL", "服务器存储空间不足，请联系管理员"
         return "IO_ERROR", "服务器读写文件失败，请重试"
     return None
-

@@ -4,13 +4,9 @@ Effective value of a token for a layer: the annotation's label / head when its s
 for a pos layer a rejected annotation means no tag (NULL); otherwise the system value in `tokens` (pos, head,
 deprel). Without a layer the system value is used. annotations.token_index is tokens.idx + 1.
 
-Query attributes `{pos=, dep=, lemma=}` (engine.query) are resolved here: pos / dep compare the effective value
-exactly (pos values arrive already expanded for the corpus tagset), lemma compares tokens.lemma case-insensitively.
-- anchored queries: cwb.search finds the attribute slot's token in each hit and calls filter_tokens with the
-  candidate (document_id, sentence_index, token_index) keys;
-- pure attribute queries (one `{…}` slot, optionally with `/pos`, no +/- conditions): pg_hit_rows produces the
-  hit rows from `tokens` alone, with the code points and sort of cwb.query_rows; services.api.search stores
-  them as a result set like CWB rows, and cp_hits gives the page's context from the index (cwb.DocText).
+Queries (engine.query) reach layers through QueryLayers, documents by id: which tokens satisfy `{pos=}` / `{dep=}`
+(pos values arrive already expanded for the corpus tagset) and which spans carry `[标签]`. engine.antconc turns
+tokens and spans into words (contracts/p15.md §5.6); attributes without a layer are answered by the index.
 
 P5 (contracts/p5.md): layers with mode = multi keep one set of annotations per annotator. Their effective value
 for a target is the adjudication when there is one, else the value all annotators agree on (each annotator's
@@ -18,15 +14,10 @@ confirmed / modified value; tokens without agreement fall back to the system val
 pairs without agreement are not effective). In single mode the annotations are shared (annotator = layer creator).
 Effective spans and relations: status confirmed or modified. Effective alignments: confirmed or modified, or
 still suggested when imported (source = system, from sentence_alignments).
-Span labels `[标签]` (engine.query `#spans` lines): pure span queries produce one hit per effective span
-(span_hit_rows); anchored ones keep hits whose slot token lies inside such a span (filter_span_tokens).
 """
 
-import json
-import random
 import subprocess
 from collections import defaultdict
-from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
@@ -41,8 +32,6 @@ from sqlalchemy import (
     null,
     or_,
     select,
-    text,
-    tuple_,
     union_all,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -50,8 +39,6 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import aliased
 
-from engine import cwb
-from engine.model import Hit
 from services.api.access import require_project
 from services.api.errors import ApiError
 from services.api.metadata import filter_clause
@@ -259,42 +246,81 @@ def effective(stmt, layers):
     return stmt, cols
 
 
-def attr_clauses(cols, constraints):
-    out = []
-    for key, values in constraints.items():
-        if key == "lemma":
-            out.append(func.lower(cols["lemma"]).in_([v.lower() for v in values]))
-        else:
-            out.append(cols[key].in_(values))
-    return out
+class QueryLayers:
+    """engine.antconc.LayerSource: the effective values of the layers a query reads, in the documents of a scope."""
 
+    def __init__(self, db, layers: dict, document_ids: list[str]):
+        """layers: {kind: EffLayer} of the layers the query reads."""
+        self.db, self.layers = db, layers
+        self.document_ids = document_ids
+        self.attrs = frozenset({"pos", "dep"} & layers.keys())
 
-def filter_tokens(db, layers, constraints, keys) -> set:
-    """Candidate (document_id str, sentence_index, token_index 0-based) keys that satisfy the constraints."""
-    keys, out = list(keys), set()
-    for i in range(0, len(keys), BATCH):
-        docs, sents, toks = zip(*keys[i : i + BATCH])
-        c = select(
-            func.unnest(
-                cast(bindparam(None, list(docs), ARRAY(Text)), ARRAY(PG_UUID))
-            ).label("doc"),
-            func.unnest(bindparam(None, list(sents), ARRAY(Integer))).label("s"),
-            func.unnest(bindparam(None, list(toks), ARRAY(Integer))).label("t"),
-        ).subquery()
-        stmt = (
-            select(c.c.doc, c.c.s, c.c.t)
-            .select_from(c)
-            .join(
-                Sentence, and_(Sentence.document_id == c.c.doc, Sentence.idx == c.c.s)
+    def tokens(self, atom, keys=None):
+        """See engine.antconc.LayerSource.tokens."""
+        wanted = {k: v for k, v in atom.attrs.items() if k in self.attrs}
+        yield from self._read(wanted, "dep" in wanted, keys)
+
+    def values(self, kind, wanted, keys=None):
+        """See engine.antconc.LayerSource.values."""
+        yield from self._read(wanted, kind == "dep", keys, kind, stream=True)
+
+    def _read(self, wanted, head, keys, kind=None, stream=False):
+        if keys is None:
+            yield from self._tokens(wanted, head, self._in_scope, kind, stream)
+            return
+        keys = sorted(keys)
+        for i in range(0, len(keys), BATCH):
+            docs, sents, toks = zip(*keys[i : i + BATCH])
+            c = select(
+                func.unnest(
+                    cast(bindparam(None, list(docs), ARRAY(Text)), ARRAY(PG_UUID))
+                ).label("doc"),
+                func.unnest(bindparam(None, list(sents), ARRAY(Integer))).label("s"),
+                func.unnest(bindparam(None, list(toks), ARRAY(Integer))).label("t"),
+            ).subquery()
+            on = and_(
+                Sentence.document_id == c.c.doc,
+                Sentence.idx == c.c.s,
+                Token.idx == c.c.t - 1,
             )
-            .join(Token, and_(Token.sentence_id == Sentence.id, Token.idx == c.c.t))
+            yield from self._tokens(
+                wanted, head, lambda q, c=c, on=on: q.join(c, on), kind
+            )
+
+    def _in_scope(self, stmt):
+        docs = cast(bindparam(None, self.document_ids, ARRAY(Text)), ARRAY(PG_UUID))
+        return stmt.where(Sentence.document_id == func.any(docs))
+
+    def _tokens(self, wanted, head, limit, kind=None, stream=False):
+        stmt = limit(
+            select(Sentence.document_id, Sentence.idx, Token.idx + 1)
+            .select_from(Token)
+            .join(Sentence, Sentence.id == Token.sentence_id)
         )
-        stmt, cols = effective(stmt, layers)
-        out |= {
-            (str(d), s, t)
-            for d, s, t in db.execute(stmt.where(*attr_clauses(cols, constraints)))
-        }
-    return out
+        stmt, cols = effective(stmt, self.layers)
+        value = cols[kind] if kind else null()
+        stmt = stmt.add_columns(cols["head"] if head else null(), value)
+        stmt = stmt.where(*(cols[k].in_(v) for k, v in wanted.items()))
+        if kind:
+            stmt = stmt.where(value.is_not(None))
+        if stream:
+            stmt = stmt.execution_options(yield_per=BATCH)
+        for doc, *token in self.db.execute(stmt.order_by(Sentence.document_id)):
+            yield str(doc), *token
+
+    def spans(self, atom):
+        """See engine.antconc.LayerSource.spans; those of the whole corpus, the caller drops other documents."""
+        layer = self.layers["span"]
+        labels = resolve_labels(self.db, layer, atom.span["path"])
+        spans = effective_spans(self.db, layer, None, labels, atom.span["attrs"])
+        missing = defaultdict(set)
+        for s in spans:
+            if s["sentence_index"] is None:
+                missing[s["document_id"]].add(s["start_cp"])
+        found = {d: sentence_of(self.db, d, cps) for d, cps in missing.items()}
+        for s in spans:
+            doc, start, n = s["document_id"], s["start_cp"], s["sentence_index"]
+            yield str(doc), start, s["end_cp"], found[doc][start] if n is None else n
 
 
 def scope_clauses(corpus, filt, fields):
@@ -339,187 +365,6 @@ class _StatementTimeout:
         return False
 
 
-def pg_hit_rows(
-    db,
-    corpus,
-    filt,
-    fields,
-    atom,
-    constraints,
-    layers,
-    sort="position",
-    seed=None,
-    keep=None,
-    limit=None,
-    max_hits=None,
-) -> list:
-    """Rows (start_cp, end_cp, document id str, sentence index) of a pure attribute query, the semantics of
-    cwb.query_rows: ordered by `sort` (random: shuffled with seed), filtered by a translation condition `keep`
-    (op, {(document id str, sentence index)}). limit: only the first rows in corpus order; more than max_hits
-    matching tokens (before `keep`) raise cwb.TooManyHits."""
-    cap = limit if max_hits is None else max_hits + 1
-    if limit is not None and max_hits is not None:
-        cap = min(limit, max_hits + 1)
-    while True:
-        raw = pg_rows(
-            db, corpus, filt, fields, atom, constraints, layers, sort, limit=cap
-        )
-        kept = keep_rows(raw, keep)
-        # a limited read with a translation condition grows until `limit` rows are left (as cwb.prefix_rows)
-        if limit is None or keep is None or len(kept) >= limit or len(raw) < cap:
-            break
-        cap *= 4
-    if max_hits is not None and len(raw) > max_hits:
-        raise cwb.TooManyHits(max_hits)
-    rows = [(r[2], r[3], str(r[0]), r[1]) for r in kept]
-    if limit is not None:
-        rows = rows[:limit]
-    if sort == "random":
-        random.Random(seed or 0).shuffle(rows)
-    return rows
-
-
-def keep_rows(rows, keep):
-    """Rows (document id, sentence index, …) left by a translation condition (op, sentence set)."""
-    if keep is None:
-        return rows
-    op, sents = keep
-    return [r for r in rows if ((str(r[0]), r[1]) in sents) == (op == "+")]
-
-
-def pg_rows(
-    db,
-    corpus,
-    filt,
-    fields,
-    atom,
-    constraints,
-    layers,
-    sort="position",
-    keep=None,
-    languages=None,
-    limit=None,
-):
-    """(document id, sentence index, start_cp, end_cp, …) of a pure attribute query in corpus order
-    (sort left / right: by the neighbouring words). languages: only documents in these languages ("" =
-    none recorded); limit: at most that many rows (translation conditions)."""
-    order = (Sentence.idx, Token.idx)
-    extra = []
-    if sort in ("left", "right"):
-        fn = func.lag if sort == "left" else func.lead
-        extra = [
-            fn(Token.form, k)
-            .over(partition_by=Sentence.document_id, order_by=order)
-            .label(f"n{k}")
-            for k in (1, 2, 3)
-        ]
-    stmt = (
-        select(Document.id, Sentence.idx, Token.start_cp, Token.end_cp)
-        .select_from(Token)
-        .join(Sentence, Sentence.id == Token.sentence_id)
-        .join(Document, Document.id == Sentence.document_id)
-    )
-    stmt, cols = effective(stmt, layers)
-    where = scope_clauses(corpus, filt, fields)
-    if languages:
-        known = [x for x in languages if x]
-        where.append(
-            or_(Document.language.in_(known), Document.language.is_(None))
-            if "" in languages
-            else Document.language.in_(known)
-        )
-    if extra:  # neighbours are taken before filtering, inside each document
-        inner = stmt.add_columns(
-            Document.created_at.label("dc"),
-            Token.idx.label("t"),
-            Token.pos.label("spos"),
-            cols["pos"].label("pos"),
-            cols["dep"].label("dep"),
-            cols["lemma"].label("lemma"),
-            *extra,
-        ).where(*where)
-        sq = inner.subquery()
-        conds = attr_clauses({k: sq.c[k] for k in ("pos", "dep", "lemma")}, constraints)
-        if atom.pos:
-            conds.append(sq.c.spos.in_(atom.pos))
-        stmt = (
-            select(
-                sq.c.id, sq.c.idx, sq.c.start_cp, sq.c.end_cp, sq.c.n1, sq.c.n2, sq.c.n3
-            )
-            .where(*conds)
-            .order_by(sq.c.dc, sq.c.id, sq.c.idx, sq.c.t)
-        )
-    else:
-        where += attr_clauses(cols, constraints)
-        if atom.pos:
-            where.append(Token.pos.in_(atom.pos))
-        stmt = stmt.where(*where).order_by(Document.created_at, Document.id, *order)
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    rows = keep_rows(db.execute(stmt).all(), keep)
-    if extra:
-        rows.sort(key=lambda r: [(w or "").casefold() for w in r[4:7]])
-    return rows
-
-
-def doc_text(db, corpus) -> cwb.DocText:
-    """Code-point reads of the corpus's documents from its index; documents the index lacks are read from
-    their text files and sentence rows."""
-    from services.api.storage import corpus_key, index_dir
-
-    def fallback(doc_id):
-        d = db.get(Document, UUID(doc_id))
-        spans = db.execute(
-            select(Sentence.idx, Sentence.start_cp, Sentence.end_cp).where(
-                Sentence.document_id == d.id
-            )
-        )
-        text = Path(d.text_path).read_text(encoding="utf-8")
-        return text, {i: (a, b) for i, a, b in spans}
-
-    return cwb.DocText(index_dir(corpus.id), corpus_key(corpus.id), fallback)
-
-
-def cp_hits(db, corpus, rows, ctx) -> list[Hit]:
-    """Hits of rows (start_cp, end_cp, document id str, sentence index) with context as cwb hits."""
-    texts = doc_text(db, corpus)
-    return [texts.hit(str(d), n, a, b, ctx) for a, b, d, n in rows]
-
-
-def frequency(db, corpus, filt, fields, unit, layers, pos_tags, top, min_freq):
-    """Frequency of effective POS tags or deprels in a scope → (rows, row_count, totals); one row per value
-    with frequency and document frequency. Tokens without a value are not listed but count in the total."""
-    stmt = (
-        select()
-        .select_from(Token)
-        .join(Sentence, Sentence.id == Token.sentence_id)
-        .join(Document, Document.id == Sentence.document_id)
-    )
-    stmt, cols = effective(stmt, layers)
-    value = cols["pos" if unit == "pos" else "dep"]
-    where = [*scope_clauses(corpus, filt, fields), value.is_not(None)]
-    if pos_tags:
-        where.append(cols["pos"].in_(pos_tags))
-    stmt = (
-        stmt.add_columns(value, func.count(), func.count(Document.id.distinct()))
-        .where(*where)
-        .group_by(
-            text("1")
-        )  # the CASE carries bind parameters, so it cannot be repeated
-        .having(func.count() >= min_freq)
-    )
-    counts = sorted(db.execute(stmt).all(), key=lambda r: (-r[1], r[0]))
-    docs, sentences, tokens = db.execute(
-        select(
-            func.count(),
-            func.coalesce(func.sum(Document.sentence_count), 0),
-            func.coalesce(func.sum(Document.token_count), 0),
-        ).where(*scope_clauses(corpus, filt, fields))
-    ).one()
-    totals = {"tokens": int(tokens), "sentences": int(sentences), "documents": docs}
-    return counts[:top], len(counts), totals
-
-
 def layer_tokens(db, document_ids, layers):
     """Effective tokens of documents: {document_id: {sentence_index: [(start, end, form, pos, lemma, head, deprel)]}}."""
     stmt = (
@@ -538,6 +383,26 @@ def layer_tokens(db, document_ids, layers):
         stmt.order_by(Sentence.document_id, Sentence.idx, Token.idx)
     ):
         out.setdefault(doc, {}).setdefault(idx, []).append(tok)
+    return out
+
+
+def dependencies(db, document_ids, layer) -> dict:
+    """{document id: {sentence: {token number: (number of the head token or 0, deprel)}}}: the effective dependencies of
+    a layer, tokens without one left out."""
+    stmt = (
+        select(Sentence.document_id, Sentence.idx, Token.idx + 1)
+        .select_from(Token)
+        .join(Sentence, Sentence.id == Token.sentence_id)
+    )
+    stmt, cols = effective(stmt, {"dep": layer})
+    stmt = stmt.add_columns(cols["head"], cols["dep"]).where(
+        Sentence.document_id.in_([UUID(d) for d in document_ids]),
+        cols["head"].is_not(None),
+    )
+    out = {}
+    for doc, n, token, head, deprel in db.execute(stmt):
+        sentence = out.setdefault(str(doc), {}).setdefault(n, {})
+        sentence[token] = head, deprel
     return out
 
 
@@ -943,167 +808,17 @@ def sentence_of(db, document_id, cps) -> dict:
     return out
 
 
-def _scope_documents(db, corpus, filt, fields):
-    return db.execute(
-        select(Document.id, Document.created_at)
-        .where(*scope_clauses(corpus, filt, fields))
-        .order_by(Document.created_at, Document.id)
-    ).all()
-
-
-def scope_spans(db, corpus, filt, fields, layer, constraint) -> list:
-    """Effective spans matching a `#spans` constraint inside a scope, in corpus order, each with
-    sentence_index filled in."""
-    docs = _scope_documents(db, corpus, filt, fields)
-    order = {d: n for n, (d, _) in enumerate(docs)}
-    labels = resolve_labels(db, layer, constraint["path"])
-    spans = effective_spans(db, layer, list(order), labels, constraint["attrs"])
-    missing = defaultdict(set)
-    for s in spans:
-        if s["sentence_index"] is None:
-            missing[s["document_id"]].add(s["start_cp"])
-    for doc, cps in missing.items():
-        found = sentence_of(db, doc, cps)
-        for s in spans:
-            if s["document_id"] == doc and s["sentence_index"] is None:
-                s["sentence_index"] = found[s["start_cp"]]
-    spans.sort(key=lambda s: (order[s["document_id"]], s["start_cp"], s["end_cp"]))
-    return spans
-
-
-def span_hit_rows(db, corpus, filt, fields, layer, constraint, sort, seed, keep=None):
-    """Rows (start_cp, end_cp, document id str, sentence index) of a pure span query: one per effective span;
-    sort as cwb.query_rows (left / right compare the 40 code points before / after the span, read from the
-    index). keep: as pg_hit_rows."""
-    spans = scope_spans(db, corpus, filt, fields, layer, constraint)
-    rows = keep_rows(
-        [
-            (s["document_id"], s["sentence_index"], s["start_cp"], s["end_cp"])
-            for s in spans
-        ],
-        keep,
-    )
-    if sort in ("left", "right"):
-        texts = doc_text(db, corpus)
-        if sort == "left":
-            rows.sort(
-                key=lambda r: texts.text(str(r[0]), r[2] - 40, r[2])[::-1].casefold()
-            )
-        else:
-            rows.sort(key=lambda r: texts.text(str(r[0]), r[3], r[3] + 40).casefold())
-    out = [(a, b, str(d), n) for d, n, a, b in rows]
-    if sort == "random":
-        random.Random(seed or 0).shuffle(out)
-    return out
-
-
-def filter_span_tokens(db, layer, constraint, keys) -> set:
-    """Candidate (document_id str, sentence_index, token_index 0-based) keys whose token lies inside an
-    effective span matching the constraint."""
-    keys = list(keys)
-    if not keys:
-        return set()
-    labels = resolve_labels(db, layer, constraint["path"])
-    docs = {UUID(k[0]) for k in keys}
-    by_doc = defaultdict(list)
-    for s in effective_spans(db, layer, docs, labels, constraint["attrs"]):
-        by_doc[str(s["document_id"])].append((s["start_cp"], s["end_cp"]))
-    out = set()
-    for i in range(0, len(keys), BATCH):
-        part = [k for k in keys[i : i + BATCH] if k[0] in by_doc]
-        if not part:
-            continue
-        rows = db.execute(
-            select(
-                Sentence.document_id,
-                Sentence.idx,
-                Token.idx,
-                Token.start_cp,
-                Token.end_cp,
-            )
-            .join(Token, Token.sentence_id == Sentence.id)
-            .where(
-                tuple_(Sentence.document_id, Sentence.idx, Token.idx).in_(
-                    [(UUID(d), s, t) for d, s, t in part]
-                )
-            )
-        ).all()
-        for d, s, t, a, b in rows:
-            if any(x <= a and b <= y for x, y in by_doc[str(d)]):
-                out.add((str(d), s, t))
-    return out
-
-
-def span_positions(db, corpus, filt, fields, layer, constraint) -> list:
-    """(document id str, token offset in the document) of the first token of each matching effective span, for
-    engine.stats.distribution."""
-    spans = scope_spans(db, corpus, filt, fields, layer, constraint)
-    out = []
-    by_doc = defaultdict(list)
-    for s in spans:
-        by_doc[s["document_id"]].append(s["start_cp"])
-    for doc, starts in by_doc.items():
-        toks = (
-            db.execute(
-                select(Token.end_cp)
-                .join(Sentence, Sentence.id == Token.sentence_id)
-                .where(Sentence.document_id == doc)
-                .order_by(Sentence.idx, Token.idx)
-            )
-            .scalars()
-            .all()
-        )
-        for cp in starts:
-            k = next(
-                (n for n, end in enumerate(toks) if end > cp), max(len(toks) - 1, 0)
-            )
-            out.append((str(doc), k))
-    return out
-
-
-def scope_totals(db, corpus, filt, fields) -> dict:
-    docs, sentences, tokens = db.execute(
-        select(
-            func.count(),
-            func.coalesce(func.sum(Document.sentence_count), 0),
-            func.coalesce(func.sum(Document.token_count), 0),
-        ).where(*scope_clauses(corpus, filt, fields))
-    ).one()
-    return {"tokens": int(tokens), "sentences": int(sentences), "documents": docs}
-
-
-def label_frequency(db, corpus, filt, fields, layer, unit, top, min_freq):
-    """span_label / relation_label frequency in a scope → (rows [(label, freq, doc freq)], row count, totals)."""
-    docs = {d for d, _ in _scope_documents(db, corpus, filt, fields)}
-    counts, doc_sets = defaultdict(int), defaultdict(set)
-    if unit == "span_label":
-        items = [
-            (s["label"], s["document_id"]) for s in effective_spans(db, layer, docs)
-        ]
+def label_items(db, layer, document_ids):
+    """(label, document id, start, end) of the effective spans of a span layer, or of where the effective relations of
+    a relation layer begin, in documents, those of a document together."""
+    docs = {UUID(str(d)) for d in document_ids}
+    if layer.kind == "span":
+        found = ((s["label"], s) for s in effective_spans(db, layer, docs))
     else:
-        items = [
-            (r["label"], r["from"]["document_id"])
-            for r in effective_relations(db, layer)
-            if r["from"]["document_id"] in docs
-        ]
-    for label, doc in items:
-        counts[label] += 1
-        doc_sets[label].add(doc)
-    rows = sorted(
-        ((k, v, len(doc_sets[k])) for k, v in counts.items() if v >= min_freq),
-        key=lambda r: (-r[1], r[0]),
-    )
-    return rows[:top], len(rows), scope_totals(db, corpus, filt, fields)
-
-
-def spans_json(constraint) -> str:
-    return json.dumps(
-        {
-            "path": list(constraint["path"]),
-            "attrs": {k: list(v) for k, v in constraint["attrs"].items()},
-        },
-        ensure_ascii=False,
-    )
+        found = ((r["label"], r["from"]) for r in effective_relations(db, layer))
+    for label, s in found:
+        if s["document_id"] in docs:
+            yield label, str(s["document_id"]), s["start_cp"], s["end_cp"]
 
 
 def effective_status_value(row) -> bool:

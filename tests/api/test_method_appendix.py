@@ -14,6 +14,7 @@ from tests.api.conftest import drain, upload
 
 TEXT = "Language is a system.\nThe language of science."
 SAMPLE = {
+    "schema": 2,
     "query": '"language"',
     "n": 2,
     "seed": 7,
@@ -69,18 +70,20 @@ def make_stat(project, corpus, owner):
             project_id=uuid.UUID(project["id"]),
             method="frequency",
             params={
+                "schema": 2,
                 "method": "frequency",
                 "scope": {"corpus_id": corpus["id"]},
                 "unit": "word",
                 "parts": "document",
                 "dispersion": True,
                 "min_freq": 1,
-                "top": 200,
-                "exclude_punct": True,
+                "min_range": 1,
+                "case_sensitive": False,
+                "stoplist": None,
             },
             scope={"corpus_id": corpus["id"], "subcorpus_id": None, "name": "作文"},
             index_version="v1",
-            totals={"tokens": 8, "sentences": 2, "documents": 1, "parts": 1},
+            totals={"tokens": 8, "types": 6, "ttr": 0.75, "docs": 1, "parts": 1},
             columns=[
                 {"key": k, "label": k, "type": "number"}
                 for k in (
@@ -88,6 +91,9 @@ def make_stat(project, corpus, owner):
                     "freq",
                     "per_million",
                     "range",
+                    "norm_range",
+                    "part_range",
+                    "part_range_pct",
                     "dp",
                     "dp_norm",
                     "juilland_d",

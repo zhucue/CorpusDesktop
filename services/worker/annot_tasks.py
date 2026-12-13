@@ -979,7 +979,7 @@ def run_export_brat(run, layer_id):
             total_spans += len(by_doc.get(d.id, []))
             total_rel += nrel
         conf = "".join(f"# {line}\n" for line in notice)
-        conf += f"# 导出口径：{EXPORT_SCOPE[layer.kind]}\n"
+        conf += f"# 导出范围：{EXPORT_SCOPE[layer.kind]}\n"
         conf += "[entities]\n" + "".join(f"{x}\n" for x in labels)
         conf += "\n[relations]\n" + "".join(
             f"{x}\tArg1:<ENTITY>, Arg2:<ENTITY>\n" for x in rel_labels

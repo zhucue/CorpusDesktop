@@ -5,20 +5,16 @@ import csv
 import io
 import json
 import shutil
-import threading
 import time
 
 import pytest
 from docx import Document as DocxDocument
 
-from engine import cwb
+from engine import query
 from tests.api.conftest import drain, upload
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
-NAMES = ("build", "search", "query_rows", "prefix_rows", "hits")
-REAL = {n: getattr(cwb, n) for n in NAMES}
-REAL_CQP = cwb._cqp_lines
 TEXT_A = "The language of science is the language.\nA language of the people.\nScience rules."
 TEXT_B = (
     "Grammar rules apply here.\nThe grammar of a language.\nLanguage again and again."
@@ -35,8 +31,6 @@ TMX = [
 
 @pytest.fixture
 def real(monkeypatch, fake_engine):
-    for name in NAMES:
-        monkeypatch.setattr(cwb, name, REAL[name])
     from engine import nlp
 
     def annotate(doc, progress=None):
@@ -109,23 +103,26 @@ def test_breakdown(owner, corpus):
         owner, "breakdown", {"scope": scope, "query": "language", "by": "word"}
     )
     assert words["totals"]["hits"] == hits
-    assert sum(r["values"]["hits"] for r in words["rows"]) == hits
+    assert sum(r["values"]["freq"] for r in words["rows"]) == hits
     assert [c["key"] for c in words["columns"]] == [
+        "rank",
         "item",
-        "hits",
-        "pct",
+        "freq",
+        "range",
         "per_million",
+        "pct",
     ]
     for by in ("left1", "right1"):
         stat = run_stat(
             owner, "breakdown", {"scope": scope, "query": "language", "by": by}
         )
+        # no hit begins or ends a document
+        assert sum(r["values"]["freq"] for r in stat["rows"]) == hits
         for r in stat["rows"]:
-            if r["search_query"]:
-                got = search(
-                    owner, {"scope": r["search_scope"], "query": r["search_query"]}
-                )
-                assert got["hits"] == r["values"]["hits"], r
+            got = search(
+                owner, {"scope": r["search_scope"], "query": r["search_query"]}
+            )
+            assert got["hits"] == r["values"]["freq"], r
     meta = run_stat(
         owner, "breakdown", {"scope": scope, "query": "language", "by": "meta:year"}
     )
@@ -135,37 +132,43 @@ def test_breakdown(owner, corpus):
             "filter": {"year": int(r["key"])},
         }
         got = search(owner, {"scope": r["search_scope"], "query": r["search_query"]})
-        assert got["hits"] == r["values"]["hits"]
+        assert got["hits"] == r["values"]["freq"]
     bad = [
         ({"query": "language", "by": "left2"}, "VALIDATION_ERROR"),
         ({"query": "language", "by": "meta:nope"}, "INVALID_FIELD"),
-        ({"query": "{lemma=language}", "by": "word"}, "QUERY_INVALID"),
         ({"query": "a $", "by": "word"}, "QUERY_INVALID"),
     ]
     for body, code in bad:
         r = owner.post("/api/stats/breakdown", json={"scope": scope, **body})
         assert r.status_code == 422 and r.json()["error"]["code"] == code, r.text
+    # an attribute alone is a query like any other
+    lemma = {"scope": scope, "query": "{lemma=language}"}
+    stat = run_stat(owner, "breakdown", {**lemma, "by": "word"})
+    assert [(r["key"], r["values"]["freq"]) for r in stat["rows"]] == [
+        ("language", hits)
+    ]
 
 
 def test_dispersion_keywords_collocations_and_exports(owner, corpus, project):
     scope = {"corpus_id": corpus["id"]}
-    freq = run_stat(owner, "frequency", {"scope": scope})
+    spread = {"scope": scope, "dispersion": True}
+    freq = run_stat(owner, "frequency", spread)
     keys = [c["key"] for c in freq["columns"]]
-    assert keys[-5:] == ["range", "range_pct", "dp", "dp_norm", "juilland_d"]
+    assert keys[-5:] == ["part_range", "part_range_pct", "dp", "dp_norm", "juilland_d"]
     assert freq["totals"]["parts"] == 2
     row = next(r for r in freq["rows"] if r["key"] == "of")
-    assert row["values"]["range"] == 2 == row["values"]["doc_freq"]
-    seg = run_stat(owner, "frequency", {"scope": scope, "parts": "segments"})
+    assert row["values"]["range"] == 2 == row["values"]["part_range"]
+    seg = run_stat(owner, "frequency", {**spread, "parts": "segments"})
     assert seg["totals"]["parts"] == 10
-    by_genre = run_stat(owner, "frequency", {"scope": scope, "parts": "field:genre"})
+    by_genre = run_stat(owner, "frequency", {**spread, "parts": "field:genre"})
     assert by_genre["totals"]["parts"] == 2
-    off = run_stat(owner, "frequency", {"scope": scope, "dispersion": False})
+    off = run_stat(owner, "frequency", {"scope": scope})
     assert "dp" not in [c["key"] for c in off["columns"]]
     for body, code in (
         ({"parts": "field:nope"}, "INVALID_FIELD"),
         ({"parts": "chapters"}, "VALIDATION_ERROR"),
     ):
-        r = owner.post("/api/stats/frequency", json={"scope": scope, **body})
+        r = owner.post("/api/stats/frequency", json={**spread, **body})
         assert r.status_code == 422 and r.json()["error"]["code"] == code, r.text
 
     sub = owner.post(
@@ -187,14 +190,20 @@ def test_dispersion_keywords_collocations_and_exports(owner, corpus, project):
     neg = run_stat(
         owner,
         "keywords",
-        {**pair, "direction": "negative", "min_freq": 1, "measure": "pct_diff"},
+        {**pair, "show_negative": True, "threshold": "all", "effect": "pct_diff"},
     )
     assert neg["rows"] and all(
         r["values"]["ref_pm"] > r["values"]["target_pm"] for r in neg["rows"]
     )
-    assert {"pct_diff", "odds_ratio", "log_ratio_ci_low", "bonferroni"} <= {
-        c["key"] for c in neg["columns"]
-    }
+    ratio = run_stat(
+        owner, "keywords", {**pair, "threshold": "all", "effect": "log_ratio"}
+    )
+    interval = {"log_ratio_ci_low", "log_ratio_ci_high"}
+    assert interval <= {c["key"] for c in ratio["columns"]}
+    assert not interval & {c["key"] for c in neg["columns"]}
+    for r in ratio["rows"]:
+        v = r["values"]
+        assert v["log_ratio_ci_low"] < v["effect"] < v["log_ratio_ci_high"]
     items = run_stat(
         owner, "keywords", {**pair, "items": ["science", "absent"], "min_freq": 50}
     )
@@ -210,16 +219,15 @@ def test_dispersion_keywords_collocations_and_exports(owner, corpus, project):
         {
             "scope": scope,
             "node": "language",
-            "measures": ["delta_p", "mi3", "z"],
-            "min_freq": 1,
+            "effect": "delta_p_coll",
+            "threshold": "all",
         },
     )
-    assert [c["key"] for c in coll["columns"]][3:] == [
-        "mi3",
-        "delta_p_node",
-        "delta_p_coll",
-        "z",
-    ]
+    assert coll["columns"][-1] == {
+        "key": "effect",
+        "label": "效应量（ΔP 节点→搭配词）",
+        "type": "number",
+    }
 
     job = owner.post(f"/api/stats/{freq['id']}/export", json={"format": "docx"}).json()
     drain()
@@ -236,10 +244,8 @@ def test_dispersion_keywords_collocations_and_exports(owner, corpus, project):
             )
         )
     )
-    assert "方向 参照多于目标" in rows[0][0]
-    assert {"%DIFF", "odds ratio", "Bonferroni 显著性"} <= set(
-        next(r for r in rows if r and r[0] == "词")
-    )
+    assert "效应量 %DIFF" in rows[0][0] and "负关键词" in rows[0][0]
+    assert "效应量（%DIFF）" in next(r for r in rows if r and r[0] == "名次")
 
 
 def test_translations(owner, parallel, corpus):
@@ -263,7 +269,7 @@ def test_translations(owner, parallel, corpus):
     assert t["values"]["dice"] == pytest.approx(2 * 2 / (4 + 2))
     assert t["search_query"] == "翻译" and t["search_aligned"] == {
         "op": "+",
-        "query": '"translate"',
+        "query": "translate",
     }
     got = search(
         owner, {"scope": scope, "query": "翻译", "aligned": t["search_aligned"]}
@@ -281,7 +287,7 @@ def test_translations(owner, parallel, corpus):
     )
     head = next(i for i, r in enumerate(lines) if r and r[0] == "译文词")
     assert lines[head][-2:] == ["查询式", "译文条件"]
-    assert any(r[-1] == '\'+"translate"' for r in lines[head + 1 :])
+    assert any(r[-1] == "'+translate" for r in lines[head + 1 :])
 
     lemma = run_stat(
         owner,
@@ -311,7 +317,7 @@ def test_translations(owner, parallel, corpus):
 
 
 def test_translations_merge_case(owner, parallel):
-    """P11: The / the merge by default; the condition lists both spellings and reopens the counted sentences;
+    """P11: The / the merge by default; the condition finds both spellings and reopens the counted sentences;
     case_sensitive keeps them apart; the export says which (contracts/p11.md §一)."""
     scope = {"corpus_id": parallel["id"]}
     body = {"scope": scope, "query": "红|了", "min_freq": 1}
@@ -320,7 +326,7 @@ def test_translations_merge_case(owner, parallel):
     assert "The" not in rows
     the = rows["the"]
     assert the["values"]["cooc"] == 2
-    assert set(the["search_aligned"]["query"].split("|")) == {'"the"', '"The"'}
+    assert the["search_aligned"] == {"op": "+", "query": "the"}
     got = search(
         owner, {"scope": scope, "query": "红|了", "aligned": the["search_aligned"]}
     )
@@ -369,21 +375,17 @@ def test_distribution_position_rows_search_their_part(owner, corpus):
 
 def test_position_cache_key():
     """B06: the cached result set of a search is per document-position part."""
-    from services.api.search import Scope, search_key
+    from uuid import UUID
 
-    cid = "00000000-0000-0000-0000-000000000001"
-    plain = search_key("[word='a']", {}, None, Scope(corpus_id=cid))
-    parts = {
-        search_key(
-            "[word='a']",
-            {},
-            None,
-            Scope(corpus_id=cid, position={"bin": k, "bins": n}),
-        )
-        for k, n in ((0, 4), (1, 4), (1, 5))
-    }
-    assert plain not in parts and len(parts) == 3
-    assert all(k.startswith(plain) and "#position" in k for k in parts)
+    from services.api.search import HitPlan
+
+    def key(part):
+        ast = query.parse("a")
+        plan = HitPlan(UUID(int=1), "甲", ["d"], "a", ast, False, part=part)
+        return plan.key("v")
+
+    assert len({key(p) for p in (None, (0, 4), (1, 4), (1, 5))}) == 4
+    assert key((1, 4)) == key((1, 4))
 
 
 def position_stat(owner, corpus):
@@ -399,25 +401,15 @@ def position_stat(owner, corpus):
     )
 
 
-def test_position_search_waits_for_the_count(owner, corpus, monkeypatch):
-    """B06: past COUNT_TIMEOUT a search with a position part shows no corpus-order prefix (it would be
-    unfiltered or short); once the background count is done the page holds that part's hits."""
-    from services.api import search as search_api
-
+def test_position_search_before_the_count(owner, corpus, fake_engine):
+    """B06: the pages of a document-position part hold that part's hits before and after the count."""
     stat = position_stat(owner, corpus)
     row = max(stat["rows"], key=lambda r: r["values"]["hits"])
-    hold = threading.Event()
-
-    def held(index_dir, key, commands, timeout, cancel=None):
-        if timeout == search_api.FULL_TIMEOUT:
-            assert hold.wait(30)
-        return REAL_CQP(index_dir, key, commands, timeout, cancel)
-
-    monkeypatch.setattr(cwb, "_cqp_lines", held)
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 0.0001)
+    hold = fake_engine.hold()
     req = {"scope": row["search_scope"], "query": row["search_query"]}
     first = owner.post("/api/search", json=req).json()
-    assert first["counts"]["complete"] is False and first["items"] == []
+    assert first["counts"]["complete"] is False
+    assert len(first["items"]) == row["values"]["hits"]
     hold.set()
     polled = {**req, "search_id": first["search_id"]}
     deadline = time.monotonic() + 30

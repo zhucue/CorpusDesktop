@@ -508,11 +508,11 @@ def test_demo_counts_per_session_and_one_worker(admin, demo_project, fake_engine
     with searches.lock:
         assert searches.demo_busy and len(searches.demo_waiting) == 1
     # a real user still gets a worker while a demo count holds the other
-    owner_req = {**req, "sort": "left"}
+    owner_req = {**req, "sort": "left3"}
     first_o = admin.post("/api/search", json=owner_req).json()
     deadline = time.monotonic() + 5
     while not any(
-        c.get("timeout") == 300 and c["sort"] == "left" for c in fake_engine.calls
+        c["timeout"] == 300 and c["sort"] == "left3" for c in fake_engine.calls
     ):
         assert time.monotonic() < deadline, "owner count did not start"
         time.sleep(0.02)

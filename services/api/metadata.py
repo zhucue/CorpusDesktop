@@ -100,17 +100,23 @@ def filter_clause(filter_, fields):
 
 
 def subcorpus_stats(db, sub):
+    """tokens: the words of its documents, None while some of them are not counted."""
     fields = field_types(db, sub.corpus_id)
     where = [Document.corpus_id == sub.corpus_id]
     if all(f in fields for f in sub.filter):
         where.append(filter_clause(sub.filter, fields))
     else:
         where.append(false())  # a filtered field no longer exists: nothing matches
-    docs, sentences, tokens = db.execute(
+    docs, sentences, counted, words = db.execute(
         select(
             func.count(),
             func.coalesce(func.sum(Document.sentence_count), 0),
-            func.coalesce(func.sum(Document.token_count), 0),
+            func.count(Document.word_count),
+            func.coalesce(func.sum(Document.word_count), 0),
         ).where(*where)
     ).one()
-    return {"documents": docs, "sentences": int(sentences), "tokens": int(tokens)}
+    return {
+        "documents": docs,
+        "sentences": int(sentences),
+        "tokens": int(words) if counted == docs else None,
+    }

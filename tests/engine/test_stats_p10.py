@@ -1,15 +1,19 @@
 """P10 statistics (contracts/p10.md §一、二、四、五) against the pure-Python reference (tests/golden/p10-stats.json),
-from documents in memory and from a CWB index (engine.stats.documents / doc_hits)."""
+from documents in memory and from a CWB index (engine.stats.documents)."""
 
 import json
+import math
 import random
+from collections import Counter
 
 import pytest
-from engine_reference import load_docs
+from engine_reference import load_docs, words_of
 from stats_p10_reference import GOLDEN, with_meta
 
-from engine import compare, cwb, metrics, query, sketch, stats, vocab
+from engine import antconc, compare, metrics, query, sketch, stats, vocab
 from engine.metrics import Doc
+from engine.stats import Word
+from tests.engine.searching import Search, build
 
 GOLD = json.loads(GOLDEN.read_text(encoding="utf-8"))
 TOL = 1e-9
@@ -29,8 +33,8 @@ def as_docs(docs):
             d.language,
             d.metadata,
             [
-                [(t.form, t.pos, t.lemma, t.head, t.deprel) for t in s.tokens]
-                for s in d.sentences
+                [Word(w.form, w.pos, w.lemma, w.head, w.deprel) for w in words]
+                for words in words_of(d)
             ],
         )
         for i, d in enumerate(docs)
@@ -46,7 +50,7 @@ def mem():
 def ud(tmp_path_factory):
     d = tmp_path_factory.mktemp("stats_p10")
     docs = with_meta(load_docs())
-    cwb.build(d, "ud_en", docs, [f"d{i}" for i in range(len(docs))])
+    build(d, docs, "conllu", "ud_en")
     return d, docs
 
 
@@ -56,7 +60,7 @@ def indexed(ud):
     by_id = {f"d{i}": doc for i, doc in enumerate(docs)}
     return [
         Doc(i, by_id[i].title, by_id[i].language, by_id[i].metadata, sents)
-        for i, sents in stats.documents(stats.Scope(d, "ud_en"))
+        for i, sents in stats.documents(antconc.word_sequence(d, "ud_en"))
     ]
 
 
@@ -191,9 +195,11 @@ def test_compare_in_memory(mem):
 @pytest.mark.cwb
 def test_compare_from_index(ud):
     d, docs = ud
-    hits, sizes, totals = stats.doc_hits(stats.Scope(d, "ud_en"), "the")
+    hits = Counter(r.doc_id for r in Search(d, "ud_en").rows("the"))
+    seq = antconc.word_sequence(d, "ud_en")
+    sizes = {doc: n for doc, _, n in seq.entries}
     assert dict(hits) == {k: v for k, v in GOLD["compare"]["doc_hits"].items() if v}
-    assert totals["documents"] == 16
+    assert stats.totals(seq)["documents"] == 16
     check_compare(
         compare_items(
             hits, sizes, {f"d{i}": doc.metadata for i, doc in enumerate(docs)}
@@ -210,6 +216,25 @@ def test_compare_validation():
     t = compare.table(item)
     assert "comparison" not in t.totals  # no hits in either item
     assert t.rows[0]["search_scope"] == {"corpus_id": "c", "filter": {"part": "a"}}
+
+
+def test_the_likelihood_of_two_items_is_that_of_keywords():
+    """contracts/p15.md §6.2: 8 of 100 words against 2 of 300. Four terms, by hand:
+    2·(8 ln 3.2 + 92 ln(92/97.5) + 2 ln(4/15) + 298 ln(298/292.5)) = 13.742…; the two-term formula gives 13.323…"""
+    items = compare_items(
+        {}, {"d0": 100, "d1": 300}, {"d0": {"part": "a"}, "d1": {"part": "b"}}
+    )
+    items[0]["hits"], items[1]["hits"] = {"d0": 8}, {"d1": 2}
+    want = 2 * (
+        8 * math.log(8 / 2.5)
+        + 92 * math.log(92 / 97.5)
+        + 2 * math.log(2 / 7.5)
+        + 298 * math.log(298 / 292.5)
+    )
+    found = compare.table(items).totals["comparison"]
+    assert found["ll"] == pytest.approx(want)
+    assert found["ll"] == antconc.log_likelihood(8, 2, 100, 300, "ll4")
+    assert found["log_ratio"] == pytest.approx(math.log2(12))
 
 
 def test_tests_match_scipy():
@@ -252,7 +277,7 @@ def test_mann_whitney_and_spearman_edges():
 
 def test_metric_definitions():
     words = ["a", "b", "a", "c"] * 30  # 120 words, 3 types
-    doc = Doc("x", "t", "en", {}, [[(w, "NOUN", w, None, None) for w in words]])
+    doc = Doc("x", "t", "en", {}, [[Word(w, "NOUN", w) for w in words]])
     m = metrics.document_metrics(doc, window=50)
     assert m["ttr"] == pytest.approx(3 / 120)
     assert m["sttr"] == pytest.approx(3 / 50)  # two full windows of 50
@@ -267,17 +292,16 @@ def test_metric_definitions():
         {},
         [
             [
-                ("我", "r", "我", 2, "nsubj"),
-                ("喜欢", "v", "喜欢", 0, "root"),
-                ("读书", "vn", "读书", 2, "obj"),
-                ("。", "x", "。", 2, "punct"),
+                Word("我", "r", "我", 2, "nsubj"),
+                Word("喜欢", "v", "喜欢", 0, "root"),
+                Word("读书", "vn", "读书", 2, "obj"),
             ]
         ],
     )
     m = metrics.document_metrics(zh)
     assert m["words"] == 3 and m["lexical_density"] == pytest.approx(2 / 3)
     assert m["flesch_reading_ease"] is None and m["sttr"] is None and m["mtld"] is None
-    assert m["mean_dependency_distance"] == pytest.approx((1 + 1 + 2) / 3)
+    assert m["mean_dependency_distance"] == pytest.approx((1 + 1) / 2)
     t = metrics.table([zh], metrics=["ttr"], group_by="year")
     assert [c["key"] for c in t.columns] == ["title", "language", "group", "ttr"]
     assert t.totals["groups"]["ttr"] == [
@@ -309,12 +333,7 @@ def test_vocab_list_parse_and_chinese_profile():
         "zh",
         {"grade": 3},
         [
-            [
-                ("我", "r", None, None, None),
-                ("学习", "v", None, None, None),
-                ("书", "n", None, None, None),
-                ("。", "x", None, None, None),
-            ]
+            [Word("我", "r"), Word("学习", "v"), Word("书", "n")],
         ],
     )
     t = vocab.profile([doc], dict(entries), levels, "zh")
@@ -345,7 +364,8 @@ def test_builtin_ngsl():
     ]
     table = dict(entries)
     assert (
-        table["the"] == "频率排名 1–1000" and table["true"] == table["i"] == "频率排名 1–1000"
+        table["the"] == "频率排名 1–1000"
+        and table["true"] == table["i"] == "频率排名 1–1000"
     )
     assert table["thirst"] == "频率排名 2001–2809"
 

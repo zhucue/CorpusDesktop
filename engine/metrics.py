@@ -1,12 +1,9 @@
-"""Per-document text metrics (contracts/p10.md §一). Pure computation over documents the worker reads from the
-CWB index (engine.stats.documents) or from PostgreSQL; no database access here.
+"""Per-document text metrics (contracts/p10.md §一). Pure computation over the words of documents; no database access
+here.
 
-A document is Doc(id, title, language, meta, sentences); a sentence is a list of tokens (form, pos, lemma, head,
-deprel), head = 1-based token number in the sentence (0 = root, None = no dependency).
-
-Words: tokens whose form has a letter or CJK character (engine.stats.is_punct is false), so punctuation,
-symbols and bare numbers are not words. Types: lower-cased word forms.
-  words, sentences (sentences with at least one token)
+A document is Doc(id, title, language, meta, sentences), its sentences as engine.stats.documents reads them. Types:
+lower-cased word forms.
+  words, sentences (all of the document, also those without words)
   ttr = types / words
   sttr = mean TTR of consecutive windows of `window` words; the last, shorter window is left out
   mtld = (forward + backward) / 2 (McCarthy & Jarvis 2010): a pass reads words, keeping the running TTR of the
@@ -15,13 +12,14 @@ symbols and bare numbers are not words. Types: lower-cased word forms.
   sttr and mtld are null for documents of fewer than MIN_WORDS words; sttr also when words < window
   lexical_density = content words / words; content = UPOS NOUN, PROPN, VERB, ADJ, ADV or a jieba tag starting
     with n, v, a, d
-  mean_sentence_length = words / sentences
+  mean_sentence_length = words / sentences with at least one word
   mean_dependency_distance = Σ|head − i| / number of dependencies, over every token with a head ≠ 0 (root left
-    out; punctuation included) in sentences that have dependencies (Liu 2008); null without any
+    out) in sentences that have dependencies (Liu 2008); null without any
   English documents (language code en): syllables = vowel groups [aeiouy]+ of the lower-cased word, minus one
     for a final silent "e" (not "le", word of more than one group), at least 1;
-    flesch_reading_ease = 206.835 − 1.015 × words / sentences − 84.6 × syllables / words      (Flesch 1948)
-    flesch_kincaid_grade = 0.39 × words / sentences + 11.8 × syllables / words − 15.59 (Kincaid et al. 1975)
+    flesch_reading_ease = 206.835 − 1.015 × mean_sentence_length − 84.6 × syllables / words   (Flesch 1948)
+    flesch_kincaid_grade = 0.39 × mean_sentence_length + 11.8 × syllables / words − 15.59
+    (Kincaid et al. 1975)
 Group summary (group_by): per metric, documents with a value, mean and sample SD (n − 1; null below 2).
 """
 
@@ -29,7 +27,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from engine.stats import NO_VALUE, Table, _col, _row, is_punct
+from engine.stats import NO_VALUE, Table, Word, _col, _row
 
 MTLD_THRESHOLD = 0.72
 MIN_WORDS = 100
@@ -48,7 +46,7 @@ METRICS = (
     "flesch_kincaid_grade",
 )
 LABELS = {
-    "words": "词数（不含标点）",
+    "words": "词数",
     "sentences": "句数",
     "ttr": "TTR",
     "sttr": "STTR",
@@ -68,18 +66,12 @@ class Doc:
     title: str = ""
     language: str = ""
     meta: dict = field(default_factory=dict)
-    sentences: list = field(
-        default_factory=list
-    )  # [[(form, pos, lemma, head, deprel)]]
+    sentences: list[list[Word]] = field(default_factory=list)
 
 
 def lang_code(language) -> str:
     code = (language or "").lower().replace("_", "-").split("-")[0]
     return {"cmn": "zh", "eng": "en", "zho": "zh", "chi": "zh"}.get(code, code)
-
-
-def is_word(form) -> bool:
-    return bool(form) and not is_punct(form)
 
 
 def ttr(words) -> float | None:
@@ -133,38 +125,34 @@ def syllables(word) -> int:
 def dependency_distance(sentences) -> float | None:
     total = count = 0
     for sent in sentences:
-        for i, (_, _, _, head, _) in enumerate(sent, 1):
-            if head:  # None = no dependency, 0 = root
-                total += abs(head - i)
+        for i, word in enumerate(sent, 1):
+            if word.head:  # None = no dependency, 0 = root
+                total += abs(word.head - i)
                 count += 1
     return total / count if count else None
 
 
 def document_metrics(doc: Doc, window=1000) -> dict:
-    words, content, n_sent = [], 0, 0
-    for sent in doc.sentences:
-        if sent:
-            n_sent += 1
-        for form, pos, *_ in sent:
-            if is_word(form):
-                words.append(form.lower())
-                content += is_content(pos)
+    found = [w for sent in doc.sentences for w in sent]
+    words = [w.form.lower() for w in found]
+    content = sum(is_content(w.pos) for w in found)
+    filled = sum(bool(sent) for sent in doc.sentences)
     n = len(words)
     long = n >= MIN_WORDS
     out = {
         "words": n,
-        "sentences": n_sent,
+        "sentences": len(doc.sentences),
         "ttr": ttr(words),
         "sttr": sttr(words, window) if long else None,
         "mtld": mtld(words) if long else None,
         "lexical_density": content / n if n else None,
-        "mean_sentence_length": n / n_sent if n_sent else None,
+        "mean_sentence_length": n / filled if filled else None,
         "mean_dependency_distance": dependency_distance(doc.sentences),
         "flesch_reading_ease": None,
         "flesch_kincaid_grade": None,
     }
-    if lang_code(doc.language) == "en" and n and n_sent:
-        wps, spw = n / n_sent, sum(map(syllables, words)) / n
+    if lang_code(doc.language) == "en" and n:
+        wps, spw = n / filled, sum(map(syllables, words)) / n
         out["flesch_reading_ease"] = 206.835 - 1.015 * wps - 84.6 * spw
         out["flesch_kincaid_grade"] = 0.39 * wps + 11.8 * spw - 15.59
     return out

@@ -1,23 +1,20 @@
-"""P11 search (contracts/p11.md §一): PostgreSQL-answered queries store their result set like CWB queries,
-exports read the result set, 简繁通查 and the page's span marks. Real CWB index (needs cqp)."""
+"""P11 search (contracts/p11.md §一): attribute queries store their result set like any other, exports read the
+result set, 简繁通查 and the page's span marks. Real CWB index (needs cqp)."""
 
 import csv
 import io
 import shutil
-import threading
+import uuid
 
 import pytest
 
-from engine import cwb
 from tests.api.conftest import drain, upload
-from tests.api.test_search_cwb import NAMES, REAL, text, view, wait_complete
+from tests.api.test_search_cwb import text, view, wait_complete
 
 pytestmark = pytest.mark.skipif(not shutil.which("cqp"), reason="CWB not installed")
 
 
 def _real(monkeypatch, fake_engine, pos="NOUN"):
-    for name in NAMES:
-        monkeypatch.setattr(cwb, name, REAL[name])
     from engine import nlp
 
     def annotate(doc, progress=None):
@@ -44,68 +41,39 @@ def en(monkeypatch, fake_engine, owner, project):
     return c
 
 
-@pytest.fixture
-def pg_calls(monkeypatch):
-    """Calls of effective.pg_rows (the SQL of a pure attribute query); no document file is read."""
-    from services.api import effective
-
-    calls, real = [], effective.pg_rows
-
-    def counting(*a, **kw):
-        calls.append(kw.get("limit"))
-        return real(*a, **kw)
-
-    monkeypatch.setattr(effective, "pg_rows", counting)
-
-    class NoFiles(type(effective.Path())):
-        def read_text(self, *a, **kw):
-            raise AssertionError(f"read a whole document: {self}")
-
-    monkeypatch.setattr(effective, "Path", NoFiles)
-    return calls
-
-
-def test_pure_attribute_pages_from_the_result_set(en, owner, pg_calls):
-    req = {"scope": {"corpus_id": en["id"]}, "query": "{pos=NOUN}", "page_size": 50}
+def test_pure_attribute_pages_from_the_result_set(en, owner, fake_engine):
+    calls = fake_engine.calls
+    req = {
+        "scope": {"corpus_id": en["id"]},
+        "query": "{pos=NOUN}",
+        "sort": "position",
+        "page_size": 50,
+    }
     first = owner.post("/api/search", json=req).json()
-    total = sum(len(text(d).split()) for d in (0, 1))
+    total = sum(not w.isdigit() for d in (0, 1) for w in text(d).split())
     assert first["counts"] == {
         "hits": total,
         "sentences": 60,
         "documents": 2,
         "complete": True,
+        "substring_hits": None,
     }
-    assert len(pg_calls) == 1
+    assert len(calls) == 1
     polled = {**req, "search_id": first["search_id"]}
     pages = [
         owner.post("/api/search", json={**polled, "page": p}).json() for p in (2, 3, 4)
     ]
-    assert len(pg_calls) == 1  # paging does not run the SQL again
+    assert len(calls) == 1  # paging does not search again
     once = owner.post("/api/search", json={**req, "page_size": 200}).json()
     paged = [h for p in [first, *pages] for h in view(p["items"])]
     assert paged == view(once["items"])
-    hit = first["items"][3]
-    assert hit["left"] and hit["right"] and hit["match"] == text(0).split()[3]
+    hit = first["items"][2]  # the third word of either document
+    assert hit["left"] and hit["right"] and hit["match"].split() == ["language"]
 
 
-def test_pure_attribute_counts_in_the_background(en, owner, pg_calls, monkeypatch):
-    """Past COUNT_TIMEOUT (PostgreSQL statement_timeout) the count runs once in the background."""
-    from sqlalchemy import text as sql
-
-    from services.api import effective
-    from services.api import search as search_api
-
-    hold, real = threading.Event(), effective.pg_rows
-
-    def slow(db, *a, **kw):
-        if threading.current_thread().name.startswith("search-count"):
-            assert hold.wait(30)
-        else:
-            db.execute(sql("select pg_sleep(0.5)"))
-        return real(db, *a, **kw)
-
-    monkeypatch.setattr(effective, "pg_rows", slow)
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 0.1)
+def test_pure_attribute_counts_in_the_background(en, owner, fake_engine):
+    """Past COUNT_TIMEOUT the count runs once in the background."""
+    hold = fake_engine.hold()
     req = {"scope": {"corpus_id": en["id"]}, "query": "{pos=NOUN}", "page_size": 20}
     first = owner.post("/api/search", json=req).json()
     assert first["counts"]["complete"] is False and not first["counts"].get("failed")
@@ -114,16 +82,18 @@ def test_pure_attribute_counts_in_the_background(en, owner, pg_calls, monkeypatc
     assert again["counts"]["complete"] is False
     hold.set()
     done = wait_complete(owner, polled)
-    assert done["counts"]["hits"] == sum(len(text(d).split()) for d in (0, 1))
+    assert fake_engine.counts() == 1
+    assert done["counts"]["hits"] == sum(
+        not w.isdigit() for d in (0, 1) for w in text(d).split()
+    )
     assert len(done["items"]) == 20
-    monkeypatch.setattr(effective, "pg_rows", real)
-    monkeypatch.setattr(search_api, "COUNT_TIMEOUT", 60)
+    fake_engine.delay = 0
     once = owner.post("/api/search", json={**req, "page_size": 20}).json()
     assert view(once["items"]) == view(done["items"])
 
 
 def test_parallel_context_stays_in_the_sentence(
-    monkeypatch, fake_engine, owner, project, pg_calls
+    monkeypatch, fake_engine, owner, project
 ):
     _real(monkeypatch, fake_engine)
     c = owner.post(
@@ -142,23 +112,15 @@ def test_parallel_context_stays_in_the_sentence(
     body = {"scope": {"corpus_id": c["id"]}, "query": "{pos=NOUN}", "page_size": 200}
     items = owner.post("/api/search", json=body).json()["items"]
     assert items
-    for h in items:
-        assert "\n" not in h["left"] + h["right"]
-        assert ("第" in h["match"]) == ("第" in h["left"] + h["match"] + h["right"])
+    sides = {side for line in lines.split("\n") for side in line.split("\t")}
+    assert {h["left"] + h["match"] + h["right"] for h in items} == sides
 
 
-def test_export_reads_the_result_set(en, owner, monkeypatch):
-    from services.api import search as search_api
-
-    calls, real = [], search_api.complete_rows
-
-    def counting(*a, **kw):
-        calls.append(1)
-        return real(*a, **kw)
-
-    monkeypatch.setattr(search_api, "complete_rows", counting)
-    req = {"scope": {"corpus_id": en["id"]}, "query": "language", "page_size": 5}
-    hits = owner.post("/api/search", json=req).json()["counts"]["hits"]
+def test_export_reads_the_result_set(en, owner, fake_engine):
+    calls = fake_engine.calls
+    req = {"scope": {"corpus_id": en["id"]}, "query": "language"}
+    page = owner.post("/api/search", json={**req, "page_size": 5}).json()
+    hits = page["counts"]["hits"]
     assert len(calls) == 1
     job = owner.post("/api/search/export", json={**req, "format": "csv"}).json()
     drain()
@@ -173,7 +135,10 @@ def test_export_reads_the_result_set(en, owner, monkeypatch):
             )
         )
     )
-    assert rows[0][0].startswith(f"查询式：language；范围：c；命中：{hits}；")
+    assert rows[0][0].startswith(
+        "查询式：language；匹配方式：整词；不跨句、不跨标点：否；简繁通查：否；范围：c；"
+        f"排序：右 1–3（按模式频次）；语境：10 个词；命中：{hits}；"
+    )
     assert len(rows) - 3 == hits
 
     other = owner.post(
@@ -201,21 +166,22 @@ def zh(monkeypatch, fake_engine, owner, project):
 
 
 def test_script_variants(zh, owner):
-    """简繁通查: on by default for a Chinese corpus; hits = the simplified and traditional searches together."""
+    """简繁通查: off unless asked for; hits = the simplified and traditional searches together."""
 
     def count(q, **kw):
         body = {"scope": {"corpus_id": zh["id"]}, "query": q, **kw}
         r = owner.post("/api/search", json=body).json()
         return r
 
-    both = count("语言")
-    assert both["script_variants"] is True and both["parse"]["anchor"] == "语言|語言"
-    simp = count("语言", script_variants=False)["counts"]["hits"]
-    trad = count("語言", script_variants=False)["counts"]["hits"]
-    assert (simp, trad) == (2, 2)
-    assert both["counts"]["hits"] == simp + trad == 4
-    assert {h["match"] for h in both["items"]} == {"语言", "語言"}
-    assert count("語言")["counts"]["hits"] == 4
+    both = count("语言", script_variants=True)
+    assert both["script_variants"] is True and both["searched_query"] == "语言|語言"
+    simp, trad = count("语言"), count("語言")
+    assert simp["script_variants"] is False and simp["searched_query"] == "语言"
+    # whole words: 語言學 is another one
+    assert (simp["counts"]["hits"], trad["counts"]["hits"]) == (2, 1)
+    assert both["counts"]["hits"] == 3
+    assert {h["match"].strip() for h in both["items"]} == {"语言", "語言"}
+    assert count("語言", script_variants=True)["counts"]["hits"] == 3
 
 
 def test_span_marks_one_request_per_page(owner, project, fake_engine):
@@ -284,8 +250,8 @@ def test_frequency_merges_case_unless_asked(monkeypatch, fake_engine, owner, pro
     assert (rows["the"], rows["The"]) == (2, 1)
 
 
-def test_frequency_rows_reopen_exact_spellings_with_script_variants(zh, owner):
-    """简繁通查 does not expand quoted forms: a frequency row's `"词形"` query counts that row's tokens."""
+def test_frequency_rows_reopen_their_own_spelling(zh, owner):
+    """Without 简繁通查 a frequency row's query counts that row's words."""
     from tests.api.test_stats_p10_api import run_stat
 
     scope = {"corpus_id": zh["id"]}
@@ -295,54 +261,61 @@ def test_frequency_rows_reopen_exact_spellings_with_script_variants(zh, owner):
     for key in ("语言", "語言"):
         q = rows[key]["search_query"]
         r = owner.post("/api/search", json={"scope": scope, "query": q}).json()
-        assert r["script_variants"] is True
+        assert r["script_variants"] is False
         assert r["counts"]["hits"] == rows[key]["values"]["freq"], q
 
 
-def test_limited_rows_fill_up_past_a_translation_condition(en):
+def test_limited_rows_fill_up_past_a_translation_condition(en, owner):
     """A first page with a translation condition reads on until enough rows are left."""
-    from engine import query
-    from services.api import effective
     from services.api.db import session
-    from services.api.models import Corpus, Document
+    from services.api.models import User
+    from services.api.search import Scope, plan_hits
 
     with session() as db:
-        corpus = db.get(Corpus, en["id"])
-        ast = query.parse("{pos=NOUN}")
-        compiled = query.compile(ast)
-        layers = dict.fromkeys(effective.LAYER_KEYS)
-        args = (db, corpus, {}, {}, ast.anchor.items[0][0], query.attrs(compiled)[0])
-        every = effective.pg_hit_rows(*args, layers)
-        first_doc = every[0][2]
-        assert db.get(Document, first_doc)
+        user = db.get(User, owner.user_id)
+        _, plan = plan_hits(db, user, Scope(corpus_id=en["id"]), "{pos=NOUN}")
+        seq = plan.words()
+        every = list(plan.rows(db, seq, timeout=20))
+        first_doc = every[0].doc_id
         # leave out every sentence of the first document: the first rows in corpus order all go
-        out = {(d, n) for _, _, d, n in every if d == first_doc}
-        rows = effective.pg_hit_rows(*args, layers, keep=("-", out), limit=5)
-        assert len(rows) == 5 and all(d != first_doc for _, _, d, _ in rows)
-        assert rows == [r for r in every if r[2] != first_doc][:5]
+        plan.aligned = ("-", plan)
+        out = {(r.doc_id, r.sentence) for r in every if r.doc_id == first_doc}
+        rows = plan.first_rows(db, seq, ("-", out), 5)
+        assert rows == [r for r in every if r.doc_id != first_doc][:5]
+        assert len(rows) == 5
 
 
-def test_export_recomputes_after_a_rebuilt_index(en, owner, monkeypatch):
-    from sqlalchemy import update
-
-    from services.api import search as search_api
+def rebuild(client, corpus_id, fake_engine):
+    """The index built again from the same texts with other annotations, so under another version."""
+    from engine import cwb
+    from engine.model import Document
+    from engine.words import project as words_of
     from services.api.db import transaction
     from services.api.models import Corpus
+    from services.api.storage import corpus_key, index_dir
 
-    calls, real = [], search_api.complete_rows
+    docs = []
+    stored = client.get(f"/api/corpora/{corpus_id}/documents").json()["items"]
+    ids = {d["title"]: d["id"] for d in stored}
+    for n in range(len(ids)):
+        docs.append(Document("ab"[n], "en", text(n), {}, []))
+        fake_engine.annotate(docs[-1])
+    words = [words_of(d, "text") for d in docs]
+    home, key = index_dir(corpus_id), corpus_key(corpus_id)
+    version = cwb.build(home, key, words, [ids[d.title] for d in docs]).index_version
+    with transaction() as db:  # as the index job does
+        db.get(Corpus, uuid.UUID(corpus_id)).index_version = version
+    return version
 
-    def counting(*a, **kw):
-        calls.append(1)
-        return real(*a, **kw)
 
-    monkeypatch.setattr(search_api, "complete_rows", counting)
-    req = {"scope": {"corpus_id": en["id"]}, "query": "language", "page_size": 5}
-    hits = owner.post("/api/search", json=req).json()["counts"]["hits"]
+def test_export_recomputes_after_a_rebuilt_index(en, owner, fake_engine):
+    calls = fake_engine.calls
+    req = {"scope": {"corpus_id": en["id"]}, "query": "language"}
+    page = owner.post("/api/search", json={**req, "page_size": 5}).json()
+    hits = page["counts"]["hits"]
     job = owner.post("/api/search/export", json={**req, "format": "csv"}).json()
-    with transaction() as db:  # the index is rebuilt before the job runs
-        db.execute(
-            update(Corpus).where(Corpus.id == en["id"]).values(index_version="rebuilt")
-        )
+    before = owner.get(f"/api/corpora/{en['id']}").json()["index_version"]
+    assert rebuild(owner, en["id"], fake_engine) != before  # before the job runs
     drain()
     done = owner.get(f"/api/jobs/{job['id']}").json()
     assert done["state"] == "succeeded" and done["result"]["rows"] == hits

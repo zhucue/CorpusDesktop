@@ -1,5 +1,5 @@
-"""Translation statistics of a query in a parallel corpus (contracts/p8.md §四). Pure computation: the worker
-reads the hits' aligned sentences and the target-side counts from PostgreSQL and passes them in.
+"""Translation statistics of a query in a parallel corpus (contracts/p8.md §四, p15.md §6.4). Pure computation over the
+words of the sentences aligned to the hits and to the scope.
 
 Units are source-side sentences, so that the 2x2 table is consistent and a row's count equals the sentences
 found by opening the search with its translation condition (Tatoeba links one sentence to several):
@@ -8,36 +8,42 @@ found by opening the search with its translation condition (Tatoeba links one se
   b(w) = sentences of U whose aligned target sentences contain w
   Dice = 2a / (n + b); LL = 2 Σ O ln(O/E) over the table a, n − a, b − a, N − n − b + a (E = row × col / N)
 Only words positively associated with the hits are listed (a/n > b/N); rows sort by the measure, then a, then
-the word. Word units are token forms; lemma units skip tokens without a lemma. Case variants merge by default
+the word. Lemma units skip words without a lemma. Case variants merge by default
 (contracts/p11.md §一: the worker passes lower-cased values and `spellings`); a row then shows the most frequent
-spelling and its translation condition is the alternation of every spelling (`"The"|"the"`); case_sensitive
-counts forms as stored.
+spelling. case_sensitive counts them as spelled, and the rows then have no query: search does not tell case apart.
 """
 
 from collections import Counter
 
-from engine.stats import Table, _col, _ll2x2, _rank, _row, is_punct
+from engine.antconc import WORDS, Unit
+from engine.stats import Table, _col, _ll2x2, _rank, _row
 
 MEASURES = ("dice", "ll")
-_ATTR_UNSAFE = set(' ,{}[]|=/"')
 
 
-def cooccurrence(
-    hit_targets: dict, target_values: dict, exclude_punct=True
-) -> tuple[Counter, int]:
-    """(a: {value: hit sentences whose aligned sentences contain it}, n: hit sentences with an aligned
-    sentence). hit_targets: {hit sentence: [aligned target sentences]}; target_values: {target sentence:
-    unit values of its tokens}."""
-    a, n = Counter(), 0
-    for targets in hit_targets.values():
-        if not targets:
-            continue
-        n += 1
-        seen = set()
-        for t in targets:
-            seen.update(target_values.get(t, ()))
-        a.update(v for v in seen if v and not (exclude_punct and is_punct(v)))
-    return a, n
+class Spellings:
+    """Spellings counted under each merged value."""
+
+    def __init__(self):
+        self.by_key = {}
+
+    def add(self, key, value):
+        self.by_key.setdefault(key, Counter())[value] += 1
+
+    def all(self, key) -> list:
+        """Every spelling, most frequent first (ties: the lower-cased one, then the smaller string)."""
+        items = self.by_key.get(key, {}).items()
+        return [v for v, _ in sorted(items, key=lambda x: (-x[1], x[0] != key, x[0]))]
+
+
+def cooccurrence(targets: dict, values: dict) -> tuple[Counter, int]:
+    """({value: sentences whose aligned sentences contain it}, sentences with an aligned one). targets: {sentence:
+    its aligned sentences}; values: {aligned sentence: the values of its words}."""
+    found, n = Counter(), 0
+    for aligned in targets.values():
+        n += bool(aligned)
+        found.update(set().union(*(values.get(t, ()) for t in aligned)))
+    return found, n
 
 
 def candidates(a: Counter, min_freq: int) -> list[str]:
@@ -49,19 +55,6 @@ def dice(a, n, b):
     return 2 * a / (n + b) if n + b else 0.0
 
 
-def aligned_query(unit, value, spellings=None):
-    """The translation condition query of a row (word: the alternation of its spellings); None when the value
-    cannot be written."""
-    if unit == "word":
-        forms = spellings or [value]
-        return (
-            None if any('"' in v for v in forms) else "|".join(f'"{v}"' for v in forms)
-        )
-    if any(ch in _ATTR_UNSAFE for ch in value):
-        return None
-    return f"{{lemma={value}}}"
-
-
 def table(
     a: Counter,
     n: int,
@@ -69,7 +62,8 @@ def table(
     N: int,
     *,
     query_text: str,
-    unit="word",
+    unit: Unit = WORDS,
+    tagset="mixed",
     measure="dice",
     top=100,
     min_freq=2,
@@ -101,7 +95,7 @@ def table(
     rows = []
     for w in items[:top]:
         item = stats[w]["item"]
-        q = aligned_query(unit, item, spellings.get(w))
+        q = unit.slot(w, tagset)
         cond = {"op": "+", "query": q} if q else None
         rows.append(
             _row(item, stats[w], query_text if cond else None, search_aligned=cond)

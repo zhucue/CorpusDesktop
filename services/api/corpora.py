@@ -129,9 +129,10 @@ def _mark_stale(corpus):
 
 def queue_reindex(db, corpus, user):
     """After documents were deleted or their metadata changed (contracts/p9.md §八): queue one index build
-    of an indexed corpus, unless one is already queued. Call after the change is flushed."""
-    if not corpus.index_version:
-        return  # never indexed: the running or next import builds the index
+    of an indexed corpus, unless one is already queued. A first build may already have read the
+    changed document. Call after the change is flushed."""
+    if not corpus.index_version and not has_active_job(db, corpus.id, ["index"]):
+        return  # the next import builds the index
     queued = db.scalar(
         select(Job.id)
         .where(
@@ -427,16 +428,16 @@ def upload_documents(
         and not all(f.filename.lower().endswith(".conllu") for f in files)
     ):  # CoNLL-U brings its own tokens and tags: no NLP runs on it
         raise ApiError(422, "LANGUAGE_UNSUPPORTED", unsupported_message([given]))
-    if seg == "whitespace" or script != "auto":
-        if (given != AUTO and lang_code(given) != "zh") or any(
+    if (seg == "whitespace" or script != "auto") and (
+        (given != AUTO and lang_code(given) != "zh")
+        or any(
             PurePath(f.filename.lower()).suffix not in WHITESPACE_FORMATS
             or f.filename.lower().endswith(".tsv.bz2")
             or "links" in PurePath(f.filename.lower()).name
             for f in files
-        ):
-            raise ApiError(
-                422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG
-            )
+        )
+    ):
+        raise ApiError(422, "SEGMENTATION_UNSUPPORTED", SEGMENTATION_UNSUPPORTED_MSG)
     try:
         meta = json.loads(metadata or "{}")
     except json.JSONDecodeError:

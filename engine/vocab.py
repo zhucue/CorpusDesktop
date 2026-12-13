@@ -7,7 +7,7 @@ ordered naturally (HSK 1 … HSK 9, 1–1000 before 1001–2000) when every leve
 first appearance. English and other alphabetic lists are matched by lower-cased lemma (the form when a token
 has no lemma); Chinese (zh) lists by word form. Forms are NFC-normalized.
 
-Profile over words (tokens with a letter or CJK character, engine.metrics.is_word):
+Profile over the words of documents (engine.metrics.Doc):
   per level: tokens (词次), types (distinct matched keys), coverage = tokens / words × 100; plus 表外 (off list)
   by=corpus: one row per level and 表外; search_query = the alternation of the level's word forms seen in the
     scope (`"a"|"b"`), null when there are more than MAX_QUERY_FORMS forms or the query is longer than
@@ -21,7 +21,6 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from engine.metrics import is_word
 from engine.stats import NO_VALUE, Table, _col, _row
 
 BUILTIN_PATH = Path(__file__).resolve().parent / "data" / "ngsl.csv"
@@ -88,11 +87,10 @@ def builtin() -> tuple[list[tuple[str, str]], list[str]]:
     return entries, levels
 
 
-def _key(token, form_match):
-    form, _, lemma, *_ = token
+def _key(word, form_match):
     if form_match:
-        return unicodedata.normalize("NFC", form)
-    return (lemma or form).lower()
+        return unicodedata.normalize("NFC", word.form)
+    return (word.lemma or word.form).lower()
 
 
 def _query(forms):
@@ -125,13 +123,11 @@ def profile(
             g = NO_VALUE if v in (None, "") else str(v)
         counts = groups.setdefault(g, Counter())
         for sent in doc.sentences:
-            for tok in sent:
-                if not is_word(tok[0]):
-                    continue
-                k = _key(tok, form_match)
+            for word in sent:
+                k = _key(word, form_match)
                 level = entries.get(k, OFF_LIST)
                 tokens[level][k] += 1
-                forms[level].setdefault(k, set()).add(tok[0])
+                forms[level].setdefault(k, set()).add(word.form)
                 counts[level] += 1
                 group_words[g] += 1
     words = sum(group_words.values())

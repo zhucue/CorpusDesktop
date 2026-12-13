@@ -1,18 +1,26 @@
-"""CWB index build and CQP search.
+"""The word index of a corpus (contracts/p15.md §5.1): CWB data plus the files that tie corpus positions to the text.
 
-Layout under index_dir:
+One corpus position is one word of engine.words.project; build accepts only projected documents. Punctuation,
+numbers and symbols have no position. Layout under index_dir:
     registry/<key>                    CWB registry entry (HOME points at the current version)
-    <key>/<index_version>/data/       cwb-encode output
+    <key>/<index_version>/data/       cwb-encode output, see below
+    <key>/<index_version>/reg/<key>   registry entry of this version alone, for readers pinned to it
     <key>/<index_version>/docs.json   [doc_id, text byte offset, chars, chunk byte offsets, first sentence,
-                                       sentences, text bytes] per document
+                                       sentences, text bytes, first position, words] per document
     <key>/<index_version>/text.bin    document texts, UTF-8, concatenated
     <key>/<index_version>/offsets.bin int32 (start, end) code points per corpus position, document-relative
-    <key>/<index_version>/sents.bin   int32 (start, end) per sentence (all sentences, incl. token-less ones)
+    <key>/<index_version>/tokens.bin  int32 per corpus position: 1-based number of the word's token in its sentence
+                                      (annotations.token_index), 0 = none
+    <key>/<index_version>/sents.bin   int32 (start, end) per sentence (all sentences, also those without words)
+    <key>/<index_version>/info.json   format, version, totals (tokens = words), POS tagset
 
-CWB normalises token strings to NFC when encoding, so forms read back from CWB may differ from the text.
-Spans are therefore never derived from CWB strings: every corpus position maps to its exact code-point
-offsets through offsets.bin, and hit text always comes from text.bin. Queries are NFC-normalised by
-engine.query.parse so they match the NFC lexicon.
+Positional attributes: word, lower (its lower case, what queries compare), pos, lemma, deprel, head (number of the
+head word in the sentence, 0 = root), lemma_lower (what {lemma=} compares), punct (1 = punctuation between the
+word before and this one); "_" = no value. Structural attributes: s with the sentence's number in the document,
+doc with id, title, lang and the metadata.
+
+CWB normalises values to NFC, so words and lemmas that NFC would change are stored escaped (engine.query.stored).
+Spans never come from CWB strings: offsets.bin has the code points of every position, text.bin the text.
 """
 
 import contextlib
@@ -20,45 +28,38 @@ import functools
 import hashlib
 import json
 import os
-import random
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 import unicodedata
 from array import array
-from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable
-from itertools import accumulate
+from bisect import bisect_right
+from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 from engine import query
-from engine.model import Context, Counts, Document, Hit, IndexInfo, SearchResult
+from engine.model import Context, Counts, Document, Hit, IndexInfo
 
-FORMAT = "engine-cwb/1"
+FORMAT = "engine-cwb/2"
 CHUNK = 4096  # code points between byte-offset checkpoints in text.bin
 PAD = 12  # zero-padded width of numeric metadata
 PARA_MAX = 2000  # paragraph context cap per side
 EOL = "-::-EOL-::-"
-ENCODE = [
-    "-c",
-    "utf8",
-    "-x",
-    "-s",
-    "-P",
+ATTRS = (
+    "lower",
     "pos",
-    "-P",
     "lemma",
-    "-P",
     "deprel",
-    "-P",
     "head",
-    "-S",
-    "s:0+n",
-]
+    "lemma_lower",
+    "punct",
+)  # after word
+ENCODE = ["-c", "utf8", "-x", "-s"]
+ENCODE += [x for att in ATTRS for x in ("-P", att)] + ["-S", "s:0+n"]
 
 
 class CQPError(RuntimeError):
@@ -159,6 +160,7 @@ def build(
     documents: Iterable[Document],
     doc_ids: Iterable[str],
 ) -> IndexInfo:
+    """documents: output of engine.words.project."""
     key = _key(corpus_key)
     root = Path(index_dir) / key
     root.mkdir(parents=True, exist_ok=True)
@@ -171,6 +173,7 @@ def build(
             open(tmp / "corpus.vrt", "w", encoding="utf-8", newline="\n") as vrt,
             open(tmp / "text.bin", "wb") as text_f,
             open(tmp / "offsets.bin", "wb") as off_f,
+            open(tmp / "tokens.bin", "wb") as tok_f,
             open(tmp / "sents.bin", "wb") as sent_f,
         ):
             for doc, doc_id in zip(documents, doc_ids, strict=True):
@@ -180,6 +183,7 @@ def build(
                 for k in range(0, max(len(doc.text), 1), CHUNK):
                     chunks.append(pos)
                     pos += len(doc.text[k : k + CHUNK].encode("utf-8"))
+                words = [t for s in doc.sentences for t in s.tokens]
                 docs.append(
                     [
                         doc_id,
@@ -189,8 +193,16 @@ def build(
                         n_sents,
                         len(doc.sentences),
                         len(raw),
+                        n_tokens,
+                        len(words),
                     ]
                 )
+                n_tokens += len(words)
+                offs = array("i", [x for t in words for x in (t.start, t.end)])
+                toks = array("i", [t.token for t in words])
+                off_f.write(offs.tobytes())
+                tok_f.write(toks.tobytes())
+                tags.update(t.pos for t in words)
                 text_f.write(raw)
                 spans = array("i", [x for s in doc.sentences for x in (s.start, s.end)])
                 sent_f.write(spans.tobytes())
@@ -200,24 +212,7 @@ def build(
                     if not s.tokens:
                         continue
                     lines.append(f'<s n="{n}">')
-                    offs = array("i")
-                    for t in s.tokens:
-                        offs.extend((t.start, t.end))
-                        tags.add(t.pos)
-                        lines.append(
-                            "\t".join(
-                                _xml(v) if v not in (None, "") and v.strip() else "_"
-                                for v in (
-                                    t.form,
-                                    t.pos,
-                                    t.lemma,
-                                    t.deprel,
-                                    None if t.head is None else str(t.head),
-                                )
-                            )
-                        )
-                    off_f.write(offs.tobytes())
-                    n_tokens += len(s.tokens)
+                    lines += [_line(t) for t in s.tokens]
                     lines.append("</s>")
                 if lines:
                     attrs = {
@@ -251,7 +246,8 @@ def build(
                             zh_dicts.add(zdict)
                             digest.update(f"\x1dzh:{seg}:{zdict}\n".encode())
                 digest.update(raw)
-                digest.update(spans.tobytes())
+                for a in (spans, offs, toks):
+                    digest.update(a.tobytes())
         (tmp / "docs.json").write_text(
             json.dumps(docs, ensure_ascii=False), encoding="utf-8"
         )
@@ -271,6 +267,7 @@ def build(
             tagset=tagset,
         )
         info.index_version = digest.hexdigest()[:16]
+        meta = json.dumps({"format": FORMAT, **info.__dict__})
         final = root / info.index_version
         if n_tokens:
             (tmp / "data").mkdir()
@@ -281,14 +278,13 @@ def build(
             _run(["cwb-encode", *args])
             _run(["cwb-makeall", "-r", str(tmp / "reg"), "-V", key.upper()])
         (tmp / "corpus.vrt").unlink()
-        (tmp / "info.json").write_text(json.dumps(info.__dict__), encoding="utf-8")
+        (tmp / "info.json").write_text(meta, encoding="utf-8")
         if final.exists():
-            (final / "info.json").write_text(
-                json.dumps(info.__dict__), encoding="utf-8"
-            )
+            (final / "info.json").write_text(meta, encoding="utf-8")
             shutil.rmtree(tmp)
         else:
             tmp.rename(final)
+        _write_version_registry(final, key)
         _write_registry(Path(index_dir), key, final)
         for p in root.iterdir():
             if p != final and not p.name.startswith(".build-"):
@@ -297,6 +293,24 @@ def build(
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
+
+
+def _line(word) -> str:
+    """The attribute values of a word (engine.words.Word), tab-separated, word first."""
+    lemma = word.lemma or None
+    values = (
+        query.stored(word.form),
+        query.stored(word.form.lower()),
+        word.pos,
+        lemma and query.stored(lemma),
+        word.deprel,
+        None if word.head is None else str(word.head),
+        lemma and query.stored(lemma.lower()),
+        str(word.punct),
+    )
+    return "\t".join(
+        _xml(v) if v not in (None, "") and v.strip() else "_" for v in values
+    )
 
 
 def _reg_text(src: Path, home: Path) -> str:
@@ -311,6 +325,16 @@ def _reg_text(src: Path, home: Path) -> str:
     return f'# empty\nHOME "{home / "data"}"\n'
 
 
+def _write_version_registry(home: Path, key: str) -> None:
+    """reg/<key> inside the version directory, pointing at its own data."""
+    reg = home / "reg"
+    reg.mkdir(exist_ok=True)
+    text = _reg_text(reg / key, home)
+    tmp = reg / f".{key}.tmp"
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, reg / key)
+
+
 def _write_registry(index_dir: Path, key: str, home: Path) -> None:
     reg = index_dir / "registry"
     reg.mkdir(exist_ok=True)
@@ -318,6 +342,47 @@ def _write_registry(index_dir: Path, key: str, home: Path) -> None:
     tmp = reg / f".{key}.tmp"
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, reg / key)
+
+
+def publish(
+    index_dir: Path, corpus_key: str, stage: Path, version: str, committed: str | None
+):
+    """Install a staged build. Keep the old version and its registry until the job commits."""
+    key = _key(corpus_key)
+    root = index_dir / key
+    root.mkdir(exist_ok=True)
+    final = root / version
+    if not final.exists():
+        (stage / key / version).rename(final)
+    _write_version_registry(final, key)
+    previous = [
+        p for p in root.iterdir() if p != final and not p.name.startswith(".build-")
+    ]
+    if committed and committed != version:
+        old = root / committed / "reg" / key
+        if old.is_file():
+            # Restoring a pointer after a failed commit must not need new disk space.
+            shutil.copyfile(old, stage / "previous")
+    _write_registry(index_dir, key, final)
+    return previous
+
+
+def rollback_publish(
+    index_dir: Path, corpus_key: str, stage: Path, version: str | None
+) -> bool:
+    """Undo only this job's switch. True if there was no committed version to restore."""
+    key = _key(corpus_key)
+    try:
+        current = _home(index_dir, key)
+        staged = _home(stage, key)
+    except ValueError:  # build stopped before the first registry was written
+        return False
+    if current.name != staged.name or current.name == version:
+        return False
+    if not (stage / "previous").exists():
+        return True
+    os.replace(stage / "previous", index_dir / "registry" / key)
+    return False
 
 
 def tagset(index_dir: Path, corpus_key: str) -> str:
@@ -353,17 +418,6 @@ class _Index:
         self.docs = json.loads((home / "docs.json").read_text(encoding="utf-8"))
         self.by_id = {unicodedata.normalize("NFC", d[0]): d for d in self.docs}
         self.empty = not (home / "data").exists()
-        self._s_starts = None
-
-    def token_index(self, cpos: int) -> int:
-        """Position of a token within its sentence (0-based), from the CWB `s` regions (s.rng)."""
-        if self._s_starts is None:
-            arr = array("i")
-            arr.frombytes((self.home / "data" / "s.rng").read_bytes())
-            if sys.byteorder == "little":
-                arr.byteswap()  # CWB stores int32 big-endian
-            self._s_starts = arr[0::2]
-        return cpos - self._s_starts[bisect_right(self._s_starts, cpos) - 1]
 
     def doc(self, doc_id: str) -> list:
         try:
@@ -385,11 +439,16 @@ class _Index:
         return s[a - k0 * CHUNK : b - k0 * CHUNK]
 
     def pairs(self, name: str, first: int, count: int) -> list[tuple[int, int]]:
+        arr = self.ints(name, first * 2, count * 2)
+        return list(zip(arr[0::2], arr[1::2]))
+
+    def ints(self, name: str, first: int, count: int) -> array:
+        """int32 values first..first+count-1 of offsets.bin, tokens.bin or sents.bin."""
         arr = array("i")
         with open(self.home / name, "rb") as f:
-            f.seek(first * 8)
-            arr.frombytes(f.read(count * 8))
-        return list(zip(arr[0::2], arr[1::2]))
+            f.seek(first * 4)
+            arr.frombytes(f.read(count * 4))
+        return arr
 
 
 @functools.lru_cache(maxsize=16)
@@ -397,7 +456,12 @@ def _open(home: str) -> _Index:
     return _Index(Path(home))  # version directories are immutable
 
 
-# ---------------------------------------------------------------- search
+def document_ids(index_dir: Path, corpus_key: str):
+    """All documents of the active index, including those without words."""
+    return _open(str(_home(index_dir, _key(corpus_key)))).by_id.keys()
+
+
+# ---------------------------------------------------------------- CQP and hit rows
 
 
 class Cancelled(RuntimeError):
@@ -405,7 +469,7 @@ class Cancelled(RuntimeError):
 
 
 class TooManyHits(RuntimeError):
-    """More anchor hits than `max_hits`; CQP was stopped."""
+    """The main query has more hits than `max_hits`."""
 
     def __init__(self, limit: int):
         super().__init__(f"命中超过 {limit}")
@@ -496,72 +560,43 @@ def _cqp_lines(
         raise CQPError(err.strip())
 
 
-def _cqp(
-    index_dir: Path,
-    key: str,
-    commands: list[str],
-    timeout: float,
-    cancel: threading.Event | None = None,
-) -> list[list[list[str]]]:
-    """CQP output split into sections at the `.EOL.` markers (lines after the last marker are dropped)."""
-    sections, cur = [], []
-    for fields in _cqp_lines(index_dir, key, commands, timeout, cancel):
-        if fields is None:
-            sections.append(cur)
-            cur = []
-        else:
-            cur.append(fields)
-    return sections
+class Row(NamedTuple):
+    """A hit: corpus positions of its first and last word (matchend = match - 1 for a span without words, which lies
+    between the two), document, sentence of its first character. kpf: pattern frequency of sorted rows, else -1.
+    start, end: code points of a hit that is not just its words (characters, spans), else -1."""
+
+    match: int
+    matchend: int
+    doc_id: str
+    sentence: int
+    kpf: int = -1
+    start: int = -1
+    end: int = -1
 
 
-def _split(cqp: str):
-    lines = cqp.split("\n")
-    conds = [(ln[0], ln[1:]) for ln in lines[1:] if ln[:1] in "+-"]
-    edges = {
-        key: re.compile(rest)
-        for ln in lines[1:]
-        if ln.startswith("#")
-        for key, rest in [ln[1:].split(" ", 1)]
-        if key in ("span", "lead", "trail")
-    }
-    return lines[0], conds, edges
-
-
-def _targets(cqp: str) -> dict[int, str]:
-    """`#target <slot> <CQP>` lines: anchor variants marking an attribute slot's token with `@`."""
-    return {
-        int(slot): q
-        for ln in cqp.split("\n")
-        if ln.startswith("#target ")
-        for slot, q in [ln[8:].split(" ", 1)]
-    }
-
-
-AttrFilter = Callable[[int, set[tuple[str, int, int]]], set[tuple[str, int, int]]]
-
-
-# match, matchend (corpus positions), doc_id, sentence index
-Row = tuple[int, int, str, int]
-SORTS = ("position", "left", "right", "random")
+WIDTH = len(Row._fields)
 
 
 class RowSet:
-    """Hit rows packed as int32 (match, matchend, doc number, sentence) with the doc ids by number; slicing
-    and iteration give Row tuples."""
+    """Rows packed as int32 with the doc ids by number; slicing and iteration give Rows."""
 
     def __init__(self, arr: array | None = None, docs: list[str] | None = None):
         self.arr = arr if arr is not None else array("i")
         self.docs = docs if docs is not None else []
 
+    @classmethod
+    def of(cls, rows: Iterable[Row]) -> "RowSet":
+        arr, num = array("i"), {}
+        for m, me, doc_id, *rest in rows:
+            arr.extend((m, me, num.setdefault(doc_id, len(num)), *rest))
+        return cls(arr, list(num))
+
     def __len__(self) -> int:
-        return len(self.arr) // 4
+        return len(self.arr) // WIDTH
 
     def __getitem__(self, s: slice) -> list[Row]:
         lo, hi, _ = s.indices(len(self))
-        a, docs = self.arr, self.docs
-        return [
-            (a[i], a[i + 1], docs[a[i + 2]], a[i + 3]) for i in range(lo * 4, hi * 4, 4)
-        ]
+        return _rows(self.arr[lo * WIDTH : hi * WIDTH], self.docs)
 
     def __iter__(self):
         return iter(self[:])
@@ -570,272 +605,25 @@ class RowSet:
         return list(self) == list(other)
 
 
-def _query(
-    index_dir: Path,
-    corpus_key: str,
-    cqp: str,
-    *,
-    restrict: str | None,
-    sort: str,
-    seed: int | None,
-    timeout: float,
-    attr_filter: AttrFilter | None,
-    cut: int | None,
-    cancel: threading.Event | None,
-    max_hits: int | None,
-    aligned: tuple[str, set] | None = None,
-) -> tuple[RowSet, int]:
-    """(filtered and sorted rows, number of anchor hits before filtering); see query_rows."""
-    key = _key(corpus_key)
-    if sort not in SORTS:
-        raise ValueError(f"未知排序：{sort}")
-    ix = _open(str(_home(index_dir, key)))
-    if ix.empty:
-        return RowSet(), 0
-    anchor, conds, _ = _split(cqp)
-    targets = _targets(cqp)
-    if targets and attr_filter is None:
-        raise ValueError("属性约束需要 attr_filter")
-    fields = "match, matchend, match doc_id, match s_n"
-    if sort == "left":
-        fields += ", match[-1] word, match[-2] word, match[-3] word"
-    elif sort == "right":
-        fields += ", matchend[1] word, matchend[2] word, matchend[3] word"
-
-    cmds = []
-    for i, (_, q) in enumerate(conds):
-        cmds += [
-            f"C{i} = {q} within s;",
-            f"S{i} = C{i} expand to s;",
-            f"tabulate S{i} match doc_id, match s_n;",
-            ".EOL.;",
-        ]
-    where = f" :: {restrict}" if restrict else ""
-    tail = f"{where} within s{f' cut {cut}' if cut else ''};"
-    for slot, q in sorted(targets.items()):
-        cmds += [
-            f"T{slot} = {q}{tail}",
-            f"tabulate T{slot} match, matchend, target;",
-            ".EOL.;",
-        ]
-    cmds += [
-        f"A = {anchor}{tail}",
-        f"tabulate A {fields};",
-        ".EOL.;",
+def _rows(arr: array, docs: list[str]) -> list[Row]:
+    return [
+        Row(arr[i], arr[i + 1], docs[arr[i + 2]], *arr[i + 3 : i + WIDTH])
+        for i in range(0, len(arr), WIDTH)
     ]
 
-    # Streamed into compact structures: condition sentences, slot tokens by hit, packed anchor rows and
-    # (left / right) one sort key string per row. "\0" joins the three words so that string order equals
-    # the order of the word lists.
-    slots = sorted(targets)
-    found = [set() for _ in conds]
-    marked = [{} for _ in slots]
-    docs, num = [], {}
-    arr, keys = array("i"), ([] if sort in ("left", "right") else None)
-    last, sec, anchors = len(conds) + len(slots), 0, 0
 
-    def doc(d: str) -> int:
-        i = num.get(d)
-        if i is None:
-            i = num[d] = len(docs)
-            docs.append(d)
-        return i
-
-    lines = _cqp_lines(index_dir, key, cmds, timeout, cancel)
-    with contextlib.closing(lines):  # leaving early (TooManyHits) stops CQP
-        for f in lines:
-            if f is None:
-                sec += 1
-            elif sec == last:
-                anchors += 1
-                if max_hits is not None and anchors > max_hits:
-                    raise TooManyHits(max_hits)
-                arr.extend((int(f[0]), int(f[1]), doc(f[2]), int(f[3])))
-                if keys is not None:
-                    keys.append("\0".join(w.casefold() for w in f[4:7]))
-            elif sec < len(conds):
-                found[sec].add((doc(f[0]), int(f[1])))
-            elif sec < last:
-                at = marked[sec - len(conds)]
-                at[(int(f[0]), int(f[1]))] = int(f[2])
-                if max_hits is not None and len(at) > max_hits:
-                    raise TooManyHits(max_hits)
-
-    keep = None  # row numbers left after filtering, in order; None = all
-    for (op, _), sents in zip(conds, found):
-        rows = range(len(arr) // 4) if keep is None else keep
-        keep = [
-            i
-            for i in rows
-            if ((arr[4 * i + 2], arr[4 * i + 3]) in sents) == (op == "+")
-        ]
-    if aligned is not None:  # sentences given by the caller (translation condition)
-        op, sents = aligned
-        rows = range(len(arr) // 4) if keep is None else keep
-        keep = [
-            i
-            for i in rows
-            if ((docs[arr[4 * i + 2]], arr[4 * i + 3]) in sents) == (op == "+")
-        ]
-    for slot, at in zip(slots, marked):
-        rows = range(len(arr) // 4) if keep is None else keep
-        tokens = [
-            (docs[arr[4 * i + 2]], arr[4 * i + 3], ix.token_index(t))
-            if (t := at.get((arr[4 * i], arr[4 * i + 1]), -1)) >= 0
-            else None
-            for i in rows
-        ]
-        allowed = attr_filter(slot, {k for k in tokens if k})
-        keep = [i for i, k in zip(rows, tokens) if k in allowed]
-    if keys is not None:
-        keep = list(range(len(arr) // 4)) if keep is None else keep
-        keep.sort(key=keys.__getitem__)
-    elif sort == "random":
-        keep = list(range(len(arr) // 4)) if keep is None else keep
-        random.Random(seed or 0).shuffle(keep)
-    if keep is not None:
-        out = array("i")
-        for i in keep:
-            out.extend(arr[4 * i : 4 * i + 4])
-        arr = out
-    return RowSet(arr, docs), anchors
-
-
-def query_rows(
-    index_dir: Path,
-    corpus_key: str,
-    cqp: str,
-    *,
-    restrict: str | None,
-    sort: str = "position",
-    seed: int | None = None,
-    timeout: float = 20,
-    attr_filter: AttrFilter | None = None,
-    cut: int | None = None,
-    cancel: threading.Event | None = None,
-    max_hits: int | None = None,
-    aligned: tuple[str, set] | None = None,
-) -> RowSet:
-    """Anchor hits within s, filtered by same-sentence conditions and attribute slots, ordered by `sort`.
-
-    cut: only the first `cut` anchor hits in corpus order are taken (then filtered), so with sort "position"
-    the rows are a prefix of the uncut rows. Raises subprocess.TimeoutExpired when CQP runs longer than
-    `timeout` seconds, Cancelled when `cancel` is set meanwhile, TooManyHits as soon as there are more than
-    `max_hits` anchor hits (CQP is stopped in all three cases).
-
-    Attribute slots (`#attr` / `#target` lines, engine.query): for each slot the anchor is run again with
-    the target marker on it, giving that slot's token per hit; attr_filter(slot, {(doc_id, sentence_index,
-    token_index)}) returns the tokens that satisfy the slot's constraints and the other hits are dropped.
-
-    aligned: (op, {(doc_id, sentence_index)}) keeps hits whose sentence is in the set (op "+") or not in it
-    ("-"); the API passes the sentences aligned to the hits of a translation-side query.
-    """
-    return _query(
-        index_dir,
-        corpus_key,
-        cqp,
-        restrict=restrict,
-        sort=sort,
-        seed=seed,
-        timeout=timeout,
-        attr_filter=attr_filter,
-        cut=cut,
-        cancel=cancel,
-        max_hits=max_hits,
-        aligned=aligned,
-    )[0]
-
-
-def prefix_rows(
-    index_dir: Path,
-    corpus_key: str,
-    cqp: str,
-    need: int,
-    *,
-    restrict: str | None,
-    timeout: float = 60,
-    attr_filter: AttrFilter | None = None,
-    max_hits: int | None = None,
-    aligned: tuple[str, set] | None = None,
-) -> list[Row]:
-    """The first `need` rows in corpus order (fewer when the query has fewer). The anchor hits are cut at
-    `need` and the cut is doubled while conditions or attribute slots leave too few rows, up to `max_hits`
-    anchor hits and `timeout` seconds in all; a later run that times out returns the rows found so far."""
-    deadline = time.monotonic() + timeout
-    cut = max(1, min(need, max_hits or need))
-    rows, anchors = _query(
-        index_dir,
-        corpus_key,
-        cqp,
-        restrict=restrict,
-        sort="position",
-        seed=None,
-        timeout=timeout,
-        attr_filter=attr_filter,
-        cut=cut,
-        cancel=None,
-        max_hits=None,
-        aligned=aligned,
-    )
-    while len(rows) < need and anchors >= cut and (max_hits is None or cut < max_hits):
-        cut = cut * 2 if max_hits is None else min(cut * 2, max_hits)
-        left = deadline - time.monotonic()
-        if left <= 0:
-            break
-        try:
-            rows, anchors = _query(
-                index_dir,
-                corpus_key,
-                cqp,
-                restrict=restrict,
-                sort="position",
-                seed=None,
-                timeout=left,
-                attr_filter=attr_filter,
-                cut=cut,
-                cancel=None,
-                max_hits=None,
-                aligned=aligned,
-            )
-        except subprocess.TimeoutExpired:
-            break
-    return rows[:need]
-
-
-def count_rows(rows) -> Counts:
+def count_rows(rows: RowSet) -> Counts:
     """Exact hits / sentences / documents of complete rows."""
-    if isinstance(rows, RowSet):
-        a = rows.arr
-        sents = {(a[i], a[i + 1]) for i in range(2, len(a), 4)}
-        return Counts(len(rows), len(sents), len({d for d, _ in sents}), True)
-    return Counts(
-        len(rows), len({(r[2], r[3]) for r in rows}), len({r[2] for r in rows}), True
-    )
+    a = rows.arr
+    sents = {(a[i], a[i + 1]) for i in range(2, len(a), WIDTH)}
+    return Counts(len(rows), len(sents), len({d for d, _ in sents}), True)
 
 
-def hits(
-    index_dir: Path, corpus_key: str, cqp: str, rows: list[Row], context: Context
-) -> list[Hit]:
-    """Hits (code points, text and context) of rows from query_rows, on the current index."""
-    if not rows:
-        return []
-    ix = _open(str(_home(index_dir, _key(corpus_key))))
-    edges = _split(cqp)[2]
-    return [_hit(ix, m, me, d, n, edges, context) for m, me, d, n in rows]
-
-
-def write_rows(path: Path, rows) -> int:
-    """Store rows (RowSet or Row list) in directory `path` (rows.bin: int32 match, matchend, doc number,
-    sentence; docs.json: doc ids by number), so any slice can be read back with read_rows without holding
-    the rows in memory. Returns the bytes written."""
+def write_rows(path: Path, rows: RowSet) -> int:
+    """Store rows in directory `path` (rows.bin: the packed rows; docs.json: doc ids by number), so any slice can be
+    read back with read_rows without holding the rows in memory. Returns the bytes written."""
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
-    if not isinstance(rows, RowSet):
-        docs = list(dict.fromkeys(r[2] for r in rows))
-        num = {d: i for i, d in enumerate(docs)}
-        rows = RowSet(
-            array("i", (x for m, me, d, n in rows for x in (m, me, num[d], n))), docs
-        )
     meta = json.dumps(rows.docs, ensure_ascii=False).encode("utf-8")
     (path / "docs.json").write_bytes(meta)
     data = rows.arr.tobytes()
@@ -844,151 +632,28 @@ def write_rows(path: Path, rows) -> int:
 
 
 def read_row_set(path: Path) -> RowSet:
-    """Compact RowSet written by write_rows without materializing Python 4-tuples; FileNotFoundError when gone."""
-    path = Path(path)
-    arr = array("i")
-    with open(path / "rows.bin", "rb") as f:
-        size = os.fstat(f.fileno()).st_size
-        arr.frombytes(f.read((size // 16) * 16))
-    docs = json.loads((path / "docs.json").read_text("utf-8")) if arr else []
+    """RowSet written by write_rows; FileNotFoundError when gone."""
+    arr = array("i", ())
+    arr.frombytes((Path(path) / "rows.bin").read_bytes())
+    docs = json.loads((Path(path) / "docs.json").read_text("utf-8"))
     return RowSet(arr, docs)
 
 
-def read_rows(path: Path, lo: int, hi: int | None = None) -> list[Row]:
-    """Rows lo..hi-1 written by write_rows (fewer past the end; hi None: to the end); FileNotFoundError when
-    the files are gone."""
-    path = Path(path)
-    lo = max(0, lo)
+def read_rows(path: Path, lo: int, hi: int) -> list[Row]:
+    """Rows lo..hi-1 written by write_rows (fewer past the end); FileNotFoundError when the files are gone."""
+    path, size = Path(path), WIDTH * 4
     arr = array("i")
     with open(path / "rows.bin", "rb") as f:
-        if hi is None:
-            hi = os.fstat(f.fileno()).st_size // 16
-        f.seek(lo * 16)
-        arr.frombytes(f.read(max(0, hi - lo) * 16))
+        f.seek(max(0, lo) * size)
+        arr.frombytes(f.read(max(0, hi - max(0, lo)) * size))
     if not arr:
         return []
-    docs = json.loads((path / "docs.json").read_text("utf-8"))
-    return [
-        (arr[i], arr[i + 1], docs[arr[i + 2]], arr[i + 3])
-        for i in range(0, len(arr), 4)
-    ]
-
-
-def search(
-    index_dir: Path,
-    corpus_key: str,
-    cqp: str,
-    *,
-    restrict: str | None,
-    sort: str,
-    seed: int | None,
-    page: int,
-    page_size: int,
-    context: Context,
-    count_timeout: float = 20,
-    attr_filter: AttrFilter | None = None,
-    aligned: tuple[str, set] | None = None,
-) -> SearchResult:
-    """One page of query_rows, with exact counts over all filtered hits.
-
-    If CQP does not finish within count_timeout, the page is taken from the first page*page_size anchor hits
-    in corpus order (sort not applied) and counts are None with complete=False.
-    """
-    page, page_size = max(1, page), max(1, page_size)
-    kw = {"restrict": restrict, "attr_filter": attr_filter, "aligned": aligned}
-    try:
-        rows = query_rows(
-            index_dir,
-            corpus_key,
-            cqp,
-            sort=sort,
-            seed=seed,
-            timeout=count_timeout,
-            **kw,
-        )
-        counts = count_rows(rows)
-    except subprocess.TimeoutExpired:
-        rows = prefix_rows(
-            index_dir,
-            corpus_key,
-            cqp,
-            page * page_size,
-            timeout=max(count_timeout, 60),
-            **kw,
-        )
-        counts = Counts(None, None, None, False)
-    lo = (page - 1) * page_size
-    items = hits(index_dir, corpus_key, cqp, rows[lo : lo + page_size], context)
-    return SearchResult(counts, items, page, page_size)
-
-
-def _narrow(forms: list[str], edges: dict) -> tuple[int, int]:
-    """Character offsets (into ''.join(forms)) of the hit, narrowed for CJK edge strings."""
-    s = "".join(forms)
-    first, last_start = len(forms[0]), len(s) - len(forms[-1])
-    start, end = 0, len(s)
-    if rx := edges.get("span"):
-        for i in range(first):
-            m = rx.match(s, i)
-            if m and (m.end() > last_start or len(forms) == 1):
-                return i, m.end()
-        return start, end
-    if rx := edges.get("lead"):
-        for i in range(first):
-            if rx.match(s, i):
-                start = i
-                break
-    if rx := edges.get("trail"):
-        ends = [
-            m.end()
-            for i in range(start, len(s))
-            if (m := rx.match(s, i)) and m.end() > last_start
-        ]
-        if ends:
-            end = min(ends)
-    return start, end
-
-
-def _hit(
-    ix: _Index, m: int, me: int, doc_id: str, n: int, edges: dict, ctx: Context
-) -> Hit:
-    d = ix.doc(doc_id)
-    toks = ix.pairs("offsets.bin", m, me - m + 1)
-    t0, t1 = toks[0][0], toks[-1][1]
-    if edges:
-        body = ix.text(d, t0, t1)
-        forms = [body[s - t0 : e - t0] for s, e in toks]
-        a, b = _narrow(forms, edges)
-        cum = list(accumulate((len(f) for f in forms), initial=0))
-        i = bisect_right(cum, a) - 1  # token holding character a
-        j = bisect_left(cum, b) - 1  # token holding character b-1
-        start = toks[min(i, len(toks) - 1)][0] + a - cum[i]
-        end = toks[max(j, 0)][0] + b - cum[max(j, 0)]
-    else:
-        start, end = t0, t1
-    left, right = _around(
-        lambda a, b: ix.text(d, a, b),
-        d[2],
-        lambda: ix.pairs("sents.bin", d[4] + n, 1)[0],
-        start,
-        end,
-        ctx,
-    )
-    return Hit(
-        f"{d[0]}:{start}-{end}",
-        d[0],
-        n,
-        start,
-        end,
-        left,
-        ix.text(d, start, end),
-        right,
-    )
+    return _rows(arr, json.loads((path / "docs.json").read_text("utf-8")))
 
 
 def _around(text, length, sentence, start, end, ctx: Context) -> tuple[str, str]:
     """(left, right) context of code points start..end of a document: text(a, b) reads its code points a..b-1
-    (clamped), length = its code points, sentence() = (start, end) of the hit's sentence."""
+    (clamped), length = its code points, sentence() = (start, end) of the sentences it runs through."""
     if ctx.unit == "sentence" or (ctx.sentence_only and ctx.unit == "paragraph"):
         ss, se = sentence()
         return text(ss, start), text(end, se)
@@ -1004,8 +669,8 @@ def _around(text, length, sentence, start, end, ctx: Context) -> tuple[str, str]
 
 
 class DocText:
-    """Code-point reads of the documents of a corpus, for hits given in document code points (answered from
-    PostgreSQL): text.bin / sents.bin of the current index, so a page never reads whole documents. Documents
+    """Code-point reads of the documents of a corpus, for hits given in document code points: text.bin /
+    sents.bin of the current index, so a page never reads whole documents. Documents
     the index lacks (no index yet, or added after it was built) come from fallback(doc_id) → (text, {sentence
     index: (start, end)})."""
 
@@ -1061,24 +726,27 @@ class DocText:
         return mem[0][max(0, a) : max(0, b)]
 
     def hit(self, doc_id: str, n: int, start: int, end: int, ctx: Context) -> Hit:
-        """The hit at code points start..end of sentence n, context as cwb hits."""
+        """The hit at code points start..end, which begins in sentence n. A sentence context runs to the end of the
+        sentence the hit ends in."""
         d, mem = self._doc(doc_id)
-        if d is not None:
-            length = d[2]
+        length = d[2] if d is not None else len(mem[0])
 
-            def sentence():
-                return self.ix.pairs("sents.bin", d[4] + n, 1)[0]
-        else:
-            length = len(mem[0])
+        def span(i):
+            if d is not None:
+                return self.ix.pairs("sents.bin", d[4] + i, 1)[0]
+            return mem[1].get(i, (start, end))
 
-            def sentence():
-                return mem[1].get(n, (start, end))
+        def sentence():
+            last = max(n, self.sentence_at(doc_id, max(start, end - 1)))
+            return span(n)[0], span(last)[1]
 
         left, right = _around(
             lambda a, b: self.text(doc_id, a, b), length, sentence, start, end, ctx
         )
         match = self.text(doc_id, start, end)
-        return Hit(f"{doc_id}:{start}-{end}", doc_id, n, start, end, left, match, right)
+        hit = Hit(f"{doc_id}:{start}-{end}", doc_id, n, start, end, left, match, right)
+        hit.text_map = [[0, start - len(left)]]
+        return hit
 
 
 def _wordy(c: str) -> bool:
@@ -1105,61 +773,6 @@ def _word_cut_right(s: str, more: bool) -> str:
     if s and _wordy(extra) and _wordy(s[-1]) and (m := re.search(r"\s\S*$", s)):
         return s[: m.start()]
     return s
-
-
-def doc_ranges(index_dir: Path, corpus_key: str) -> dict[str, tuple[int, int]]:
-    """{doc_id: (first, last) corpus position of its tokens} of the current index ({} when empty)."""
-    key = _key(corpus_key)
-    ix = _open(str(_home(Path(index_dir), key)))
-    if ix.empty:
-        return {}
-    reg = str(Path(index_dir) / "registry")
-    out = _run(["cwb-s-decode", "-r", reg, key.upper(), "-S", "doc_id"])
-    ranges = {}
-    for line in out.split("\n"):
-        if line:
-            a, b, doc_id = line.split("\t", 2)
-            ranges[doc_id] = (int(a), int(b))
-    return ranges
-
-
-def doc_starts(index_dir: Path, corpus_key: str) -> dict[str, int]:
-    """{doc_id: corpus position of its first token} of the current index ({} when empty)."""
-    return {d: a for d, (a, _) in doc_ranges(index_dir, corpus_key).items()}
-
-
-def position_rows(
-    index_dir: Path, corpus_key: str, rows, k: int, bins: int, source: str
-):
-    """The rows whose hit starts in part `k` of `bins` equal parts of its document's tokens: the part
-    engine.stats.distribution (field "position") counts it in. source "cwb": rows is a query_rows RowSet
-    (match = corpus position); "pg": PostgreSQL rows (start_cp, end_cp, doc id, sentence) in document code
-    points, a code point belonging to the first token ending after it."""
-    if source not in ("cwb", "pg"):
-        raise ValueError(f"unknown rows source {source!r}")
-    ranges = doc_ranges(index_dir, corpus_key)
-    if source == "cwb":
-        a, docs, out = rows.arr, rows.docs, array("i")
-        for i in range(0, len(a), 4):
-            r = ranges.get(docs[a[i + 2]])
-            if r and (a[i] - r[0]) * bins // (r[1] - r[0] + 1) == k:
-                out.extend(a[i : i + 4])
-        return RowSet(out, docs)
-    ix = _open(str(_home(Path(index_dir), _key(corpus_key))))
-    ends = {}
-
-    def part(doc_id: str, cp: int) -> int | None:
-        r = ranges.get(doc_id)
-        if r is None:
-            return None
-        if doc_id not in ends:
-            ends[doc_id] = [
-                e for _, e in ix.pairs("offsets.bin", r[0], r[1] - r[0] + 1)
-            ]
-        e = ends[doc_id]
-        return min(bisect_right(e, cp), len(e) - 1) * bins // len(e)
-
-    return [row for row in rows if part(str(row[2]), row[0]) == k]
 
 
 def lexicon(index_dir: Path, corpus_key: str, attr: str) -> list[str]:

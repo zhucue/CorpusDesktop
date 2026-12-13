@@ -27,6 +27,7 @@ from services.api.jobs import (
     HEAVY_KINDS,
     claim_order,
     live_index,
+    recover_index,
     settle_corpus,
     settle_kb_document,
     settle_layer,
@@ -43,7 +44,6 @@ CANCEL_POLL_SECONDS = 2.0  # a running job's state is read at most this often (R
 MAINTENANCE_CHECK_SECONDS = 3600
 STALE_AFTER = timedelta(minutes=10)
 LEGACY_STALE_AFTER = timedelta(hours=24)
-INDEX_KINDS = ("index", "antconc_index")  # builds of one corpus never run side by side
 WORKER_ID = os.environ.get("WORKER_ID") or socket.gethostname()
 
 
@@ -139,12 +139,11 @@ def claim(kinds=None, small_imports=None):
     with transaction() as db:
         q = select(Job).where(
             Job.state == "queued",
-            # one build of a corpus's indexes at a time: the index build also makes the AntConc word
-            # sequence, so it and an antconc_index backfill of the same corpus wait for each other
+            # one index build of a corpus at a time
             ~and_(
-                Job.kind.in_(INDEX_KINDS),
+                Job.kind == "index",
                 exists().where(
-                    other.kind.in_(INDEX_KINDS),
+                    other.kind == "index",
                     other.state == "running",
                     other.params["corpus_id"].astext == Job.params["corpus_id"].astext,
                 ),
@@ -164,7 +163,7 @@ def claim(kinds=None, small_imports=None):
         )
         if job is None:
             return None
-        if job.kind in INDEX_KINDS and claimed_build(db, job.params["corpus_id"]):
+        if job.kind == "index" and claimed_build(db, job.params["corpus_id"]):
             return None
         job.state, job.started_at = "running", now()
         job.heartbeat_at, job.worker_id = func.now(), WORKER_ID
@@ -181,7 +180,7 @@ def claimed_build(db, corpus_id) -> bool:
         db.scalar(
             select(
                 exists().where(
-                    Job.kind.in_(INDEX_KINDS),
+                    Job.kind == "index",
                     Job.state == "running",
                     Job.params["corpus_id"].astext == corpus_id,
                 )
@@ -261,8 +260,6 @@ def recover(own=False):
             job.error = {"code": "WORKER_RESTARTED", "message": "执行中断，请重试"}
             if job.kind in ("import", "index"):
                 _corpus_failed(db, job, job.error["message"])
-            if job.kind == "antconc_index":
-                _antconc_failed(db, job, job.error["message"])
             if job.kind == "preannotate":
                 settle_layer(db, job, job.error["message"])
             if job.kind == "kb_import":
@@ -275,17 +272,13 @@ def _corpus_failed(db, job, message):
     corpus = db.get(Corpus, job.params["corpus_id"])
     if not corpus:
         return
+    if job.kind == "index" and recover_index(db, corpus, job):
+        return
     corpus.error = message
     if not live_index(corpus):
         corpus.status = "failed"
     elif job.kind == "index":
         corpus.status = "stale"
-
-
-def _antconc_failed(db, job, message):
-    from services.worker.antconc_tasks import antconc_failed
-
-    antconc_failed(db, job, message)
 
 
 def _fail(run, error):
@@ -297,8 +290,6 @@ def _fail(run, error):
         ).rowcount
         if updated and run.kind in ("import", "index"):
             _corpus_failed(db, run, error["message"])
-        if updated and run.kind == "antconc_index":
-            _antconc_failed(db, run, error["message"])
         if updated and run.kind == "kb_import":
             settle_kb_document(db, run, error["message"])
 
@@ -316,9 +307,6 @@ def execute(run):
         if run.kind in ("import", "index"):
             with transaction() as db:
                 settle_corpus(db, run.params["corpus_id"], run.id)
-        if run.kind == "antconc_index":
-            with transaction() as db:
-                _antconc_failed(db, run, "AntConc 口径索引补建已取消，请重建索引")
         return
     except (JobFailed, ApiError) as e:
         _fail(run, {"code": e.code, "message": e.message})
@@ -326,8 +314,8 @@ def execute(run):
         return
     except Exception as e:
         log.exception("job %s crashed", run.id)
-        # a missing file or full disk reads as such, without the server path; anything else keeps its message
-        code, message = system_failure(e, run.kind) or ("INTERNAL", str(e)[:500])
+        fallback = "建索引失败，请重试" if run.kind == "index" else str(e)[:500]
+        code, message = system_failure(e, run.kind) or ("INTERNAL", fallback)
         _fail(run, {"code": code, "message": message})
         return
     log.info("job %s done", run.id)
