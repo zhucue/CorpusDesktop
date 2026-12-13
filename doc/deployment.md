@@ -88,7 +88,6 @@ echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swappiness.conf && sudo sysc
 | SEARCH_FULL_TIMEOUT | 后台完整计数的超时秒数，默认 300；超时后页面显示"计数超时"，不再轮询。全进程同时最多 2 个后台计数 |
 | SEARCH_MAX_HITS | 一次检索的命中上限，默认 2000000；超过时后台计数失败并提示命中过多 |
 | SEARCH_CACHE_MAX_BYTES | 检索结果集（`DATA_DIR/search-cache/`）总字节上限，默认 2 GB；超出按最近最少使用淘汰；api 启动时清空该目录 |
-| APP_VERSION | 版本号，设置页"数据与隐私"显示；留空为 `dev` |
 | ALERT_WEBHOOK_URL | `scripts/healthcheck.sh` 失败时 POST `{"text": "..."}` 的地址；留空只打印并以非零退出（第六节） |
 | STANZA_MAX_PIPELINES | 每个 worker 进程同时保留的 Stanza 语言管线数，默认 2（中文依存算一个）；超过时按最近使用淘汰并释放内存。8 GB 服务器设 1（第一节） |
 | SEMANTIC_MAX_SENTENCES | 一个语料（或所选语言）可建语义索引的句数上限，默认 300000；超过时建索引返回 422 `TOO_LARGE` |
@@ -97,7 +96,7 @@ echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swappiness.conf && sudo sysc
 | TZ | 服务器时区，默认 `Asia/Shanghai`；api、worker、agent 共用，模型用量按此时区的自然月统计 |
 | LLM_MONTHLY_TOKENS_PER_USER | 每位用户每月对话模型 token 上限，默认 0（不限）；达到后助手新消息、重新生成、确认执行，LLM 预标、文献摘要、术语抽取及其重试返回 429 `LLM_QUOTA_EXCEEDED`；api 与 agent 读同一值 |
 | AGENT_MAX_RUNS_PER_USER | 每位用户同时运行的助手对话数，默认 2；超出返回 429 `TOO_MANY_RUNS` |
-| PROJECT_PURGE_DAYS | 删除的项目可恢复天数，默认 7；之后由维护任务清除数据与文件 |
+| PROJECT_PURGE_DAYS | 删除的课题可恢复天数，默认 7；之后由维护任务清除数据与文件 |
 | EXPORT_RETENTION_DAYS | 导出文件与上传目录保留天数，默认 30；之后由维护任务删除，下载返回 410 `EXPORT_EXPIRED` |
 | WORKER_MAINTENANCE | worker-light 是否执行每日维护，默认 1；worker 固定为 0。设 0 后不再自动清除项目与过期文件 |
 | BACKUP_DIR | 宿主机备份目录（`scripts/backup.sh` 输出位置，绝对路径），默认仓库 `tmp/backups`；只读挂载到 api 的 `/backups`，管理 · 系统显示最近备份时间；`scripts/healthcheck.sh` 也读此变量 |
@@ -299,11 +298,11 @@ server {
 | 安全响应头 | 页面与接口都带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: same-origin`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`（`always`，错误响应也带；`/index.html`、`/assets/` 单独重复一遍）；不加 CSP | `deploy/nginx.conf` |
 | 压缩 | gzip 5 级，1 KB 以上；类型为 CSS、JavaScript、JSON（含接口返回）、SVG、纯文本、XML。助手的流式回复（SSE）不在压缩类型中，不缓冲、逐条送达 | `deploy/nginx.conf` |
 | 静态资源缓存 | `/assets/`（构建产物，文件名带内容哈希）为 `Cache-Control: public, max-age=31536000, immutable`，文件不存在时 404，不回退到入口页；`/index.html` 为 `no-cache`，重新部署后浏览器即取到新版本 | `deploy/nginx.conf` |
-| 示例会话与注册限流 | `POST /api/demo/session`（进入示例项目）与 `POST /api/invites/<令牌>/register`（凭邀请开通）各一个限流区：每个客户端 IP 每分钟 30 次，可突发 20 次。校园网多人共用出口 IP，不与登录限流共用。超出返回 429 `RATE_LIMITED`（"请求过于频繁，请 1 分钟后再试"） | `deploy/nginx.conf` |
+| 示例会话与注册限流 | `POST /api/demo/session`（进入示例课题）与 `POST /api/invites/<令牌>/register`（凭邀请开通）各一个限流区：每个客户端 IP 每分钟 30 次，可突发 20 次。校园网多人共用出口 IP，不与登录限流共用。超出返回 429 `RATE_LIMITED`（"请求过于频繁，请 1 分钟后再试"） | `deploy/nginx.conf` |
 | 邀请令牌 | nginx 与 api 的访问日志中，`/invite/<令牌>` 与 `/api/invites/<令牌>` 的路径和 Referer 写成 `<令牌>` 占位；邀请页带 `Referrer-Policy: no-referrer`。容器 nginx 只在连不上 api 等上游连接出错时，才会把原始请求行（含令牌）写进错误日志。宿主反代见第五节 | `deploy/nginx.conf`、api |
 | 每日维护 | 见下方“维护任务” | worker-light |
-| 模型用量上限 | `LLM_MONTHLY_TOKENS_PER_USER`、`AGENT_MAX_RUNS_PER_USER`；用量在设置 › 管理 › 用量按用户 / 项目、月份查看 | `deploy/.env` |
-| 账号查找限流 | `GET /api/users`（加成员时按邮箱查找）仅项目负责人，每人每分钟 20 次，超出 429 `RATE_LIMITED`；计数在 api 进程内存，重启清零 | `services/api/auth.py` |
+| 模型用量上限 | `LLM_MONTHLY_TOKENS_PER_USER`、`AGENT_MAX_RUNS_PER_USER`；用量在管理后台 › 用量按用户 / 课题、月份查看 | `deploy/.env` |
+| 账号查找限流 | `GET /api/users`（加成员时按邮箱查找）仅课题负责人，每人每分钟 20 次，超出 429 `RATE_LIMITED`；计数在 api 进程内存，重启清零 | `services/api/auth.py` |
 | 网页导入 | 只连公网地址：每跳解析一次域名并直接连接检查过的 IP（保留 Host 与 SNI），重定向逐跳检查，最多 5 跳，响应 ≤ 10 MB；不走代理变量 | `engine/kb/parse.py` |
 
 nginx 把 `/api/` 反代到 api、`/agent/` 反代到 agent（SSE：关闭缓冲，600 秒超时），`/assets/` 长缓存，`index.html` 不缓存。
@@ -324,7 +323,7 @@ worker-light 启动时与之后每小时检查 `/data/maintenance/last-run`，�
 
 | 步骤 | 内容 |
 | --- | --- |
-| 清除项目 | 删除超过 `PROJECT_PURGE_DAYS` 天的已删除项目：数据库记录级联删除，语料、索引、知识库、上传与导出文件一并删除；记审计 `project_purge` |
+| 清除课题 | 删除超过 `PROJECT_PURGE_DAYS` 天的已删除课题：数据库记录级联删除，语料、索引、知识库、上传与导出文件一并删除；记审计 `project_purge` |
 | 过期导出 | 删除 `EXPORT_RETENTION_DAYS` 天前成功完成的导出文件；之后下载提示“导出文件已过期，请重新导出” |
 | 上传目录 | 引用同一上传目录的任务全部结束、其中有失败或取消的，且最晚结束时间早于 `EXPORT_RETENTION_DAYS` 天前时删除该目录（之后这些任务不能再重试） |
 
@@ -332,7 +331,7 @@ worker-light 启动时与之后每小时检查 `/data/maintenance/last-run`，�
 
 ### 账号管理
 
-| 操作 | 网页（设置 › 管理 › 用户，仅平台管理员） | 命令行 |
+| 操作 | 网页（管理后台 › 用户，仅平台管理员） | 命令行 |
 | --- | --- | --- |
 | 新建账号 | "新建"：邮箱、姓名、是否管理员；弹窗显示一次 16 位临时密码 | `create_account.py --email … [--name …] [--admin]` |
 | 重置密码 | "重置密码"：显示一次临时密码，该用户全部会话与助手令牌失效 | `create_account.py --email … --reset`（不带 `--password-stdin` 时生成临时密码并打印） |
@@ -346,13 +345,13 @@ worker-light 启动时与之后每小时检查 `/data/maintenance/last-run`，�
 docker compose --env-file deploy/.env -f deploy/compose.yaml exec api python scripts/create_account.py --email admin@example.edu --reset
 ```
 
-示例项目：管理员在设置 › 管理 › 项目中，对本人为负责人的项目点"设为示例"，再在"示例项目"卡勾选演示对话、填写获取账号说明并保存；登录页随即出现"浏览示例项目"，点"停用"后入口消失。
+示例课题：管理员在管理后台 › 课题中，对本人为负责人的课题点"设为示例"，再在"示例课题"卡勾选演示对话、填写获取账号说明并保存；登录页随即出现"浏览示例课题"，点"停用"后入口消失。
 
 ### 运行状态检查
 
 `scripts/healthcheck.sh` 在宿主机检查：`/api/health`、api / worker / worker-light 容器健康状态、数据盘剩余空间低于 10%、最近一次备份超过 26 小时。任一项失败时，若设置了 `ALERT_WEBHOOK_URL`（环境变量或 `deploy/.env`）则 POST `{"text": "..."}` 到该地址，退出码 1。可选环境变量：`HEALTH_URL`、`DATA_PATH`（检查剩余空间的目录，默认 Docker 数据目录）、`BACKUP_DIR`（默认 `tmp/backups`，与定时备份目录不同时须设置）、`BACKUP_MAX_HOURS`、`DISK_MIN_FREE`；非默认 Compose 项目名用 `-p`。
 
-管理员也可在设置 › 管理 › 系统查看在线 worker（“任务类型”列显示中文名，历史离线节点折叠在“查看历史离线节点（N）”下；没有 worker 在线时，最近离线的一批显示为“无响应”）、数据盘剩余、数据目录与检索缓存大小、最近备份时间（`BACKUP_DIR` 未挂载或为空时写“未找到”）。
+管理员也可在管理后台 › 系统查看在线 worker（“任务类型”列显示中文名，历史离线节点折叠在“查看历史离线节点（N）”下；没有 worker 在线时，最近离线的一批显示为“无响应”）、数据盘剩余、数据目录与检索缓存大小、最近备份时间（`BACKUP_DIR` 未挂载或为空时写“未找到”）。
 
 cron 每 5 分钟执行：
 
@@ -368,7 +367,7 @@ npm run web:build
 docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 ```
 
-迁移随 api 启动自动执行；升级前先备份（第八节）。从 2026 年 11 月 5 日之前的版本升级会执行迁移 `0008_account_lifecycle`（`users` 加 `disabled_at`、`must_change_password`、`last_login_at`），先 `up -d api` 等健康后再启动 worker；升级后设置 `APP_VERSION`，按需配置 `ALERT_WEBHOOK_URL` 与第六节的健康检查 cron。从 2026 年 11 月 6 日之前的版本升级会执行迁移 `0010_operations`（新表 `llm_usage`、`audit_logs`、`feedback`，`projects` 加 `deleted_at`），同样先 `up -d api` 等健康后再启动 worker 与 agent；按需在 `.env` 设置 `LLM_MONTHLY_TOKENS_PER_USER`、`BACKUP_DIR`、`TZ`。
+迁移随 api 启动自动执行；升级前先备份（第八节）。从 2026 年 11 月 5 日之前的版本升级会执行迁移 `0008_account_lifecycle`（`users` 加 `disabled_at`、`must_change_password`、`last_login_at`），先 `up -d api` 等健康后再启动 worker；升级后按需配置 `ALERT_WEBHOOK_URL` 与第六节的健康检查 cron。从 2026 年 11 月 6 日之前的版本升级会执行迁移 `0010_operations`（新表 `llm_usage`、`audit_logs`、`feedback`，`projects` 加 `deleted_at`），同样先 `up -d api` 等健康后再启动 worker 与 agent；按需在 `.env` 设置 `LLM_MONTHLY_TOKENS_PER_USER`、`BACKUP_DIR`、`TZ`。
 
 从 P10 之前的版本升级会执行两个迁移，同样先 `up -d api` 等健康后再启动 worker 与 agent：
 
@@ -394,7 +393,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 | 迁移 `0014` | `users` 加示例访客标记与开通所用的邀请；新表 `invites`、`demo_config`；插入示例访客系统账号（`demo@corpus.invalid`，不能用密码登录，不出现在用户列表）。秒级；同样先 `up -d api` 等健康后再启动 worker 与 agent |
 | nginx | 配置打包在 web 镜像中，`up -d --build` 重建 web 后 gzip、`/assets/` 缓存、新限流区与邀请令牌日志处理生效 |
 | 宿主反代 | nginx 反代在 `location /` 加 `proxy_http_version 1.1` 与 `proxy_set_header Connection ""`，否则容器内不压缩；按第五节示例为 `/invite/`、`/api/invites/` 加关闭访问日志的 location |
-| 示例与邀请 | 升级后示例项目未设置，登录页不显示入口；需要时按第六节"账号管理"设置 |
+| 示例与邀请 | 升级后示例课题未设置，登录页不显示入口；需要时按第六节"账号管理"设置 |
 
 从 P13 之前的版本升级：
 
@@ -403,7 +402,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 | 迁移 `0015` | 新表：停用词表、参照词表；任务可以没有发起人。同样先 `up -d api` 等健康后再启动 worker 与 agent |
 | BE06 | 需要 BE06 作关键词参照时，按第四节“BE06 参照词表”导入 |
 
-从 P15 之前的版本升级：迁移 `0017` 改用新的词索引，已有语料（含内置语料）的索引全部重建。从升级到自己的重建完成为止，一个语料不能检索和计算，建好一个就能用一个；文档、标注、知识库、笔记和证据照常使用。不能直接 `up -d --build`：旧的 worker 没有先停，会取走重建任务并失败。按下面的顺序执行：
+从 P15 之前的版本升级：迁移 `0017` 改用新的词索引，已有语料（含内置语料）的索引全部重建。从升级到自己的重建完成为止，一个语料不能检索和计算，建好一个就能用一个；文档、标注、资料、笔记和证据照常使用。不能直接 `up -d --build`：旧的 worker 没有先停，会取走重建任务并失败。按下面的顺序执行：
 
 1. 等运行中的导入和建索引任务结束，停掉 worker，给旧镜像另打标签，再备份：
 
@@ -430,7 +429,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 
    输出按语料列出需修正（已修正）、无需改动、跳过的句数，跳过的附原因。人工改过的依存标注不动。中断后可重新运行；再运行一次，已修正的句数应为 0。
 
-4. 启动其余服务，重建自动开始，项目语料在前，内置语料在后：
+4. 启动其余服务，重建自动开始，课题语料在前，内置语料在后：
 
    ```bash
    docker compose --env-file deploy/.env -f deploy/compose.yaml up -d
@@ -438,7 +437,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 
    重建任务不出现在任务列表，进度在语料页查看。失败的语料显示"失败"和原因，在语料详情点"重建索引"。
 
-5. 全部重建完成后，以示例项目负责人登录，重新保存示例查询。升级前的统计、保存的查询、抽样结果和检索证据标为旧版本结果，需要时重新计算或检索。
+5. 全部重建完成后，以示例课题负责人登录，重新保存示例检索。升级前的统计、保存的检索、抽样结果和检索证据标为旧版本结果，需要时重新计算或检索。
 
 预计耗时（实测 2026-12-13，16 核，worker 与 worker-light 各一个）：
 
@@ -459,6 +458,8 @@ scripts/restore.sh /backup/corpus/pre-p15
 ```
 
 备份里的 `data.tar.gz` 含升级前的索引，恢复后可直接使用。只恢复了数据库、没有恢复卷 `data` 时，索引目录仍是新版本的，旧版本用它计数不对，要在旧版本中逐个语料点"重建索引"。
+
+从 P16 之前的版本升级：迁移 `0018` 给统计结果加名称、保存人、保存时间与来源，秒级，`up -d --build` 即可；已有的统计结果在"最近结果"里，需要时保存。
 
 ## 八 备份与恢复
 
@@ -540,11 +541,12 @@ HTTP_PORT=18088 POSTGRES_PORT=25432 docker compose -f deploy/compose.yaml -p cor
 | 所有人登录都返回 429 | 宿主反代未传 `X-Forwarded-For`，或反代与 web 之间的地址不在 `set_real_ip_from` 范围，所有请求共用一个限流桶；web 日志 `limiting requests` 行的 `client` 应为用户真实 IP |
 | 导入内置语料脚本 403 | `--base` 与 `PUBLIC_ORIGIN` 不一致；生产环境用 `--base https://域名` |
 | 进入示例或凭邀请开通时提示"请求过于频繁" | 同一出口 IP 一分钟内超过 30 次（可突发 20 次），1 分钟后重试；所有人都被限时，按上一行"所有人登录都返回 429"检查 `X-Forwarded-For` |
-| 登录页没有"浏览示例项目" | 示例项目未设置或已停用；示例项目被删除或改派负责人后自动停用，需在设置 › 管理 › 项目重新设置 |
+| 登录页没有"浏览示例课题" | 示例课题未设置或已停用；示例课题被删除或改派负责人后自动停用，需在管理后台 › 课题重新设置 |
+| 管理后台的任务表看不到失败原因 | 请发起人在左下角的任务面板里看原因 |
 | 首次加载体积没有变小 | 宿主 nginx 反代用 HTTP/1.0 转发，容器内不压缩；在 `location /` 加 `proxy_http_version 1.1`（第五节） |
 | 助手提示"尚未配置模型" | `.env` 缺 MODEL_*；修改后 `up -d agent worker` |
 | 助手报 MODEL_AUTH_FAILED / RATE_LIMITED / TIMEOUT | 模型服务密钥、限额或网络；agent 日志有细节 |
-| 知识库检索提示向量未就绪 | worker 尚未下载完模型或 `models` 卷不可写；看 worker 日志 |
+| 资料检索提示向量未就绪 | worker 尚未下载完模型或 `models` 卷不可写；看 worker 日志 |
 | 网页导入返回 403 / 失败 | 目标站点拒绝容器访问（如维基百科）；改用文件导入 |
 | 网页导入连接失败，服务器只能经代理出网 | 网页导入不使用代理变量（防 DNS 重绑定）；改用文件导入 |
 | 网页导入提示"只能导入公网地址" | 域名解析到私网、回环或链路本地地址（含重定向后的地址）；只能导入公网网页 |
@@ -567,8 +569,8 @@ HTTP_PORT=18088 POSTGRES_PORT=25432 docker compose -f deploy/compose.yaml -p cor
 | 模型费用 | 在模型服务商侧设消费上限；`.env` 设置 `LLM_MONTHLY_TOKENS_PER_USER`（每人月度模型用量上限，默认不限） |
 | HTTPS | 宿主反代已配证书，http 跳转 https；防火墙只开 80、443 |
 | PUBLIC_ORIGIN | 只含 `https://域名`，没有 http 地址 |
-| 管理员账号 | `create_account.py --admin` 已建，密码已妥善保管；其他用户在设置 › 管理 › 用户中新建，或生成邀请链接自助开通 |
+| 管理员账号 | `create_account.py --admin` 已建，密码已妥善保管；其他用户在管理后台 › 用户中新建，或生成邀请链接自助开通 |
 | 模型卷 | worker 日志有 `embedding model … ready`；Stanza 英文与中文依存已下载，计划使用的其他语言（ja、fr、de、es、ru）已预加载 |
 | 备份 cron | 已配置，手动跑过一次 `scripts/backup.sh` 且恢复演练通过；备份复制到另一台机器 |
-| 健康检查 | `https://域名/api/health` 正常；`docker compose ps` 中 api、worker、worker-light 为 healthy；`/agent/health` 不是 `MODEL_NOT_CONFIGURED`；`/api/docs` 返回 404；`curl -I https://域名/` 可见四个安全响应头；`curl -s --compressed -o /dev/null -D - https://域名/assets/<任一 .js 文件>` 可见 `Content-Encoding: gzip` 与 `Cache-Control: public, max-age=31536000, immutable`；设置 › 管理 › 系统显示最近备份时间 |
+| 健康检查 | `https://域名/api/health` 正常；`docker compose ps` 中 api、worker、worker-light 为 healthy；`/agent/health` 不是 `MODEL_NOT_CONFIGURED`；`/api/docs` 返回 404；`curl -I https://域名/` 可见四个安全响应头；`curl -s --compressed -o /dev/null -D - https://域名/assets/<任一 .js 文件>` 可见 `Content-Encoding: gzip` 与 `Cache-Control: public, max-age=31536000, immutable`；管理后台 › 系统显示最近备份时间 |
 | 告警 | `scripts/healthcheck.sh` 手动执行通过，cron 每 5 分钟执行；`ALERT_WEBHOOK_URL` 已设并收到过一次测试告警 |
