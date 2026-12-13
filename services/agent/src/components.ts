@@ -131,7 +131,7 @@ export const EvidenceCard = defineComponent({
 
 export const JobStatus = defineComponent({
   name: 'JobStatus',
-  description: '后台任务状态。统计等待超时或导出任务提交后使用，让用户到任务页查看。',
+  description: '后台任务状态。统计等待超时或导出任务提交后使用，让用户在左下角“任务”中查看。',
   props: z.object({
     job_id: z.string(),
     kind: z.string(),
@@ -193,7 +193,7 @@ export const TermCard = defineComponent({
 
 export const KbCitation = defineComponent({
   name: 'KbCitation',
-  description: '回答所依据的知识库片段。kb_search 之后、回答引用了文献、规范或笔记内容时使用：items 只放实际引用的片段，chunk_id、document_id、title、locator、text 从 kb_search 结果复制。',
+  description: '回答所依据的资料片段。kb_search 之后、回答引用了文献、规范或笔记内容时使用：items 只放实际引用的片段，chunk_id、document_id、title、locator、text 从 kb_search 结果复制。',
   props: z.object({
     items: z.array(z.object({
       chunk_id: z.string(), document_id: z.string(), title: z.string(), locator: z.string(), text: z.string(),

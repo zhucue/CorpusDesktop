@@ -7,6 +7,7 @@ import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ApiClient, ApiError, type DemoInfo, type User } from './api.ts';
 import type { Config } from './config.ts';
+import { PAGE_NAMES } from './prompt.ts';
 import { Runner, sessionDir, TurnRefused, type RunOptions, type Turn } from './runner.ts';
 import { INTERNAL_TEXT, type NewSession, type SessionRecord, type Store } from './store.ts';
 import type { Message, PageContext, Scope, Session, ToolCall } from './types.ts';
@@ -35,7 +36,6 @@ function parseScope(value: unknown): Scope {
   throw new HttpError(422, 'INVALID_SCOPE', 'scope 应为 {corpus_id}、{subcorpus_id} 或 null');
 }
 
-const PAGES = new Set<PageContext['page']>(['search', 'stats', 'annotate', 'knowledge', 'corpora']);
 const MAX_HITS = 20;
 
 /** Optional `context` of POST /messages (contracts/p7.md §三); undefined when absent. */
@@ -44,7 +44,7 @@ function parseContext(value: unknown): PageContext | undefined {
   const bad = (message: string) => new HttpError(422, 'INVALID_CONTEXT', message);
   if (typeof value !== 'object' || Array.isArray(value)) throw bad('context 应为对象');
   const v = value as Record<string, unknown>;
-  if (!PAGES.has(v.page as PageContext['page'])) throw bad('context.page 应为 search、stats、annotate、knowledge 或 corpora');
+  if (typeof v.page !== 'string' || !Object.hasOwn(PAGE_NAMES, v.page)) throw bad('未知页面');
   if (Object.keys(v).some(k => !['page', 'label', 'scope', 'search', 'hit_ids'].includes(k))) throw bad('页面上下文包含未知字段');
   if (typeof v.label !== 'string' || !v.label || v.label.length > 200) throw bad('context.label 应为不超过 200 字的字符串');
   function checkedScope(raw: unknown) {
@@ -91,7 +91,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     // Same rule as the api: until the password is changed, everything but /auth/me, /auth/password, /auth/logout is 403.
     if (user.must_change_password) throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', '请先修改密码');
     // The demo visitor only reads (contracts/p12.md §一.4).
-    if (user.is_demo && !['GET', 'HEAD'].includes(c.req.method)) throw new HttpError(403, 'DEMO_READ_ONLY', '示例项目只能浏览和检索');
+    if (user.is_demo && !['GET', 'HEAD'].includes(c.req.method)) throw new HttpError(403, 'DEMO_READ_ONLY', '示例课题只能浏览和检索');
     return user;
   }
 
@@ -100,7 +100,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     try {
       await browserApi(c).get(`/projects/${projectId}`);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) throw new HttpError(404, 'NOT_FOUND', '项目不存在或已删除');
+      if (error instanceof ApiError && error.status === 404) throw new HttpError(404, 'NOT_FOUND', '课题不存在或已删除');
       throw error;
     }
   }
@@ -138,7 +138,13 @@ export function createApp(config: Config, store: Store, runner: Runner) {
     const context = parseContext(input.context);
     if (!content) throw new HttpError(422, 'EMPTY_CONTENT', '消息不能为空');
     if (content.length > MAX_CONTENT) throw new HttpError(422, 'CONTENT_TOO_LONG', `消息不能超过 ${MAX_CONTENT} 字`);
-    return { content, options: context ? { context } : {} };
+    const options: RunOptions = context ? { context } : {};
+    if ('scope' in input) options.scope = parseScope(input.scope);
+    else if (context) {
+      const s = context.scope;
+      options.scope = !s ? null : 'corpus_id' in s ? { corpus_id: s.corpus_id } : { subcorpus_id: s.subcorpus_id };
+    }
+    return { content, options };
   }
 
   async function body(c: Context): Promise<Record<string, unknown>> {
@@ -205,7 +211,8 @@ export function createApp(config: Config, store: Store, runner: Runner) {
   /** The session with its messages. A run interrupted by a restart leaves running tool calls behind: they show
    * as cancelled. A snapshot (demo) never shows a live run: its state and unfinished tool calls are cancelled. */
   async function detail(session: SessionRecord, snapshot = false) {
-    const messages = await store.listMessages(session.id);
+    const messages = (await store.listMessages(session.id)).map(message =>
+      message.scope === undefined ? { ...message, scope: session.scope } : message);
     // read once, after the messages: the state and the tool calls follow the same value
     const running = runner.isRunning(session.id);
     if (running && !snapshot) return { ...view(session), state: 'running' as const, messages };
@@ -348,6 +355,7 @@ export function createApp(config: Config, store: Store, runner: Runner) {
         call.state = action === 'execute' ? 'confirmed' : 'declined';
         call.result_summary = action === 'execute' ? '已确认执行' : '已取消';
       }
+      if (message.scope === undefined) message.scope = session.scope;
       answered = message;
       if (action === 'decline') {
         await store.updateMessage(message.id, message);

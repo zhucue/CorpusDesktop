@@ -18,7 +18,7 @@ import { describeContext, describeScope, systemPrompt } from './prompt.ts';
 import { INTERNAL_TEXT, type NewSession, type Store, type SessionRecord } from './store.ts';
 import { researchSkills } from './skills.ts';
 import { piName, piTools, runConfirmed, toolSpecs, type ToolOutput } from './tools.ts';
-import type { Message, PageContext, Part, ToolCall } from './types.ts';
+import type { Message, PageContext, Part, Scope, ToolCall } from './types.ts';
 import { FenceSplitter } from './ui-stream.ts';
 
 /** Returns the write promise when the transport has one; the final event is awaited before the stream closes. */
@@ -33,6 +33,7 @@ interface ActiveRun {
 }
 
 export interface RunOptions {
+  scope?: Scope;
   /** The conversation is new (POST /agent/sessions with its first question): its row is written with the turn. */
   create?: boolean;
   /** Ask the last question again, with its page context, replacing it and everything after it (store rows and the
@@ -57,7 +58,7 @@ export interface Turn {
   options: RunOptions;
   started: number;
   /** The empty reply the run fills. */
-  assistant: Message;
+  assistant: Message & { scope: Scope };
   /** Regenerate: the question asked again; the Pi branch moves to just before it. */
   replaced: string | null;
   /** Proposals the user declined in the previous answer: told to the model once, with this question. */
@@ -193,6 +194,7 @@ export class Runner {
     // read decides what regenerate asks again, with which page context, where the Pi branch moves and what it replaces.
     const history = options.create ? [] : await this.store.listMessages(session.id);
     let context = options.context;
+    let scope = options.answered ? options.answered.scope : options.scope;
     let replaced: string | null = null;
     const remove: string[] = [];
     if (options.regenerate) {
@@ -202,22 +204,27 @@ export class Runner {
       if (replyId !== undefined && history.at(-1)?.id !== replyId) throw new TurnRefused('CONVERSATION_CHANGED', '对话已有新消息，未重新生成');
       content = replaced = history[at].content;
       context = history[at].context;
+      scope = history[at].scope;
       remove.push(...history.splice(at).map(message => message.id));
+    } else if (content === '继续' && history.length) {
+      const previous = history.findLast(message => message.role === 'user');
+      scope = previous?.scope;
+      context = previous?.context;
     }
+    if (scope === undefined) scope = session.scope;
     // A proposal the user declined is told to the model once, with the next message.
     const declined = history.findLast(message => message.role === 'assistant')?.tool_calls
       .filter(call => call.state === 'declined').map(call => call.confirm?.title ?? call.name) ?? [];
     const question: Message = {
-      id: randomUUID(), role: 'user', content, parts: [{ type: 'text', text: content }], tool_calls: [],
+      id: randomUUID(), role: 'user', scope, content, parts: [{ type: 'text', text: content }], tool_calls: [],
       created_at: new Date(started).toISOString(), ...(context ? { context } : {}),
     };
-    const assistant: Message = {
-      id: randomUUID(), role: 'assistant', content: '', parts: [], tool_calls: [],
+    const assistant: Turn['assistant'] = {
+      id: randomUUID(), role: 'assistant', scope, content: '', parts: [], tool_calls: [],
       created_at: new Date(started + 1).toISOString(), duration_ms: null,
     };
-    const { id, project_id, owner_id, title, scope, state, pi_session_path } = session;
     const stored = await this.store.beginTurn(session.id, {
-      ...(options.create ? { create: { id, project_id, owner_id, title, scope, state, pi_session_path } } : {}),
+      ...(options.create ? { create: session } : {}),
       remove, ...(options.answered ? { update: options.answered } : {}),
       insert: options.confirmed?.length ? [assistant] : [question, assistant],
       ...(session.title || !content ? {} : { title: content.replace(/\s+/g, ' ').trim().slice(0, 40) }),
@@ -247,12 +254,12 @@ export class Runner {
       }).catch(error => console.error('record usage', error)));
     };
     const save = () => {
-      const snapshot = { content: textOf(parts), parts: structuredClone(parts), tool_calls: structuredClone(calls) };
+      const snapshot = { scope: assistant.scope, content: textOf(parts), parts: structuredClone(parts), tool_calls: structuredClone(calls) };
       saving = saving.then(() => this.store.updateMessage(assistant.id, snapshot)).catch(error => console.error('save message', error));
     };
 
     try {
-      emit('start', { message_id: assistant.id });
+      emit('start', { message_id: assistant.id, scope: assistant.scope });
 
       // Part assembly: consecutive deltas of the same type extend the current part;
       // a new assistant turn or a new ```openui-lang fence starts a new part.
@@ -281,10 +288,10 @@ export class Runner {
 
       const api = new ApiClient(this.config.apiBaseUrl, { bearer: token });
       const toolContext = {
-        api, projectId: session.project_id, scope: session.scope,
+        api, projectId: session.project_id, scope: assistant.scope,
         jobPollMs: this.config.jobPollMs, jobWaitMs: this.config.jobWaitMs,
       };
-      const scopeName = await this.scopeName(api, session).catch(() => null);
+      const scopeName = await this.scopeName(api, assistant.scope).catch(() => null);
       const dir = sessionDir(this.config.dataDir, session.id);
       mkdirSync(dir, { recursive: true });
 
@@ -333,7 +340,7 @@ export class Runner {
         modelRuntime: model.runtime,
         model: model.model,
         thinkingLevel: model.config.reasoning ? 'medium' : 'off',
-        resourceLoader: explicitResources(systemPrompt(describeScope(session.scope, scopeName))),
+        resourceLoader: explicitResources(systemPrompt(describeScope(assistant.scope, scopeName))),
         settingsManager: SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: false } }),
         sessionManager,
         tools: tools.map(tool => tool.name),
@@ -423,8 +430,7 @@ export class Runner {
     }
   }
 
-  private async scopeName(api: ApiClient, session: SessionRecord): Promise<string | null> {
-    const scope = session.scope;
+  private async scopeName(api: ApiClient, scope: Scope): Promise<string | null> {
     if (!scope) return null;
     const path = 'subcorpus_id' in scope ? `/subcorpora/${scope.subcorpus_id}` : `/corpora/${scope.corpus_id}`;
     return (await api.get<{ name: string }>(path)).name;

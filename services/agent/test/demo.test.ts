@@ -51,7 +51,7 @@ test('the demo visitor gets 403 DEMO_READ_ONLY from every non-GET session route;
   for (const [method, path, body] of routes) {
     const response = await call(method, path, body);
     assert.equal(response.status, 403, `${method} ${path}`);
-    assert.deepEqual(((await response.json()) as any).error, { code: 'DEMO_READ_ONLY', message: '示例项目只能浏览和检索' });
+    assert.deepEqual(((await response.json()) as any).error, { code: 'DEMO_READ_ONLY', message: '示例课题只能浏览和检索' });
   }
   const list = await call('GET', `/agent/sessions?project_id=${PROJECT}`);
   assert.equal(list.status, 200);

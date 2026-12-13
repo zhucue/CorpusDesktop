@@ -260,3 +260,16 @@ test('an INTERNAL error stored by the previous version reads with the fixed text
     await rm(config.dataDir, { recursive: true, force: true });
   }
 }));
+
+test('P16: PgStore preserves an explicit null and a concrete scope without exposing markers', { skip }, () => withSchema(async ({ store, user, project }) => {
+  const id = randomUUID();
+  await store.createSession({ id, project_id: project, owner_id: user, title: '', scope: null, state: 'idle', pi_session_path: '' });
+  for (const scope of [null, { subcorpus_id: project }]) {
+    const message: Message = { id: randomUUID(), role: 'assistant', content: '', parts: [], tool_calls: [], scope, created_at: new Date().toISOString() };
+    await store.insertMessage(id, message);
+    await store.updateMessage(message.id, message);
+    const stored = (await store.listMessages(id)).find(m => m.id === message.id)!;
+    assert.deepEqual(stored.scope, scope);
+    assert.deepEqual(stored.parts, []);
+  }
+}));

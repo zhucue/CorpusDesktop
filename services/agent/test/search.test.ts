@@ -207,3 +207,22 @@ test('keyword order is the result order for both specified items and likelihood'
     assert.equal((result.data as any).params.sort, sort);
   }
 });
+
+test('P16: corpus.parse explains the server tokens, distinguishing POS, adjacency, distance and labels', async () => {
+  const parse = async (query: string, entries: string[][]) => {
+    const tokens = entries.map(([kind, text]) => ({ kind, text }));
+    const api = { post: async () => ({ ok: true, tokens }) } as unknown as ApiClient;
+    const tool = await runConfirmed({ api, projectId: 'p', scope: null, jobPollMs: 1, jobWaitMs: 1 }, 'corpus.parse', { query });
+    assert.equal(tool.summary, (tool.data as any).meaning);
+    return tool.summary;
+  };
+  assert.equal(await parse('翻译/v', [['word', '翻译/v']]), '「翻译」作动词');
+  assert.equal(await parse('翻译 /v', [['word', '翻译'], ['pos', '/v']]), '「翻译」，紧接任意词作动词');
+  assert.equal(await parse('make/VERB $1-3 decision', [['word', 'make/VERB'], ['gap', '$1-3'], ['word', 'decision']]),
+    '「make」作动词，间隔 1 至 3 个词后接「decision」');
+  assert.equal(await parse('语?|研究 $3 方法', [['word', '语?'], ['or', '|'], ['word', '研究'], ['gap', '$3'], ['word', '方法']]),
+    '符合通配式「语?」的词或「研究」，间隔 0 至 3 个词后接「方法」');
+  assert.equal(await parse('go[时态] +he', [['word', 'go'], ['span', '[时态]'], ['cond', '+'], ['word', 'he']]),
+    '「go」且片段标签[时态]；同句含「he」');
+  assert.equal(await parse('{lemma=go,pos=VERB}', [['attr', '{lemma=go,pos=VERB}']]), '词元为 go且作动词');
+});

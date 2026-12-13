@@ -33,7 +33,7 @@ export interface ToolCall {
 
 /** The page the drawer was opened on (contracts/p7.md §三): given to the model before the question, not shown. */
 export interface PageContext {
-  page: 'search' | 'stats' | 'annotate' | 'knowledge' | 'corpora';
+  page: 'overview' | 'corpora' | 'search' | 'stats' | 'annotate' | 'knowledge' | 'results' | 'jobs' | 'assistant' | 'settings' | 'help';
   label: string;
   search?: SearchRef;
   /** At most 20. */
@@ -48,6 +48,8 @@ export interface Message {
   stopped?: boolean;
   /** The run failed: the `error` event it ended with (contracts/p2.md 第十二节). */
   error?: { code: string; message: string };
+  /** Scope at send time. Older messages lack it, whereas null means explicitly unscoped. */
+  scope?: Scope;
   /** User messages sent from a page: the context the model saw with this question. */
   context?: PageContext;
 }

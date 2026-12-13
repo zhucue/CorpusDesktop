@@ -154,7 +154,8 @@ test('full run: search and collocation tools, prose and OpenUI streamed, message
   assert.match(system, /KwicTable\(search_id: string/);
   assert.match(system, /UD 中文/);
   const toolNames = model.requests[0].body.tools.map((t: any) => t.function.name);
-  assert.equal(toolNames.length, 53);
+  assert.equal(toolNames.length, 55);
+  for (const name of ['stats.list', 'stats.save']) assert.ok(toolNames.includes(piName(name)), name);
   // 'read' is the skills-only reader (skills.read); Pi's own file tools stay off
   assert.ok(!toolNames.some((n: string) => ['bash', 'edit', 'write'].includes(n)));
   assert.equal(toolNames.filter((n: string) => n === 'read').length, 1);
@@ -590,7 +591,7 @@ test('a new conversation with its first question: one request creates it and str
   assert.deepEqual(detail.messages.map((m: any) => [m.role, m.content]), [['user', '什么是\n翻译腔'], ['assistant', '翻译腔指译文生硬。']]);
   assert.deepEqual(detail.messages[0].context, context);
   const user = model.requests[0].body.messages.findLast((m: any) => m.role === 'user');
-  assert.match(typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join(''), /^\[当前页面：检索\][^\n]*\n\n什么是\n翻译腔$/);
+  assert.match(typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join(''), /^\[当前页面：检索与统计\][^\n]*\n\n什么是\n翻译腔$/);
   assert.deepEqual((await listed(call)).map(s => s.id), [session.id]);
 
   // without content the request only creates the conversation, as before
@@ -1296,7 +1297,7 @@ test('page context reaches the model before the question; the stored message sho
     return typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join('');
   };
   const sent = userText(0);
-  assert.equal(sent, '[当前页面：检索] 范围：UD 中文（语料库，工具参数 corpus_id=' + CORPUS + '）；查询式：翻译/v；不跨句、不跨标点；检索引用：' +
+  assert.equal(sent, '[当前页面：检索与统计] 范围：UD 中文（语料库，工具参数 corpus_id=' + CORPUS + '）；查询式：翻译/v；不跨句、不跨标点；检索引用：' +
     JSON.stringify(context.search) + '；选中命中 hit_id：doc1:10-12、doc2:4-6\n\n选中的两条有什么区别');
   assert.match(model.requests[0].body.messages[0].content, /\[当前页面：…\]/);
 
@@ -1590,12 +1591,12 @@ test('TOO_MANY_RUNS for a third concurrent session; stopping one lets it start',
   await bodyB;
 });
 
-test('a deleted project (api 404) gives NOT_FOUND 项目不存在或已删除 on session routes', async () => {
+test('a deleted project (api 404) gives NOT_FOUND 课题不存在或已删除 on session routes', async () => {
   const { call } = await setup([]);
   const other = '55555555-5555-4555-8555-555555555555';
   for (const response of [await call('GET', `/agent/sessions?project_id=${other}`), await call('POST', '/agent/sessions', { project_id: other })]) {
     assert.equal(response.status, 404);
-    assert.deepEqual(((await response.json()) as any).error, { code: 'NOT_FOUND', message: '项目不存在或已删除' });
+    assert.deepEqual(((await response.json()) as any).error, { code: 'NOT_FOUND', message: '课题不存在或已删除' });
   }
 });
 
@@ -1965,4 +1966,72 @@ test('B86: the prompt demonstrates a complete multi-row collocation card', async
   const {root,meta} = createParser(library.toJSONSchema()).parse(example[0]);
   assert.deepEqual(meta.errors, []);
   assert.equal((root?.props.rows as unknown[]).length, 2);
+});
+
+test('P16: each turn keeps its scope through continuation, regeneration and confirmation', async () => {
+  const a = { corpus_id: CORPUS }, b = { corpus_id: BUILTIN_CORPUS };
+  const parse = { tool: 'corpus_parse', args: { query: '翻译/v' } };
+  const { api, call, model, createSession } = await setup([
+    parse, { text: '第一轮' }, parse, { text: '第二轮' }, parse, { text: '重新生成' }, parse, { text: '接着说' },
+    { tool: 'queries_save', args: { name: '翻译', definition: { query: '翻译/v', no_cross: true }, search_id: 'search-1' } },
+    { text: '请确认' }, { text: '已保存' },
+  ]);
+  const { id } = await createSession();
+  const path = '/agent/sessions/' + id;
+  async function ask(body: object, expected: object) {
+    const events = parseSse(await (await call('POST', path + '/messages', body)).text());
+    assert.deepEqual(events[0].data.scope, expected);
+    assert.deepEqual(events.at(-1)!.data.message.scope, expected);
+  }
+  await ask({ content: '第一个范围', context: { page: 'overview', scope: a, label: '甲' } }, a);
+  await ask({ content: '第二个范围', context: { page: 'results', scope: b, label: '乙' } }, b);
+  await ask({ regenerate: true, scope: a }, b);
+  await ask({ content: '继续', context: { page: 'search', scope: a, label: '甲' } }, b);
+  assert.deepEqual(api.requests.filter(r => r.path === '/search/parse').map(r => r.body.scope), [a, b, b, b]);
+  assert.match(model.requests[0].body.messages[0].content, /本轮范围：UD 中文（/);
+  for (const req of model.requests.slice(2)) assert.match(req.body.messages[0].content, /本轮范围：UD 中文 GSD/);
+  await ask({ content: '保存检索', scope: b }, b);
+  await call('PATCH', path, { scope: null });
+  await confirmAll(call, id);
+  assert.deepEqual(api.requests.find(r => r.path.endsWith('/queries'))!.body, {
+    name: '翻译', definition: { query: '翻译/v', no_cross: true, scope: b }, search_id: 'search-1',
+  });
+  const detail = await (await call('GET', path)).json() as any;
+  assert.deepEqual(detail.messages.map((m: any) => m.scope), [a, a, b, b, b, b, b, b, b]);
+  assert.match(model.requests.at(-1)!.body.messages[0].content, /本轮范围：UD 中文 GSD/);
+});
+
+test('P16: explicit null stays unscoped, legacy messages inherit the session, invalid scope is refused', async () => {
+  const { call, store, createSession, model } = await setup([{ text: '未指定' }, { text: '再答' }]);
+  const path = '/agent/sessions/' + (await createSession()).id;
+  assert.equal((await call('POST', path + '/messages', { content: '无效', scope: { corpus_id: 'x' } })).status, 422);
+  for (const body of [{ content: '范围', scope: null }, { regenerate: true }]) {
+    const events = parseSse(await (await call('POST', path + '/messages', body)).text());
+    assert.equal(events.at(-1)!.data.message.scope, null);
+  }
+  assert.ok(model.requests.every(r => r.body.messages[0].content.includes('本轮范围：未指定')));
+  for (const message of store.messages.values()) delete message.scope;
+  const detail = await (await call('GET', path)).json() as any;
+  assert.deepEqual(detail.messages.map((m: any) => m.scope), [{ corpus_id: CORPUS }, { corpus_id: CORPUS }]);
+});
+
+test('P16: list at most 20 results and save by id only after confirmation', async () => {
+  const { api, call, createSession, model } = await setup([
+    { tool: 'stats_list', args: { mine: true, saved: true, method: 'collocations' } },
+    { tool: 'stats_save', args: { stat_id: 'stat-saved', name: ' water 搭配 ' } }, { text: '请确认。' }, { text: '已保存。' },
+  ]);
+  const { id } = await createSession();
+  await (await call('POST', '/agent/sessions/' + id + '/messages', { content: '把我的搭配另存为 water 搭配' })).text();
+  assert.ok(api.requests.some(r => r.path === `/projects/${PROJECT}/stats?mine=1&saved=1&method=collocations&page_size=20`));
+  const listed = JSON.parse(model.requests[1].body.messages.find((m: any) => m.role === 'tool').content);
+  assert.equal(listed.items.length, 20);
+  assert.equal(listed.total, 23);
+  assert.deepEqual(listed.items[0], { stat_id: 'stat-saved', method: 'collocations', name: '搭配', scope: { corpus_id: CORPUS },
+    created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词' });
+  assert.equal((await pending(call, id))[0].confirm.title, '保存为「water 搭配」');
+  assert.ok(!api.requests.some(r => r.method === 'PATCH'));
+  const done = await confirmAll(call, id);
+  assert.deepEqual(api.requests.filter(r => r.method === 'PATCH').map(r => [r.path, r.body]), [['/stats/stat-saved', { name: 'water 搭配' }]]);
+  assert.deepEqual(done.find(e => e.event === 'tool_result')!.data.result_ref, { kind: 'stat', id: 'stat-saved' });
+  assert.equal(confirmedResults(model, 3)[0].summary, listed.items[0].summary);
 });

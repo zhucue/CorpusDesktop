@@ -424,6 +424,13 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
         progress: { done: done ? 1 : 0, total: 1, message: '' }, result: done ? { stat_id: STAT_OF_JOB[job[1]] ?? 'stat-1' } : null, error: null,
       });
     }
+    if (path === `/projects/${PROJECT}/stats` || path === '/stats/stat-saved') {
+      const stat = { id: 'stat-saved', method: 'collocations', name: body?.name ?? '搭配', scope: { corpus_id: CORPUS },
+        created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词', actions: ['save'] };
+      if (path === '/stats/stat-saved') return json(response, 200, stat);
+      return json(response, 200, { total: 23, items: Array(23).fill(stat) });
+    }
+    if (path === `/projects/${PROJECT}/queries` && request.method === 'POST') return json(response, 201, { ...body, id: 'q1' });
     if (path === '/stats/stat-1') {
       return json(response, 200, {
         id: 'stat-1', project_id: PROJECT, method: 'collocations', params: { window_left: 5, window_right: 5, effect: 'logdice', likelihood: 'll4', threshold: 'p05_bonf' }, scope: { corpus_id: CORPUS, subcorpus_id: null, name: 'UD 中文' },

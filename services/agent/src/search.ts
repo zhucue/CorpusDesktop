@@ -37,7 +37,7 @@ export const DefinitionArg = Type.Object(SearchArgs, strict);
 export const StatSearchArg = Type.Object({
   definition: DefinitionArg,
   index_version: Type.Optional(Type.String({ minLength: 1 })),
-}, { ...strict, description: '已有检索时原样复制 definition 和 index_version，不传 search_id。新查询只需 definition.query，省略范围用会话范围。' });
+}, { ...strict, description: '已有检索时原样复制 definition 和 index_version，不传 search_id。新查询只需 definition.query，省略范围用本轮范围。' });
 export const SearchRefArg = Type.Object({
   definition: Type.Object({ ...SearchArgs, scope: SearchScope }, strict),
   search_id: id,
@@ -113,4 +113,49 @@ export function filterText(filters: Record<string, unknown> = {}): string {
     }
     return `${label} = ${String(value)}`;
   }).join('；');
+}
+
+type ParseToken = { kind: string; text: string };
+const posText = (tag: string) => {
+  if (tag.startsWith('"')) return '原词性标签为' + tag;
+  if (tag === 'v' || tag === 'VERB') return '作动词';
+  if (tag === 'n' || tag === 'NOUN') return '作名词';
+  return '词性为 ' + tag;
+};
+
+function tokenText({ kind, text }: ParseToken) {
+  if (kind === 'attr') return text.slice(1, -1).split(',').map(pair => {
+    const [key, value] = pair.split('=').map(s => s.trim());
+    if (key === 'pos') return posText(value);
+    return (key === 'lemma' ? '词元为 ' : '依存关系为 ') + value;
+  }).join('且');
+  if (kind === 'span') return '片段标签' + text;
+  if (kind === 'gap') {
+    const [a, b] = text.slice(1).split('-');
+    return `，间隔 ${b ? a : 0} 至 ${b ?? a} 个词后接`;
+  }
+  if (kind === 'or') return '或';
+  if (kind === 'cond') return text === '+' ? '；同句含' : '；同句不含';
+  const [word, tag] = text.split('/');
+  const label = kind === 'any' || kind === 'pos' ? '任意词' : kind === 'word' && /[*?]/.test(word)
+    ? `符合通配式「${word}」的词` : `「${word.replace(/^"|"$/g, '')}」`;
+  return label + (tag ? posText(tag) : '');
+}
+
+/** Render the server's tokens in order. Whitespace distinguishes an attached attribute from a new word. */
+export function queryMeaning(query: string, tokens: ParseToken[], match?: string, aligned?: Static<typeof AlignedArg>) {
+  let offset = 0;
+  let meaning = '';
+  let afterWord = false;
+  for (const token of tokens) {
+    const start = query.indexOf(token.text, offset);
+    const isWord = !['or', 'cond', 'gap'].includes(token.kind);
+    if (afterWord && isWord) meaning += start === offset && ['attr', 'span'].includes(token.kind) ? '且' : '，紧接';
+    meaning += tokenText(token);
+    afterWord = isWord;
+    offset = start + token.text.length;
+  }
+  if (match === 'substring') meaning = '按字符匹配' + meaning;
+  if (aligned) meaning += (aligned.op === '+' ? '；对齐句含' : '；对齐句不含') + aligned.query;
+  return meaning;
 }

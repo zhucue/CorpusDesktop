@@ -10,7 +10,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static, type TSchema } from 'typebox';
 import { ApiError, query, type ApiClient, type Job } from './api.ts';
 import { findSkill, readSkill, researchSkills } from './skills.ts';
-import { AlignedArg, conditionText, filterText, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
+import { AlignedArg, conditionText, filterText, queryMeaning, QueryArgs, DefinitionArg, SearchArgs, SearchRefArg, SearchScope, StatSearchArg, type SearchDefinition } from './search.ts';
 import type { Proposal, Scope } from './types.ts';
 
 export interface ToolContext {
@@ -43,7 +43,7 @@ const spec = <T extends TSchema>(value: Spec<T>) => value as unknown as Spec;
 const scopeObject = () => Type.Object({
   corpus_id: Type.Optional(Type.String()),
   subcorpus_id: Type.Optional(Type.String()),
-}, { additionalProperties: false, description: '{corpus_id} 或 {subcorpus_id}；省略则用会话范围' });
+}, { additionalProperties: false, description: '{corpus_id} 或 {subcorpus_id}；省略则用本轮范围' });
 const ScopeArg = Type.Optional(scopeObject());
 type ScopeInput = { corpus_id?: string; subcorpus_id?: string } | undefined;
 
@@ -155,7 +155,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     if (input?.subcorpus_id) return { subcorpus_id: input.subcorpus_id };
     if (input?.corpus_id) return { corpus_id: input.corpus_id };
     if (ctx.scope) return ctx.scope;
-    throw new Error('SCOPE_REQUIRED: 会话未指定范围，请传入 scope（先用 corpora_list 选择语料库）');
+    throw new Error('SCOPE_REQUIRED: 本轮未指定范围，请传入 scope（先用 corpora_list 选择语料库）');
   }
 
   const definition = (d: Static<typeof DefinitionArg>): SearchDefinition => ({ ...d, scope: d.scope ?? resolveScope(undefined) });
@@ -180,7 +180,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   async function projectCorpus(corpusId: string, signal?: AbortSignal): Promise<any> {
     const corpus = await getCorpus(corpusId, signal);
     if (corpus.project_id === null) {
-      throw new Error(`BUILTIN_CORPUS: “${corpus.name}”是内置语料，助手不在内置语料上建标注层；请告诉用户可以自己在标注页建层，或改用本项目语料`);
+      throw new Error(`BUILTIN_CORPUS: “${corpus.name}”是内置语料，助手不在内置语料上建标注层；请告诉用户可以自己在标注页建层，或改用本课题语料`);
     }
     return corpus;
   }
@@ -353,7 +353,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   const pendingOutput = (job: Job, what: string, extra: Record<string, unknown> = {}): ToolOutput => ({
     data: {
       ...extra, job_id: job.id, kind: job.kind, state: job.state, progress: job.progress,
-      note: `${what}等待超过 ${Math.round(ctx.jobWaitMs / 1000)} 秒仍未完成，请用户到任务页查看；不要重复提交。`,
+      note: `${what}等待超过 ${Math.round(ctx.jobWaitMs / 1000)} 秒仍未完成，请用户在左下角“任务”中查看；不要重复提交。`,
     },
     summary: '任务仍在运行',
     ref: { kind: 'job', id: job.id },
@@ -365,6 +365,15 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   /** Diff-view value of one token: pos → label; dep → "label→head". */
   const annotValue = (kind: string, label: unknown, head: unknown) =>
     label === null || label === undefined ? '' : kind === 'dep' ? `${label}→${head ?? ''}` : String(label);
+
+  const statItem = (s: any) => ({
+    stat_id: s.id, name: s.name, method: s.method, scope: s.scope, summary: s.summary, created_at: s.created_at,
+  });
+  function resultName(value: string) {
+    const name = value.trim();
+    if (!name || Array.from(name).length > 200) throw new Error('名称应为 1 至 200 字');
+    return name;
+  }
 
   /**
    * Runs a stat job and returns its first rows. `shape` replaces the flat `rows` (word sketch: per relation;
@@ -397,12 +406,12 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     const rows: any[] = stat.rows ?? [];
     return {
       data: {
-        stat_id: statId, method: stat.method, scope: stat.scope, index_version: stat.index_version,
+        ...statItem(stat), stat_id: statId, index_version: stat.index_version,
         ...(paged ? { params: stat.params } : {}),
         columns: stat.columns, row_count: stat.row_count, totals: stat.totals,
         ...(shape ? shape(rows.map(compact), stat) : { rows: rows.slice(0, MAX_STAT_ROWS).map(compact) }),
       },
-      summary: `${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`,
+      summary: stat.summary ?? `${METHOD_NAMES[stat.method] ?? '统计'}：${stat.row_count ?? 0} 行`,
       ref: { kind: 'stat', id: statId },
     };
   }
@@ -466,7 +475,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
   return [
     spec({
       name: 'corpora.list',
-      description: '列出可用语料库（内置语料与本项目语料），含状态与规模。',
+      description: '列出可用语料库（内置语料与本课题语料），含状态与规模。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/corpora${query({ project_id: projectId, page_size: 200 })}`, signal);
@@ -510,7 +519,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'subcorpora.list',
-      description: '列出本项目的子库。',
+      description: '列出本课题的子库。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/subcorpora${query({ page_size: 200 })}`, signal);
@@ -536,19 +545,20 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'corpus.parse',
-      description: '检查查询式语法，返回解析结果或错误位置。按范围（默认会话范围）语料的词性体系解析，并检查所需的标注层。',
+      description: '检查查询式语法，成功时返回中文含义 meaning，失败时返回错误位置。按范围（默认本轮范围）语料的词性体系解析，并检查所需的标注层。',
       parameters: Type.Object({ query: Type.String({ minLength: 1 }), scope: ScopeArg, match: QueryArgs.match, aligned: AlignedArg }, { additionalProperties: false }),
       run: async (args, signal) => {
         const scope = args.scope?.subcorpus_id || args.scope?.corpus_id ? resolveScope(args.scope) : ctx.scope;
         const result = await api.post<any>('/search/parse', { query: args.query, ...(scope ? { scope } : {}), match: args.match, ...alignedBody(args.aligned) }, signal);
+        if (result.ok) result.meaning = queryMeaning(args.query, result.tokens ?? [], args.match, args.aligned);
         const error = result.error;
         if (error?.suggestion) error.message += `（建议改写：${error.suggestion}）`;
-        return { data: result, summary: result.ok ? '语法正确' : `语法错误：${error?.message ?? ''}` };
+        return { data: result, summary: result.ok ? result.meaning || '语法正确' : `语法错误：${error?.message ?? ''}` };
       },
     }),
     spec({
       name: 'corpus.search',
-      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version。没有指定 scope 时使用会话范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
+      description: `按查询式检索，返回三项计数、前 ${MAX_HITS} 条命中和检索引用 definition、search_id、index_version。没有指定 scope 时使用本轮范围。默认整词匹配、右侧三词排序。substring 只用于单个无通配符和条件的中文词。平行语料可加 aligned 译文条件。`,
       parameters: Type.Object({
         ...SearchArgs, ...SortArgs,
         context: Type.Optional(Type.Object({
@@ -603,7 +613,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       name: 'corpus.sentence',
       description: '读取语料中的一句及其系统标注（不需要标注层）：每个 token 的 index（1 起）、form、pos、lemma、head（句内 token 序号，0 为根）、deprel。内置 UD 语料自带词性和依存，用户要看某句的依存结构或词性时用它，再用 DependencyTree 呈现。文档用 document_id、document_title 或 document_ordinal（语料顺序 1 起）之一指定；都省略时用第一个文档。',
       parameters: Type.Object({
-        corpus_id: Type.Optional(Type.String({ description: '省略则用会话范围的语料库' })),
+        corpus_id: Type.Optional(Type.String({ description: '省略则用本轮范围的语料库' })),
         ...DocArgs,
         sentence_index: Type.Integer({ minimum: 0 }),
       }),
@@ -765,7 +775,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'vocab.lists',
-      description: '列出可用词表（内置 NGSL 与本项目上传的词表）：list_id、名称、语言、等级顺序、来源与许可。做词汇等级画像（stats_vocab_profile）前用它选词表；中文 HSK、AWL 等词表不内置，没有时请用户在统计页“词汇等级”处上传。',
+      description: '列出可用词表（内置 NGSL 与本课题上传的词表）：list_id、名称、语言、等级顺序、来源与许可。做词汇等级画像（stats_vocab_profile）前用它选词表；中文 HSK、AWL 等词表不内置，没有时请用户在“检索与统计”的“词汇等级”中上传。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const items = listItems(await api.get<any>(`/projects/${seg(projectId)}/vocab-lists`, signal));
@@ -874,7 +884,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
         stat_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
         searches: Type.Optional(Type.Array(SearchRefArg, { minItems: 1 })),
         layer_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
-        evidence: Type.Optional(Type.Boolean({ description: '从项目证据篮收集统计与检索' })),
+        evidence: Type.Optional(Type.Boolean({ description: '从课题证据篮收集统计与检索' })),
         style: oneOf(['gbt7714', 'apa']),
       }),
       run: async (args, signal) => {
@@ -952,7 +962,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'evidence.add',
-      description: '把命中、统计行或一段文字钉入项目证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。统计行的 ref 只传 stat_id 与 row_key（取该行 key），检索条件由系统补全。',
+      description: '把命中、统计行或一段文字钉入课题证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。统计行的 ref 只传 stat_id 与 row_key（取该行 key），检索条件由系统补全。',
       parameters: Type.Object({
         kind: Type.Union([Type.Literal('hit'), Type.Literal('stat_row'), Type.Literal('text')]),
         ref: Type.Object({
@@ -983,7 +993,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'evidence.list',
-      description: '列出项目证据篮。',
+      description: '列出课题证据篮。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/evidence${query({ page_size: 200 })}`, signal);
@@ -997,9 +1007,35 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       },
     }),
     spec({
+      name: 'stats.list',
+      description: '列出本课题最近的统计结果，最多 20 条。mine 限本人发起，saved 限已保存，method 按统计方法筛选。',
+      parameters: Type.Object({
+        mine: Type.Optional(Type.Boolean()), saved: Type.Optional(Type.Boolean()), method: oneOf(Object.keys(METHOD_NAMES)),
+      }, { additionalProperties: false }),
+      run: async (args, signal) => {
+        const filters = query({ mine: args.mine ? 1 : undefined, saved: args.saved ? 1 : undefined, method: args.method, page_size: 20 });
+        const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/stats${filters}`, signal);
+        return { data: { total: page.total, items: page.items.slice(0, 20).map(statItem) }, summary: `${page.total} 条统计结果` };
+      },
+    }),
+    spec({
+      name: 'stats.save',
+      description: '保存统计结果，或修改已保存结果的名称。stat_id 从统计工具或 stats_list 返回的结果中取。',
+      parameters: Type.Object({ stat_id: Type.String({ minLength: 1 }), name: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+      confirm: async (args, signal) => {
+        const name = resultName(args.name);
+        const stat = await api.get<any>(`/stats/${seg(args.stat_id)}?page_size=1`, signal);
+        return { title: `保存为「${name}」`, lines: [stat.name, stat.summary].filter(Boolean) };
+      },
+      run: async (args, signal) => {
+        const saved = await api.patch<any>(`/stats/${seg(args.stat_id)}`, { name: resultName(args.name) }, signal);
+        return { data: statItem(saved), summary: `已保存「${saved.name}」`, ref: { kind: 'stat', id: saved.id } };
+      },
+    }),
+    spec({
       name: 'queries.save',
-      description: '保存查询式及全部条件到项目。原样传入 definition，可另存排序与随机种子。',
-      parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }), definition: DefinitionArg, ...SortArgs }, { additionalProperties: false }),
+      description: '将检索条件保存到课题。原样传入 definition 与对应的 search_id（如有），可另存排序与随机种子。',
+      parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }), definition: DefinitionArg, search_id: Type.Optional(Type.String()), ...SortArgs }, { additionalProperties: false }),
       confirm: async (args, signal) => {
         const d = definition(args.definition);
         if (d.no_cross == null) {
@@ -1007,20 +1043,20 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           const parsed = await api.post<{ no_cross_default: boolean | null }>('/search/parse', { query, scope, match, aligned }, signal);
           d.no_cross = parsed.no_cross_default;
         }
-        return { title: '保存查询「' + args.name + '」', lines: await searchLines(d, signal) };
+        return { title: '保存为「' + args.name + '」', lines: await searchLines(d, signal) };
       },
       run: async (args, signal) => {
         const saved = await api.post<any>(`/projects/${projectId}/queries`, { ...args, definition: definition(args.definition) }, signal);
-        return { data: saved, summary: `已保存查询 ${saved.name}`, ref: { kind: 'query', id: saved.id } };
+        return { data: saved, summary: `已保存「${saved.name}」`, ref: { kind: 'query', id: saved.id } };
       },
     }),
     spec({
       name: 'queries.list',
-      description: '列出项目已保存的查询，definition 为保存的检索条件。',
+      description: '列出课题已保存的检索，definition 为保存的检索条件。',
       parameters: Type.Object({}),
       run: async (_args, signal) => {
         const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/queries${query({ page_size: 200 })}`, signal);
-        return { data: page, summary: `${page.total} 条查询` };
+        return { data: page, summary: `${page.total} 条检索` };
       },
     }),
     spec({
@@ -1060,7 +1096,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'export.tidy',
-      description: '整洁数据导出（后台任务）：每篇文档一行，列为文档元数据、词数、句数，每个查询（≤ 10 个）两列：命中数与每百万词；metrics=true 时附文本指标；另附列说明（codebook），可直接用 R / pandas 读取做回归或混合模型。用户明确要求“导出数据表”“导出给 R / SPSS / pandas 分析”时用它。返回任务：文件由用户在任务页下载，不要自己生成文件内容。',
+      description: '整洁数据导出（后台任务）：每篇文档一行，列为文档元数据、词数、句数，每个查询（≤ 10 个）两列：命中数与每百万词；metrics=true 时附文本指标；另附列说明（codebook），可直接用 R 读取做回归或混合模型。用户明确要求“导出数据表”“导出给 R / SPSS 分析”时用它。返回任务：文件由用户在左下角“任务”中下载，不要自己生成文件内容。',
       parameters: Type.Object({
         scope: Type.Optional(SearchScope),
         searches: Type.Optional(Type.Array(StatSearchArg, { maxItems: 10, description: '每个查询两列计数，去掉文档位置后的范围须和导出范围相同' })),
@@ -1081,7 +1117,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           scope: args.scope ?? resolveScope(undefined), searches: args.searches?.map(statSearch), project_id: projectId, metrics: args.metrics, format: args.format,
         }, signal);
         return {
-          data: { ...compactJob(job), note: '文件生成后由用户在任务页下载；用 JobStatus 组件告知，不复述文件内容。' },
+          data: { ...compactJob(job), note: '文件生成后由用户在左下角“任务”中下载；用 JobStatus 组件告知，不复述文件内容。' },
           summary: '已提交整洁数据导出',
           ref: { kind: 'job', id: job.id },
         };
@@ -1125,7 +1161,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'annot.layers',
-      description: `列出项目标注层（pos、dep、span、relation、alignment）与校对进度；每层附文档列表 documents（按语料顺序，最多 ${MAX_LAYER_DOCS} 个，document_ordinal 即其中的 1 起序号）。`,
+      description: `列出课题标注层（pos、dep、span、relation、alignment）与校对进度；每层附文档列表 documents（按语料顺序，最多 ${MAX_LAYER_DOCS} 个，document_ordinal 即其中的 1 起序号）。`,
       parameters: Type.Object({ corpus_id: Type.Optional(Type.String()) }),
       run: async (args, signal) => {
         const items = listItems(await api.get<any>(`/projects/${projectId}/layers${query({ corpus_id: args.corpus_id })}`, signal));
@@ -1139,7 +1175,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'annot.create_layer',
-      description: '为本项目语料库建立标注层并自动预标（后台任务，最多等待 90 秒）。kind=pos 词性、dep 依存；label_set_id 省略时用内置标签集；document_ids 限定文档（用户说“这篇文档”时必须传）。不能用于内置语料。只在用户明确要求建层时调用。',
+      description: '为本课题语料库建立标注层并自动预标（后台任务，最多等待 90 秒）。kind=pos 词性、dep 依存；label_set_id 省略时用内置标签集；document_ids 限定文档（用户说“这篇文档”时必须传）。不能用于内置语料。只在用户明确要求建层时调用。',
       parameters: Type.Object({
         corpus_id: Type.String(),
         kind: Type.Union([Type.Literal('pos'), Type.Literal('dep')]),
@@ -1178,7 +1214,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
           return {
             data: {
               ...compactLayer(layer), job: compactJob(job),
-              note: `预标等待超过 ${Math.round(ctx.jobWaitMs / 1000)} 秒仍未完成，请用户到任务页查看；不要重复建层。`,
+              note: `预标等待超过 ${Math.round(ctx.jobWaitMs / 1000)} 秒仍未完成，请用户在左下角“任务”中查看；不要重复建层。`,
             },
             summary: `标注层 ${layer.name} 预标中`,
             ref: { kind: 'job', id: job.id },
@@ -1510,7 +1546,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     // ---- P4 knowledge base (contracts/p4.md §四–五)
     spec({
       name: 'kb.search',
-      description: `知识库混合检索（文献、规范、笔记、网页）：返回最多 ${MAX_KB_ITEMS} 个片段（chunk_id、document_id、title、locator 出处文字、text ≤ ${MAX_CHUNK_CHARS} 字）和匹配的术语。回答引用这些片段时用 KbCitation。`,
+      description: `资料混合检索（文献、规范、笔记、网页）：返回最多 ${MAX_KB_ITEMS} 个片段（chunk_id、document_id、title、locator 出处文字、text ≤ ${MAX_CHUNK_CHARS} 字）和匹配的术语。回答引用这些片段时用 KbCitation。`,
       parameters: Type.Object({
         q: Type.String({ minLength: 1 }),
         kinds: Type.Optional(Type.Array(Type.Union(['literature', 'guideline', 'note', 'url'].map(value => Type.Literal(value))))),
@@ -1588,7 +1624,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.extract_terms',
-      description: `抽取术语候选（后台任务，最多等待 90 秒），结果为草稿，返回最新 ${MAX_DRAFT_TERMS} 条。source=corpus 从语料抽取（scope 省略用会话范围；method pos_pattern 或 model；top 候选数）；source=literature 从文献抽取（需 document_ids，方法为 model）。`,
+      description: `抽取术语候选（后台任务，最多等待 90 秒），结果为草稿，返回最新 ${MAX_DRAFT_TERMS} 条。source=corpus 从语料抽取（scope 省略用本轮范围；method pos_pattern 或 model；top 候选数）；source=literature 从文献抽取（需 document_ids，方法为 model）。`,
       parameters: Type.Object({
         source: Type.Union([Type.Literal('corpus'), Type.Literal('literature')]),
         scope: ScopeArg,
@@ -1630,7 +1666,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.summarize',
-      description: '为知识库文档生成摘要（后台任务，最多等待 90 秒），返回摘要文本（模型生成的草稿）。',
+      description: '为资料文档生成摘要（后台任务，最多等待 90 秒），返回摘要文本（模型生成的草稿）。',
       parameters: Type.Object({ document_id: Type.String() }),
       confirm: async (args, signal) => ({
         title: '为文档生成摘要', lines: [`文档：${(await api.get<any>(`/kb/documents/${seg(args.document_id)}`, signal)).title}`],
@@ -1652,7 +1688,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.terms',
-      description: `查询项目术语表（最多 ${MAX_LIST} 条）：q 匹配术语，status 为 draft 或 confirmed，language 如 zh、en。`,
+      description: `查询课题术语表（最多 ${MAX_LIST} 条）：q 匹配术语，status 为 draft 或 confirmed，language 如 zh、en。`,
       parameters: Type.Object({
         q: Type.Optional(Type.String()),
         status: oneOf(['draft', 'confirmed']),
@@ -1670,7 +1706,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.documents',
-      description: `列出知识库文档（最多 ${MAX_LIST} 个，不含正文）：kind 为 literature、guideline、note 或 url，q 匹配标题。`,
+      description: `列出资料文档（最多 ${MAX_LIST} 个，不含正文）：kind 为 literature、guideline、note 或 url，q 匹配标题。`,
       parameters: Type.Object({
         kind: oneOf(['literature', 'guideline', 'note', 'url']),
         q: Type.Optional(Type.String()),

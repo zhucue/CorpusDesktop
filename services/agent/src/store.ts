@@ -7,18 +7,17 @@ export interface SessionRecord extends Session { pi_session_path: string }
 export type NewSession = Omit<SessionRecord, 'message_count' | 'created_at' | 'updated_at'>;
 
 export interface MessageFields {
-  content: string; parts: Part[]; tool_calls: ToolCall[]; duration_ms?: number | null; stopped?: boolean; error?: Message['error'];
+  scope?: Scope; content: string; parts: Part[]; tool_calls: ToolCall[]; duration_ms?: number | null; stopped?: boolean; error?: Message['error'];
 }
 
-/** agent_messages has no flag, error or context column: a stopped run keeps a trailing {type: "stopped"} marker in
- * parts, a failed run a {type: "error", error: {code, message}} marker, a user message sent from a page a
- * {type: "context", context} marker; all are stripped on read. */
+// Store turn metadata in parts alongside the text. Strip these markers when reading the message.
 const STOPPED = { type: 'stopped' };
 const ERROR = 'error';
 const CONTEXT = 'context';
-const MARKERS = new Set([STOPPED.type, ERROR, CONTEXT]);
-const storedParts = (m: { parts: Part[]; stopped?: boolean; error?: Message['error']; context?: PageContext }) => JSON.stringify([
-  ...m.parts, ...(m.context ? [{ type: CONTEXT, context: m.context }] : []),
+const SCOPE = 'scope';
+const MARKERS = new Set([STOPPED.type, ERROR, CONTEXT, SCOPE]);
+const storedParts = (m: MessageFields & { context?: PageContext }) => JSON.stringify([
+  ...m.parts, ...(m.scope !== undefined ? [{ type: SCOPE, scope: m.scope }] : []), ...(m.context ? [{ type: CONTEXT, context: m.context }] : []),
   ...(m.error ? [{ type: ERROR, error: m.error }] : []), ...(m.stopped ? [STOPPED] : []),
 ]);
 
@@ -75,6 +74,7 @@ function messageRow(row: any): Message {
   const stored = raw.find(part => part?.type === ERROR)?.error;
   // Rows from before 2026-12-06 kept the exception text of an INTERNAL error: read them with the fixed text.
   const error = stored?.code === 'INTERNAL' ? { code: 'INTERNAL', message: INTERNAL_TEXT } : stored;
+  const scope = raw.find(part => part?.type === SCOPE)?.scope;
   const context = raw.find(part => part?.type === CONTEXT)?.context;
   return {
     id: row.id, role: row.role, content: row.content ?? '',
@@ -82,6 +82,7 @@ function messageRow(row: any): Message {
     tool_calls: row.tool_calls ?? [], created_at: iso(row.created_at), duration_ms: row.duration_ms ?? null,
     ...(stopped ? { stopped: true } : {}),
     ...(error ? { error } : {}),
+    ...(scope !== undefined ? { scope } : {}),
     ...(context ? { context } : {}),
   };
 }
