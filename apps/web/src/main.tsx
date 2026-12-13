@@ -10,23 +10,16 @@ import "dayjs/locale/zh-cn";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
-import { ApiError } from "./api";
 import App from "./App";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
+import { queryDefaults } from "./lib/queryClient";
 import { antdTheme } from "./theme/antd";
 import { ThemeProvider } from "./theme/theme";
 
 // Date pickers read weekday and month names and the first day of the week from Day.js: Chinese, weeks from Monday.
 dayjs.locale("zh-cn");
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      retry: (count, e) => !(e instanceof ApiError && e.status < 500) && count < 1,
-    },
-  },
-});
+const queryClient = new QueryClient({ defaultOptions: queryDefaults });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

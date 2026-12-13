@@ -162,7 +162,7 @@ function RowCell<T>({ id, row, name: key }: { id: string; row: T; name: string }
 }
 
 /** The open cell. One place for what all editors share: keys, a click elsewhere, pasted lines. */
-function Editor<T>({ row, column, editing }: { row: T; column: EditColumn<T>; editing: Editing }) {
+function Editor<T>({ row, column, editing }: { row: T; column: EditColumn<T>; editing: Editing<T> }) {
   const { store } = useContext(Context) as unknown as TableContext<T>;
   const { edit } = editing;
   const [draft, setLocal] = useState(editing.draft);

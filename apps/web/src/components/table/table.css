@@ -52,6 +52,9 @@ tr:hover .et-cell:has(> .et-pencil) { padding-right: 34px; }
 .et-reason { position: relative; height: 22px; font-size: 12px; line-height: 20px; color: var(--error); font-family: var(--font); text-align: left; }
 .et-reason > div { position: absolute; top: 0; padding: 0 12px; white-space: nowrap; }
 
+/* the notice that keeps what was not saved */
+.et-lost { max-height: 160px; margin: 8px 0; padding: 6px 8px; overflow-y: auto; border-radius: 6px; background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* editors: the cell's own box, so that nothing moves when one opens */
 .et-edit { position: relative; min-height: 35px; }
 .et-edit:not(.textarea, .custom)::after, .et-area { box-shadow: inset 0 0 0 1.5px var(--accent); }

@@ -65,7 +65,7 @@ function StateLine({ c, editable }: { c: Corpus; editable: boolean }) {
       jobCreated(projectId);
       changed(false);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const busy = c.status === "importing" || c.status === "indexing" || (!!c.updating && !refreshing(c));
   const failed = !busy && !c.updating && (c.status === "failed" || !!c.error);
@@ -121,11 +121,12 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
 
   // An import brought documents, or an index build counted the words: read again. A build after an edit does not, the
   // edited rows stay where they are.
+  const table = useRef<EditTableHandle>(null);
   const before = useRef<Corpus>(undefined);
   useEffect(() => {
     const last = before.current;
     before.current = c;
-    if (last && c && (last.stats.documents !== c.stats.documents || (words === null && last.index_version !== c.index_version))) changed(true);
+    if (last && c && (last.stats.documents !== c.stats.documents || (words === null && last.index_version !== c.index_version))) table.current?.whenIdle(() => changed(true));
   }, [c, words, changed]);
 
   const reload = () => {
@@ -153,11 +154,12 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`${documentsPath(corpusId)}/${id}`),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
+      table.current?.removed(id);
       setDeleting(null);
       changed(true);
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const onPasteLines = ({ row, key }: { row: Doc; key: string }, text: string) => {
     const field = fields.find((f) => key === `meta:${f.field}`);
@@ -168,7 +170,6 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
   };
 
   /* ---------- columns ---------- */
-  const table = useRef<EditTableHandle>(null);
   const [added, setAdded] = useState<string | null>(null);
   const firstRow = rows?.[0]?.id;
   // a new column is there to be filled

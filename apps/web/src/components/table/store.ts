@@ -3,9 +3,12 @@ import { ApiError, errorText } from "../../api";
 import { columnLabel, type CellChange, type Edit, type EditColumn } from "./types";
 
 /** An open editor. `draft` is the editor's own form: text for text and number cells. */
-export interface Editing {
+export interface Editing<T = unknown> {
   id: string;
   key: string;
+  /** As they were when it opened: the row may have left the page since. */
+  row: T;
+  column: EditColumn<T>;
   edit: Edit;
   draft: unknown;
   /** Value the cell showed when it opened, without an unsaved draft. */
@@ -16,11 +19,23 @@ export interface Editing {
 }
 
 /** A cell whose change is on its way, or was not saved. */
-export interface Mark {
+export interface Mark<T = unknown> {
   state: "saving" | "failed";
+  cell: Editing<T>;
   draft: unknown;
   value: unknown;
   reason?: string;
+}
+
+/** A change that was not saved, after its cell is gone. */
+export interface Lost {
+  /** The row's name and the column's. */
+  row: string;
+  column: string;
+  /** What was typed; "" for a change made by a button. */
+  text: string;
+  /** null when there is no more to say than that it was not saved. */
+  reason: string | null;
 }
 
 /** down: next row; stay: close, back to the table; none: close, focus is elsewhere. */
@@ -37,8 +52,7 @@ export interface StoreConfig<T> {
   onPasteLines?: (cell: { row: T; key: string }, text: string) => void;
   guard?: (cell: ReactElement) => ReactElement;
   onRowClick?: (row: T) => void;
-  /** A change failed in a row that is no longer on the page. */
-  onLost: (text: string) => void;
+  onLost: (change: Lost) => void;
 }
 
 const NUMBER = /^-?(\d+(\.\d*)?|\.\d+)$/;
@@ -49,8 +63,9 @@ export const plainText = (v: unknown): string => (v == null ? "" : typeof v === 
 export const textOf = <T>(c: EditColumn<T>, v: unknown): string => (c.text ?? plainText)(v);
 export const editOf = <T>(c: EditColumn<T>, row: T): Edit | null => (typeof c.edit === "function" ? c.edit(row) : c.edit) ?? null;
 
+const NOT_SAVED = "没有保存，请重试";
 /** Why a change was not saved, as the line below its cell says it. */
-export const notSaved = (error: unknown): string => (error instanceof ApiError && error.code === "UNAVAILABLE" ? "没有保存，请重试" : errorText(error));
+export const notSaved = (error: unknown): string => (error instanceof ApiError && error.code === "UNAVAILABLE" ? NOT_SAVED : errorText(error));
 
 const clip = (text: string) => (Array.from(text).length > 40 ? `${Array.from(text).slice(0, 40).join("")}…` : text);
 
@@ -70,15 +85,18 @@ function readDraft<T>(c: EditColumn<T>, edit: Edit, draft: unknown): { value: un
 /** Editing state of one table, kept outside React state so that typing and moving redraw two cells, not the table. */
 export class EditStore<T> {
   config!: StoreConfig<T>;
-  editing: Editing | null = null;
+  editing: Editing<T> | null = null;
   /** The cell that takes the focus after its editor closed; root: the table itself. */
   refocus: { id: string; key: string } | "root" | null = null;
   /** The closed cell that has the focus, e.g. after Enter in the last row. */
   focused: string | null = null;
-  private marks = new Map<string, Mark>();
+  private marks = new Map<string, Mark<T>>();
   private rowQueue = new Map<string, Promise<void>>();
   private left = new Map<string, unknown>();
   private listeners = new Set<() => void>();
+  private waiting: (() => void) | null = null;
+  /** The table is no longer on the screen; answers may still come. */
+  private gone = false;
   private index: { rows: T[]; byId: Map<string, T> } | null = null;
 
   subscribe = (listener: () => void) => {
@@ -87,7 +105,21 @@ export class EditStore<T> {
   };
   private changed() {
     for (const l of [...this.listeners]) l();
+    // later: the cell that just closed may be followed by the next one
+    if (this.waiting) queueMicrotask(this.runWaiting);
   }
+
+  /** Runs now, or once no cell is open or unsaved: what reads the rows again would take them from under the user. */
+  whenIdle = (run: () => void) => {
+    this.waiting = run;
+    this.runWaiting();
+  };
+  private runWaiting = () => {
+    const run = this.waiting;
+    if (!run || this.editing || this.marks.size) return;
+    this.waiting = null;
+    run();
+  };
 
   editingAt = (id: string, key: string) => (this.editing?.id === id && this.editing.key === key ? this.editing : null);
   markAt = (id: string, key: string) => this.marks.get(cellId(id, key)) ?? null;
@@ -121,7 +153,7 @@ export class EditStore<T> {
     const saving = mark?.state === "saving";
     const shown = saving ? mark.value : (cell.column.value(cell.row) ?? null);
     const draft = mark?.state === "failed" ? mark.draft : isText(cell.edit) ? plainText(shown) : shown;
-    this.editing = { id, key, edit: cell.edit, draft, shown, chained: saving, reason: mark?.reason };
+    this.editing = { id, key, row: cell.row, column: cell.column, edit: cell.edit, draft, shown, chained: saving, reason: mark?.reason };
     this.refocus = null;
     this.changed();
   }
@@ -134,7 +166,7 @@ export class EditStore<T> {
     const mark = this.markAt(id, key);
     const chained = mark?.state === "saving";
     const shown = chained ? mark.value : (cell.column.value(cell.row) ?? null);
-    this.send(cell.row, cell.column, { id, key, edit: { type: "custom", editor: () => null }, draft: value, shown, chained }, value);
+    this.send({ id, key, row: cell.row, column: cell.column, edit: { type: "custom", editor: () => null }, draft: value, shown, chained }, value);
     this.changed();
   }
 
@@ -155,17 +187,53 @@ export class EditStore<T> {
     this.changed();
   }
 
-  /** The page has other rows, or others of their values; the open row may have left it (filter, sort, another page). */
+  /** A row was deleted: nothing in it is left to save. */
+  forget(id: string) {
+    if (this.editing?.id === id) this.editing = null;
+    for (const [cell, mark] of this.marks) if (mark.cell.id === id) this.marks.delete(cell);
+    this.changed();
+  }
+
+  /** The page has other rows, or others of their values. A row that left it (filter, sort, another page) with an open
+   * cell is saved as after a click elsewhere. */
   rowsChanged() {
     const e = this.editing;
-    if (e && !this.find(e.id, e.key)) this.editing = null;
+    if (e && !this.find(e.id, e.key)) this.commit("none");
+    this.loseUnsaved();
     this.changed();
+  }
+
+  enter() {
+    this.gone = false;
+  }
+
+  /** The user goes to another page of the app. */
+  leave() {
+    this.commit("none");
+    this.gone = true;
+    this.waiting = null;
+    this.loseUnsaved();
+  }
+
+  /** What could not be saved and has no cell to show it any more goes into a notice. */
+  private loseUnsaved() {
+    for (const [id, { state, cell, draft, value, reason = NOT_SAVED }] of this.marks) {
+      if (state === "saving" || (!this.gone && this.find(cell.id, cell.key))) continue;
+      this.marks.delete(id);
+      const edit = editOf(cell.column, cell.row);
+      this.config.onLost({
+        row: clip(this.config.rowName(cell.row)),
+        column: columnLabel(cell.column),
+        text: !edit ? "" : isText(edit) ? plainText(draft) : textOf(cell.column, value),
+        reason: reason === NOT_SAVED ? null : reason,
+      });
+    }
   }
 
   commit(move: Move) {
     const e = this.editing;
-    const cell = e && this.find(e.id, e.key);
-    if (!e || !cell) return;
+    if (!e) return;
+    const cell = this.find(e.id, e.key) ?? e;
     const { value, reason } = readDraft(cell.column, e.edit, e.draft);
     const id = cellId(e.id, e.key);
     if (same(e.edit, value, e.shown)) {
@@ -177,9 +245,9 @@ export class EditStore<T> {
         this.changed();
         return;
       }
-      this.marks.set(id, { state: "failed", draft: e.draft, value, reason });
+      this.marks.set(id, { state: "failed", cell: e, draft: e.draft, value, reason });
     } else {
-      this.send(cell.row, cell.column, e, value);
+      this.send({ ...e, row: cell.row, column: cell.column }, value);
     }
     const next = move === "none" || move === "stay" ? null : this.neighbour(e.id, e.key, move);
     this.editing = null;
@@ -191,9 +259,10 @@ export class EditStore<T> {
   }
 
   /** Changes of one row go out one after the other: the answers hold the whole row and must not overtake each other. */
-  private send(row: T, column: EditColumn<T>, e: Editing, value: unknown) {
+  private send(e: Editing<T>, value: unknown) {
+    const { row, column } = e;
     const id = cellId(e.id, e.key);
-    const mark: Mark = { state: "saving", draft: e.draft, value };
+    const mark: Mark<T> = { state: "saving", cell: e, draft: e.draft, value };
     this.marks.set(id, mark);
     const run = async () => {
       const base = e.chained ? this.left.get(id) : e.shown;
@@ -216,7 +285,7 @@ export class EditStore<T> {
       // a later change of the same cell took over
       if (this.marks.get(id) !== mark) return;
       if (reason === null) this.marks.delete(id);
-      else this.fail(row, e, mark, reason);
+      else this.fail(id, mark, reason);
       this.changed();
     };
     const queued = (this.rowQueue.get(e.id) ?? Promise.resolve()).then(run);
@@ -230,16 +299,11 @@ export class EditStore<T> {
     onRow?.(row);
   }
 
-  private fail(row: T, e: Editing, mark: Mark, reason: string) {
-    const { rowName, onLost } = this.config;
-    if (!this.rowAt(e.id)) {
-      this.marks.delete(cellId(e.id, e.key));
-      onLost(`「${rowName(row)}」没有保存：${reason}`);
-      return;
-    }
-    this.marks.set(cellId(e.id, e.key), { ...mark, state: "failed", reason });
+  private fail(id: string, mark: Mark<T>, reason: string) {
+    this.marks.set(id, { ...mark, state: "failed", reason });
+    this.loseUnsaved();
     // the user is still at this cell: Enter saves again, Esc takes the row's value
-    if (!this.editing && this.focused === cellId(e.id, e.key)) this.open(e.id, e.key);
+    if (this.marks.has(id) && !this.editing && this.focused === id) this.open(mark.cell.id, mark.cell.key);
   }
 
   private neighbour(id: string, key: string, move: "down" | "left" | "right"): { id: string; key: string } | null {

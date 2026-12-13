@@ -1,12 +1,13 @@
 import { App, Pagination, Table } from "antd";
 import type { ColumnType, TableProps } from "antd/es/table";
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { meetsCondition } from "../../lib/conditions";
 import { fmt } from "../../lib/format";
 import { Empty, ErrorAlert, Skeleton } from "../common";
 import { Icon } from "../Icon";
 import { Cell, Context, type TableContext } from "./cells";
 import { FilterChips, FilterForm, withCondition } from "./filters";
+import { useLostNotice } from "./lost";
 import { EditStore, editOf } from "./store";
 import { columnLabel, filterField, type EditColumn, type EditTableProps, type Selection } from "./types";
 import { PAGE_SIZES } from "./view";
@@ -36,10 +37,13 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
   const own = useRef(props);
   own.current = props;
   const [store] = useState(() => new EditStore<T>());
-  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, onPasteLines, onRowClick, guard, onLost: (text) => void message.error(text) };
+  store.config = { rows: rows ?? [], columns, rowId, rowName, editable, onSave, onRow, onPasteLines, onRowClick, guard, onLost: useLostNotice() };
 
-  useImperativeHandle(props.ref, () => ({ edit: (id, key) => store.open(id, key), save: (id, key, value) => store.set(id, key, value), focus: () => root.current?.focus({ preventScroll: true }) }), [store]);
   useLayoutEffect(() => store.rowsChanged(), [store, rows]);
+  useEffect(() => {
+    store.enter();
+    return () => store.leave();
+  }, [store]);
   const settled = useSettled(rows, (a, b) => rowId(a) === rowId(b) && rowName(a) === rowName(b) && selectable?.(a) === selectable?.(b));
 
   // an editor with `enter: "stay"` closed: the keys of the page's rows work again
@@ -60,19 +64,36 @@ export function EditTable<T extends object>(props: EditTableProps<T>) {
   const selection: Selection = { all, ids, count: all ? total : ids.length, clear: () => choose({}) };
   const pageFull = !all && pageIds.length > 0 && total > ids.length && pageIds.every((id) => ids.includes(id));
 
+  useImperativeHandle(
+    props.ref,
+    () => ({
+      edit: (id, key) => store.open(id, key),
+      save: (id, key, value) => store.set(id, key, value),
+      focus: () => root.current?.focus({ preventScroll: true }),
+      whenIdle: store.whenIdle,
+      removed: (id) => {
+        store.forget(id);
+        setChosen((now) => ({ ...now, ids: now.ids.filter((x) => x !== id) }));
+      },
+    }),
+    [store],
+  );
+
   /* ---------- filter, sort, page ---------- */
   const filter = view?.filter ?? {};
   const filtered = !!view && (!!view.q || Object.keys(filter).length > 0);
   const [sortKey, descending] = view?.sort?.startsWith("-") ? [view.sort.slice(1), true] : [view?.sort, false];
 
-  /** An edited row that no longer meets the conditions has moved the following ones up a place. */
+  /** An edited row that no longer meets the conditions has moved the following ones up a place; one the server does not
+   * have yet has not. */
   const leftBehind = (row: T) =>
-    (!!view!.q && meetsSearch?.(row, view!.q) === false) ||
-    Object.entries(filter).some(([field, condition]) => {
-      const column = columns.find((c) => c.filter && filterField(c) === field);
-      const read = (column?.filter?.value as ((row: T) => unknown) | undefined) ?? column?.value;
-      return !!read && !meetsCondition(condition, read(row));
-    });
+    selectable?.(row) !== false &&
+    ((!!view!.q && meetsSearch?.(row, view!.q) === false) ||
+      Object.entries(filter).some(([field, condition]) => {
+        const column = columns.find((c) => c.filter && filterField(c) === field);
+        const read = (column?.filter?.value as ((row: T) => unknown) | undefined) ?? column?.value;
+        return !!read && !meetsCondition(condition, read(row));
+      }));
   const turn = (page: number, pageSize: number) => {
     if (pageSize !== view!.pageSize) return onView?.({ pageSize, page: 1 });
     if (page === view!.page + 1 && rows?.some(leftBehind)) {

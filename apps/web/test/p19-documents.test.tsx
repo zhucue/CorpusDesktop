@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -77,7 +78,12 @@ function server({ docs = DOCS(), role = "owner", admin = false, own = true, stat
     }
     return shell(input, init);
   });
-  return { calls, sent: (method: string, path = "/corpora/c1/documents") => calls.filter((c) => c.method === method && c.path === path).map((c) => c.body), docs: () => docs };
+  /** An import ends: these documents come first. */
+  const add = (more: Doc[]) => {
+    docs = [...more, ...docs];
+    Object.assign(c, { status: "ready", stats: { documents: docs.length, sentences: 8, tokens: 410 } });
+  };
+  return { add, calls, sent: (method: string, path = "/corpora/c1/documents") => calls.filter((c) => c.method === method && c.path === path).map((c) => c.body), docs: () => docs };
 }
 
 const PAGE = at("corpora/c1");
@@ -284,6 +290,26 @@ describe("文档表页", () => {
     expect(s.docs()[2].metadata).toEqual({ idx: 3, genre: "小说" });
   }, SLOW);
 
+  it("断网时点应用：立刻写出没有保存，可以再点", async () => {
+    const s = server();
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    await u.click(cell(1, "年份"));
+    paste("1981\n1982\n1983");
+    const box = await dialog("粘贴到“年份”");
+    await within(box).findByText("应用到 3 篇");
+    const online = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    onlineManager.setOnline(false);
+    await u.click(within(box).getByText("应用到 3 篇"));
+    expect((await within(box).findByRole("alert")).textContent).toContain("本次修改未保存");
+    vi.mocked(fetch).mockImplementation(online);
+    onlineManager.setOnline(true);
+    await u.click(within(box).getByText("应用到 3 篇"));
+    await waitFor(() => expect(s.sent("PATCH")).toHaveLength(1));
+  }, SLOW);
+
   it("粘贴两列：按标题对应，列出对不上的标题", async () => {
     const s = server();
     renderApp(PAGE);
@@ -364,6 +390,22 @@ describe("语料的状态", () => {
     expect(await screen.findByText("导入完成后显示文档", {}, { timeout: 8000 })).toBeTruthy();
     expect(screen.queryByText("这个语料库还没有文档")).toBeNull();
   }, SLOW);
+
+  it("导入完成时正在改一格：取消或存好之后才读新的文档", async () => {
+    const s = server({ state: { status: "importing" } });
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    await u.click(cell(2, "年份"));
+    await u.keyboard("1999");
+    const reads = s.calls.filter((x) => x.path === "/corpora/c1").length;
+    s.add(Array.from({ length: 50 }, (_, i) => doc(i + 100, {}, `new_${i}`)));
+    await waitFor(() => expect(s.calls.filter((x) => x.path === "/corpora/c1").length).toBeGreaterThan(reads), { timeout: 10_000 });
+    await waitFor(() => expect(document.querySelector(".doc-state")).toBeNull());
+    expect([(document.activeElement as HTMLInputElement).value, row(100)]).toEqual(["1999", null]);
+    await u.keyboard("{Escape}");
+    await waitFor(() => expect(row(100)).toBeTruthy(), { timeout: 8000 });
+  }, 40_000);
 
   it("改过之后等重建时，在名称旁写更新中，表格不下移", async () => {
     server({ state: { status: "stale", updating: true, index_pending: true } });

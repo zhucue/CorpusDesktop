@@ -168,6 +168,19 @@ describe("抽样编码表", () => {
     await seen(() => expect(screen.getByTestId("where").textContent).toBe("/p/p1/annotate?layer=S1&n=3"));
   }, SLOW);
 
+  it("按住数字键不放只编这一条，按住方向键接着移动", async () => {
+    const s = server({ codes: ["", "", "", "", "", ""] });
+    renderApp(PAGE);
+    await loaded();
+    const hold = (key: string) => [false, true, true, true].forEach((repeat) => fireEvent.keyDown(document.body, { key, repeat }));
+    hold("1");
+    expect(current()).toBe(2);
+    hold("ArrowDown");
+    expect(current()).toBe(6);
+    await seen(() => expect(s.sent).toHaveLength(1));
+    expect(rows().map(code)).toEqual(["比喻义", null, null, null, null, null]);
+  }, SLOW);
+
   it("条数立即变，占比在保存后更新；最后一条编完光标不动", async () => {
     const s = server({ codes: ["fig", ""] });
     renderApp(PAGE);

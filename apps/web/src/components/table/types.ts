@@ -120,6 +120,11 @@ export interface EditTableHandle {
   save: (rowId: string, columnKey: string, value: unknown) => void;
   /** The focus to the table itself, for a page with its own row keys. */
   focus: () => void;
+  /** Runs now, or once no cell is open or unsaved. For reading the rows again when the user did not ask for it: an
+   * import or an extraction finished. */
+  whenIdle: (run: () => void) => void;
+  /** This row was deleted: no longer chosen, and nothing in it is unsaved. */
+  removed: (rowId: string) => void;
 }
 
 export interface EditTableProps<T> {
@@ -151,7 +156,8 @@ export interface EditTableProps<T> {
   /** Without it no checkboxes and no editing; filter and sort still work. */
   editable: boolean;
   /** Sends one cell and resolves with the row the server answers. Changes in one row go out one after the other.
-   * On ApiError the cell keeps the typed value with the reason below; EDIT_CONFLICT brings the latest row. */
+   * On ApiError the cell keeps the typed value with the reason below; EDIT_CONFLICT brings the latest row. When the row
+   * or the table is no longer on the screen, a notice keeps both. */
   onSave?: (change: CellChange<T>) => Promise<T>;
   /** The latest version of a row, after saving and after a conflict: put it into the rows. */
   onRow?: (row: T) => void;
@@ -162,6 +168,7 @@ export interface EditTableProps<T> {
 
   /** Buttons after 已选 n 篇; with it the rows have checkboxes. */
   batch?: (selection: Selection) => ReactNode;
+  /** false for a row the server does not have yet. */
   selectable?: (row: T) => boolean;
 
   /** Left of the conditions: the text search, tabs. */

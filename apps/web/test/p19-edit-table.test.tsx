@@ -23,13 +23,19 @@ const columns: EditColumn<Doc>[] = [
 
 const saved = ({ row, key, value }: CellChange<Doc>): Doc => (key === "title" ? { ...row, title: value as string } : { ...row, metadata: { ...row.metadata, [key]: value } });
 
-type Options = Partial<EditTableProps<Doc>> & { docs?: Doc[]; url?: string; onSelection?: (s: Selection) => void };
-function Page({ docs = DOCS, onSelection, ...rest }: Options) {
-  const [rows, setRows] = useState(docs);
+type Options = Partial<EditTableProps<Doc>> & { docs?: Doc[]; second?: Doc[]; url?: string; onSelection?: (s: Selection) => void };
+function Page({ docs = DOCS, second, onSelection, ...rest }: Options) {
+  const [first, setRows] = useState(docs);
   const [view, onView] = useTableView();
+  const [left, leave] = useState(false);
+  const rows = second && view.page === 2 ? second : first;
   const ref = useRef<EditTableHandle>(null);
+  if (left) return <p>别的页面</p>;
   return (
     <>
+      <button type="button" onClick={() => leave(true)}>
+        去别的页面
+      </button>
       <button type="button" onClick={() => ref.current!.edit("d2", "note")}>
         打开第二行备注
       </button>
@@ -391,6 +397,34 @@ describe("保存", () => {
 });
 
 // Opening a header filter takes about a second in jsdom (the popup is aligned by computed styles): more time for those.
+describe("离开这一格之后才知道没存上", () => {
+  it("提示留着，带着所写的内容，可以复制；翻页和离开页面都有", async () => {
+    const first = later<Doc>();
+    const onSave = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValueOnce(new ApiError(409, "TERM_EXISTS", "该语言下已有同名术语"));
+    const { user } = open({ onSave, second: [doc(4, {})], total: 53 });
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const notices = () => [...document.querySelectorAll<HTMLElement>(".ant-notification-notice")];
+
+    await user.click(cell(2, "备注"));
+    await user.paste("写了很久的一段");
+    await user.click(screen.getByTitle("下一页"));
+    await waitFor(() => expect(row(4)).toBeTruthy());
+    await act(async () => first.reject(new ApiError(0, "UNAVAILABLE", "x")));
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()[0].querySelector(".ant-notification-notice-message")!.textContent).toBe("「news_002」的备注没有保存");
+    expect(notices()[0].querySelector(".ant-notification-notice-description")!.textContent).toBe("写了很久的一段复制");
+    await user.click(within(notices()[0]).getByText("复制"));
+    expect(copied).toHaveBeenCalledWith("写了很久的一段");
+
+    await user.click(cell(4, "备注"));
+    await user.paste("另一段");
+    await user.click(screen.getByText("去别的页面"));
+    expect(screen.getByText("别的页面")).toBeTruthy();
+    await waitFor(() => expect(notices()).toHaveLength(2));
+    expect(notices().at(-1)!.textContent).toContain("「news_004」的备注没有保存该语言下已有同名术语另一段");
+  }, 20_000);
+});
+
 describe("选行", () => {
   const box = (n: number) => within(row(n)).getByRole("checkbox");
 

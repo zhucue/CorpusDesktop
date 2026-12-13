@@ -343,7 +343,8 @@ export default function SampleTable({ layer, projectId, canAnnotate, readOnlyNot
     if (command.type === "note" && e.target !== document.body && !(e.target as Element).closest?.(".smp-rows .et")) return;
     e.preventDefault();
     if (command.type === "move") return move(command.delta);
-    if (!current) return;
+    // a key held down would go on into the rows that follow
+    if (!current || e.repeat) return;
     if (demo) return void promptDemo(`sample-${current.n}`);
     if (command.type === "note") table.current?.edit(String(current.n), "note");
     else pick(current, command.type === "label" ? command.label : null, true);

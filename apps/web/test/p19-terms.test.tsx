@@ -20,6 +20,7 @@ const TERMS = () => [
   term(3, { term: "irrigation", status: "confirmed", domain: "水利", definition: "Supply of water to land.", examples: [{ text: "They built canals.", source: "a · 句 1" }] }),
   term(4, { term: "水权", language: "zh", translations: [{ language: "en", text: "water right" }] }),
 ];
+const many = (n: number, over: Partial<Term> = {}) => Array.from({ length: n }, (_, i) => term(i + 1, { term: i ? `term ${i + 1}` : "water crisis", ...over }));
 const EXAMPLES = (excerpts.list.response.items as unknown as Excerpt[]).filter((x) => x.kind === "example");
 
 type Body = Record<string, unknown>;
@@ -35,7 +36,8 @@ function server({ terms = TERMS(), role = "owner", found = EXAMPLES }: { terms?:
   const meets = (t: Term, filter: TableFilter, q: string) =>
     [t.term, ...t.translations.map((x) => x.text)].some((s) => s.toLowerCase().includes(q.toLowerCase())) &&
     Object.entries(filter).every(([k, c]) => meetsCondition(c, read[k] ? read[k](t) : t[k as keyof Term]));
-  const s = { offline: false, terms: () => terms, calls, sent: (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path).map((c) => c.body), change: (id: string, over: Partial<Term>) => put(id, over) };
+  const job = (state: string) => ({ id: "j1", kind: "kb_extract", state, progress: { done: 1, total: 2 }, params: {}, result: { created: 60 }, error: null, summary: "术语抽取", project_id: "p1", created_at: "" });
+  const s = { offline: false, extracted: null as Term[] | null, terms: () => terms, calls, sent: (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path).map((c) => c.body), change: (id: string, over: Partial<Term>) => put(id, over) };
   const put = (id: string, over: Partial<Term>) => {
     terms = terms.map((t) => (t.id === id ? { ...t, ...over } : t));
     return terms.find((t) => t.id === id)!;
@@ -49,6 +51,11 @@ function server({ terms = TERMS(), role = "owner", found = EXAMPLES }: { terms?:
     if (path.startsWith(LIST) || path.startsWith("/kb/terms")) {
       calls.push({ method, path, query: url.searchParams, body });
       if (s.offline && method !== "GET") throw new TypeError("Failed to fetch");
+    }
+    if (path.endsWith("/kb/terms/extract")) return json(job("running"));
+    if (path === "/jobs/j1") {
+      if (s.extracted && !terms.includes(s.extracted[0])) terms = [...s.extracted, ...terms];
+      return json(job(s.extracted ? "succeeded" : "running"));
     }
     if (path === "/search/context") return json({ document: { id: "d1", title: "a" }, sentences: [{ index: 0, text: "The water crisis." }] });
     if (path === "/projects/p1/excerpts") return json({ items: found, total: found.length });
@@ -81,7 +88,7 @@ function server({ terms = TERMS(), role = "owner", found = EXAMPLES }: { terms?:
       terms = terms.filter((t) => !list.includes(t));
       return json({ deleted: list.length });
     }
-    const one = terms.find((t) => path.startsWith(`/kb/terms/${t.id}`));
+    const one = terms.find((t) => `${path}/`.startsWith(`/kb/terms/${t.id}/`));
     if (!one) return shell(input, init);
     if (path.endsWith("/examples")) return json(put(one.id, { examples: [...one.examples, body as unknown as Term["examples"][0]] }));
     if (method === "DELETE") {
@@ -109,6 +116,7 @@ const loaded = () => waitFor(() => expect(row("water crisis")).toBeTruthy(), WAI
 const names = () => rows().map((r) => r.querySelector(".term-name")?.textContent);
 const where = () => new URLSearchParams(screen.getByTestId("where").textContent!.split("?")[1]);
 const segments = () => [...document.querySelectorAll('.term-tab [role="tab"]')].map((b) => b.textContent);
+const next = () => document.querySelector<HTMLElement>(".ant-pagination-next button")!;
 const segment = (name: string) => [...document.querySelectorAll<HTMLElement>('.term-tab [role="tab"]')].find((b) => b.textContent!.startsWith(name))!;
 const plain = (text: string | null) => text?.replace(/(?<=^.)\s(?=.$)/, "");
 const button = (name: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLButtonElement>("button, a.btn")].find((b) => plain(b.getAttribute("aria-label") ?? b.textContent) === name)!;
@@ -254,6 +262,81 @@ describe("术语表", () => {
     expect(s.sent("POST", LIST)).toEqual([{ term: "drought" }, { term: "aquifer" }]);
     expect(names()[0]).toBe("aquifer");
     expect(segments()[0]).toBe("全部 5");
+  }, SLOW);
+
+  it("抽取完成时正在改别的术语：存好之后才重新读取，写的内容都在", async () => {
+    const s = server({ terms: many(50) });
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    await u.click(button("抽取术语"));
+    await waitFor(() => expect(button("开始抽取")).toBeTruthy(), WAIT);
+    await u.click(button("开始抽取"));
+    await waitFor(() => expect(button("抽取术语").disabled).toBe(true), WAIT);
+    await u.click(cell("term 20", "定义"));
+    // pasted: typing takes two seconds a letter here, with fifty rows in jsdom
+    await u.paste("A long definition");
+    s.extracted = many(60).map((t, i) => ({ ...t, id: `new${i}`, term: `candidate ${i}` }));
+    await toast("新增 60 条");
+    await u.paste(" typed while the job ran");
+    expect([editor().value, names()[0]]).toEqual(["A long definition typed while the job ran", "water crisis"]);
+    await u.keyboard("{Enter}{Escape}");
+    await waitFor(() => expect(names()[0]).toBe("candidate 0"), WAIT);
+    expect(s.terms().find((t) => t.term === "term 20")!.definition).toBe("A long definition typed while the job ran");
+  }, 60_000);
+
+  it("新建后就地确认，分段数跟着变", async () => {
+    server();
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    await u.click(button("新建术语"));
+    await waitFor(() => expect(editor().getAttribute("aria-label")).toBe("术语"), WAIT);
+    await u.keyboard("aquifer{Enter}");
+    await waitFor(() => expect(button("确认「aquifer」")).toBeTruthy(), WAIT);
+    expect(segments()).toEqual(["全部 5", "待确认 4", "已确认 1"]);
+    await u.click(button("确认「aquifer」"));
+    await waitFor(() => expect(segments()).toEqual(["全部 5", "待确认 3", "已确认 2"]), WAIT);
+    expect(names()).toEqual(["aquifer", "water crisis", "drought", "irrigation", "水权"]);
+  }, SLOW);
+
+  it("新行没填也能翻页，翻回来已去掉；填了没存上的，提示里带着内容", async () => {
+    const s = server({ terms: many(60, { status: "confirmed" }) });
+    renderApp(`${PAGE}&filter=${encodeURIComponent('{"status":["confirmed"]}')}`);
+    await loaded();
+    const u = user();
+    const create = async (text: string) => {
+      await u.click(button("新建术语"));
+      await waitFor(() => expect(editor().getAttribute("aria-label")).toBe("术语"), WAIT);
+      await u.keyboard(text);
+    };
+    await create("{Escape}");
+    await u.click(next());
+    await waitFor(() => expect(names()[0]).toBe("term 51"), WAIT);
+    expect(document.querySelector(".ant-notification-notice")).toBeNull();
+    await u.click(document.querySelector<HTMLElement>(".ant-pagination-prev button")!);
+    await waitFor(() => expect(names()[0]).toBe("water crisis"), WAIT);
+
+    s.offline = true;
+    await create("aquifer");
+    await u.click(next());
+    await waitFor(() => expect(document.querySelector(".ant-notification-notice")?.textContent).toContain("「新术语」的术语没有保存aquifer"), WAIT);
+    expect(where().get("page")).toBe("2");
+  }, 60_000);
+
+  it("单独删掉的行从所选里去掉", async () => {
+    const s = server();
+    renderApp(PAGE);
+    await loaded();
+    const u = user();
+    await u.click(check("water crisis"));
+    await u.click(check("drought"));
+    await u.click(button("删除术语「drought」"));
+    await waitFor(() => expect(document.querySelector(".ant-popconfirm .ant-btn-dangerous")).toBeTruthy(), WAIT);
+    await u.click(document.querySelector(".ant-popconfirm .ant-btn-dangerous")!);
+    await waitFor(() => expect(button("确认 1 条")).toBeTruthy(), WAIT);
+    await u.click(button("确认 1 条"));
+    await waitFor(() => expect(s.sent("PATCH", LIST)).toEqual([{ term_ids: ["t1"], set: { status: "confirmed" } }]), WAIT);
   }, SLOW);
 
   it("批量确认只动待确认的；改领域写明会覆盖几条；删除先确认", async () => {

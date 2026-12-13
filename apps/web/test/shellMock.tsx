@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { vi } from "vitest";
 import Routed from "../src/App";
 import AppShell from "../src/components/shell/AppShell";
+import { queryDefaults } from "../src/lib/queryClient";
 import { ThemeProvider } from "../src/theme/theme";
 
 export const P = "p1";
@@ -74,7 +75,7 @@ function Where() {
 }
 
 function renderIn(path: string, routes: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: queryDefaults.mutations } });
   return render(
     // the router outermost, as in main.tsx: messages hold links
     <MemoryRouter initialEntries={["/password", path]}>

@@ -194,7 +194,7 @@ export function useTermExport(projectId: string) {
         ),
       });
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   // a queued export says where it stands; the task tray takes it from there
   useQueueNotice(jobId ? job.data : null, `导出 ${(m.variables ?? "").toUpperCase()}`.trim());
@@ -280,12 +280,14 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
   /* ---------- rows added here: at the top until other conditions are chosen ---------- */
   const at = JSON.stringify(query);
   const [fresh, setFresh] = useState<{ at: string; rows: Term[] }>({ at, rows: NONE });
+  // gone with them, also when the user comes back
+  if (fresh.at !== at && fresh.rows.length) setFresh({ at, rows: NONE });
   const added = fresh.at === at ? fresh.rows : NONE;
   const changeAdded = (change: (rows: Term[]) => Term[]) => setFresh((now) => ({ at, rows: change(now.at === at ? now.rows : NONE) }));
   // a row keeps its key when the term is saved and gets an id: the cells next to it may be open
   const keys = useRef(new Map<string, string>());
   const rowId = useCallback((t: Term) => keys.current.get(t.id) ?? t.id, []);
-  const rows = useMemo(() => items && [...added, ...items.filter((t) => !added.some((a) => a.id === t.id))], [added, items]);
+  const rows = useMemo(() => items && [...added, ...items.filter((t) => !added.some((a) => rowId(a) === rowId(t)))], [added, items, rowId]);
   const numbered = useRef(0);
   const create = () => {
     const open = added.find(isNew);
@@ -328,7 +330,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
       keys.current.set(t.id, row.id);
       // counted here: reading the page again would move the rows edited on it
       if (!view.q && Object.keys(view.filter).every((k) => k === "status") && !only(view.filter.status, "confirmed"))
-        qc.setQueryData<TermPage>([...termPages(projectId), query], (p) => p && { ...p, total: p.total + 1, counts: { ...p.counts, draft: p.counts.draft + 1 } });
+        qc.setQueryData<TermPage>([...termPages(projectId), query], (p) => p && { ...p, items: [t, ...p.items], total: p.total + 1, counts: { ...p.counts, draft: p.counts.draft + 1 } });
       void qc.invalidateQueries({ queryKey: ["kb-terms", projectId], predicate: (q) => q.queryKey[2] !== "table" });
       return t;
     }
@@ -339,11 +341,12 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
 
   const remove = useMutation({
     mutationFn: (t: Term) => api.del(`/kb/terms/${t.id}`),
-    onSuccess: () => {
+    onSuccess: (_, t) => {
+      table.current?.removed(rowId(t));
       reread();
       message.success("已删除");
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
 
   /* ---------- chosen rows ---------- */
@@ -360,7 +363,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
       s.clear();
       reread();
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   const deleteChosen = (s: Selection) =>
     modal.confirm({
@@ -384,7 +387,15 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
   /* ---------- columns ---------- */
   const start = useRef<Place>(FIRST);
   // the columns stay the same while the page draws: what their buttons do is read when pressed
-  const acts = { open: onOpenTerm, remove: remove.mutate, drop: (t: Term) => changeAdded((list) => list.filter((x) => x.id !== t.id)) };
+  const acts = {
+    open: onOpenTerm,
+    remove: remove.mutate,
+    drop: (t: Term) => {
+      table.current?.removed(t.id);
+      changeAdded((list) => list.filter((x) => x.id !== t.id));
+    },
+    reread,
+  };
   const act = useRef(acts);
   act.current = acts;
   const inUse = [...new Set([...(data?.domains ?? []), ...(rows ?? []).flatMap((t) => t.domain ?? [])])].sort((a, b) => a.localeCompare(b, "zh")).join("\n");
@@ -598,7 +609,7 @@ export default function TermsTab({ projectId, docs, openTermId, onOpenTerm }: { 
         }
         actions={
           <>
-            {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} onAdded={reread} onShow={() => setView({ q: "", filter: { status: ["draft"] }, sort: null })} />}
+            {extractJob && <ExtractWatcher jobId={extractJob} onDone={() => setExtractJob(null)} onAdded={() => table.current?.whenIdle(() => act.current.reread())} onShow={() => setView({ q: "", filter: { status: ["draft"] }, sort: null })} />}
             {may && (
               <>
                 <DemoGuard action="knowledge">

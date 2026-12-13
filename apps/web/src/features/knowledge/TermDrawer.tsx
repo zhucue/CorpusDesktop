@@ -46,7 +46,7 @@ function PickExamples({ term, onChange, onClose }: { term: Term; onChange: (t: T
       message.success(`已加入 ${fmt(chosen.length)} 条例句`);
       onClose();
     },
-    onError: (e) => message.error(errorText(e)),
+    onError: (e) => void message.error(errorText(e)),
   });
   return (
     <div className="term-pick" role="group" aria-label="摘录里的例句">
