@@ -79,7 +79,7 @@ export function SetDemoDialog({ project, demo, onClose }: { project: AdminProjec
     >
       <div className="col" style={{ gap: 12 }}>
         <span className="sm">
-          公开后，无需登录即可浏览该课题的全部语料、统计结果、标注层、资料中的文献与笔记、选出的助手对话，以及成员的姓名与邮箱。
+          公开后，无需登录即可浏览该课题的全部语料、统计结果、标注层、摘录（含备注）、资料中的文献与笔记、选出的助手对话，以及成员的姓名与邮箱。
           {current && `原示例课题「${current}」将不再公开。`}
         </span>
         <DemoStateError demo={demo} />
