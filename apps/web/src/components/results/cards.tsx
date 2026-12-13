@@ -214,6 +214,7 @@ export function KwicTableCard(p: KwicTableProps) {
     >
       <KwicRows
         compact
+        wrap={semantic}
         rows={rows.map((r) => ({
           id: r.hit_id,
           left: r.left,

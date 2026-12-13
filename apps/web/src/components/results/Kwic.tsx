@@ -355,7 +355,7 @@ export function KwicTable({
                 </div>
               </td>
               <td className="kw">
-                <Hit full={!wrap && hitNeeds(r) > hitWidth ? oneLine(hit) : null}>{part(hit, ml, me, lLen, [])}</Hit>
+                <Hit full={(compact || !wrap) && hitNeeds(r) > hitWidth ? oneLine(hit) : null}>{part(hit, ml, me, lLen, [])}</Hit>
               </td>
               <td className="rc">
                 <div className="rt">{part(right, me, full.length, lLen + mLen, terms)}</div>

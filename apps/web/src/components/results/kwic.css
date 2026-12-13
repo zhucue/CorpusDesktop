@@ -65,3 +65,14 @@
 .asst-drawer .kwic.compact .row-acts .pin-btn { height: 20px; }
 .asst-drawer .tbl.kwic.compact .kwic-al td { grid-column: 1 / -1; padding: 0 10px 6px; }
 .asst-drawer .kwic.compact .kwic-al td:last-child { display: none; }
+/* a semantic card has whole sentences and no contexts: two lines of the sentence, its source and similarity under it */
+.tbl.kwic.compact.wrap, .tbl.kwic.compact.wrap tbody { display: block; }
+.tbl.kwic.compact.wrap tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line-soft); }
+.tbl.kwic.compact.wrap tr:last-child { border-bottom: 0; }
+.tbl.kwic.compact.wrap :is(.lc, .rc) { display: none; }
+.tbl.kwic.compact.wrap .kw { grid-column: 1 / -1; padding: 5px 10px 0; border-bottom: 0; text-align: left; }
+.tbl.kwic.compact.wrap .hit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 0; color: var(--text); font-weight: 400; background: none; }
+.tbl.kwic.compact.wrap .src { grid-column: auto; padding: 0 4px 3px 10px; border-bottom: 0; }
+.tbl.kwic.compact.wrap .src .loc { display: inline; margin-left: 8px; }
+.tbl.kwic.compact.wrap .row-acts { padding: 0 6px 3px 0; border-bottom: 0; }
+.tbl.kwic.compact.wrap .row-acts .pin-btn { height: 20px; }
