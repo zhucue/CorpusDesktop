@@ -1,4 +1,5 @@
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -307,3 +308,13 @@ def test_unknown_format(tmp_path):
     p.write_bytes(b"PK")
     with pytest.raises(ParseError, match="不支持"):
         parse(p, language=None, metadata={})
+
+
+def test_broken_docx_names_the_file_only(tmp_path):
+    path = tmp_path / "broken.docx"
+    for data in (b"not a document", None):  # None: a zip that holds no document
+        path.write_bytes(data) if data else ZipFile(path, "w").close()
+        with pytest.raises(ParseError) as e:
+            parse(path, language="en", metadata={})
+        assert str(e.value).startswith("broken.docx ")
+        assert str(tmp_path) not in str(e.value)

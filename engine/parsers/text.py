@@ -70,6 +70,6 @@ def parse_docx(path: Path, language: str, metadata: dict) -> Document:
         d = docx.Document(str(path))
         title = _docx_title(d) or path.stem
         lines = list(_docx_lines(d))
-    except Exception as e:  # python-docx raises several zip/xml errors
-        raise ParseError(f"{path.name} 无法读取：{e}") from e
+    except Exception as e:  # python-docx raises several zip/xml errors, some with the server path
+        raise ParseError(f"{path.name} 已损坏，或不是 Word 文档（.docx）") from e
     return _document(path, title, lines, language, metadata)

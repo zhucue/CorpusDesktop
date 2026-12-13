@@ -194,6 +194,18 @@ def test_job_list_filters_before_paging(owner, corpus, member):
     assert counts["succeeded_today"] == owner.get(jobs, params={"state": "succeeded"}).json()["total"] >= 2
 
 
+def test_job_list_unfinished_first(owner, corpus):
+    """A long import stays on the first page however many short jobs follow it."""
+    from services.worker.main import claim
+
+    long = upload(owner, corpus["id"], {"a.txt": TEXT_A}).json()
+    assert str(claim().id) == long["id"]
+    later = upload(owner, corpus["id"], {"b.txt": "later"}).json()
+    owner.post(f"/api/jobs/{later['id']}/cancel")
+    jobs = f"/api/projects/{corpus['project_id']}/jobs"
+    assert [j["id"] for j in owner.get(jobs).json()["items"]] == [long["id"], later["id"]]
+
+
 def test_system_failure_messages():
     """Other OS-level errors map the same way; any other exception is left to its own message."""
     import errno

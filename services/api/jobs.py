@@ -426,9 +426,12 @@ def job_counts(db, stmt) -> dict:
 
 
 def _listed(of):
-    """The jobs people started, newest first: system jobs are in no list (contracts/p15.md §7.3)."""
+    """The jobs people started, those not finished first, then newest first: a long import stays in sight however many
+    short jobs follow it. System jobs are in no list (contracts/p15.md §7.3)."""
     stmt = select(Job).where(of, Job.owner_id.is_not(None))
-    return stmt.order_by(Job.created_at.desc(), Job.id)
+    return stmt.order_by(
+        Job.state.in_(ACTIVE).desc(), Job.created_at.desc(), Job.id
+    )
 
 
 def _filtered(stmt, user, state, mine):
