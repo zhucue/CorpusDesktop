@@ -57,3 +57,7 @@ def dir_bytes(path) -> int:
             except OSError:
                 pass
     return total
+
+
+def excerpt_path(item_id):
+    return data_dir() / "excerpts" / f"{item_id}.png"

@@ -49,7 +49,7 @@ const noteRef = <T extends string, P extends Record<string, TSchema>>(kind: T, f
 const NoteRef = Type.Union([
   noteRef('search', { search: SearchRefArg }),
   noteRef('stat', { stat_id: refId, row_key: Type.Optional(refId) }),
-  noteRef('evidence', { evidence_id: refId }),
+  noteRef('excerpt', { excerpt_id: refId }),
   noteRef('chunk', { chunk_id: Type.Union([Type.Integer({ minimum: 1 }), refId]) }),
   noteRef('term', { term_id: refId }),
 ]);
@@ -918,23 +918,23 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'methods.appendix',
-      description: '生成论文方法部分的附录草稿（Markdown）：语料规模与版本、处理工具、检索式与计数、统计方法的全部参数与公式出处、标注与抽样情况、参考文献条目。用户要“写方法部分”“方法说明”“怎么引用语料 / 平台”“列出统计方法的文献”时用它。来源三选：stat_ids（统计结果的 stat_id）、searches（原检索引用数组，没查过先用 corpus_search）、layer_ids（标注层，含抽样层）；evidence=true 时从证据篮收集。style：gbt7714（默认）或 apa。返回 markdown 与 citations，不生成文件。',
+      description: '生成论文方法部分的附录草稿（Markdown）：语料规模与版本、处理工具、检索式与计数、统计方法的全部参数与公式出处、标注与抽样情况、参考文献条目。用户要“写方法部分”“方法说明”“怎么引用语料 / 平台”“列出统计方法的文献”时用它。来源三选：stat_ids（统计结果的 stat_id）、searches（原检索引用数组，没查过先用 corpus_search）、layer_ids（标注层，含抽样层）；excerpts=true 时从摘录收集。style：gbt7714（默认）或 apa。返回 markdown 与 citations，不生成文件。',
       parameters: Type.Object({
         stat_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
         searches: Type.Optional(Type.Array(SearchRefArg, { minItems: 1 })),
         layer_ids: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
-        evidence: Type.Optional(Type.Boolean({ description: '从课题证据篮收集统计与检索' })),
+        excerpts: Type.Optional(Type.Boolean({ description: '从课题摘录收集统计与检索' })),
         style: oneOf(['gbt7714', 'apa']),
       }),
       run: async (args, signal) => {
-        if (!args.stat_ids && !args.searches && !args.layer_ids && !args.evidence) {
-          throw new Error('SOURCE_REQUIRED: 需要 stat_ids、searches、layer_ids 或 evidence=true 之一');
+        if (!args.stat_ids && !args.searches && !args.layer_ids && !args.excerpts) {
+          throw new Error('SOURCE_REQUIRED: 需要 stat_ids、searches、layer_ids 或 excerpts=true 之一');
         }
         const result = await api.post<any>(`/projects/${projectId}/method-appendix`, {
           ...(args.stat_ids ? { stat_ids: args.stat_ids } : {}),
           searches: args.searches?.map(searchRef),
           ...(args.layer_ids ? { layer_ids: args.layer_ids } : {}),
-          ...(args.evidence !== undefined ? { evidence: args.evidence } : {}),
+          ...(args.excerpts !== undefined ? { excerpts: args.excerpts } : {}),
           style: args.style,
         }, signal);
         const markdown = String(result?.markdown ?? '');
@@ -1000,48 +1000,67 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       },
     }),
     spec({
-      name: 'evidence.add',
-      description: '把命中、统计行或一段文字钉入课题证据篮。检索命中须在 ref.search 原样复制该次检索引用，语义命中不带。统计行的 ref 只传 stat_id 与 row_key（取该行 key），检索条件由系统补全。',
+      name: 'excerpts.add',
+      description: '加入课题摘录。例句 example 的 ref 传 hit_id，检索命中还要原样复制 ref.search，语义命中不带。统计表 table 传 stat_id、row_keys（按顺序取每行 key，最多 50 行）、title。文字 text 传 text、source，可传 ref。',
       parameters: Type.Object({
-        kind: Type.Union([Type.Literal('hit'), Type.Literal('stat_row'), Type.Literal('text')]),
-        ref: Type.Object({
+        kind: Type.Union([Type.Literal('example'), Type.Literal('table'), Type.Literal('text')]),
+        ref: Type.Optional(Type.Object({
           search: Type.Optional(SearchRefArg),
           hit_id: Type.Optional(Type.String()),
           document_id: Type.Optional(Type.String()),
           start_cp: Type.Optional(Type.Integer()),
           end_cp: Type.Optional(Type.Integer()),
-          stat_id: Type.Optional(Type.String()),
-          row_key: Type.Optional(Type.String()),
-        }, { additionalProperties: false }),
-        text: Type.String({ minLength: 1 }),
-        source: Type.String({ description: '出处，如文档标题或统计名称' }),
+          sentence_index: Type.Optional(Type.Integer()),
+          layer_id: Type.Optional(Type.String()),
+          chunk_id: Type.Optional(Type.Integer()),
+          kb_document_id: Type.Optional(Type.String()),
+        }, { additionalProperties: false })),
+        stat_id: Type.Optional(Type.String()),
+        row_keys: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 50 })),
+        title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+        text: Type.Optional(Type.String({ minLength: 1 })),
+        source: Type.Optional(Type.String()),
         note: Type.Optional(Type.String()),
-      }),
-      confirm: async (args, signal) => ({ title: '加入证据篮', lines: [
-        ...(args.kind === 'hit' && args.ref.search ? await searchLines(args.ref.search.definition, signal) : []), clip(args.text, 120), `出处：${args.source}`] }),
-      run: async (args, signal) => {
-        const item = await api.post<any>(`/projects/${projectId}/evidence`, args.kind === 'stat_row' ? {
-          ...args, ref: { stat_id: args.ref.stat_id, row_key: args.ref.row_key },
-        } : args.ref.search ? { ...args, ref: { ...args.ref, search: searchRef(args.ref.search) } } : args, signal);
+      }, { additionalProperties: false }),
+      confirm: async (args, signal) => {
+        const lines = [];
+        if (args.kind === 'table') {
+          if (!args.stat_id || !args.row_keys?.length || !args.title?.trim()) throw new Error('统计表需要 stat_id、row_keys、title');
+          lines.push(`表「${args.title}」· ${args.row_keys.length} 行`);
+        } else if (args.kind === 'example') {
+          if (!args.ref?.hit_id && !args.ref?.document_id) throw new Error('例句需要命中或文档位置');
+          lines.push(...(args.ref.search ? await searchLines(args.ref.search.definition, signal) : ['例句']));
+        } else {
+          if (!args.text || args.source === undefined) throw new Error('文字需要 text 和 source');
+          lines.push(clip(args.text, 120), `出处：${args.source}`);
+        }
+        if (args.note) lines.push(`备注：${clip(args.note, 120)}`);
+        return { title: '加入摘录', lines };
+      },
+      run: async ({ kind, note, stat_id, row_keys, title, ref, text, source }, signal) => {
+        const body = kind === 'table' ? { kind, stat_id, row_keys, title }
+          : kind === 'example' ? { kind, ref: ref?.search ? { ...ref, search: searchRef(ref.search) } : ref }
+          : { kind, ref, text, source };
+        const item = await api.post<any>(`/projects/${projectId}/excerpts`, note === undefined ? body : { ...body, note }, signal);
         return {
-          data: { evidence_id: item.id, kind: item.kind, text: item.text, source: item.source, ...(item.ref?.search ? { search: item.ref.search } : {}), ...(item.existing ? { note: '证据篮里已有这条，未重复加入' } : {}) },
-          summary: item.existing ? '证据篮里已有' : '已加入证据篮',
-          ref: { kind: 'evidence', id: item.id },
+          data: { excerpt_id: item.id, kind: item.kind, title: item.title, text: item.text, source: item.source, ...(item.ref?.search ? { search: item.ref.search } : {}), existing: item.existing },
+          summary: item.existing ? `${item.created_by_name}已加入摘录` : '已加入摘录',
+          ref: { kind: 'excerpt', id: item.id },
         };
       },
     }),
     spec({
-      name: 'evidence.list',
-      description: '列出课题证据篮。',
-      parameters: Type.Object({}),
-      run: async (_args, signal) => {
-        const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/evidence${query({ page_size: 200 })}`, signal);
+      name: 'excerpts.list',
+      description: '列出课题摘录，含类型、表题、备注和来源状态。',
+      parameters: Type.Object({ page: Type.Optional(Type.Integer({ minimum: 1 })) }),
+      run: async (args, signal) => {
+        const page = await api.get<{ items: any[]; total: number }>(`/projects/${projectId}/excerpts${query({ page: args.page, page_size: 50 })}`, signal);
         return {
           data: {
             total: page.total,
-            items: page.items.map(e => ({ evidence_id: e.id, kind: e.kind, text: String(e.text).slice(0, 200), source: e.source, note: e.note, ref: e.ref })),
+            items: page.items.map(e => ({ excerpt_id: e.id, kind: e.kind, title: e.title, text: String(e.text).slice(0, 200), source: e.source, note: e.note, state: e.state })),
           },
-          summary: `${page.total} 条证据`,
+          summary: `${page.total} 条摘录`,
         };
       },
     }),
@@ -1614,7 +1633,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     }),
     spec({
       name: 'kb.save',
-      description: '保存为研究笔记：不给 note_id 时新建笔记（title 省略取正文首行），给 note_id 时把 body（Markdown）追加到该笔记末尾。refs 为引用 [{kind: search|stat|evidence|chunk|term, ref: {...}}]，检索用 {kind: "search", ref: {search: {definition, search_id, index_version}}}，统计用 stat_id 和可选 row_key，其余分别用 evidence_id、chunk_id、term_id。',
+      description: '保存为研究笔记：不给 note_id 时新建笔记（title 省略取正文首行），给 note_id 时把 body（Markdown）追加到该笔记末尾。refs 为引用 [{kind: search|stat|excerpt|chunk|term, ref: {...}}]，检索用 {kind: "search", ref: {search: {definition, search_id, index_version}}}，统计用 stat_id 和可选 row_key，其余分别用 excerpt_id、chunk_id、term_id。',
       parameters: Type.Object({
         title: Type.Optional(Type.String({ minLength: 1 })),
         note_id: Type.Optional(Type.String()),

@@ -44,11 +44,9 @@ from services.api.models import (
     AnnotationLayer,
     Corpus,
     Document,
-    Evidence,
     Job,
     Sentence,
     SentenceAlignment,
-    StatResult,
     Token,
     User,
 )
@@ -67,7 +65,7 @@ from services.api.storage import (
     index_stage,
     text_path,
 )
-from services.worker import annot_tasks, kb_tasks
+from services.worker import annot_tasks, excerpt_export, kb_tasks
 from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 from services.worker.reading import read
@@ -927,6 +925,7 @@ def _write_csv(path, header, rows, notice=()):
 
 def _write_xlsx(path, header, rows, sheet="检索结果", notice=()):
     wb = Workbook(write_only=True)
+    wb.properties.creator = ""
     ws = wb.create_sheet(sheet)
     title_font = Font(name="宋体", bold=True)
     for line in notice:
@@ -1184,97 +1183,6 @@ def _write_docx(path, title, header, rows, notice=()):
     doc.save(path)
 
 
-def run_export_evidence(run):
-    with session() as db:
-        items = db.scalars(
-            select(Evidence)
-            .where(Evidence.project_id == uuid.UUID(run.params["project_id"]))
-            .order_by(Evidence.created_at, Evidence.id)
-        ).all()
-        # source / license lines for the corpora behind pinned hits and stat rows
-        corpus_ids = []
-        for e in items:
-            if e.ref.get("document_id"):
-                doc = db.get(Document, uuid.UUID(e.ref["document_id"]))
-                corpus_ids.append(doc and doc.corpus_id)
-            if e.ref.get("stat_id"):
-                stat = db.get(StatResult, uuid.UUID(e.ref["stat_id"]))
-                if stat:
-                    reference = (stat.params or {}).get("reference") or {}
-                    corpus_ids += [
-                        stat.scope.get("corpus_id"),
-                        reference.get("corpus_id"),
-                    ]
-        notice = source_notice(db, corpus_ids)
-        conditions = {}
-        for e in items:
-            search = e.ref.get("search")
-            if search:
-                definition = search if e.kind == "stat_row" else search["definition"]
-                conditions[e.id] = (definition["query"], condition_text(db, definition))
-    run.check()
-    # hits pinned with their sentence (services.api.evidence.sentence_evidence): 原文 is that sentence alone,
-    # 命中 the matched text, 译文 the aligned sentences; older items and other kinds keep their text
-    header = ["原文", "命中", "译文", "出处", "查询式", "检索条件", "备注"]
-    rows = []
-    for e in items:
-        sentence, (a, b) = e.ref.get("sentence"), e.ref.get("match") or (0, 0)
-        aligned = "\n".join(
-            f"[{x['language']}] {x['text']}" for x in e.ref.get("aligned") or []
-        )
-        rows.append(
-            [
-                sentence or e.text,
-                sentence[a:b] if sentence else None,
-                aligned or None,
-                e.source,
-                *conditions.get(e.id, (e.ref.get("search_query"), None)),
-                e.note,
-            ]
-        )
-    if run.params["format"] != "docx":
-        _finish_export(run, "证据篮", header, rows, notice=notice)
-        return
-    path = export_path(run.id, "docx")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_evidence_docx(path, items, header, rows, notice)
-    with transaction() as db:
-        run.lock(db)
-        run.succeed(
-            db,
-            {
-                "rows": len(rows),
-                "filename": f"证据篮-{datetime.now():%Y%m%d-%H%M}.docx",
-            },
-        )
-
-
-def _write_evidence_docx(path, items, header, rows, notice):
-    """Like _write_docx, with the hit in bold inside its sentence and no separate 命中 line."""
-    doc = DocxDocument()
-    normal = doc.styles["Normal"]
-    normal.font.name = "宋体"
-    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-    heading = doc.add_paragraph().add_run("证据篮")
-    heading.bold, heading.font.size = True, Pt(16)
-    for line in notice:
-        doc.add_paragraph(line)
-    for i, (e, row) in enumerate(zip(items, rows), 1):
-        p = doc.add_paragraph(f"{i}. ")
-        sentence, span = e.ref.get("sentence"), e.ref.get("match")
-        if sentence and span:
-            a, b = span
-            p.add_run(sentence[:a])
-            p.add_run(sentence[a:b]).bold = True
-            p.add_run(sentence[b:])
-        else:
-            p.add_run(row[0])
-        for label, value in zip(header[2:], row[2:]):
-            if value not in (None, ""):
-                doc.add_paragraph(f"{label}：{value}")
-    doc.save(path)
-
-
 def _conllu_doc_id(doc, used):
     """`# newdoc id` / sent_id prefix: the document's external id (UD sources) or its title, whitespace as
     `_`; a repeated title gets -2, -3…"""
@@ -1358,7 +1266,7 @@ EXPORTS = {
     "search": run_export,
     "stats": run_export_stats,
     "tidy": run_export_tidy,
-    "evidence": run_export_evidence,
+    "excerpts": excerpt_export.run_export_excerpts,
     "layer": run_export_layer,
     "kb_terms": kb_tasks.run_export_terms,
     "kb_note": kb_tasks.run_export_note,

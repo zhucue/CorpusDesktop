@@ -34,7 +34,7 @@ for (const { name, definition, hits, conditions } of examples) {
         if (path === '/search/parse') return { no_cross_default: frozen.no_cross ?? false };
         if (path === '/search') return { ...search, counts, items: [] };
         if (path.endsWith('/samples')) return { layer_id: 'layer', sampled: 1, total: hits };
-        if (path.endsWith('/evidence')) return { id: 'e1', ref: { search: { definition: frozen, counts } } };
+        if (path.endsWith('/excerpts')) return { id: 'e1', ref: { search: { definition: frozen, counts } } };
         if (path.endsWith('/method-appendix')) return { markdown: '命中 ' + hits + ' 次' };
         throw new Error(path);
       },
@@ -79,9 +79,9 @@ for (const { name, definition, hits, conditions } of examples) {
     assert.deepEqual(calls.at(-1)!.body, { search, n: 1, layer: { name: '样本', label_set_id: 'ls' } });
     assert.equal(sample.total, hits);
     if (name !== 'cross') {
-      const evidence = await run('evidence.add', { kind: 'hit', ref: { search: ref, hit_id: 'hit' }, text: '例句', source: '出处' }, '/projects/p/evidence');
+      const excerpts = await run('excerpts.add', { kind: 'example', ref: { search: ref, hit_id: 'hit' } }, '/projects/p/excerpts');
       assert.deepEqual(calls.at(-1)!.body.ref.search, search);
-      assert.equal(evidence.search.counts.hits, hits);
+      assert.equal(excerpts.search.counts.hits, hits);
     }
     const appendix = await run('methods.appendix', { searches: [ref] }, '/projects/p/method-appendix');
     assert.deepEqual(calls.at(-1)!.body.searches, [search]);
@@ -153,7 +153,7 @@ test('P15-B: only search definitions can declare search parameters', () => {
   assert.deepEqual(violations, ['new[].query']);
 });
 
-test('P15-B: reject legacy fields and strip unrelated fields from statistic evidence', async () => {
+test('P15-B: reject legacy fields and strip unrelated fields from statistic excerpts', async () => {
   const calls: any[] = [];
   const api = { post(path: string, body: any) { calls.push({ path, body }); return { id: 'e' }; } } as unknown as ApiClient;
   const ctx = { api, projectId: 'p', scope: { corpus_id: 'c' }, jobWaitMs: 0, jobPollMs: 0 };
@@ -174,9 +174,9 @@ test('P15-B: reject legacy fields and strip unrelated fields from statistic evid
   assert.equal(check('export.tidy', { queries: ['x'], format: 'csv' }), false);
   assert.equal(check('queries.save', { name: 'a', query: 'x' }), false);
   const ref = { stat_id: 's', row_key: 'k' };
-  const payload = { kind: 'stat_row', text: 'test', source: '统计', ref };
-  await runConfirmed(ctx, 'evidence.add', { ...payload, ref: { ...ref, hit_id: 'wrong' } });
-  assert.deepEqual(calls, [{ path: '/projects/p/evidence', body: payload }]);
+  const payload = { kind: 'table', title: '统计', stat_id: ref.stat_id, row_keys: [ref.row_key] };
+  await runConfirmed(ctx, 'excerpts.add', { ...payload, ref: { ...ref, hit_id: 'wrong' } });
+  assert.deepEqual(calls, [{ path: '/projects/p/excerpts', body: payload }]);
 });
 
 test('document distribution reports the actual order without sorting by hits', async () => {
@@ -275,7 +275,7 @@ test('P15-C: export and typed note references keep the complete search; only exp
   await runConfirmed(ctx, 'export.create', args);
   assert.deepEqual(calls.at(-1), ['/search/export', { ...definition, ...order, format: 'xlsx', search_id: 's', project_id: 'p' }]);
   const note = { body: '笔记', refs: [{ kind: 'search', ref: { search } }, { kind: 'stat', ref: { stat_id: 'a', row_key: 'r' } },
-    { kind: 'chunk', ref: { chunk_id: 13 } }, { kind: 'term', ref: { term_id: 't' } }, { kind: 'evidence', ref: { evidence_id: 'e' } }] };
+    { kind: 'chunk', ref: { chunk_id: 13 } }, { kind: 'term', ref: { term_id: 't' } }, { kind: 'excerpt', ref: { excerpt_id: 'e' } }] };
   const kb = tool('kb.save');
   assert.ok(Value.Check(kb.parameters, note));
   for (const entry of note.refs) assert.ok(!Value.Check(kb.parameters, { ...note, refs: [{ ...entry, ref: { ...entry.ref, other: 1 } }] }));
@@ -315,6 +315,35 @@ test('P15-C: scoped calls, stoplists and visible translations', async () => {
   assert.equal(data.totals.hidden, 2);
   assert.equal(data.summary, '停用词表「虚词」隐藏 2 项，可见 0 项');
   assert.deepEqual(data.params.stoplist, { id: 'i', name: '虚词', count: 2 });
+});
+
+test('P17: confirm a table, list frozen excerpts and build the project appendix', async () => {
+  const cases = JSON.parse(readFileSync(new URL('../../../tests/fixtures/p17/api.json', import.meta.url), 'utf8'));
+  const requests: unknown[] = [];
+  const api = {
+    get() { return cases.list.response; },
+    post(path: string, body: any) {
+      requests.push([path, JSON.parse(JSON.stringify(body))]);
+      return path.endsWith('/method-appendix') ? cases.appendix.response : cases.table.response;
+    },
+  } as unknown as ApiClient;
+  const ctx = { api, projectId: 'p', scope: null, jobWaitMs: 0, jobPollMs: 0 };
+  const tools = toolSpecs(ctx);
+  const insert = tools.find(t => t.name === 'excerpts.add')!;
+  assert.equal(tools.some(t => t.name.startsWith('evidence.')), false);
+  const body = { kind: 'table', stat_id: 's', title: 'water 的搭配词', row_keys: Array.from({ length: 10 }, (_, i) => String(i)) };
+  assert.deepEqual(await insert.confirm!(body, undefined), { title: '加入摘录', lines: ['表「water 的搭配词」· 10 行'] });
+  assert.equal(Value.Check(insert.parameters, { ...body, row_keys: [] }), false);
+  assert.equal(Value.Check(insert.parameters, { ...body, row_keys: Array(51).fill('k') }), false);
+  await runConfirmed(ctx, 'excerpts.add', body);
+  const listed: any = (await runConfirmed(ctx, 'excerpts.list', {})).data;
+  assert.equal(listed.items.length, cases.list.response.items.length);
+  listed.items.forEach((e: any, i: number) => {
+    const row = cases.list.response.items[i];
+    assert.deepEqual([e.excerpt_id, e.kind, e.title, e.note, e.state], [row.id, row.kind, row.title, row.note, row.state]);
+  });
+  await runConfirmed(ctx, 'methods.appendix', { excerpts: true });
+  assert.deepEqual(requests, [['/projects/p/excerpts', body], ['/projects/p/method-appendix', { excerpts: true }]]);
 });
 
 test('P15-C review: page order overrides export defaults and stays out of other search refs', async () => {

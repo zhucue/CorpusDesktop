@@ -462,19 +462,24 @@ def test_filter_display(owner, project, corpus):
     from tests.api.test_p15_consistency import appendix, reference
 
     sc = {"corpus_id": corpus["id"], "filter": {"year": 2001, "genre": ["news"]}}
-    ref, _ = reference(owner, {"scope": sc, "query": "language"})
+    ref, page = reference(owner, {"scope": sc, "query": "language"})
     md = appendix(owner, project, searches=[ref])
     assert md.count("年份 = 2001") == md.count("体裁 = news") == 2
     assert '"year"' not in md
-    endpoint = f"/api/projects/{project['id']}/evidence"
+    endpoint = f"/api/projects/{project['id']}/excerpts"
     stat = run_stat(owner, "frequency", {"scope": sc})
     for kind, fields in [
-        ("stat_row", {"stat_id": stat["id"], "row_key": stat["rows"][0]["key"]}),
-        ("hit", {"search": ref}),
+        ("table", {"stat_id": stat["id"], "row_key": stat["rows"][0]["key"]}),
+        *[
+            ("example", {"search": ref, "hit_id": h["hit_id"]})
+            for h in page["items"][:2]
+        ],
     ]:
         r = owner.post(
             endpoint,
-            json={"kind": kind, "ref": fields, "text": "例句", "source": "作文"},
+            json={"kind": kind, **fields, "title": "词频"}
+            if kind == "table"
+            else {"kind": kind, "ref": fields},
         )
         assert r.status_code == 200, r.text
     job = owner.post(endpoint + "/export", json={"format": "csv"}).json()
@@ -505,20 +510,27 @@ def test_evidence_searches_reopen_from_notes(owner, project, corpus):
     note = create_note(owner, project, "记录")
     url = f"/api/kb/documents/{note['id']}"
     for kind, fields, expected, count in [
-        ("hit", {"search": hit}, hit["definition"], page["counts"]["hits"]),
         (
-            "stat_row",
+            "example",
+            {"search": hit, "hit_id": page["items"][0]["hit_id"]},
+            hit["definition"],
+            page["counts"]["hits"],
+        ),
+        (
+            "table",
             {"stat_id": stat["id"], "row_key": row["key"]},
             row["search"],
             row["values"]["freq"],
         ),
     ]:
         ev = owner.post(
-            f"/api/projects/{project['id']}/evidence",
-            json={"kind": kind, "ref": fields, "text": "例句", "source": "作文"},
+            f"/api/projects/{project['id']}/excerpts",
+            json={"kind": kind, **fields, "title": "词频"}
+            if kind == "table"
+            else {"kind": kind, "ref": fields},
         ).json()
         r = owner.post(
-            url + "/refs", json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}}
+            url + "/refs", json={"kind": "excerpt", "ref": {"excerpt_id": ev["id"]}}
         )
         assert r.status_code == 200, r.text
         saved = next(
@@ -529,7 +541,7 @@ def test_evidence_searches_reopen_from_notes(owner, project, corpus):
             reference(owner, saved["ref"]["search"]["definition"])[1]["counts"]["hits"]
             == count
         )
-    md = appendix(owner, project, evidence=True)
+    md = appendix(owner, project, excerpts=True)
     assert "## 3 检索" in md and "### 4.1 频次" in md
 
 

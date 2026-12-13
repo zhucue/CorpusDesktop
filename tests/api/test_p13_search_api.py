@@ -482,9 +482,9 @@ def test_saved_queries_context_panel_evidence_and_index_states(
     assert s_hl["text"][a:b] == "target"
 
     ev = owner.post(
-        f"/api/projects/{pid}/evidence",
+        f"/api/projects/{pid}/excerpts",
         json={
-            "kind": "hit",
+            "kind": "example",
             "ref": {
                 "hit_id": sent_res["items"][0]["hit_id"],
                 "document_id": sent_res["items"][0]["document_id"],
@@ -492,8 +492,6 @@ def test_saved_queries_context_panel_evidence_and_index_states(
                 "end_cp": sent_res["items"][0]["end_cp"],
                 "search": {"definition": {"scope": sc, "query": "target"}},
             },
-            "text": "x",
-            "source": "y",
         },
     )
     assert ev.status_code == 200 and "**target**" in ev.json()["text"]
@@ -620,8 +618,8 @@ def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
 
     def pin(r):
         return owner.post(
-            f"/api/projects/{pid}/evidence",
-            json={"kind": "hit", "ref": r, "text": "KWIC 窗口", "source": "页面来源"},
+            f"/api/projects/{pid}/excerpts",
+            json={"kind": "example", "ref": r},
         )
 
     for h in (newline, punct):
@@ -635,7 +633,7 @@ def test_cross_sentence_flag_and_single_sentence_writes(owner, project):
     ok = pin(ref(one, sentence_index=one["sentence_index"]))
     assert ok.status_code == 200, ok.text
     assert ok.json()["text"] == "Second sentence has **target word**"
-    assert len(owner.get(f"/api/projects/{pid}/evidence").json()["items"]) == 1
+    assert len(owner.get(f"/api/projects/{pid}/excerpts").json()["items"]) == 1
 
     term = owner.post(f"/api/projects/{pid}/kb/terms", json={"term": "target word"})
     assert term.status_code == 200, term.text

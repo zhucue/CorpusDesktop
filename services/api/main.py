@@ -16,7 +16,7 @@ from services.api import (
     corpora,
     demo,
     errors,
-    evidence,
+    excerpts,
     feedback,
     invites,
     jobs,
@@ -95,7 +95,7 @@ for module in (
     reference_wordlists,  # before stats: /stats/reference-wordlists is not a stat id
     stats,
     stoplists,
-    evidence,
+    excerpts,
     jobs,
     label_sets,
     annotations,

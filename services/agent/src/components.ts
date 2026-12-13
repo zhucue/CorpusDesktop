@@ -122,10 +122,10 @@ export const DistributionChart = defineComponent({
   component: null,
 });
 
-export const EvidenceCard = defineComponent({
-  name: 'EvidenceCard',
-  description: '已钉入证据篮的一条证据。evidence_add 成功后使用。',
-  props: z.object({ evidence_id: z.string(), text: z.string(), source: z.string() }),
+export const ExcerptCard = defineComponent({
+  name: 'ExcerptCard',
+  description: '已加入摘录的内容。excerpts_add 成功后使用。',
+  props: z.object({ excerpt_id: z.string(), text: z.string(), source: z.string() }),
   component: null,
 });
 
@@ -288,7 +288,7 @@ export const CompareChart = defineComponent({
 });
 
 export const COMPONENTS = [
-  KwicTable, FreqChart, CollocationTable, KeywordTable, DistributionChart, EvidenceCard, JobStatus, Callout,
+  KwicTable, FreqChart, CollocationTable, KeywordTable, DistributionChart, ExcerptCard, JobStatus, Callout,
   DependencyTree, AnnotationDiff, TermCard, KbCitation, SpanView, AlignmentGraph, BreakdownTable, TranslationTable,
   WordSketch, SketchDiff, CompareChart,
 ];

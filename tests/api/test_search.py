@@ -317,16 +317,18 @@ def test_parallel_context_and_evidence_stay_in_sentence(owner, project, fake_eng
         },
     }
     ev = owner.post(
-        f"/api/projects/{project['id']}/evidence",
-        json={"kind": "hit", "ref": ref, "text": "x", "source": "y"},
+        f"/api/projects/{project['id']}/excerpts",
+        json={"kind": "example", "ref": ref},
     ).json()
     assert ev["text"] == "I study **language**.\nZH：我研究语言。"
     assert ev["source"] == "pair-en · 句 2 · 双语"
-    assert ev["ref"]["sentence"] == "I study language." and ev["ref"]["match"] == [
+    assert ev["content"]["sentence"] == "I study language." and ev["content"][
+        "match"
+    ] == [
         8,
         16,
     ]
-    assert ev["ref"]["aligned"] == [{"language": "zh", "text": "我研究语言。"}]
+    assert ev["content"]["aligned"] == [{"language": "zh", "text": "我研究语言。"}]
 
 
 def test_parse_with_scope_checks_layers(owner, corpus, monkeypatch):

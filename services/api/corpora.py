@@ -42,7 +42,7 @@ from services.api.models import (
     AnnotationLayer,
     Corpus,
     Document,
-    Evidence,
+    Excerpt,
     Job,
     NoteRef,
     RelationAnnotation,
@@ -251,12 +251,26 @@ def _layer_counts(db, conditions):
     return counts
 
 
-def _impact(db, docs, layers, counts):
+def _impact(db, docs, layers, counts, *, corpus_id=None):
     """docs: select of the affected document ids; layers: the affected AnnotationLayer rows."""
     doc_ids = select(cast(Document.id, Text)).where(Document.id.in_(docs))
-    pinned = Evidence.ref["document_id"].astext.in_(doc_ids)
-    # an evidence ref in a note may carry only evidence_id (assistant kb_save); it points at the same sentence
-    evidence_ids = select(cast(Evidence.id, Text)).where(pinned)
+    linked = or_(
+        Excerpt.ref["document_id"].astext.in_(doc_ids),
+        select(Document.id)
+        .where(
+            Document.id.in_(docs),
+            Excerpt.ref["document_ids"].has_key(cast(Document.id, Text)),
+        )
+        .exists(),
+    )
+    if corpus_id:
+        linked = or_(
+            linked,
+            Excerpt.ref["index_versions"].has_key(str(corpus_id)),
+            Excerpt.ref["layer_id"].astext.in_([str(layer.id) for layer in layers]),
+        )
+    # A note may point to a document through its excerpt alone.
+    excerpt_ids = select(cast(Excerpt.id, Text)).where(linked)
 
     def count(model, *where):
         return db.scalar(select(func.count()).select_from(model).where(*where))
@@ -275,7 +289,7 @@ def _impact(db, docs, layers, counts):
         "sentences": count(Sentence, Sentence.document_id.in_(docs)),
         "layers": items,
         "human_annotations": sum(x["human"] for x in items),
-        "evidence": count(Evidence, pinned),
+        "excerpts": count(Excerpt, linked),
         "kb_refs": count(
             NoteRef,
             NoteRef.kind != "chunk",  # chunk refs carry a knowledge-base document_id
@@ -283,8 +297,8 @@ def _impact(db, docs, layers, counts):
                 NoteRef.ref["document_id"].astext.in_(doc_ids),
                 func.split_part(NoteRef.ref["hit_id"].astext, ":", 1).in_(doc_ids),
                 and_(
-                    NoteRef.kind == "evidence",
-                    NoteRef.ref["evidence_id"].astext.in_(evidence_ids),
+                    NoteRef.kind == "excerpt",
+                    NoteRef.ref["excerpt_id"].astext.in_(excerpt_ids),
                 ),
             ),
         ),
@@ -309,7 +323,7 @@ def corpus_delete_impact(corpus_id: UUID, user: CurrentUser, db: Db):
     ids = [layer.id for layer in layers]
     counts = _layer_counts(db, [(m, m.layer_id.in_(ids)) for m in REVIEWED])
     docs = select(Document.id).where(Document.corpus_id == corpus_id)
-    impact = _impact(db, docs, layers, counts)
+    impact = _impact(db, docs, layers, counts, corpus_id=corpus_id)
     impact["subcorpora"] = db.scalar(
         select(func.count()).where(Subcorpus.corpus_id == corpus_id)
     )

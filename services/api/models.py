@@ -41,7 +41,7 @@ LAYER_MODES = ("single", "multi")
 TARGET_KINDS = ("token", "span", "relation", "alignment")
 LAYER_STATUSES = ("created", "preannotating", "ready", "failed")
 ANNOTATION_STATUSES = ("suggested", "confirmed", "modified", "rejected")
-EVIDENCE_KINDS = ("hit", "stat_row", "text")
+EXCERPT_KINDS = ("example", "table", "figure", "text")
 AGENT_STATES = ("idle", "running")
 AGENT_ROLES = ("user", "assistant")
 JOB_STATES = ("queued", "running", "succeeded", "failed", "cancelled")
@@ -49,7 +49,7 @@ KB_KINDS = ("literature", "guideline", "note", "url")
 KB_STATUSES = ("queued", "parsing", "embedding", "ready", "failed")
 TERM_SOURCES = ("manual", "corpus", "literature", "model")
 TERM_STATUSES = ("draft", "confirmed")
-NOTE_REF_KINDS = ("search", "stat", "evidence", "chunk", "term")
+NOTE_REF_KINDS = ("search", "stat", "excerpt", "chunk", "term")
 FEEDBACK_STATUSES = ("open", "done")
 EMBED_DIM = 384  # engine.kb.embed.DIM
 
@@ -316,27 +316,27 @@ class StatResult(Base):
     created_at: Mapped[datetime] = _created()
 
 
-class Evidence(Base):
-    __tablename__ = "evidence"
+class Excerpt(Base):
+    __tablename__ = "excerpts"
     __table_args__ = (
-        CheckConstraint(_in("kind", EVIDENCE_KINDS), name="ck_evidence_kind"),
-        # one item per pinned hit (document + match offsets) and per stat row in a project (migration 0013)
+        CheckConstraint(_in("kind", EXCERPT_KINDS), name="ck_excerpts_kind"),
+        # one item per example (document + match offsets) and per stat row in a project (migration 0019)
         Index(
-            "uq_evidence_hit",
+            "uq_excerpts_example",
             "project_id",
             text("(ref ->> 'document_id')"),
             text("(ref ->> 'start_cp')"),
             text("(ref ->> 'end_cp')"),
             unique=True,
-            postgresql_where=text("kind = 'hit'"),
+            postgresql_where=text("kind = 'example'"),
         ),
         Index(
-            "uq_evidence_stat_row",
+            "uq_excerpts_row",
             "project_id",
             text("(ref ->> 'stat_id')"),
             text("md5(ref ->> 'row_key')"),
             unique=True,
-            postgresql_where=text("kind = 'stat_row'"),
+            postgresql_where=text("kind = 'table'"),
         ),
     )
     id: Mapped[uuid.UUID] = _id()
@@ -344,6 +344,9 @@ class Evidence(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    updated_at: Mapped[datetime] = _created()
     ref: Mapped[dict] = mapped_column(JSONB)
     text: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(Text)

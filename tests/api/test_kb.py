@@ -741,12 +741,12 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
     from tests.api.test_p13_antconc_api import make_corpus, scope
 
     corpus = make_corpus(owner, project, "作文", {"a.txt": "Language is a system."})
-    pid = project["id"]
     note = create_note(owner, project, "# 搭配研究\n\n初步想法。", "搭配笔记")
-    ev = owner.post(
-        f"/api/projects/{pid}/evidence",
-        json={
-            "kind": "hit",
+    ev = stored_example(
+        owner,
+        project,
+        {
+            "kind": "example",
             "ref": {
                 "search": {
                     "definition": {"query": '"language"', "scope": scope(corpus)}
@@ -755,14 +755,14 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
             "text": "Language is a system.",
             "source": "作文 / a",
         },
-    ).json()
+    )
     r = owner.post(
         f"/api/kb/documents/{note['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}},
+        json={"kind": "excerpt", "ref": {"excerpt_id": ev["id"]}},
     )
     assert r.status_code == 200, r.text
     ref = r.json()
-    assert ref["kind"] == "evidence" and ref["ref"]["text"] == "Language is a system."
+    assert ref["kind"] == "excerpt" and ref["ref"]["text"] == "Language is a system."
     body = owner.get(f"/api/kb/documents/{note['id']}").json()
     assert body["body"] == (
         '# 搭配研究\n\n初步想法。\n\n> Language is a system.\n>\n> —— 作文 / a；查询式：`"language"`\n'
@@ -779,8 +779,8 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
     )
     assert stat.status_code == 200
     missing = {
-        "kind": "evidence",
-        "ref": {"evidence_id": "00000000-0000-0000-0000-000000000000"},
+        "kind": "excerpt",
+        "ref": {"excerpt_id": "00000000-0000-0000-0000-000000000000"},
     }
     assert (
         owner.post(f"/api/kb/documents/{note['id']}/refs", json=missing).status_code
@@ -806,7 +806,7 @@ def test_evidence_ref_appends_to_note_and_exports(owner, project, member):
     text = [p.text for p in doc.paragraphs]
     assert text[:4] == ["搭配笔记", "搭配研究", "初步想法。", "Language is a system."]
     assert "引用" in text
-    assert "1. [证据] Language is a system." in text
+    assert "1. [摘录] Language is a system." in text
     assert "" not in text
     assert "出处：作文 / a" in text and '查询式："language"' in text
     assert "2. [检索] 查询式：make /n" in text
@@ -938,12 +938,12 @@ def test_bearer_token(owner, project, fake_llm):
 def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, parallel):
     """Q58: the basket creates an empty note and adds one evidence ref per item; the API is the only writer
     of the quote blocks, so the body holds each item once and matches the refs."""
-    pid = project["id"]
     evs = [
-        owner.post(
-            f"/api/projects/{pid}/evidence",
-            json={
-                "kind": "hit",
+        stored_example(
+            owner,
+            project,
+            {
+                "kind": "example",
                 "ref": {
                     "search": {
                         "definition": {
@@ -955,14 +955,14 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, para
                 "text": f"第 {i} 句翻译例句。",
                 "source": "QA 平行",
             },
-        ).json()
+        )
         for i in range(3)
     ]
     note = create_note(owner, project, "", "证据摘录")
     for ev in evs:
         r = owner.post(
             f"/api/kb/documents/{note['id']}/refs",
-            json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}},
+            json={"kind": "excerpt", "ref": {"excerpt_id": ev["id"]}},
         )
         assert r.status_code == 200, r.text
     got = owner.get(f"/api/kb/documents/{note['id']}").json()
@@ -974,7 +974,7 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, para
     url = f"/api/kb/documents/{note['id']}"
     for ev in evs:
         r = owner.post(
-            f"{url}/refs", json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}}
+            f"{url}/refs", json={"kind": "excerpt", "ref": {"excerpt_id": ev["id"]}}
         )
         assert r.status_code == 200, r.text
         assert (r.json()["existing"], r.json()["appended"]) == (True, False)
@@ -986,17 +986,17 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, para
     assert "第 0 句翻译例句。" not in cut
     assert owner.patch(url, json={"body": cut}).status_code == 200
     r = owner.post(
-        f"{url}/refs", json={"kind": "evidence", "ref": {"evidence_id": evs[0]["id"]}}
+        f"{url}/refs", json={"kind": "excerpt", "ref": {"excerpt_id": evs[0]["id"]}}
     ).json()
     assert (r["existing"], r["appended"]) == (True, True)
     back = owner.get(url).json()
     assert back["body"].count("第 0 句翻译例句。") == 1 and len(back["refs"]) == 3
     # dropped into the editor: the page places the quote itself, the ref only records it
     fresh = owner.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={"kind": "text", "text": "新拖入的句子。", "source": "QA 平行"},
     ).json()
-    drop = {"kind": "evidence", "ref": {"evidence_id": fresh["id"]}}
+    drop = {"kind": "excerpt", "ref": {"excerpt_id": fresh["id"]}}
     r = owner.post(f"{url}/refs", json={**drop, "append": False}).json()
     assert (r["existing"], r["appended"]) == (False, False)
     dropped = owner.get(url).json()
@@ -1010,8 +1010,8 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, para
     r = owner.post(f"{url}/refs", json=drop).json()
     assert (r["existing"], r["appended"]) == (True, False)
     assert owner.get(url).json()["body"] == saved["body"]
-    # text-only refs (no evidence_id) match on text and source
-    loose = {"kind": "evidence", "ref": {"text": "手写引文。", "source": "某书"}}
+    # text-only refs (no excerpt_id) match on text and source
+    loose = {"kind": "excerpt", "ref": {"text": "手写引文。", "source": "某书"}}
     first = owner.post(f"{url}/refs", json=loose).json()
     second = owner.post(f"{url}/refs", json=loose).json()
     assert first["existing"] is False and first["appended"] is True
@@ -1022,9 +1022,9 @@ def test_evidence_basket_to_new_note_writes_each_block_once(owner, project, para
 
 def evidence_block(ev):
     """The quote block the API appends for a basket item (services.api.kb._evidence_block)."""
-    from services.api.kb import _evidence_block
+    from services.api.kb import _excerpt_block
 
-    return _evidence_block(
+    return _excerpt_block(
         ev["text"], ev["source"], (ev.get("ref") or {}).get("search_query")
     )
 
@@ -1069,3 +1069,20 @@ def test_search_relevance_levels():
     assert relevance("时态偏误标注。", ["显化"], 0.2) == "low"
     assert relevance("译文更加明确", ["显化"], 0.7) == "high"
     assert relevance("译文更加明确", ["显化"], 0.5) == "medium"
+
+
+def stored_example(owner, project, body):
+    # Historical note quotations without a hit id survive the migration verbatim.
+    from uuid import UUID
+
+    from services.api.db import transaction
+    from services.api.models import Excerpt
+
+    with transaction() as db:
+        body["ref"]["search_query"] = body["ref"]["search"]["definition"]["query"]
+        item = Excerpt(
+            project_id=UUID(project["id"]), created_by=UUID(owner.user_id), **body
+        )
+        db.add(item)
+        db.flush()
+        return {"id": str(item.id), **body}

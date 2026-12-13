@@ -1,0 +1,1882 @@
+{
+  "example": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "example",
+      "ref": {
+        "hit_id": "00000000-0000-4000-8000-000000000003:0-8",
+        "search": {
+          "definition": {
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "query": "language",
+            "match": "word",
+            "no_cross": true,
+            "case_sensitive": false,
+            "script_variants": false
+          },
+          "search_id": "91a1c8a4fe4577a2",
+          "index_version": "v1"
+        }
+      }
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": null,
+      "detail": [
+        "查询式：language",
+        "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+        "数据版本：v1",
+        "检索时间：2026-12-13 18:00"
+      ],
+      "state": null,
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000011",
+      "kind": "example",
+      "ref": {
+        "document_id": "00000000-0000-4000-8000-000000000003",
+        "start_cp": 0,
+        "end_cp": 8,
+        "hit_id": "00000000-0000-4000-8000-000000000003:0-8",
+        "search": {
+          "definition": {
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "query": "language",
+            "match": "word",
+            "no_cross": true,
+            "case_sensitive": false,
+            "script_variants": false
+          },
+          "index_version": "v1",
+          "doc_sig": "e61a9d",
+          "key": "0adb38",
+          "searched_at": "2026-12-13T10:00:00Z",
+          "counts": {
+            "hits": 1,
+            "sentences": 1,
+            "documents": 1,
+            "complete": true
+          }
+        },
+        "schema": 3,
+        "search_query": "language"
+      },
+      "content": {
+        "sentence": "Language is a system.",
+        "match": [
+          0,
+          8
+        ],
+        "aligned": [],
+        "sentence_index": 0,
+        "document_title": "a",
+        "corpus_name": "作文"
+      },
+      "source": "a · 句 1 · 作文",
+      "text": "**Language** is a system.",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "table": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "table",
+      "stat_id": "00000000-0000-4000-8000-000000000005",
+      "row_keys": [
+        "language",
+        "system"
+      ],
+      "columns": [
+        "item",
+        "freq"
+      ],
+      "title": "词频"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "词频",
+      "detail": [
+        "统计：频次",
+        "范围：作文",
+        "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+        "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+        "作文 数据版本：v1",
+        "计算时间：2026-12-13 18:00"
+      ],
+      "state": "current",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000012",
+      "kind": "table",
+      "ref": {
+        "stat_id": "00000000-0000-4000-8000-000000000005",
+        "method": "frequency",
+        "params": {
+          "schema": 2,
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "unit": "word",
+          "min_freq": 1,
+          "min_range": 1,
+          "case_sensitive": false,
+          "parts": "document",
+          "dispersion": false,
+          "snapshot": {
+            "target": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文",
+              "index_version": "v1"
+            }
+          }
+        },
+        "scope": {
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "subcorpus_id": null,
+          "name": "作文"
+        },
+        "totals": {
+          "tokens": 4,
+          "types": 4,
+          "docs": 1,
+          "ttr": 1.0,
+          "hidden": 0
+        },
+        "index_versions": {
+          "00000000-0000-4000-8000-000000000002": "v1"
+        },
+        "computed_at": "2026-12-13T10:00:00Z",
+        "schema": 2,
+        "stat_columns": [
+          {
+            "key": "rank",
+            "type": "number",
+            "label": "名次"
+          },
+          {
+            "key": "item",
+            "type": "string",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "type": "number",
+            "label": "频次"
+          },
+          {
+            "key": "range",
+            "type": "number",
+            "label": "文档数"
+          },
+          {
+            "key": "per_million",
+            "type": "number",
+            "label": "每百万"
+          },
+          {
+            "key": "norm_range",
+            "type": "number",
+            "label": "NormRange"
+          }
+        ]
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "item",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "label": "频次"
+          }
+        ],
+        "rows": [
+          [
+            "language",
+            1
+          ],
+          [
+            "system",
+            1
+          ]
+        ]
+      },
+      "text": "词频\n词\t频次\nlanguage\t1\nsystem\t1",
+      "source": "频次 · 作文 · 总词数 4",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "row": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "table",
+      "stat_id": "00000000-0000-4000-8000-000000000005",
+      "row_key": "language",
+      "columns": [
+        "item",
+        "freq"
+      ],
+      "title": "词频：language"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "词频：language",
+      "detail": [
+        "统计：频次",
+        "范围：作文",
+        "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+        "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+        "作文 数据版本：v1",
+        "计算时间：2026-12-13 18:00"
+      ],
+      "state": "current",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000015",
+      "kind": "table",
+      "ref": {
+        "stat_id": "00000000-0000-4000-8000-000000000005",
+        "method": "frequency",
+        "params": {
+          "schema": 2,
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "unit": "word",
+          "min_freq": 1,
+          "min_range": 1,
+          "case_sensitive": false,
+          "parts": "document",
+          "dispersion": false,
+          "snapshot": {
+            "target": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文",
+              "index_version": "v1"
+            }
+          }
+        },
+        "scope": {
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "subcorpus_id": null,
+          "name": "作文"
+        },
+        "totals": {
+          "tokens": 4,
+          "types": 4,
+          "docs": 1,
+          "ttr": 1.0,
+          "hidden": 0
+        },
+        "index_versions": {
+          "00000000-0000-4000-8000-000000000002": "v1"
+        },
+        "computed_at": "2026-12-13T10:00:00Z",
+        "row_key": "language",
+        "schema": 2,
+        "stat_columns": [
+          {
+            "key": "rank",
+            "type": "number",
+            "label": "名次"
+          },
+          {
+            "key": "item",
+            "type": "string",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "type": "number",
+            "label": "频次"
+          },
+          {
+            "key": "range",
+            "type": "number",
+            "label": "文档数"
+          },
+          {
+            "key": "per_million",
+            "type": "number",
+            "label": "每百万"
+          },
+          {
+            "key": "norm_range",
+            "type": "number",
+            "label": "NormRange"
+          }
+        ],
+        "search": {
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "query": "language",
+          "match": "word",
+          "no_cross": true,
+          "case_sensitive": false,
+          "script_variants": false
+        }
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "item",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "label": "频次"
+          }
+        ],
+        "rows": [
+          [
+            "language",
+            1
+          ]
+        ]
+      },
+      "text": "词频：language\n词\t频次\nlanguage\t1",
+      "source": "频次 · 作文 · 总词数 4",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "kwic": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "table",
+      "search": {
+        "definition": {
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "query": "language",
+          "match": "word",
+          "no_cross": true,
+          "case_sensitive": false,
+          "script_variants": false
+        },
+        "search_id": "91a1c8a4fe4577a2",
+        "index_version": "v1",
+        "context": {
+          "unit": "char",
+          "size": 40
+        },
+        "page": 1,
+        "page_size": 50,
+        "sort": "position"
+      },
+      "hit_ids": [
+        "00000000-0000-4000-8000-000000000003:0-8"
+      ],
+      "columns": [
+        "n",
+        "left",
+        "match",
+        "right",
+        "source"
+      ],
+      "title": "索引行"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "索引行",
+      "detail": [
+        "查询式：language",
+        "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+        "数据版本：v1",
+        "检索时间：2026-12-13 18:00"
+      ],
+      "state": null,
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000016",
+      "kind": "table",
+      "ref": {
+        "search": {
+          "definition": {
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "query": "language",
+            "match": "word",
+            "no_cross": true,
+            "case_sensitive": false,
+            "script_variants": false
+          },
+          "index_version": "v1",
+          "doc_sig": "e61a9d",
+          "key": "0adb38",
+          "searched_at": "2026-12-13T10:00:00Z",
+          "counts": {
+            "hits": 1,
+            "sentences": 1,
+            "documents": 1,
+            "complete": true
+          }
+        },
+        "document_ids": [
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "n",
+            "label": "序号"
+          },
+          {
+            "key": "left",
+            "label": "左文"
+          },
+          {
+            "key": "match",
+            "label": "命中"
+          },
+          {
+            "key": "right",
+            "label": "右文"
+          },
+          {
+            "key": "source",
+            "label": "出处"
+          }
+        ],
+        "rows": [
+          [
+            1,
+            "",
+            "Language",
+            " is a system.",
+            "a · 句 1"
+          ]
+        ]
+      },
+      "text": "索引行\n序号\t左文\t命中\t右文\t出处\n1\t\tLanguage\t is a system.\ta · 句 1",
+      "source": "检索 · 作文",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "sample": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "table",
+      "layer_id": "00000000-0000-4000-8000-000000000006",
+      "title": "编码汇总"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "编码汇总",
+      "detail": [
+        "样本 1 条，已编码 1 条，排除 0 条",
+        "随机种子：7，抽样时间：2026-12-13 18:01",
+        "查询式：language",
+        "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+        "数据版本：v1",
+        "检索时间：2026-12-13 18:00"
+      ],
+      "state": "current",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000017",
+      "kind": "table",
+      "ref": {
+        "layer_id": "00000000-0000-4000-8000-000000000006",
+        "sample": {
+          "total_hits": 1,
+          "sampled": 1,
+          "reviewed": 1,
+          "valid": 1,
+          "rejected": 0,
+          "seed": 7,
+          "exhaustive": true,
+          "estimate_valid": 1,
+          "outdated": false,
+          "labels": [
+            {
+              "label": "lit",
+              "name": "字面",
+              "count": 1,
+              "pct": 1,
+              "ci_low": null,
+              "ci_high": null,
+              "estimate": 1,
+              "estimate_low": null,
+              "estimate_high": null
+            }
+          ]
+        },
+        "layer": {
+          "name": "用法",
+          "kind": "span",
+          "labels": 1,
+          "label_set": "用法",
+          "mode": "shared",
+          "annotators": 1,
+          "items": 1,
+          "agreement": null,
+          "sample": {
+            "n": 1,
+            "seed": 7,
+            "search": {
+              "definition": {
+                "scope": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "query": "language",
+                "match": "word",
+                "no_cross": true,
+                "case_sensitive": false,
+                "script_variants": false
+              },
+              "index_version": "v1",
+              "doc_sig": "e61a9d",
+              "key": "0adb38",
+              "searched_at": "2026-12-13T10:00:00Z",
+              "counts": {
+                "hits": 1,
+                "sentences": 1,
+                "documents": 1,
+                "complete": true
+              }
+            },
+            "created_at": "2026-12-13T10:01:00Z"
+          },
+          "sample_summary": {
+            "total_hits": 1,
+            "sampled": 1,
+            "reviewed": 1,
+            "valid": 1,
+            "rejected": 0,
+            "seed": 7,
+            "exhaustive": true,
+            "estimate_valid": 1,
+            "outdated": false,
+            "labels": [
+              {
+                "label": "lit",
+                "name": "字面",
+                "count": 1,
+                "pct": 1,
+                "ci_low": null,
+                "ci_high": null,
+                "estimate": 1,
+                "estimate_low": null,
+                "estimate_high": null
+              }
+            ]
+          }
+        }
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "name",
+            "label": "标签"
+          },
+          {
+            "key": "count",
+            "label": "条数"
+          },
+          {
+            "key": "sample_pct",
+            "label": "占有效例句"
+          },
+          {
+            "key": "estimate",
+            "label": "全库条数"
+          }
+        ],
+        "rows": [
+          [
+            "字面",
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "text": "编码汇总\n标签\t条数\t占有效例句\t全库条数\n字面\t1\t100.0%\t1",
+      "source": "抽样编码 · 用法",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "text": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "text",
+      "ref": {
+        "document_id": "00000000-0000-4000-8000-000000000003",
+        "sentence_index": 0,
+        "layer_id": "00000000-0000-4000-8000-000000000044"
+      },
+      "text": "Language is a system.",
+      "source": "标注 · a · 句 1"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": null,
+      "detail": [],
+      "state": null,
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000014",
+      "kind": "text",
+      "ref": {
+        "document_id": "00000000-0000-4000-8000-000000000003",
+        "sentence_index": 0,
+        "layer_id": "00000000-0000-4000-8000-000000000044"
+      },
+      "content": {},
+      "source": "标注 · a · 句 1",
+      "text": "Language is a system.",
+      "existing": false,
+      "outdated": false
+    }
+  },
+  "figure": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts/figure",
+    "request": {
+      "file": "chart.png",
+      "stat_id": "00000000-0000-4000-8000-000000000005",
+      "width": "full",
+      "title": "词频图"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "词频图",
+      "detail": [
+        "统计：频次",
+        "范围：作文",
+        "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+        "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+        "作文 数据版本：v1",
+        "计算时间：2026-12-13 18:00"
+      ],
+      "state": "changed",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000013",
+      "kind": "figure",
+      "ref": {
+        "stat_id": "00000000-0000-4000-8000-000000000005",
+        "method": "frequency",
+        "params": {
+          "schema": 2,
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "unit": "word",
+          "min_freq": 1,
+          "min_range": 1,
+          "case_sensitive": false,
+          "parts": "document",
+          "dispersion": false,
+          "snapshot": {
+            "target": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文",
+              "index_version": "v1"
+            }
+          }
+        },
+        "scope": {
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "subcorpus_id": null,
+          "name": "作文"
+        },
+        "totals": {
+          "tokens": 4,
+          "types": 4,
+          "docs": 1,
+          "ttr": 1.0,
+          "hidden": 0
+        },
+        "index_versions": {
+          "00000000-0000-4000-8000-000000000002": "v0"
+        },
+        "computed_at": "2026-12-13T10:00:00Z",
+        "schema": 2,
+        "stat_columns": [
+          {
+            "key": "rank",
+            "type": "number",
+            "label": "名次"
+          },
+          {
+            "key": "item",
+            "type": "string",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "type": "number",
+            "label": "频次"
+          },
+          {
+            "key": "range",
+            "type": "number",
+            "label": "文档数"
+          },
+          {
+            "key": "per_million",
+            "type": "number",
+            "label": "每百万"
+          },
+          {
+            "key": "norm_range",
+            "type": "number",
+            "label": "NormRange"
+          }
+        ]
+      },
+      "content": {
+        "width": "full"
+      },
+      "text": "词频图",
+      "source": "频次 · 作文 · 总词数 4",
+      "existing": false,
+      "outdated": false
+    },
+    "content_type": "multipart/form-data"
+  },
+  "list": {
+    "method": "GET",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts?mine=1&page=1&page_size=50",
+    "request": null,
+    "status": 200,
+    "response": {
+      "total": 4,
+      "items": [
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": null,
+          "detail": [],
+          "state": "deleted",
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000014",
+          "kind": "text",
+          "ref": {
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 0,
+            "layer_id": "00000000-0000-4000-8000-000000000044"
+          },
+          "content": {},
+          "source": "标注 · a · 句 1",
+          "text": "Language is a system.",
+          "outdated": false
+        },
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": "词频图",
+          "detail": [
+            "统计：频次",
+            "范围：作文",
+            "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+            "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+            "作文 数据版本：v1",
+            "计算时间：2026-12-13 18:00"
+          ],
+          "state": "changed",
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000013",
+          "kind": "figure",
+          "ref": {
+            "stat_id": "00000000-0000-4000-8000-000000000005",
+            "method": "frequency",
+            "params": {
+              "schema": 2,
+              "scope": {
+                "corpus_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "unit": "word",
+              "min_freq": 1,
+              "min_range": 1,
+              "case_sensitive": false,
+              "parts": "document",
+              "dispersion": false,
+              "snapshot": {
+                "target": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002",
+                  "subcorpus_id": null,
+                  "name": "作文",
+                  "index_version": "v1"
+                }
+              }
+            },
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文"
+            },
+            "totals": {
+              "tokens": 4,
+              "types": 4,
+              "docs": 1,
+              "ttr": 1.0,
+              "hidden": 0
+            },
+            "index_versions": {
+              "00000000-0000-4000-8000-000000000002": "v0"
+            },
+            "computed_at": "2026-12-13T10:00:00Z",
+            "schema": 2,
+            "stat_columns": [
+              {
+                "key": "rank",
+                "type": "number",
+                "label": "名次"
+              },
+              {
+                "key": "item",
+                "type": "string",
+                "label": "词"
+              },
+              {
+                "key": "freq",
+                "type": "number",
+                "label": "频次"
+              },
+              {
+                "key": "range",
+                "type": "number",
+                "label": "文档数"
+              },
+              {
+                "key": "per_million",
+                "type": "number",
+                "label": "每百万"
+              },
+              {
+                "key": "norm_range",
+                "type": "number",
+                "label": "NormRange"
+              }
+            ]
+          },
+          "content": {
+            "width": "full"
+          },
+          "text": "词频图",
+          "source": "频次 · 作文 · 总词数 4",
+          "outdated": false
+        },
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": "词频",
+          "detail": [
+            "统计：频次",
+            "范围：作文",
+            "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+            "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+            "作文 数据版本：v1",
+            "计算时间：2026-12-13 18:00"
+          ],
+          "state": "current",
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000012",
+          "kind": "table",
+          "ref": {
+            "stat_id": "00000000-0000-4000-8000-000000000005",
+            "method": "frequency",
+            "params": {
+              "schema": 2,
+              "scope": {
+                "corpus_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "unit": "word",
+              "min_freq": 1,
+              "min_range": 1,
+              "case_sensitive": false,
+              "parts": "document",
+              "dispersion": false,
+              "snapshot": {
+                "target": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002",
+                  "subcorpus_id": null,
+                  "name": "作文",
+                  "index_version": "v1"
+                }
+              }
+            },
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文"
+            },
+            "totals": {
+              "tokens": 4,
+              "types": 4,
+              "docs": 1,
+              "ttr": 1.0,
+              "hidden": 0
+            },
+            "index_versions": {
+              "00000000-0000-4000-8000-000000000002": "v1"
+            },
+            "computed_at": "2026-12-13T10:00:00Z",
+            "schema": 2,
+            "stat_columns": [
+              {
+                "key": "rank",
+                "type": "number",
+                "label": "名次"
+              },
+              {
+                "key": "item",
+                "type": "string",
+                "label": "词"
+              },
+              {
+                "key": "freq",
+                "type": "number",
+                "label": "频次"
+              },
+              {
+                "key": "range",
+                "type": "number",
+                "label": "文档数"
+              },
+              {
+                "key": "per_million",
+                "type": "number",
+                "label": "每百万"
+              },
+              {
+                "key": "norm_range",
+                "type": "number",
+                "label": "NormRange"
+              }
+            ]
+          },
+          "content": {
+            "columns": [
+              {
+                "key": "item",
+                "label": "词"
+              },
+              {
+                "key": "freq",
+                "label": "频次"
+              }
+            ],
+            "rows": [
+              [
+                "language",
+                1
+              ],
+              [
+                "system",
+                1
+              ]
+            ]
+          },
+          "text": "词频\n词\t频次\nlanguage\t1\nsystem\t1",
+          "source": "频次 · 作文 · 总词数 4",
+          "outdated": false
+        },
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": null,
+          "detail": [
+            "查询式：language",
+            "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+            "数据版本：v1",
+            "检索时间：2026-12-13 18:00"
+          ],
+          "state": null,
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000011",
+          "kind": "example",
+          "ref": {
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "start_cp": 0,
+            "end_cp": 8,
+            "hit_id": "00000000-0000-4000-8000-000000000003:0-8",
+            "search": {
+              "definition": {
+                "scope": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "query": "language",
+                "match": "word",
+                "no_cross": true,
+                "case_sensitive": false,
+                "script_variants": false
+              },
+              "index_version": "v1",
+              "doc_sig": "e61a9d",
+              "key": "0adb38",
+              "searched_at": "2026-12-13T10:00:00Z",
+              "counts": {
+                "hits": 1,
+                "sentences": 1,
+                "documents": 1,
+                "complete": true
+              }
+            },
+            "schema": 3,
+            "search_query": "language"
+          },
+          "content": {
+            "sentence": "Language is a system.",
+            "match": [
+              0,
+              8
+            ],
+            "aligned": [],
+            "sentence_index": 0,
+            "document_title": "a",
+            "corpus_name": "作文"
+          },
+          "source": "a · 句 1 · 作文",
+          "text": "**Language** is a system.",
+          "outdated": false
+        }
+      ]
+    }
+  },
+  "lookup": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts/lookup",
+    "request": {
+      "hit_ids": [
+        "00000000-0000-4000-8000-000000000003:0-8"
+      ],
+      "stat_rows": [
+        {
+          "stat_id": "00000000-0000-4000-8000-000000000005",
+          "row_key": "language"
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": null,
+          "detail": [
+            "查询式：language",
+            "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+            "数据版本：v1",
+            "检索时间：2026-12-13 18:00"
+          ],
+          "state": null,
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000011",
+          "kind": "example",
+          "ref": {
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "start_cp": 0,
+            "end_cp": 8,
+            "hit_id": "00000000-0000-4000-8000-000000000003:0-8",
+            "search": {
+              "definition": {
+                "scope": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "query": "language",
+                "match": "word",
+                "no_cross": true,
+                "case_sensitive": false,
+                "script_variants": false
+              },
+              "index_version": "v1",
+              "doc_sig": "e61a9d",
+              "key": "0adb38",
+              "searched_at": "2026-12-13T10:00:00Z",
+              "counts": {
+                "hits": 1,
+                "sentences": 1,
+                "documents": 1,
+                "complete": true
+              }
+            },
+            "schema": 3,
+            "search_query": "language"
+          },
+          "content": {
+            "sentence": "Language is a system.",
+            "match": [
+              0,
+              8
+            ],
+            "aligned": [],
+            "sentence_index": 0,
+            "document_title": "a",
+            "corpus_name": "作文"
+          },
+          "source": "a · 句 1 · 作文",
+          "text": "**Language** is a system.",
+          "outdated": false
+        },
+        {
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "created_by": "00000000-0000-4000-8000-000000000004",
+          "created_by_name": "owner",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "note": null,
+          "title": "词频：language",
+          "detail": [
+            "统计：频次",
+            "范围：作文",
+            "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+            "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+            "作文 数据版本：v1",
+            "计算时间：2026-12-13 18:00"
+          ],
+          "state": "current",
+          "actions": [
+            "edit",
+            "delete"
+          ],
+          "id": "00000000-0000-4000-8000-000000000015",
+          "kind": "table",
+          "ref": {
+            "stat_id": "00000000-0000-4000-8000-000000000005",
+            "method": "frequency",
+            "params": {
+              "schema": 2,
+              "scope": {
+                "corpus_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "unit": "word",
+              "min_freq": 1,
+              "min_range": 1,
+              "case_sensitive": false,
+              "parts": "document",
+              "dispersion": false,
+              "snapshot": {
+                "target": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002",
+                  "subcorpus_id": null,
+                  "name": "作文",
+                  "index_version": "v1"
+                }
+              }
+            },
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文"
+            },
+            "totals": {
+              "tokens": 4,
+              "types": 4,
+              "docs": 1,
+              "ttr": 1.0,
+              "hidden": 0
+            },
+            "index_versions": {
+              "00000000-0000-4000-8000-000000000002": "v1"
+            },
+            "computed_at": "2026-12-13T10:00:00Z",
+            "row_key": "language",
+            "schema": 2,
+            "stat_columns": [
+              {
+                "key": "rank",
+                "type": "number",
+                "label": "名次"
+              },
+              {
+                "key": "item",
+                "type": "string",
+                "label": "词"
+              },
+              {
+                "key": "freq",
+                "type": "number",
+                "label": "频次"
+              },
+              {
+                "key": "range",
+                "type": "number",
+                "label": "文档数"
+              },
+              {
+                "key": "per_million",
+                "type": "number",
+                "label": "每百万"
+              },
+              {
+                "key": "norm_range",
+                "type": "number",
+                "label": "NormRange"
+              }
+            ],
+            "search": {
+              "scope": {
+                "corpus_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "query": "language",
+              "match": "word",
+              "no_cross": true,
+              "case_sensitive": false,
+              "script_variants": false
+            }
+          },
+          "content": {
+            "columns": [
+              {
+                "key": "item",
+                "label": "词"
+              },
+              {
+                "key": "freq",
+                "label": "频次"
+              }
+            ],
+            "rows": [
+              [
+                "language",
+                1
+              ]
+            ]
+          },
+          "text": "词频：language\n词\t频次\nlanguage\t1",
+          "source": "频次 · 作文 · 总词数 4",
+          "outdated": false
+        }
+      ]
+    }
+  },
+  "patch": {
+    "method": "PATCH",
+    "path": "/api/excerpts/00000000-0000-4000-8000-000000000012",
+    "request": {
+      "title": "词频表",
+      "note": "第三章用"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:01:00Z",
+      "note": "第三章用",
+      "title": "词频表",
+      "detail": [
+        "统计：频次",
+        "范围：作文",
+        "参数：单位 词形；最低频次 1；最低文档数 1；不计算离散度；不区分大小写",
+        "规模：TTR 1；文档数 1；词种数 4；停用词隐藏项数 0；总词数 4",
+        "作文 数据版本：v1",
+        "计算时间：2026-12-13 18:00"
+      ],
+      "state": "current",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000012",
+      "kind": "table",
+      "ref": {
+        "stat_id": "00000000-0000-4000-8000-000000000005",
+        "method": "frequency",
+        "params": {
+          "schema": 2,
+          "scope": {
+            "corpus_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "unit": "word",
+          "min_freq": 1,
+          "min_range": 1,
+          "case_sensitive": false,
+          "parts": "document",
+          "dispersion": false,
+          "snapshot": {
+            "target": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002",
+              "subcorpus_id": null,
+              "name": "作文",
+              "index_version": "v1"
+            }
+          }
+        },
+        "scope": {
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "subcorpus_id": null,
+          "name": "作文"
+        },
+        "totals": {
+          "tokens": 4,
+          "types": 4,
+          "docs": 1,
+          "ttr": 1.0,
+          "hidden": 0
+        },
+        "index_versions": {
+          "00000000-0000-4000-8000-000000000002": "v1"
+        },
+        "computed_at": "2026-12-13T10:00:00Z",
+        "schema": 2,
+        "stat_columns": [
+          {
+            "key": "rank",
+            "type": "number",
+            "label": "名次"
+          },
+          {
+            "key": "item",
+            "type": "string",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "type": "number",
+            "label": "频次"
+          },
+          {
+            "key": "range",
+            "type": "number",
+            "label": "文档数"
+          },
+          {
+            "key": "per_million",
+            "type": "number",
+            "label": "每百万"
+          },
+          {
+            "key": "norm_range",
+            "type": "number",
+            "label": "NormRange"
+          }
+        ]
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "item",
+            "label": "词"
+          },
+          {
+            "key": "freq",
+            "label": "频次"
+          }
+        ],
+        "rows": [
+          [
+            "language",
+            1
+          ],
+          [
+            "system",
+            1
+          ]
+        ]
+      },
+      "text": "词频表\n词\t频次\nlanguage\t1\nsystem\t1",
+      "source": "频次 · 作文 · 总词数 4",
+      "outdated": false
+    }
+  },
+  "remove": {
+    "method": "DELETE",
+    "path": "/api/excerpts/00000000-0000-4000-8000-000000000014",
+    "request": null,
+    "status": 204,
+    "response": null
+  },
+  "clear": {
+    "method": "DELETE",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts?mine=true",
+    "request": null,
+    "status": 200,
+    "response": {
+      "deleted": 3
+    }
+  },
+  "image": {
+    "method": "GET",
+    "path": "/api/excerpts/00000000-0000-4000-8000-000000000013/image",
+    "request": null,
+    "status": 200,
+    "response": "image/png"
+  },
+  "export": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts/export",
+    "request": {
+      "format": "docx",
+      "mine": true,
+      "excerpt_ids": [
+        "00000000-0000-4000-8000-000000000011",
+        "00000000-0000-4000-8000-000000000012",
+        "00000000-0000-4000-8000-000000000013"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000004",
+      "owner_email": "owner@example.edu",
+      "summary": "摘录 · DOCX",
+      "kind": "export",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "error": null,
+      "result": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "appendix": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/method-appendix",
+    "request": {
+      "excerpts": true,
+      "style": "gbt7714"
+    },
+    "status": 200,
+    "response": {
+      "markdown": "# 方法附录\n\n## 检索\n\n查询式：`language`",
+      "citations": []
+    }
+  },
+  "corpusImpact": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/delete-impact",
+    "request": null,
+    "status": 200,
+    "response": {
+      "documents": 1,
+      "sentences": 1,
+      "layers": [],
+      "human_annotations": 0,
+      "excerpts": 1,
+      "kb_refs": 1
+    }
+  },
+  "documentImpact": {
+    "method": "GET",
+    "path": "/api/documents/00000000-0000-4000-8000-000000000003/delete-impact",
+    "request": null,
+    "status": 200,
+    "response": {
+      "documents": 1,
+      "sentences": 1,
+      "layers": [],
+      "human_annotations": 0,
+      "excerpts": 1,
+      "kb_refs": 1
+    }
+  },
+  "note": {
+    "method": "POST",
+    "path": "/api/kb/documents/00000000-0000-4000-8000-000000000030/refs",
+    "request": {
+      "kind": "excerpt",
+      "ref": {
+        "excerpt_id": "00000000-0000-4000-8000-000000000011"
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000031",
+      "note_id": "00000000-0000-4000-8000-000000000030",
+      "kind": "excerpt",
+      "ref": {
+        "excerpt_id": "00000000-0000-4000-8000-000000000011",
+        "text": "**Language** is a system.",
+        "source": "a · 句 1 · 作文",
+        "search_query": "language",
+        "search": {
+          "definition": {
+            "scope": {
+              "corpus_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "query": "language",
+            "match": "word",
+            "no_cross": true,
+            "case_sensitive": false,
+            "script_variants": false
+          }
+        }
+      },
+      "created_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "errors": [
+    {
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "权限不足"
+        }
+      }
+    },
+    {
+      "status": 404,
+      "response": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "摘录不存在"
+        }
+      }
+    },
+    {
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "RESULT_OUTDATED",
+          "message": "旧版本结果，请重新检索或重算"
+        }
+      }
+    },
+    {
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "SEARCH_EXPIRED",
+          "message": "检索结果已失效，请重新检索"
+        }
+      }
+    },
+    {
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "HIT_CROSSES_SENTENCE",
+          "message": "命中跨句，术语例句和摘录只收单句"
+        }
+      }
+    },
+    {
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "VALIDATION_ERROR",
+          "message": "没有例句可导出"
+        }
+      }
+    },
+    {
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "VALIDATION_ERROR",
+          "message": "没有可导出的摘录"
+        }
+      }
+    },
+    {
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "VALIDATION_ERROR",
+          "message": "请上传与所选宽度相符的 PNG 图片"
+        }
+      }
+    },
+    {
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "MINE_REQUIRED",
+          "message": "只能清空自己加入的摘录"
+        }
+      }
+    }
+  ],
+  "sampleInterval": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/excerpts",
+    "request": {
+      "kind": "table",
+      "layer_id": "00000000-0000-4000-8000-000000000007",
+      "title": "编码汇总"
+    },
+    "status": 200,
+    "response": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "created_by": "00000000-0000-4000-8000-000000000004",
+      "created_by_name": "owner",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "note": null,
+      "title": "编码汇总",
+      "detail": [
+        "样本 2 条，已编码 2 条，排除 0 条",
+        "随机种子：7，抽样时间：2026-12-13 18:01",
+        "查询式：language",
+        "匹配方式：整词；区分大小写：否；不跨句、不跨标点：是；简繁通查：否；范围：作文",
+        "数据版本：v1",
+        "检索时间：2026-12-13 18:00"
+      ],
+      "state": "current",
+      "actions": [
+        "edit",
+        "delete"
+      ],
+      "id": "00000000-0000-4000-8000-000000000018",
+      "kind": "table",
+      "ref": {
+        "layer_id": "00000000-0000-4000-8000-000000000007",
+        "sample": {
+          "total_hits": 10,
+          "sampled": 2,
+          "reviewed": 2,
+          "valid": 2,
+          "rejected": 0,
+          "seed": 7,
+          "exhaustive": false,
+          "estimate_valid": 10,
+          "outdated": false,
+          "labels": [
+            {
+              "label": "lit",
+              "name": "字面",
+              "count": 2,
+              "pct": 1,
+              "ci_low": 0.3423802275066531,
+              "ci_high": 1,
+              "estimate": 10,
+              "estimate_low": 3,
+              "estimate_high": 10
+            }
+          ]
+        },
+        "layer": {
+          "name": "用法",
+          "kind": "span",
+          "labels": 1,
+          "label_set": "用法",
+          "mode": "shared",
+          "annotators": 1,
+          "items": 2,
+          "agreement": null,
+          "sample": {
+            "n": 2,
+            "seed": 7,
+            "search": {
+              "definition": {
+                "scope": {
+                  "corpus_id": "00000000-0000-4000-8000-000000000002"
+                },
+                "query": "language",
+                "match": "word",
+                "no_cross": true,
+                "case_sensitive": false,
+                "script_variants": false
+              },
+              "index_version": "v1",
+              "doc_sig": "e61a9d",
+              "key": "0adb38",
+              "searched_at": "2026-12-13T10:00:00Z",
+              "counts": {
+                "hits": 10,
+                "sentences": 1,
+                "documents": 1,
+                "complete": true
+              }
+            },
+            "created_at": "2026-12-13T10:01:00Z"
+          },
+          "sample_summary": {
+            "total_hits": 10,
+            "sampled": 2,
+            "reviewed": 2,
+            "valid": 2,
+            "rejected": 0,
+            "seed": 7,
+            "exhaustive": false,
+            "estimate_valid": 10,
+            "outdated": false,
+            "labels": [
+              {
+                "label": "lit",
+                "name": "字面",
+                "count": 2,
+                "pct": 1,
+                "ci_low": 0.3423802275066531,
+                "ci_high": 1,
+                "estimate": 10,
+                "estimate_low": 3,
+                "estimate_high": 10
+              }
+            ]
+          }
+        }
+      },
+      "content": {
+        "columns": [
+          {
+            "key": "name",
+            "label": "标签"
+          },
+          {
+            "key": "count",
+            "label": "条数"
+          },
+          {
+            "key": "sample_pct",
+            "label": "占有效例句"
+          },
+          {
+            "key": "ci_low",
+            "label": "占比 95% 区间下限"
+          },
+          {
+            "key": "ci_high",
+            "label": "占比 95% 区间上限"
+          },
+          {
+            "key": "estimate",
+            "label": "估计全库条数"
+          },
+          {
+            "key": "estimate_low",
+            "label": "条数 95% 区间下限"
+          },
+          {
+            "key": "estimate_high",
+            "label": "条数 95% 区间上限"
+          }
+        ],
+        "rows": [
+          [
+            "字面",
+            2,
+            1,
+            0.3423802275066531,
+            1,
+            10,
+            3,
+            10
+          ]
+        ]
+      },
+      "text": "编码汇总\n标签\t条数\t占有效例句\t占比 95% 区间下限\t占比 95% 区间上限\t估计全库条数\t条数 95% 区间下限\t条数 95% 区间上限\n字面\t2\t100.0%\t34.2%\t100.0%\t10\t3\t10",
+      "source": "抽样编码 · 用法",
+      "existing": false,
+      "outdated": false
+    }
+  }
+}

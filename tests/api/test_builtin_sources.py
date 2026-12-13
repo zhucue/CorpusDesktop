@@ -79,22 +79,20 @@ def test_corpus_meta_and_export_notice(owner, project, make_user):
         "id"
     ]
     owner.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={
-            "kind": "hit",
-            "text": "language",
-            "source": "a.txt",
-            "ref": {"document_id": doc_id},
+            "kind": "example",
+            "ref": {"document_id": doc_id, "start_cp": 0, "end_cp": 8},
         },
     )
     job = owner.post(
-        f"/api/projects/{project['id']}/evidence/export", json={"format": "docx"}
+        f"/api/projects/{project['id']}/excerpts/export", json={"format": "docx"}
     ).json()
     drain()
     paragraphs = Document(
         io.BytesIO(owner.get(f"/api/jobs/{job['id']}/download").content)
     ).paragraphs
-    assert [p.text for p in paragraphs[:2]] == ["证据篮", NOTICE]
+    assert [p.text for p in paragraphs[0:3:2]] == ["摘录", NOTICE]
 
 
 def test_import_and_index_in_rounds(owner, project, monkeypatch):

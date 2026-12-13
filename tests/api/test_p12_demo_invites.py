@@ -141,7 +141,7 @@ def test_demo_writes_refused_except_read_posts(admin, demo_project):
     r = c.post("/api/search", json={"scope": scope, "query": "language"})
     assert r.status_code == 200 and r.json()["counts"]["hits"] == 1
     assert c.post("/api/search/parse", json={"query": "language"}).status_code == 200
-    r = c.post(f"/api/projects/{pid}/evidence/lookup", json={"hit_ids": []})
+    r = c.post(f"/api/projects/{pid}/excerpts/lookup", json={"hit_ids": []})
     assert r.status_code == 200
     r = c.post(
         "/api/search/span-marks",
@@ -170,7 +170,7 @@ def test_demo_writes_refused_except_read_posts(admin, demo_project):
             {"name": "q", "definition": {"query": "a", "scope": scope}},
         ),
         ("post", "/api/search/export", {"scope": scope, "query": "a", "format": "csv"}),
-        ("post", f"/api/projects/{pid}/evidence", {"kind": "text", "text": "a"}),
+        ("post", f"/api/projects/{pid}/excerpts", {"kind": "text", "text": "a"}),
         ("post", "/api/auth/agent-token", {"project_id": pid}),
         ("post", "/api/auth/password", {"old_password": "x", "new_password": "y" * 12}),
         ("post", "/api/stats/frequency", {"scope": scope}),

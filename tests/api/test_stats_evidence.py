@@ -202,7 +202,7 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
     hit = owner.post("/api/search", json={**query, "sort": "position"}).json()
     h = hit["items"][0]
     body = {
-        "kind": "hit",
+        "kind": "example",
         "ref": {
             "search": {"definition": query},
             "hit_id": h["hit_id"],
@@ -210,50 +210,53 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
             "start_cp": h["start_cp"],
             "end_cp": h["end_cp"],
         },
-        "text": "Language is a system.",
-        "source": "作文 / a",
         "note": "定义句",
     }
-    r = owner.post(f"/api/projects/{project['id']}/evidence", json=body)
+    r = owner.post(f"/api/projects/{project['id']}/excerpts", json=body)
     assert r.status_code == 200, r.text
     ev = r.json()
     assert ev["ref"]["hit_id"] == h["hit_id"] and ev["created_by"] == owner.user_id
     # a pinned hit is stored as its own sentence with the match marked, not the client's KWIC text
     assert ev["text"] == "**Language** is a system."
     assert ev["source"] == "a · 句 1 · 作文"
-    assert ev["ref"]["sentence"] == "Language is a system."
-    assert ev["ref"]["match"] == [0, 8] and ev["ref"]["sentence_index"] == 0
-    assert ev["ref"]["aligned"] == [] and ev["ref"]["document_title"] == "a"
+    assert ev["content"]["sentence"] == "Language is a system."
+    assert ev["content"]["match"] == [0, 8] and ev["content"]["sentence_index"] == 0
+    assert ev["content"]["aligned"] == [] and ev["content"]["document_title"] == "a"
     annotator = member("annotator")
     own = annotator.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={"kind": "text", "text": "随手记", "source": "笔记"},
     ).json()
     viewer = member("viewer")
     assert (
-        viewer.post(f"/api/projects/{project['id']}/evidence", json=body).status_code
+        viewer.post(f"/api/projects/{project['id']}/excerpts", json=body).status_code
         == 403
     )
-    bad = {**body, "ref": {"stat_id": "00000000-0000-0000-0000-000000000000"}}
+    bad = {
+        "kind": "table",
+        "title": "无效",
+        "stat_id": "00000000-0000-0000-0000-000000000000",
+        "row_key": "language",
+    }
     assert (
-        owner.post(f"/api/projects/{project['id']}/evidence", json=bad).status_code
+        owner.post(f"/api/projects/{project['id']}/excerpts", json=bad).status_code
         == 404
     )
     assert (
         make_user("x@example.edu")
-        .get(f"/api/projects/{project['id']}/evidence")
+        .get(f"/api/projects/{project['id']}/excerpts")
         .status_code
         == 404
     )
 
-    listed = viewer.get(f"/api/projects/{project['id']}/evidence").json()
+    listed = viewer.get(f"/api/projects/{project['id']}/excerpts").json()
     assert listed["total"] == 2 and listed["items"][0]["id"] == own["id"]
-    assert viewer.delete(f"/api/evidence/{ev['id']}").status_code == 403
-    assert annotator.delete(f"/api/evidence/{own['id']}").status_code == 204
+    assert viewer.delete(f"/api/excerpts/{ev['id']}").status_code == 403
+    assert annotator.delete(f"/api/excerpts/{own['id']}").status_code == 204
 
     for fmt in ("docx", "xlsx", "csv"):
         job = viewer.post(
-            f"/api/projects/{project['id']}/evidence/export", json={"format": fmt}
+            f"/api/projects/{project['id']}/excerpts/export", json={"format": fmt}
         ).json()
         drain()
         r = viewer.get(f"/api/jobs/{job['id']}/download")
@@ -261,25 +264,45 @@ def test_evidence_crud_and_export(owner, project, corpus, member, make_user):
         if fmt == "docx":
             doc = DocxDocument(io.BytesIO(r.content))
             text = [p.text for p in doc.paragraphs]
-            assert text == [
-                "证据篮",
-                "1. Language is a system.",
-                "出处：a · 句 1 · 作文",
-                "查询式：language",
-                "检索条件：匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文",
+            assert text[0] == "摘录" and text[1].startswith(project["name"] + " · ")
+            assert text[2:4] == [
+                "（1）Language is a system.（a，句 1；作文）",
                 "备注：定义句",
             ]
-            assert [r.text for r in doc.paragraphs[1].runs if r.bold] == ["Language"]
-            assert doc.styles["Normal"].font.name == "宋体"
+            assert "方法附录" in text
+            assert any(
+                "查询式：language；匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文"
+                in t
+                for t in text
+            )
+            assert [r.text for r in doc.paragraphs[2].runs if r.bold] == ["Language"]
+            assert doc.styles["Normal"].font.name == "Times New Roman"
+            from docx.oxml.ns import qn
+
+            assert (
+                doc.styles["Normal"].element.rPr.rFonts.get(qn("w:eastAsia")) == "宋体"
+            )
         if fmt == "csv":
             rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
             assert rows == [
-                ["原文", "命中", "译文", "出处", "查询式", "检索条件", "备注"],
+                [
+                    "例句",
+                    "命中",
+                    "译文",
+                    "语料",
+                    "文档",
+                    "句号",
+                    "查询式",
+                    "检索条件",
+                    "备注",
+                ],
                 [
                     "Language is a system.",
                     "Language",
                     "",
-                    "a · 句 1 · 作文",
+                    "作文",
+                    "a",
+                    "1",
                     "language",
                     "匹配方式：整词；区分大小写：否；不跨句、不跨标点：否；简繁通查：否；范围：作文",
                     "定义句",
@@ -310,7 +333,7 @@ def test_agent_token(owner, project, corpus, make_user):
     ]
     assert agent.get(f"/api/projects/{project['id']}").status_code == 200
     assert agent.get(f"/api/projects/{other['id']}").status_code == 403
-    assert agent.get(f"/api/projects/{other['id']}/evidence").status_code == 403
+    assert agent.get(f"/api/projects/{other['id']}/excerpts").status_code == 403
     assert agent.post("/api/projects", json={"name": "x"}).status_code == 403
     assert (
         agent.post(
@@ -321,7 +344,7 @@ def test_agent_token(owner, project, corpus, make_user):
 
     # writes without Origin work with a bearer token; cookie requests still need Origin
     r = agent.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={"kind": "text", "text": "agent 记录", "source": "助手"},
     )
     assert r.status_code == 200, r.text
@@ -408,8 +431,8 @@ def test_agent_token_cannot_delete_or_change_corpora(owner, project, corpus):
     ).json()
     stat_id = run_stat(owner, "frequency", {"scope": {"corpus_id": cid}})
     evidence = {"kind": "text", "text": "记录", "source": "笔记"}
-    ev = owner.post(f"/api/projects/{pid}/evidence", json=evidence).json()
-    own_ev = agent.post(f"/api/projects/{pid}/evidence", json=evidence).json()
+    ev = owner.post(f"/api/projects/{pid}/excerpts", json=evidence).json()
+    own_ev = agent.post(f"/api/projects/{pid}/excerpts", json=evidence).json()
 
     denied = {
         "corpus": agent.delete(f"/api/corpora/{cid}"),
@@ -419,14 +442,14 @@ def test_agent_token_cannot_delete_or_change_corpora(owner, project, corpus):
         "subcorpus": agent.delete(f"/api/subcorpora/{sub['id']}"),
         "query": agent.delete(f"/api/queries/{saved['id']}"),
         "stat": agent.delete(f"/api/stats/{stat_id}"),
-        "evidence": agent.delete(f"/api/evidence/{ev['id']}"),
-        "own evidence": agent.delete(f"/api/evidence/{own_ev['id']}"),
+        "evidence": agent.delete(f"/api/excerpts/{ev['id']}"),
+        "own evidence": agent.delete(f"/api/excerpts/{own_ev['id']}"),
     }
     assert {k: r.status_code for k, r in denied.items()} == dict.fromkeys(denied, 403)
     assert owner.get(f"/api/corpora/{cid}").json()["status"] == "ready"
 
     for path in (
-        f"/api/evidence/{ev['id']}",
+        f"/api/excerpts/{ev['id']}",
         f"/api/stats/{stat_id}",
         f"/api/queries/{saved['id']}",
         f"/api/subcorpora/{sub['id']}",
@@ -482,42 +505,33 @@ def test_evidence_same_hit_is_not_added_twice(owner, project, corpus):
     h = owner.post(
         "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": "language"}
     ).json()["items"][0]
-    url = f"/api/projects/{project['id']}/evidence"
+    url = f"/api/projects/{project['id']}/excerpts"
     manual = owner.post(
         url,
         json={
-            "kind": "hit",
+            "kind": "example",
             "ref": {
                 "hit_id": h["hit_id"],
                 "document_id": h["document_id"],
                 "start_cp": h["start_cp"],
                 "end_cp": h["end_cp"],
             },
-            "text": "KWIC",
-            "source": "a",
         },
     ).json()
     assert manual["existing"] is False
     by_hit_id = owner.post(
         url,
-        json={
-            "kind": "hit",
-            "ref": {"hit_id": h["hit_id"]},
-            "text": "助手",
-            "source": "a",
-        },
+        json={"kind": "example", "ref": {"hit_id": h["hit_id"]}},
     ).json()
     by_offsets = owner.post(
         url,
         json={
-            "kind": "hit",
+            "kind": "example",
             "ref": {
                 "document_id": h["document_id"],
                 "start_cp": h["start_cp"],
                 "end_cp": h["end_cp"],
             },
-            "text": "助手",
-            "source": "a",
         },
     ).json()
     assert by_hit_id["id"] == by_offsets["id"] == manual["id"]
@@ -525,14 +539,12 @@ def test_evidence_same_hit_is_not_added_twice(owner, project, corpus):
     other = owner.post(
         url,
         json={
-            "kind": "hit",
+            "kind": "example",
             "ref": {
                 "document_id": h["document_id"],
                 "start_cp": h["start_cp"] + 1,
                 "end_cp": h["end_cp"],
             },
-            "text": "另一条",
-            "source": "a",
         },
     ).json()
     assert other["id"] != manual["id"] and other["ref"]["hit_id"]
@@ -545,29 +557,24 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     import uuid
 
     from services.api.db import transaction
-    from services.api.models import Evidence
+    from services.api.models import Excerpt
 
     hits = owner.post(
         "/api/search", json={"scope": {"corpus_id": corpus["id"]}, "query": "language"}
     ).json()["items"]
     a, b = hits[0], hits[1]
-    url = f"/api/projects/{project['id']}/evidence"
+    url = f"/api/projects/{project['id']}/excerpts"
     pinned = owner.post(
         url,
-        json={
-            "kind": "hit",
-            "ref": {"hit_id": a["hit_id"]},
-            "text": "x",
-            "source": "s",
-        },
+        json={"kind": "example", "ref": {"hit_id": a["hit_id"]}},
     ).json()
     pid, uid = uuid.UUID(project["id"]), uuid.UUID(owner.user_id)
     stat_id = run_stat(owner, "frequency", {"scope": {"corpus_id": corpus["id"]}})
     with transaction() as db:
         # an older hit item stored without hit_id still matches by document + offsets
-        old = Evidence(
+        old = Excerpt(
             project_id=pid,
-            kind="hit",
+            kind="example",
             ref={
                 "document_id": b["document_id"],
                 "start_cp": b["start_cp"],
@@ -583,10 +590,10 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     row = owner.post(
         url,
         json={
-            "kind": "stat_row",
-            "ref": {"stat_id": stat_id, "row_key": "language"},
-            "text": "language · 3",
-            "source": "频次",
+            "kind": "table",
+            "title": "统计",
+            "stat_id": stat_id,
+            "row_key": "language",
         },
     ).json()
     assert row["ref"]["search"]["query"] == "language"
@@ -607,7 +614,7 @@ def test_evidence_lookup_by_hit_and_stat_row(owner, project, corpus, member, mak
     # viewers read the basket; another project's lookup does not see these items; strangers get 404
     assert len(member("viewer").post(f"{url}/lookup", json=body).json()["items"]) == 3
     other = owner.post("/api/projects", json={"name": "另一个"}).json()
-    r = owner.post(f"/api/projects/{other['id']}/evidence/lookup", json=body)
+    r = owner.post(f"/api/projects/{other['id']}/excerpts/lookup", json=body)
     assert r.status_code == 200 and r.json()["items"] == []
     stranger = make_user("stranger@example.edu")
     assert stranger.post(f"{url}/lookup", json=body).status_code == 404

@@ -807,7 +807,7 @@ def _ref_lines(kind, ref):
     label = {
         "search": "检索",
         "stat": "统计",
-        "evidence": "证据",
+        "excerpt": "摘录",
         "chunk": "知识片段",
         "term": "术语",
     }[kind]

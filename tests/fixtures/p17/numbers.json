@@ -1,0 +1,93 @@
+[
+  {
+    "method": "sample",
+    "key": "sample_pct",
+    "value": 0.125,
+    "expected": "12.5%"
+  },
+  {
+    "method": "sample",
+    "key": "ci_low",
+    "value": 0.3423802275066531,
+    "expected": "34.2%"
+  },
+  {
+    "method": "sample",
+    "key": "estimate",
+    "value": 1234,
+    "expected": "1,234"
+  },
+  {
+    "method": "breakdown",
+    "key": "pct",
+    "value": 12.5,
+    "expected": "12.500"
+  },
+  {
+    "method": "frequency",
+    "key": "freq",
+    "value": 1234,
+    "expected": "1,234"
+  },
+  {
+    "method": "keywords",
+    "key": "effect",
+    "value": -2.5005,
+    "expected": "−2.501"
+  },
+  {
+    "method": "collocations",
+    "key": "effect",
+    "value": -0.00006,
+    "expected": "−0.0001",
+    "effect": "delta_p_lr"
+  },
+  {
+    "method": "frequency",
+    "key": "dp",
+    "value": -0.00004,
+    "expected": "0.000"
+  },
+  {
+    "method": "text_metrics",
+    "key": "ttr",
+    "value": 0.12345,
+    "expected": "0.1235"
+  },
+  {
+    "method": "compare",
+    "key": "value",
+    "value": 2026,
+    "expected": "2026"
+  },
+  {
+    "method": "compare",
+    "key": "value",
+    "value": -1234.12345678915,
+    "expected": "−1234.1234567892"
+  },
+  {
+    "method": "compare",
+    "key": "hits_2",
+    "value": 12,
+    "expected": "12"
+  },
+  {
+    "method": "distribution",
+    "key": "per_million",
+    "value": 12.345,
+    "expected": "12.35"
+  },
+  {
+    "method": "translations",
+    "key": "dice",
+    "value": 0.25,
+    "expected": "0.2500"
+  },
+  {
+    "method": "frequency",
+    "key": "freq",
+    "value": null,
+    "expected": ""
+  }
+]

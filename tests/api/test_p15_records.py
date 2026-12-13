@@ -29,13 +29,8 @@ def age(table, column, path="{schema}"):
 def test_statistics(owner, base, corpus):
     stat = run_stat(owner, "frequency", {"scope": scope(corpus)})
     assert stat["params"]["schema"] == 2 and stat["outdated"] is False
-    row = {
-        "kind": "stat_row",
-        "ref": {"stat_id": stat["id"], "row_key": "energy"},
-        "text": "energy · 2",
-        "source": "频次",
-    }
-    pinned = owner.post(f"{base}/evidence", json=row).json()
+    row = {"kind": "table", "title": "统计", "stat_id": stat["id"], "row_key": "energy"}
+    pinned = owner.post(f"{base}/excerpts", json=row).json()
     assert pinned["ref"]["schema"] == 2 and pinned["outdated"] is False
 
     age("stat_results", "params")
@@ -47,7 +42,7 @@ def test_statistics(owner, base, corpus):
     assert listed["outdated"] is True
     r = owner.post(f"{url}/export", json={"format": "csv"})
     assert error(r, 409, "RESULT_OUTDATED") == NOTICE
-    r = owner.post(f"{base}/evidence", json=row)
+    r = owner.post(f"{base}/excerpts", json=row)
     assert error(r, 409, "RESULT_OUTDATED") == NOTICE
     md = owner.post(f"{base}/method-appendix", json={"stat_ids": [stat["id"]]})
     md = md.json()["markdown"]
@@ -154,17 +149,15 @@ def test_evidence_is_brought_up_to_date_by_pinning_it_again(owner, base, corpus)
 
     def pin(note=None, search_query=None):
         r = owner.post(
-            f"{base}/evidence",
+            f"{base}/excerpts",
             json={
-                "kind": "hit",
+                "kind": "example",
                 "ref": {
                     **ref,
                     "search": {
                         "definition": {"scope": scope(corpus), "query": search_query}
                     },
                 },
-                "text": "x",
-                "source": "y",
                 "note": note,
             },
         )
@@ -172,17 +165,17 @@ def test_evidence_is_brought_up_to_date_by_pinning_it_again(owner, base, corpus)
         return r.json()
 
     def basket():
-        return owner.get(f"{base}/evidence").json()["items"]
+        return owner.get(f"{base}/excerpts").json()["items"]
 
     def appendix():
-        r = owner.post(f"{base}/method-appendix", json={"evidence": True})
+        r = owner.post(f"{base}/method-appendix", json={"excerpts": True})
         return r.json()["markdown"]
 
     first = pin("引用过", search_query="want energy")
     assert first["ref"]["schema"] == 3 and first["outdated"] is False
-    sql("UPDATE evidence SET text = '旧原文', source = '旧出处'")
+    sql("UPDATE excerpts SET text = '旧原文', source = '旧出处'")
     assert pin(search_query="energy")["text"] == "旧原文"  # current: as it is
-    age("evidence", "ref", "{search}")
+    age("excerpts", "ref", "{search}")
     [old] = basket()
     assert (old["outdated"], old["text"], old["note"]) == (True, "旧原文", "引用过")
     assert (
@@ -200,7 +193,7 @@ def test_evidence_is_brought_up_to_date_by_pinning_it_again(owner, base, corpus)
 
     # a note of one's own has nothing that was counted
     note = {"kind": "text", "ref": {}, "text": "随手记", "source": "笔记"}
-    note = owner.post(f"{base}/evidence", json=note).json()
-    age("evidence", "ref")
+    note = owner.post(f"{base}/excerpts", json=note).json()
+    age("excerpts", "ref")
     states = {e["id"]: e["outdated"] for e in basket()}
     assert states == {first["id"]: True, note["id"]: False}

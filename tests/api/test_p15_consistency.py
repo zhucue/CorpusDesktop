@@ -560,13 +560,8 @@ def sample_record(owner, project, ref):
 
 def pin_hit(owner, project, hit, ref):
     return owner.post(
-        f"/api/projects/{project['id']}/evidence",
-        json={
-            "kind": "hit",
-            "ref": {"search": ref, "hit_id": hit["hit_id"]},
-            "text": "命中",
-            "source": "语料",
-        },
+        f"/api/projects/{project['id']}/excerpts",
+        json={"kind": "example", "ref": {"search": ref, "hit_id": hit["hit_id"]}},
     )
 
 
@@ -632,14 +627,14 @@ def test_search_uses(owner, project, examples):
             evidence = ev.json()
             assert evidence["ref"]["search"]["counts"]["hits"] == case["hits"]
             assert evidence["ref"]["search"]["definition"] == ref["definition"]
-            assert appendix_hits(owner, project, evidence=True) == case["hits"]
+            assert appendix_hits(owner, project, excerpts=True) == case["hits"]
             assert (
                 appendix_hits(
-                    owner, project, evidence=True, searches=[ref], layer_ids=[layer]
+                    owner, project, excerpts=True, searches=[ref], layer_ids=[layer]
                 )
                 == case["hits"]
             )
-            assert owner.delete(f"/api/evidence/{evidence['id']}").status_code == 204
+            assert owner.delete(f"/api/excerpts/{evidence['id']}").status_code == 204
 
 
 def test_sample_cache_and_order(owner, project, examples):
@@ -691,18 +686,13 @@ def test_pinned_definition_and_expiration(owner, project, examples):
     note = test_kb.create_note(owner, project, "记录")
     block = owner.post(
         f"/api/kb/documents/{note['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": ev["id"]}},
+        json={"kind": "excerpt", "ref": {"excerpt_id": ev["id"]}},
     )
     assert block.json()["ref"]["search"]["definition"] == ref["definition"]
     assert (
         owner.post(
-            f"/api/projects/{project['id']}/evidence",
-            json={
-                "kind": "hit",
-                "ref": {"search_query": "语言"},
-                "text": "x",
-                "source": "x",
-            },
+            f"/api/projects/{project['id']}/excerpts",
+            json={"kind": "example", "ref": {"search_query": "语言"}},
         ).status_code
         == 422
     )
@@ -734,7 +724,7 @@ def test_incomplete_search(owner, project, indexed, fake_engine):
         assert r.status_code == 409 and r.json()["error"]["code"] == "SEARCH_INCOMPLETE"
         ev = pin_hit(owner, project, page["items"][0], ref).json()
         assert ev["ref"]["search"]["counts"]["complete"] is False
-        assert "钉住时计数未完成" in appendix(owner, project, evidence=True)
+        assert "加入摘录时计数未完成" in appendix(owner, project, excerpts=True)
         assert "；计数未完成" in appendix(owner, project, searches=[ref])
     finally:
         gate.set()
@@ -748,7 +738,7 @@ def test_appendix_versions(owner, project, indexed, fake_engine):
     other, _ = reference(owner, body, sort="random", seed=4)
     lid, _, _ = sample_record(owner, project, other)
     assert pin_hit(owner, project, page["items"][0], ref).status_code == 200
-    args = {"evidence": True, "layer_ids": [lid]}
+    args = {"excerpts": True, "layer_ids": [lid]}
     assert appendix_hits(owner, project, searches=[ref, other], **args) == 1
     test_p15_layers.reindex(owner, indexed)
     assert "语料此后有变动" not in appendix(owner, project, **args)
@@ -873,13 +863,13 @@ def test_appendix_edited_counts(owner, project, annotated_text):
     assert page["counts"]["hits"] == 4
     lid, total, stored = sample_record(owner, project, new)
     assert total == stored == 4
-    md = appendix(owner, project, evidence=True, layer_ids=[lid])
+    md = appendix(owner, project, excerpts=True, layer_ids=[lid])
     assert re.findall(r"(\d+)\. 查询式：.*?；命中 (\d+) 次", md) == [
         ("1", "2"),
         ("2", "4"),
     ]
     assert "从检索第 2 条的全部 4 条命中中" in md
-    md = appendix(owner, project, searches=[new], evidence=True, layer_ids=[lid])
+    md = appendix(owner, project, searches=[new], excerpts=True, layer_ids=[lid])
     assert md.count(". 查询式：") == 2 and "从检索第 1 条的全部 4 条命中中" in md
 
 
@@ -974,8 +964,8 @@ def test_old_evidence_count(owner, project, annotated_text):
     assert len(page["items"]) == 5
     for hit in page["items"]:
         assert pin_hit(owner, project, hit, ref).status_code == 200
-    age("evidence", "ref", "{search}")
-    md = appendix(owner, project, evidence=True)
+    age("excerpts", "ref", "{search}")
+    md = appendix(owner, project, excerpts=True)
     assert md.count("旧版本结果") == 1 and "旧版本结果 5 条，请重新检索或重算" in md
 
 
@@ -1021,7 +1011,7 @@ SEARCH_ROUTES = {
     "/api/search": test_search_definitions,
     "/api/search/export": test_search_uses,
     "/api/projects/{project_id}/samples": test_search_uses,
-    "/api/projects/{project_id}/evidence": test_search_uses,
+    "/api/projects/{project_id}/excerpts": test_search_uses,
     "/api/projects/{project_id}/method-appendix": test_search_uses,
 }
 

@@ -386,13 +386,13 @@ test('a run that crashes keeps its reply with the fixed INTERNAL text; the excep
 
 test('a turn starts all or nothing: when the reply row fails, the send fails and the history is unchanged', async t => {
   const { model, store, call, createSession } = await setup([
-    { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
-    { text: '要把这句加入证据篮吗？' },
+    { tool: 'excerpts_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
+    { text: '要把这句加入摘录吗？' },
     { text: '已处理。' },
     { text: '第二次回答。' },
   ]);
   const session = await createSession();
-  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进摘录' })).text());
   const read = async () => (await (await call('GET', `/agent/sessions/${session.id}`)).json()) as any;
   const before = await read();
   assert.equal(before.messages.length, 2);
@@ -431,21 +431,21 @@ test('a turn starts all or nothing: when the reply row fails, the send fails and
   assert.equal(retried.at(-1)!.event, 'done');
   const final = await read();
   assert.deepEqual(final.messages.map((m: any) => [m.role, m.content]), [
-    ['user', '把这句放进证据篮'], ['assistant', '要把这句加入证据篮吗？'], ['assistant', '已处理。'], ['user', '再问一次'], ['assistant', '第二次回答。'],
+    ['user', '把这句放进摘录'], ['assistant', '要把这句加入摘录吗？'], ['assistant', '已处理。'], ['user', '再问一次'], ['assistant', '第二次回答。'],
   ]);
   assert.equal(final.messages[1].tool_calls[0].state, 'confirmed');
 });
 
 test('confirm: when the session cannot be marked running, no tool runs and the card can be pressed again', async t => {
   const { api, store, call, createSession } = await setup([
-    { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
-    { text: '要把这句加入证据篮吗？' },
+    { tool: 'excerpts_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
+    { text: '要把这句加入摘录吗？' },
     { text: '已处理。' },
   ]);
   const session = await createSession();
-  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进摘录' })).text());
   const [proposal] = await pending(call, session.id);
-  const evidencePosts = () => api.requests.filter(r => r.method === 'POST' && r.path === `/projects/${PROJECT}/evidence`).length;
+  const excerptsPosts = () => api.requests.filter(r => r.method === 'POST' && r.path === `/projects/${PROJECT}/excerpts`).length;
 
   const updateSession = store.updateSession.bind(store);
   store.updateSession = async (id, fields) => {
@@ -457,7 +457,7 @@ test('confirm: when the session cannot be marked running, no tool runs and the c
   log.mock.restore();
   assert.equal(refused.status, 500);
   assert.deepEqual(((await refused.json()) as any).error, { code: 'INTERNAL', message: '服务内部错误' });
-  assert.equal(evidencePosts(), 0);
+  assert.equal(excerptsPosts(), 0);
   assert.deepEqual((await pending(call, session.id)).map(p => p.id), [proposal.id]);
   const detail = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
   assert.equal(detail.messages.length, 2);
@@ -467,9 +467,9 @@ test('confirm: when the session cannot be marked running, no tool runs and the c
   const executed = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'execute' });
   assert.equal(executed.status, 200);
   const events = parseSse(await executed.text());
-  assert.deepEqual(events.filter(e => e.event === 'tool_result').map(e => e.data.name), ['evidence.add']);
+  assert.deepEqual(events.filter(e => e.event === 'tool_result').map(e => e.data.name), ['excerpts.add']);
   assert.equal(events.at(-1)!.event, 'done');
-  assert.equal(evidencePosts(), 1);
+  assert.equal(excerptsPosts(), 1);
   const after = await (await call('GET', `/agent/sessions/${session.id}`)).json() as any;
   assert.equal(after.messages[1].tool_calls[0].state, 'confirmed');
   assert.equal(after.messages.length, 3);
@@ -936,7 +936,7 @@ test('kb.search returns compact chunks and the answer cites them with KbCitation
 test('kb.save creates a note, adds refs and returns a note ref', async () => {
   const refs = [
     { kind: 'chunk', ref: { chunk_id: 'chunk-1' } },
-    { kind: 'evidence', ref: { evidence_id: 'ev-cited' } },
+    { kind: 'excerpt', ref: { excerpt_id: 'ev-cited' } },
   ];
   const { api, model, call, createSession } = await setup([
     { tool: 'kb_save', args: { body: '# 翻译腔\n\n定义见 chunk-1。', refs } },
@@ -1216,14 +1216,14 @@ test('write tools on a built-in corpus fail before any proposal; no layer is cre
 
 test('decline: nothing runs, the card answer is final, and the model hears about it with the next message', async () => {
   const { api, model, call, createSession } = await setup([
-    { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
-    { text: '要把这句加入证据篮吗？' },
+    { tool: 'excerpts_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' } },
+    { text: '要把这句加入摘录吗？' },
     { text: '好的，不加入。' },
   ]);
   const session = await createSession();
-  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进摘录' })).text());
   const [proposal] = await pending(call, session.id);
-  assert.deepEqual(proposal.confirm, { title: '加入证据篮', lines: ['翻译是再创作。', '出处：笔记'] });
+  assert.deepEqual(proposal.confirm, { title: '加入摘录', lines: ['翻译是再创作。', '出处：笔记'] });
 
   const declined = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'decline' });
   assert.equal(declined.status, 200);
@@ -1237,10 +1237,10 @@ test('decline: nothing runs, the card answer is final, and the model hears about
   assert.equal(invalid.status, 422);
 
   parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '那算了' })).text());
-  assert.ok(!api.requests.some(r => r.path === `/projects/${PROJECT}/evidence`));
+  assert.ok(!api.requests.some(r => r.path === `/projects/${PROJECT}/excerpts`));
   const user = model.requests[2].body.messages.findLast((m: any) => m.role === 'user');
   const text = typeof user.content === 'string' ? user.content : user.content.map((c: any) => c.text ?? '').join('');
-  assert.match(text, /^\[平台消息\] 用户取消了你上次提出的操作：加入证据篮/);
+  assert.match(text, /^\[平台消息\] 用户取消了你上次提出的操作：加入摘录/);
   assert.match(text, /那算了$/);
 });
 
@@ -1604,18 +1604,18 @@ test('a deleted project (api 404) gives NOT_FOUND 课题不存在或已删除 on
 test('confirm execute is refused with LLM_QUOTA_EXCEEDED over the limit and nothing runs; decline still answers', async () => {
   const { api, call, createSession } = await setup(
     [
-      { tool: 'evidence_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' }, usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 520 } },
-      { text: '要把这句加入证据篮吗？', usage: { prompt_tokens: 560, completion_tokens: 10, total_tokens: 570 } },
+      { tool: 'excerpts_add', args: { kind: 'text', ref: {}, text: '翻译是再创作。', source: '笔记' }, usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 520 } },
+      { text: '要把这句加入摘录吗？', usage: { prompt_tokens: 560, completion_tokens: 10, total_tokens: 570 } },
     ],
     { config: { monthlyTokensPerUser: 1000 } },
   );
   const session = await createSession();
-  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进证据篮' })).text());
+  parseSse(await (await call('POST', `/agent/sessions/${session.id}/messages`, { content: '把这句放进摘录' })).text());
   const [proposal] = await pending(call, session.id);
   const refused = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'execute' });
   assert.equal(refused.status, 429);
   assert.equal(((await refused.json()) as any).error.code, 'LLM_QUOTA_EXCEEDED');
-  assert.ok(!api.requests.some(r => r.path === `/projects/${PROJECT}/evidence`));
+  assert.ok(!api.requests.some(r => r.path === `/projects/${PROJECT}/excerpts`));
   assert.equal((await pending(call, session.id)).length, 1, 'the card stays open');
   const declined = await call('POST', `/agent/sessions/${session.id}/confirm`, { tool_call_ids: [proposal.id], action: 'decline' });
   assert.equal(declined.status, 200);
@@ -1781,7 +1781,7 @@ test('research skills: five Pi skills load from services/agent/skills; every too
     const { title, content } = readSkill(skill);
     assert.ok(title.length > 0);
     for (const heading of ['## 适用问题', '## 步骤', '## 工具与参数', '## 呈现', '## 局限']) assert.ok(content.includes(heading), `${skill.name} ${heading}`);
-    const named = content.match(/\b(?:corpora|corpus|subcorpora|stats|methods|sample|evidence|queries|export|jobs|annot|align|kb|vocab)_[a-z_]+\b/g) ?? [];
+    const named = content.match(/\b(?:corpora|corpus|subcorpora|stats|methods|sample|excerpts|queries|export|jobs|annot|align|kb|vocab)_[a-z_]+\b/g) ?? [];
     assert.ok(named.length > 0, skill.name);
     for (const name of named) assert.ok(piNames.has(name), `${skill.name}: ${name}`);
   }

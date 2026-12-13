@@ -112,11 +112,9 @@ def test_build_and_search(owner, project, corpus, member):
     ).json()
     assert ctx["sentences"][0]["highlight"] == [0, len("我喜欢读书。")]
     pin = owner.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={
-            "kind": "hit",
-            "text": hit["match"],
-            "source": hit["document_title"],
+            "kind": "example",
             "ref": {
                 "document_id": hit["document_id"],
                 "start_cp": hit["start_cp"],

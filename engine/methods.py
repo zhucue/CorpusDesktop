@@ -1053,7 +1053,7 @@ def search_details(s):
             f"命中 {_n(c['hits'])} 次，{_n(c['sentences'])} 句，{_n(c['documents'])} 篇文档"
         )
     else:
-        parts.append("钉住时计数未完成" if s.get("pinned") else "计数未完成")
+        parts.append("加入摘录时计数未完成" if s.get("pinned") else "计数未完成")
     if s.get("searched_at"):
         parts.append(f"检索时间：{local_time(s['searched_at'])}")
     if s.get("changed"):

@@ -173,9 +173,9 @@ test('PgStore.beginTurn writes a turn all or nothing', { skip }, () => withSchem
   const message = (role: 'user' | 'assistant', text: string, offset: number, tool_calls: ToolCall[] = []): Message => ({
     id: randomUUID(), role, content: text, parts: text ? [{ type: 'text', text }] : [], tool_calls, created_at: new Date(at + offset).toISOString(),
   });
-  const proposal: ToolCall = { id: 'c1', name: 'evidence.add', args: {}, state: 'needs_confirmation', result_summary: '', duration_ms: 0 };
+  const proposal: ToolCall = { id: 'c1', name: 'excerpts.add', args: {}, state: 'needs_confirmation', result_summary: '', duration_ms: 0 };
   const q1 = message('user', '你好', 0);
-  const a1 = message('assistant', '要加入证据篮吗？', 1, [proposal]);
+  const a1 = message('assistant', '要加入摘录吗？', 1, [proposal]);
   await store.beginTurn(id, { remove: [], insert: [q1, a1], title: '你好' });
   const stored = () => store.listMessages(id);
   const original = await stored();

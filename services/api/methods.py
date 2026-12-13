@@ -1,4 +1,4 @@
-"""Method appendix (contracts/p8.md §六): collect statistics results, searches, annotation layers and evidence of a
+"""Method appendix (contracts/p8.md §六): collect statistics results, searches, annotation layers and excerpts of a
 project, then write the appendix with engine.methods. JSON {markdown, citations}, or ?format=docx (synchronous)."""
 
 import re
@@ -10,7 +10,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, or_, select
 
 from engine import methods as em
@@ -29,14 +29,14 @@ from services.api.models import (
     AnnotationLayer,
     Corpus,
     Document,
-    Evidence,
+    Excerpt,
     LabelSet,
     RelationAnnotation,
     SpanAnnotation,
     StatResult,
     Subcorpus,
 )
-from services.api.views import document_processing, evidence_outdated, stat_outdated
+from services.api.views import document_processing, excerpt_outdated, stat_outdated
 
 router = APIRouter(prefix="/api")
 
@@ -51,10 +51,11 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 
 class AppendixInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     stat_ids: list[UUID] = Field(default=[], max_length=50)
     searches: list[search_api.SearchRef] = Field(default=[], max_length=20)
     layer_ids: list[UUID] = Field(default=[], max_length=20)
-    evidence: bool = False
+    excerpts: bool = False
     style: Literal["gbt7714", "apa"] = "gbt7714"
 
 
@@ -300,7 +301,7 @@ def _layer_view(db, layer, user, corpora):
     }
 
 
-def collect(db, project_id, body: AppendixInput, user) -> dict:
+def collect(db, project_id, body: AppendixInput, user, *, selected=None) -> dict:
     corpora = _Corpora(db)
     stat_ids = list(dict.fromkeys(body.stat_ids))
     searches = []
@@ -350,34 +351,59 @@ def collect(db, project_id, body: AppendixInput, user) -> dict:
         else:
             add_search(record)
 
-    if body.evidence:
-        rows = db.scalars(
-            select(Evidence)
-            .where(Evidence.project_id == project_id)
-            .order_by(Evidence.created_at, Evidence.id)
+    frozen_stats = {}
+    frozen_layers = {}
+    if body.excerpts:
+        rows = (
+            selected
+            if selected is not None
+            else db.scalars(
+                select(Excerpt)
+                .where(Excerpt.project_id == project_id)
+                .order_by(Excerpt.created_at, Excerpt.id)
+            )
         )
         outdated = 0
         for e in rows:
-            if evidence_outdated(e):
+            if excerpt_outdated(e):
                 outdated += 1
                 continue
             ref = e.ref or {}
-            if e.kind == "stat_row" and ref.get("stat_id"):
+            if ref.get("index_versions"):
+                sid = UUID(ref["stat_id"])
+                if sid not in stat_ids:
+                    frozen_stats[sid] = SimpleNamespace(
+                        method=ref["method"],
+                        params=ref["params"],
+                        scope=ref["scope"],
+                        totals=ref["totals"],
+                        columns=ref["stat_columns"],
+                        created_at=ref["computed_at"],
+                    )
+            elif ref.get("sample"):
+                frozen_layers[ref["layer_id"]] = ref["layer"]
+            elif ref.get("legacy_row") and ref.get("stat_id"):
                 sid = UUID(str(ref["stat_id"]))
                 stat = db.get(StatResult, sid)  # deleted results are skipped
                 if sid not in stat_ids and stat and stat.project_id == project_id:
                     stat_ids.append(sid)
-            elif e.kind == "hit" and ref.get("search"):
+            elif e.kind in ("example", "table") and ref.get("search"):
                 add_search(ref["search"], pinned=True)
         if outdated:
             searches.append({"outdated": True, "count": outdated})
-    stats = []
+    stats = [_stat_view(stat, corpora) for stat in frozen_stats.values()]
     for sid in stat_ids:
         stat = db.get(StatResult, sid)
         if stat is None or stat.project_id != project_id:
             raise not_found("统计结果")
         stats.append(_stat_view(stat, corpora))
     layers = []
+    for snapshot in frozen_layers.values():
+        layer = dict(snapshot)
+        layer["sample"] = dict(layer["sample"])
+        if record := layer["sample"].get("search"):
+            layer["sample"]["search_number"] = add_search(record)
+        layers.append(layer)
     for lid in dict.fromkeys(body.layer_ids):
         layer = db.get(AnnotationLayer, lid)
         if layer is None or layer.project_id != project_id:

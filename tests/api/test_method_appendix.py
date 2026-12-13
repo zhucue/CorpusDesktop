@@ -310,29 +310,28 @@ def test_appendix_searches_evidence_and_bearer(owner, project, corpus):
 
     stat_id = make_stat(project, corpus, owner)
     scope = {"corpus_id": corpus["id"]}
+    hit = owner.post("/api/search", json={"scope": scope, "query": "language"}).json()[
+        "items"
+    ][0]
     for ev in (
+        {"kind": "table", "title": "统计", "stat_id": stat_id, "row_key": "language"},
         {
-            "kind": "stat_row",
-            "ref": {"stat_id": stat_id, "row_key": "language"},
-            "text": "language · 2",
-            "source": "频次 · 作文",
-        },
-        {
-            "kind": "hit",
-            "ref": {"search": {"definition": {"query": '"language"', "scope": scope}}},
-            "text": "The language of science.",
-            "source": "作文",
+            "kind": "example",
+            "ref": {
+                "hit_id": hit["hit_id"],
+                "search": {"definition": {"query": '"language"', "scope": scope}},
+            },
         },
         {"kind": "text", "ref": {}, "text": "随手记", "source": "笔记"},
     ):
-        r = owner.post(f"/api/projects/{project['id']}/evidence", json=ev)
+        r = owner.post(f"/api/projects/{project['id']}/excerpts", json=ev)
         assert r.status_code == 200, r.text
     token = owner.post(
         "/api/auth/agent-token", json={"project_id": project["id"]}
     ).json()["token"]
     agent = TestClient(app, headers={"Authorization": f"Bearer {token}"})
     r = agent.post(
-        f"/api/projects/{project['id']}/method-appendix", json={"evidence": True}
+        f"/api/projects/{project['id']}/method-appendix", json={"excerpts": True}
     )
     assert r.status_code == 200, r.text
     md = r.json()["markdown"]
@@ -468,12 +467,14 @@ def test_appendix_only_describes_this_project(owner, project, corpus, make_user)
         },
         {"stat_id": ids["stat"], "row_key": "a"},
     ):
-        kind = "stat_row" if "stat_id" in ref else "hit"
+        kind = "table" if "stat_id" in ref else "example"
         owner.post(
-            f"/api/projects/{project['id']}/evidence",
-            json={"kind": kind, "ref": ref, "text": "a", "source": "外部"},
+            f"/api/projects/{project['id']}/excerpts",
+            json={"kind": kind, "title": "外部", **ref}
+            if kind == "table"
+            else {"kind": kind, "ref": ref},
         )
-    r = owner.post(url, json={"evidence": True})
+    r = owner.post(url, json={"excerpts": True})
     assert r.status_code == 200, r.text
     assert "机密" not in r.json()["markdown"]
     md = r.json()["markdown"]

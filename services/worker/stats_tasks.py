@@ -591,10 +591,12 @@ def _compare(reader, run, side, params):
 
     p = run.params
     by, items, numeric = p["by"], [], bool(p["by"])
+    params["snapshot"] = {"items": []}
     for item in p["items"]:
         run.check()
         plan = reader.plan(item["search"])
         one = Side(reader, plan.request.scope)
+        params["snapshot"]["items"].append(one.snapshot)
         hits = Counter(r.doc_id for r in reader.hits(plan))
         numeric = numeric and one.numeric(by)
         items.append(

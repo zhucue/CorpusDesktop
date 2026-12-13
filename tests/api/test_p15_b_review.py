@@ -38,15 +38,15 @@ def test_b98_all_scopes_and_row_source(owner, project, en):  # noqa: F811
         )
     stat = run_stat(owner, "compare", {"items": items})
     pin = owner.post(
-        url + "/evidence",
+        url + "/excerpts",
         json={
-            "kind": "stat_row",
-            "text": "晚期",
-            "source": "对比 · 早期样本",
-            "ref": {"stat_id": stat["id"], "row_key": stat["rows"][1]["key"]},
+            "kind": "table",
+            "title": "统计",
+            "stat_id": stat["id"],
+            "row_key": stat["rows"][1]["key"],
         },
     ).json()
-    md = appendix(owner, project, evidence=True)
+    md = appendix(owner, project, excerpts=True)
     assert "子库「早期样本」" in md and "子库「晚期样本」" in md
     assert pin["source"] == "对比 · 晚期样本"
     assert "早期样本" in stat["summary"] and "晚期样本" in stat["summary"]

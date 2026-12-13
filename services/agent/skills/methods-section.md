@@ -13,15 +13,15 @@ description: 方法章节。用户要写论文的方法部分、研究设计说�
 
 ## 步骤
 
-1. 收集来源：本次对话中统计工具返回的 stat_id、原检索引用（含全部条件和范围）、用到的标注层或抽样层 layer_id。用户说“证据篮里的”时用 evidence=true。
-2. 生成附录：methods_appendix，传 stat_ids、searches、layer_ids 或 evidence；style 默认 gbt7714，用户要 APA 时用 apa。
+1. 收集来源：本次对话中统计工具返回的 stat_id、原检索引用（含全部条件和范围）、用到的标注层或抽样层 layer_id。用户说“摘录里的”时用 excerpts=true。
+2. 生成附录：methods_appendix，传 stat_ids、searches、layer_ids 或 excerpts；style 默认 gbt7714，用户要 APA 时用 apa。
 3. 把返回的 markdown 原样给用户，可以简述它包含哪些部分；不增删其中的数字、参数和文献。
 4. 用户要结果描述草稿时：按统计逐项写“方法 + 范围 + 数值”的陈述句，数值照抄工具结果并带单位（每百万词、%、LL、logDice 等）；需要的数值本次对话中没有时，先调用对应工具，不凭记忆补。
 5. 草稿中需要用户解释的位置写“〔解释由作者补充〕”，不替用户写解释和结论。
 
 ## 工具与参数
 
-- methods_appendix：stat_ids、searches（原样复制 definition、search_id、index_version）、layer_ids、evidence、style。
+- methods_appendix：stat_ids、searches（原样复制 definition、search_id、index_version）、layer_ids、excerpts、style。
 - 补数时用对应的统计工具（stats_*、sample_summary、annot_agreement）。
 
 ## 呈现

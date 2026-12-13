@@ -143,16 +143,11 @@ def by_name(impact):
 def test_corpus_delete_impact(owner, project, annotated, member):
     a = annotated["docs"]["a"]
     pin = owner.post(
-        f"/api/projects/{project['id']}/evidence",
-        json={
-            "kind": "hit",
-            "ref": {"document_id": a, "start_cp": 0, "end_cp": 8},
-            "text": "Language",
-            "source": "a",
-        },
+        f"/api/projects/{project['id']}/excerpts",
+        json={"kind": "example", "ref": {"document_id": a, "start_cp": 0, "end_cp": 8}},
     ).json()
     owner.post(
-        f"/api/projects/{project['id']}/evidence",
+        f"/api/projects/{project['id']}/excerpts",
         json={"kind": "text", "text": "随手记", "source": "笔记"},
     )
     note = owner.post(
@@ -161,17 +156,17 @@ def test_corpus_delete_impact(owner, project, annotated, member):
     ).json()
     r = owner.post(
         f"/api/kb/documents/{note['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": pin["id"], **pin["ref"]}},
+        json={"kind": "excerpt", "ref": {"excerpt_id": pin["id"], **pin["ref"]}},
     )
     assert r.status_code == 200, r.text
-    # the assistant (kb_save) refers to evidence by evidence_id only: still the same sentence
+    # the assistant (kb_save) refers to evidence by excerpt_id only: still the same sentence
     other = owner.post(
         f"/api/projects/{project['id']}/kb/documents",
         json={"kind": "note", "title": "助手笔记", "body": ""},
     ).json()
     r = owner.post(
         f"/api/kb/documents/{other['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": pin["id"]}, "append": False},
+        json={"kind": "excerpt", "ref": {"excerpt_id": pin["id"]}, "append": False},
     )
     assert r.status_code == 200, r.text
 
@@ -182,19 +177,19 @@ def test_corpus_delete_impact(owner, project, annotated, member):
     # every layer on the corpus goes, the alignment layer whose target it is too; rejected counts as reviewed
     assert by_name(impact) == {"词性": 3, "偏误": 2, "关系": 1, "对齐": 1, "空层": 0}
     assert impact["human_annotations"] == 7
-    assert impact["evidence"] == 1 and impact["kb_refs"] == 2
+    assert impact["excerpts"] == 1 and impact["kb_refs"] == 2
 
     doc_a = owner.get(f"/api/documents/{a}/delete-impact").json()
     assert doc_a["documents"] == 1 and doc_a["sentences"] == 2
     # only layers with rows in the document; the relation touching a's span counts
     assert by_name(doc_a) == {"词性": 2, "偏误": 1, "关系": 1, "对齐": 1}
     assert doc_a["human_annotations"] == 5
-    assert doc_a["evidence"] == 1 and doc_a["kb_refs"] == 2
+    assert doc_a["excerpts"] == 1 and doc_a["kb_refs"] == 2
 
     doc_b = owner.get(f"/api/documents/{annotated['docs']['b']}/delete-impact").json()
     assert by_name(doc_b) == {"词性": 1, "偏误": 1, "关系": 0}
     assert doc_b["human_annotations"] == 2
-    assert doc_b["evidence"] == 0 and doc_b["kb_refs"] == 0
+    assert doc_b["excerpts"] == 0 and doc_b["kb_refs"] == 0
 
     # same permission as deleting: editors may, annotators may not
     editor, annotator = member("editor"), member("annotator")
@@ -211,7 +206,7 @@ def test_corpus_delete_impact(owner, project, annotated, member):
 
 def test_clear_my_evidence(owner, project, member):
     annotator = member("annotator")
-    url = f"/api/projects/{project['id']}/evidence"
+    url = f"/api/projects/{project['id']}/excerpts"
     for client, n in ((owner, 3), (annotator, 2)):
         for i in range(n):
             r = client.post(

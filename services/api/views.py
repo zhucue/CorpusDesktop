@@ -5,7 +5,7 @@ from sqlalchemy.orm import object_session
 
 from engine.methods import METHODS
 
-SCHEMA = 2  # statistics, saved queries and statistic evidence (contracts/p15.md §7.2)
+SCHEMA = 2  # statistics, saved queries and statistic excerpts (contracts/p15.md §7.2)
 SEARCH_SCHEMA = (
     3  # a search recorded in a sample layer or pinned hit (contracts/p15-a.md)
 )
@@ -139,7 +139,7 @@ def document_view(d):
     }
 
 
-EXPORT_SOURCES = {"evidence": "证据篮", "kb_terms": "术语表", "tidy": "整洁数据"}
+EXPORT_SOURCES = {"excerpts": "摘录", "kb_terms": "术语表", "tidy": "整洁数据"}
 
 
 def _name(db, model, oid, attr="name"):
@@ -422,27 +422,14 @@ def stat_view(s, rows=None, *, user, role, creator=None):
     return view
 
 
-def evidence_outdated(e):
-    if e.kind == "hit":
+def excerpt_outdated(e):
+    if e.kind == "example":
         return not e.ref.get("schema") or (
             "search_query" in e.ref and not e.ref.get("search")
         )
-    return e.kind != "text" and (is_outdated(e.ref) or "search" not in e.ref)
-
-
-def evidence_view(e):
-    return {
-        "id": e.id,
-        "project_id": e.project_id,
-        "kind": e.kind,
-        "ref": e.ref,
-        "text": e.text,
-        "source": e.source,
-        "note": e.note,
-        "outdated": evidence_outdated(e),
-        "created_by": e.created_by,
-        "created_at": e.created_at,
-    }
+    return e.ref.get("legacy_row", False) and (
+        is_outdated(e.ref) or "search" not in e.ref
+    )
 
 
 def kb_document_view(d, **extra):

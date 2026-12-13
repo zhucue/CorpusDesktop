@@ -33,7 +33,7 @@ from services.api.auth import CurrentUser, Db
 from services.api.errors import ApiError, forbidden, not_found
 from services.api.jobs import ACTIVE, enqueue
 from services.api.models import (
-    Evidence,
+    Excerpt,
     Job,
     KbChunk,
     KbDocument,
@@ -441,7 +441,7 @@ def patch_document(document_id: UUID, body: DocumentPatch, user: CurrentUser, db
         raise ApiError(
             409,
             "NOTE_CONFLICT",
-            "笔记已被更新（他人编辑或助手 / 证据篮追加），请载入最新版本后合并",
+            "笔记已被更新（他人编辑或助手 / 摘录追加），请载入最新版本后合并",
         )
     if body.kind is not None and body.kind != doc.kind:
         if (
@@ -559,14 +559,14 @@ def summarize(document_id: UUID, user: CurrentUser, db: Db):
 
 
 class RefInput(BaseModel):
-    kind: Literal["search", "stat", "evidence", "chunk", "term"]
+    kind: Literal["search", "stat", "excerpt", "chunk", "term"]
     ref: dict = {}
-    # evidence: append its quote block to the body; false when the caller already placed the quote
+    # excerpt: append its quote block to the body; false when the caller already placed the quote
     # (dropped or inserted at the caret in the editor)
     append: bool = True
 
 
-def _evidence_block(text_, source, search_query=None):
+def _excerpt_block(text_, source, search_query=None):
     quoted = "\n".join(
         "> " + line if line.strip() else ">" for line in text_.strip().split("\n")
     )
@@ -580,7 +580,7 @@ def _resolve_ref(db, user, project_id, kind, ref):
     """Validate a ref against the note's project and capture what an export needs."""
     ref = dict(ref)
     if len(json.dumps(ref, ensure_ascii=False)) > 30000:
-        raise ApiError(422, "VALIDATION_ERROR", "证据引用过大")
+        raise ApiError(422, "VALIDATION_ERROR", "摘录引用过大")
 
     def get(model, key, what):
         try:
@@ -605,9 +605,9 @@ def _resolve_ref(db, user, project_id, kind, ref):
             "search": record,
             "conditions": condition_text(db, record["definition"]),
         }
-    if kind == "evidence":
-        if ref.get("evidence_id"):
-            ev = get(Evidence, "evidence_id", "证据")
+    if kind == "excerpt":
+        if ref.get("excerpt_id"):
+            ev = get(Excerpt, "excerpt_id", "摘录")
             ref |= {"text": ev.text, "source": ev.source}
             if ev.ref.get("search_query"):
                 ref["search_query"] = ev.ref["search_query"]
@@ -615,11 +615,11 @@ def _resolve_ref(db, user, project_id, kind, ref):
                 search = ev.ref["search"]
                 ref["search"] = {
                     "definition": search
-                    if ev.kind == "stat_row"
+                    if ev.ref.get("row_key") or ev.ref.get("legacy_row")
                     else search["definition"]
                 }
         if not isinstance(ref.get("text"), str) or not ref["text"].strip():
-            raise ApiError(422, "VALIDATION_ERROR", "请选择证据或填写引用文字")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择摘录或填写引用文字")
     elif kind == "stat":
         stat = get(StatResult, "stat_id", "统计结果")
         key = ref.get("row_key")
@@ -661,8 +661,8 @@ def validate_refs(project_id: UUID, body: RefCheck, user: CurrentUser, db: Db):
 
 @router.post("/kb/documents/{note_id}/refs")
 def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
-    """Store a ref; an evidence ref also appends the evidence text and its source to the note body (the only
-    writer of that block, unless append is false). One ref per evidence item in a note: when the note already
+    """Store a ref; an excerpt ref also appends the excerpt text and its source to the note body (the only
+    writer of that block, unless append is false). One ref per excerpt item in a note: when the note already
     cites it, no second ref is stored and the block is appended only if the body no longer holds it (removed
     by hand, or an editor insert not saved yet). existing: the ref was already there; appended: the body got
     the block."""
@@ -670,19 +670,19 @@ def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
     if note.kind != "note":
         raise ApiError(422, "NOT_A_NOTE", "只能向笔记添加引用")
     ref = _resolve_ref(db, user, note.project_id, body.kind, body.ref)
-    same = _same_evidence(db, note.id, ref) if body.kind == "evidence" else None
+    same = _same_excerpt(db, note.id, ref) if body.kind == "excerpt" else None
     item = same or NoteRef(note_id=note.id, kind=body.kind, ref=ref)
     if same is None:
         db.add(item)
     appended = False
-    if body.kind == "evidence" and body.append:
-        block = _evidence_block(ref["text"], ref.get("source"), ref.get("search_query"))
+    if body.kind == "excerpt" and body.append:
+        block = _excerpt_block(ref["text"], ref.get("source"), ref.get("search_query"))
         current = (note.body or "").rstrip()
         held = same is not None and any(
             b in current
             for b in (
                 block,
-                _evidence_block(
+                _excerpt_block(
                     same.ref["text"],
                     same.ref.get("source"),
                     same.ref.get("search_query"),
@@ -698,14 +698,14 @@ def add_ref(note_id: UUID, body: RefInput, user: CurrentUser, db: Db):
     return {**note_ref_view(item), "existing": same is not None, "appended": appended}
 
 
-def _same_evidence(db, note_id, ref):
-    """The note's evidence ref for the same item: same evidence_id, or (for text-only refs) same text and source."""
-    stmt = select(NoteRef).where(NoteRef.note_id == note_id, NoteRef.kind == "evidence")
-    if ref.get("evidence_id"):
-        stmt = stmt.where(NoteRef.ref["evidence_id"].astext == str(ref["evidence_id"]))
+def _same_excerpt(db, note_id, ref):
+    """The note's excerpt ref for the same item: same excerpt_id, or (for text-only refs) same text and source."""
+    stmt = select(NoteRef).where(NoteRef.note_id == note_id, NoteRef.kind == "excerpt")
+    if ref.get("excerpt_id"):
+        stmt = stmt.where(NoteRef.ref["excerpt_id"].astext == str(ref["excerpt_id"]))
     else:
         stmt = stmt.where(
-            NoteRef.ref["evidence_id"].astext.is_(None),
+            NoteRef.ref["excerpt_id"].astext.is_(None),
             NoteRef.ref["text"].astext == ref["text"],
             func.coalesce(NoteRef.ref["source"].astext, "")
             == str(ref.get("source") or ""),

@@ -1,0 +1,386 @@
+"""P17 requests and display data are shared with the web fixtures."""
+
+import csv
+import io
+import json
+import struct
+import uuid
+import zlib
+from pathlib import Path
+
+import pytest
+from docx import Document
+from docx.shared import Cm
+from openpyxl import load_workbook
+
+from tests.api import test_p8_samples, test_stats_evidence
+from tests.api.conftest import drain, upload
+from tests.api.test_p8_samples import items, sample
+from tests.api.test_stats_evidence import bearer_client, run_stat
+
+span_set = test_p8_samples.span_set
+corpus = test_stats_evidence.corpus
+
+API = json.loads(
+    (Path(__file__).parents[1] / "fixtures/p17/api.json").read_text("utf8")
+)
+
+
+def request(case, **values):
+    return {**API[case]["request"], **values}
+
+
+def ok(r):
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def add(client, url, case, **values):
+    result = ok(client.post(url, json=request(case, **values)))
+    expected = API[case]["response"]
+    assert result.keys() == expected.keys()
+    assert result["kind"] == expected["kind"]
+    assert result["existing"] is False
+    return result
+
+
+def png(width):
+    def chunk(kind, raw):
+        return (
+            struct.pack(">I", len(raw))
+            + kind
+            + raw
+            + struct.pack(">I", zlib.crc32(kind + raw))
+        )
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">2I5B", width, 40, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress((b"\x00" + b"\x31\x5a\xb2" * width) * 40))
+        + chunk(b"IEND", b"")
+    )
+
+
+def upload_chart(owner, url, sid, width, data):
+    return owner.post(
+        url + "/figure",
+        data={"width": width, "stat_id": sid, "title": "词频图"},
+        files={"file": ("chart.png", data, "image/png")},
+    )
+
+
+def export(client, url, fmt, ids, *, mine=False):
+    job = ok(
+        client.post(
+            url + "/export",
+            json=request("export", format=fmt, mine=mine, excerpt_ids=ids),
+        )
+    )
+    drain()
+    response = client.get(f"/api/jobs/{job['id']}/download")
+    assert response.status_code == 200, client.get(f"/api/jobs/{job['id']}").json()
+    return response.content
+
+
+@pytest.fixture
+def url(project):
+    return f"/api/projects/{project['id']}/excerpts"
+
+
+def hit(owner, corpus):
+    definition = {
+        **request("example")["ref"]["search"]["definition"],
+        "scope": {"corpus_id": corpus["id"]},
+    }
+    result = ok(owner.post("/api/search", json={**definition, "sort": "position"}))
+    ref = {
+        "definition": definition,
+        "search_id": result["search_id"],
+        "index_version": result["index_version"],
+    }
+    return result["items"], ref
+
+
+def test_post_lookup_and_frozen_appendix(owner, project, corpus, member, url):
+    hits, ref = hit(owner, corpus)
+    key = hits[0]["hit_id"]
+    first = add(owner, url, "example", ref={"hit_id": key, "search": ref})
+    assert first["content"] == API["example"]["response"]["content"]
+    assert first["state"] is None
+    other = member("annotator")
+    duplicate = ok(other.post(url, json=request("example", ref={"hit_id": key})))
+    assert duplicate["existing"] and duplicate["id"] == first["id"]
+    assert duplicate["actions"] == [] and duplicate["created_by_name"] == "owner"
+    kwic = add(
+        owner, url, "kwic", search={**request("kwic")["search"], **ref}, hit_ids=[key]
+    )
+    expected = API["kwic"]["response"]["content"]
+    assert kwic["content"]["columns"] == expected["columns"]
+    assert kwic["content"]["rows"] == [
+        [1, "", "Language", " is a system.\nThe language of science.", "a · 句 1"]
+    ]
+    assert kwic["ref"]["search"] == first["ref"]["search"]
+    assert (
+        ok(owner.get(f"/api/documents/{hits[0]['document_id']}/delete-impact"))[
+            "excerpts"
+        ]
+        == 2
+    )
+    expired = owner.post(
+        url, json=request("kwic", search={**ref, "search_id": "expired"}, hit_ids=[key])
+    )
+    assert expired.status_code == 409 and expired.json() == API["errors"][3]["response"]
+    sid = run_stat(owner, "frequency", {"scope": ref["definition"]["scope"]})
+    table = add(owner, url, "table", stat_id=sid)
+    assert ok(owner.get(f"/api/corpora/{corpus['id']}/delete-impact"))["excerpts"] == 3
+    assert table["state"] == API["table"]["response"]["state"]
+    assert table["content"]["columns"] == API["table"]["response"]["content"]["columns"]
+    assert table["content"]["rows"] == [["language", 3], ["system", 1]]
+    assert (
+        table["detail"][-1].startswith("计算时间：") and "T" not in table["detail"][-1]
+    )
+    row = add(owner, url, "row", stat_id=sid)
+    assert row["content"]["rows"] == [["language", 3]]
+    assert ok(other.post(url, json=request("row", stat_id=sid)))["id"] == row["id"]
+    assert add(owner, url, "table", stat_id=sid)["id"] != table["id"]
+    for extra in (
+        {"columns": ["freq", "per_million"]},
+        {"row_keys": ["a"] * 51},
+        {"rows": [[1]]},
+    ):
+        assert (
+            owner.post(url, json=request("table", stat_id=sid, **extra)).status_code
+            == 422
+        )
+    lookup = ok(
+        owner.post(
+            url + "/lookup",
+            json=request(
+                "lookup",
+                hit_ids=[key],
+                stat_rows=[{"stat_id": sid, "row_key": "language"}],
+            ),
+        )
+    )
+    assert {e["id"] for e in lookup["items"]} == {first["id"], row["id"]}
+    patched = ok(owner.patch("/api/excerpts/" + table["id"], json=request("patch")))
+    assert patched["title"] == "词频表" and patched["note"] == "第三章用"
+    assert patched["text"].startswith("词频表")
+    assert owner.delete("/api/stats/" + sid).status_code == 204
+    appendix = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/method-appendix", json=request("appendix")
+        )
+    )
+    assert "频次" in appendix["markdown"] and "language" in appendix["markdown"]
+    assert ok(owner.get(url))["items"][0]["content"] == table["content"]
+
+
+@pytest.mark.parametrize("n,case", [(2, "sampleInterval"), (3, "sample")])
+def test_sample_snapshot(owner, project, corpus, span_set, url, n, case):
+    lid = ok(sample(owner, project, corpus, span_set, n=n, seed=7))["layer_id"]
+    for it in items(owner, lid):
+        path = f"/api/layers/{lid}/spans/{it['span']['id']}"
+        ok(owner.patch(path, json={"action": "modify", "label": "lit"}))
+    data = add(owner, url, case, layer_id=lid)
+    assert data["state"] == "current"
+    assert data["content"]["columns"] == API[case]["response"]["content"]["columns"]
+    assert data["content"]["rows"][0][:3] == ["字面", n, 1]
+    assert data["content"]["rows"][0][5 if n == 2 else 3] == 3
+    ok(owner.patch(path, json={"action": "modify", "label": "fig"}))
+    current = ok(owner.get(url))["items"][0]
+    assert current["state"] == "changed" and current["content"] == data["content"]
+    assert "随机种子：7" in current["detail"][1]
+    appendix = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/method-appendix", json=request("appendix")
+        )
+    )
+    assert "抽样" in appendix["markdown"] and "language" in appendix["markdown"]
+
+
+def test_selected_exports_and_images(owner, member, url, corpus):
+    upload(owner, corpus["id"], {"formula.txt": "=language formula."})
+    drain()
+    hits, ref = hit(owner, corpus)
+    first = add(owner, url, "example", ref={"hit_id": hits[0]["hit_id"], "search": ref})
+    for i in range(51):
+        add(owner, url, "text", ref={}, text=f"不导出 {i}")
+    last = add(owner, url, "example", ref={"hit_id": hits[-1]["hit_id"], "search": ref})
+    assert last["content"]["sentence"] == "=language formula."
+    sid = run_stat(owner, "frequency", {"scope": ref["definition"]["scope"]})
+    table = add(owner, url, "table", stat_id=sid)
+    raw = png(3543)
+    for bad in (raw[:32], png(1772), raw + b"0" * (5 * 1024**2)):
+        assert upload_chart(owner, url, sid, "full", bad).status_code == 422
+    image = ok(upload_chart(owner, url, sid, "full", raw))
+    assert image["content"] == API["figure"]["response"]["content"]
+    viewer = member("viewer")
+    path = "/api/excerpts/" + image["id"]
+    assert viewer.get(path + "/image").content == raw
+    assert first["id"] not in [
+        x["id"] for x in ok(viewer.get(url, params={"page_size": 50}))["items"]
+    ]
+    ids = [image["id"], str(uuid.uuid4()), last["id"], table["id"], first["id"]]
+    doc = Document(io.BytesIO(export(viewer, url, "docx", ids)))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "不导出" not in text
+    assert (
+        text.index("（1）Language")
+        < text.index("（2）=language")
+        < text.index("表 1  词频")
+        < text.index("图 1  词频图")
+        < text.index("方法附录")
+    )
+    assert len(doc.inline_shapes) == len(doc.tables) == 1
+    assert doc.inline_shapes[0].width == Cm(15)
+    assert abs(doc.sections[0].left_margin.cm - 3) < 0.01
+    xml = doc.tables[0]._tbl.xml
+    assert xml.count("w:cantSplit") == 3 and "w:tblHeader" in xml and "w:shd" not in xml
+    assert xml.count('w:sz="12"') == 2 and xml.count('w:sz="6"') == 2
+    assert doc.tables[0].cell(1, 1).text == "4"
+    csv_rows = list(
+        csv.reader(io.StringIO(export(viewer, url, "csv", ids).decode("utf-8-sig")))
+    )
+    sheet = load_workbook(
+        io.BytesIO(export(viewer, url, "xlsx", ids)), read_only=True
+    ).active
+    assert sheet["A1"].font.name == "宋体" and sheet["A1"].fill.patternType is None
+    assert len(csv_rows) == 3 and csv_rows[2][0] == "'=language formula."
+    assert [
+        [str(v) if v is not None else "" for v in row]
+        for row in sheet.iter_rows(max_col=len(csv_rows[0]), values_only=True)
+    ] == csv_rows
+    assert "总词数 16" in text and "w:insideV" not in xml
+    assert owner.delete(path).status_code == 204
+    assert viewer.get(path + "/image").status_code == 404
+    r = viewer.post(
+        url + "/export", json={"format": "docx", "excerpt_ids": [image["id"]]}
+    )
+    assert r.status_code == 422 and r.json() == API["errors"][6]["response"]
+
+
+def test_member_actions(owner, url, member, make_user, project):
+    editor, annotator, viewer = map(member, ("editor", "annotator", "viewer"))
+    admin = make_user("admin@example.edu", admin=True)
+    agent = bearer_client(
+        ok(owner.post("/api/auth/agent-token", json={"project_id": project["id"]}))[
+            "token"
+        ]
+    )
+    for client in (owner, editor, annotator):
+        item = add(client, url, "text", ref={})
+        assert item["actions"] == ["edit", "delete"]
+        path = "/api/excerpts/" + item["id"]
+        assert ok(client.patch(path, json={"note": "新备注"}))["note"] == "新备注"
+        assert ok(client.get(url, params={"mine": 1}))["total"] == 1
+        for other in (owner, editor, annotator, viewer, agent, admin):
+            if client == other:
+                continue
+            denied = 404 if other == admin else 403
+            assert other.patch(path, json={"note": "不允许"}).status_code == denied
+            if other not in (owner, editor):
+                assert other.delete(path).status_code == denied
+        assert ok(client.delete(url + "?mine=true")) == {"deleted": 1}
+    for client in (owner, editor):
+        item = add(annotator, url, "text", ref={})
+        assert ok(client.delete(url + "?mine=true")) == {"deleted": 0}
+        assert client.delete("/api/excerpts/" + item["id"]).status_code == 204
+    assert viewer.post(url, json=request("text", ref={})).status_code == 403
+    assert admin.post(url, json=request("text", ref={})).status_code == 404
+    assert admin.delete(url + "?mine=true").status_code == 404
+    assert admin.post(url + "/export", json=request("export")).status_code == 404
+    assert admin.get(url).status_code == 404
+    assert agent.delete(url + "?mine=true").status_code == 403
+    assert owner.delete(url).status_code == 422
+
+
+def test_versions_by_scope(owner, project, corpus, url):
+    a = {"corpus_id": corpus["id"]}
+    other = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/corpora",
+            json={"name": "参照", "language": "en"},
+        )
+    )
+    b = {"corpus_id": other["id"]}
+    upload(owner, other["id"], {"en.txt": "Language varies."})
+    drain()
+    sub = ok(
+        owner.post(
+            f"/api/projects/{project['id']}/subcorpora",
+            json={"name": "新闻", **a, "filter": {"genre": "news"}},
+        )
+    )
+    cases = [
+        ("frequency", {"scope": a}),
+        ("keywords", {"target": a, "reference": b, "items": ["language"]}),
+        (
+            "compare",
+            {
+                "items": [
+                    {"label": "甲", "scope": a, "query": "language"},
+                    {"label": "乙", "scope": b, "query": "language"},
+                ]
+            },
+        ),
+        ("frequency", {"scope": {"subcorpus_id": sub["id"]}}),
+    ]
+    saved = []
+    for method, params in cases:
+        sid = run_stat(owner, method, params)
+        stat = ok(owner.get("/api/stats/" + sid))
+        result = add(
+            owner,
+            url,
+            "table",
+            stat_id=sid,
+            row_keys=[stat["rows"][0]["key"]],
+            columns=None,
+        )
+        assert result["state"] == "current"
+        if method != "frequency":
+            assert set(result["ref"]["index_versions"]) == {corpus["id"], other["id"]}
+        saved.append(result)
+
+    def states():
+        current = {x["id"]: x for x in ok(owner.get(url))["items"]}
+        for item in saved:
+            assert current[item["id"]]["content"] == item["content"]
+        return [current[x["id"]]["state"] for x in saved]
+
+    ok(owner.post(f"/api/corpora/{other['id']}/reindex"))
+    drain()
+    assert states() == ["current"] * 4
+    upload(owner, other["id"], {"more.txt": "Language in a book."})
+    drain()
+    assert states() == ["current", "changed", "changed", "current"]
+    assert owner.delete("/api/subcorpora/" + sub["id"]).status_code == 204
+    upload(owner, corpus["id"], {"c.txt": "A new language."})
+    drain()
+    assert states() == ["changed", "changed", "changed", "deleted"]
+
+
+def test_mine_half_width_and_word_characters(owner, member, url, corpus):
+    hits, ref = hit(owner, corpus)
+    editor = member("editor")
+    add(owner, url, "text", ref={}, text="只在全部导出中出现")
+    example = add(
+        editor, url, "example", ref={"hit_id": hits[0]["hit_id"], "search": ref}
+    )
+    # Simulate a legacy sentence containing an XML control character.
+    from services.api.db import transaction
+    from services.api.models import Excerpt
+
+    with transaction() as db:
+        e = db.get(Excerpt, uuid.UUID(example["id"]))
+        e.content = {**e.content, "sentence": "Language \x01& 语料😀"}
+    sid = run_stat(owner, "frequency", {"scope": ref["definition"]["scope"]})
+    chart = ok(upload_chart(editor, url, sid, "half", png(1772)))
+    doc = Document(io.BytesIO(export(editor, url, "docx", None, mine=True)))
+    assert doc.inline_shapes[0].width == Cm(7.5)
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "只在全部导出中出现" not in text
+    assert "Language & 语料😀" in text
+    assert ok(editor.delete(url + "?mine=true")) == {"deleted": 2}
+    assert owner.get(f"/api/excerpts/{chart['id']}/image").status_code == 404

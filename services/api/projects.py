@@ -25,6 +25,7 @@ from services.api.models import (
     AnnotationLayer,
     AuditLog,
     Corpus,
+    Excerpt,
     Job,
     KbDocument,
     KbTerm,
@@ -33,7 +34,7 @@ from services.api.models import (
     StatResult,
     User,
 )
-from services.api.storage import corpus_dir, data_dir, kb_dir, upload_dir
+from services.api.storage import corpus_dir, data_dir, excerpt_path, kb_dir, upload_dir
 from services.api.views import project_view
 
 router = APIRouter(prefix="/api/projects")
@@ -266,6 +267,11 @@ def purge_project(db, project_id) -> bool:
         select(KbDocument.id).where(KbDocument.project_id == project_id)
     ).all()
     jobs = db.scalars(select(Job.id).where(Job.project_id == project_id)).all()
+    figures = db.scalars(
+        select(Excerpt.id).where(
+            Excerpt.project_id == project_id, Excerpt.kind == "figure"
+        )
+    ).all()
     stat_paths = db.scalars(
         select(StatResult.rows_path).where(StatResult.project_id == project_id)
     ).all()
@@ -291,6 +297,8 @@ def purge_project(db, project_id) -> bool:
         shutil.rmtree(upload_dir(jid), ignore_errors=True)
         for f in (data_dir() / "exports").glob(f"{jid}.*"):
             f.unlink(missing_ok=True)
+    for item_id in figures:
+        excerpt_path(item_id).unlink(missing_ok=True)
     for sp in stat_paths:
         if sp:
             unlink_rows(Path(sp))

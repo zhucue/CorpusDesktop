@@ -795,7 +795,7 @@ def resolve_scope(db, scope: Scope, user, position=False):
 
 
 def condition_text(db, definition: dict, searched=None, *, collocations=False):
-    """The same conditions in exported results, evidence and method appendices."""
+    """The same conditions in exported results, excerpts and method appendices."""
     req = SearchDefinition.model_validate(definition)
     sc = req.scope
     if sc.subcorpus_id:
@@ -1324,7 +1324,7 @@ def aligned_texts(db, sentence_ids):
     return aligned
 
 
-CROSS_SENTENCE_TEXT = "命中跨句，术语例句和证据篮只收单句"
+CROSS_SENTENCE_TEXT = "命中跨句，术语例句和摘录只收单句"
 
 
 def crosses_sentence(start_cp: int, end_cp: int, s_start: int, s_end: int) -> bool:
@@ -1334,7 +1334,7 @@ def crosses_sentence(start_cp: int, end_cp: int, s_start: int, s_end: int) -> bo
 
 def reject_cross_sentence(db, document_id, start_cp, end_cp, sentence_index=None):
     """422 HIT_CROSSES_SENTENCE when a hit given by document code points runs past the sentence holding it (by
-    sentence_index, else the one containing start_cp): term examples and the evidence basket keep one sentence.
+    sentence_index, else the one containing start_cp): term examples and the excerpts basket keep one sentence.
     Returns that sentence (None when the document has none there)."""
     where = (
         [Sentence.idx == sentence_index]

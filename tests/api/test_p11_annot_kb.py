@@ -523,17 +523,15 @@ def test_note_reindex_waits_for_quiet_and_conflicts(owner, project, member):
 
 def hit_body(doc_id):
     return {
-        "kind": "hit",
+        "kind": "example",
         "ref": {"document_id": doc_id, "start_cp": 0, "end_cp": 3},
-        "text": "One",
-        "source": "a",
     }
 
 
 def test_concurrent_pins_keep_one_item(owner, project, make_user):
     c = new_corpus(owner, project, {"a.txt": "One two three."})
     doc = c["docs"][0]["id"]
-    url = f"/api/projects/{project['id']}/evidence"
+    url = f"/api/projects/{project['id']}/excerpts"
     barrier = threading.Barrier(4)
     results = []
 
@@ -550,15 +548,19 @@ def test_concurrent_pins_keep_one_item(owner, project, make_user):
     assert len({r.json()["id"] for r in results}) == 1
     assert sum(not r.json()["existing"] for r in results) == 1
     assert owner.get(url).json()["total"] == 1
-    stat_row = {
-        "kind": "stat_row",
-        "ref": {"row_key": "行" * 2000},
-        "text": "x",
-        "source": "s",
-    }
-    assert (
-        owner.post(url, json=stat_row).status_code == 200
-    )  # no stat id: never a duplicate key
+    from services.api.stats import write_rows
+    from services.api.storage import stats_path
+    from tests.api.test_method_appendix import make_stat
+
+    key = "行" * 2000
+    stat_row = {"kind": "table", "title": "统计", "row_key": key}
+    assert owner.post(url, json=stat_row).status_code == 422
+    sid = make_stat(project, c, owner)
+    write_rows(
+        stats_path(uuid.UUID(sid)),
+        [{"key": key, "values": {"item": key, "freq": 2}, "search": None}],
+    )
+    assert owner.post(url, json={**stat_row, "stat_id": sid}).status_code == 200
 
 
 def test_migration_merges_duplicate_evidence(owner, project):
@@ -567,33 +569,41 @@ def test_migration_merges_duplicate_evidence(owner, project):
     c = new_corpus(owner, project, {"a.txt": "One two three."})
     doc = c["docs"][0]["id"]
     pid = project["id"]
-    first = owner.post(f"/api/projects/{pid}/evidence", json=hit_body(doc)).json()
+    first = owner.post(f"/api/projects/{pid}/excerpts", json=hit_body(doc)).json()
     n = note(owner, project, "")
     r = owner.post(
         f"/api/kb/documents/{n['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": first["id"]}, "append": False},
+        json={"kind": "excerpt", "ref": {"excerpt_id": first["id"]}, "append": False},
     )
     assert r.status_code == 200, r.text
     # a duplicate from before the index (written later, referenced by the note)
     dup = str(uuid.uuid4())
-    sql("DROP INDEX uq_evidence_hit")
+    sql("DROP INDEX uq_excerpts_example")
     sql(
-        "INSERT INTO evidence (id, project_id, kind, ref, text, source, created_by, created_at)"
+        "INSERT INTO excerpts (id, project_id, kind, ref, text, source, created_by, created_at)"
         " SELECT CAST(:dup AS uuid), project_id, kind, ref, text, source, created_by,"
-        " created_at + interval '1 minute' FROM evidence WHERE id = CAST(:id AS uuid)",
+        " created_at + interval '1 minute' FROM excerpts WHERE id = CAST(:id AS uuid)",
         dup=dup,
         id=first["id"],
     )
     owner.post(
         f"/api/kb/documents/{n['id']}/refs",
-        json={"kind": "evidence", "ref": {"evidence_id": dup}, "append": False},
+        json={"kind": "excerpt", "ref": {"excerpt_id": dup}, "append": False},
     )
-    sql("UPDATE evidence SET note = '后来的备注' WHERE id = CAST(:d AS uuid)", d=dup)
+    sql("UPDATE excerpts SET note = '后来的备注' WHERE id = CAST(:d AS uuid)", d=dup)
     sql(
-        "UPDATE evidence SET note = '最早的备注' WHERE id = CAST(:d AS uuid)",
+        "UPDATE excerpts SET note = '最早的备注' WHERE id = CAST(:d AS uuid)",
         d=first["id"],
     )
-    sql("DROP INDEX uq_evidence_stat_row")
+    sql("DROP INDEX uq_excerpts_row")
+    # Exercise the unmodified historical migration against its original table and reference names.
+    sql("ALTER TABLE excerpts RENAME TO evidence")
+    sql("ALTER TABLE evidence DROP CONSTRAINT ck_excerpts_kind")
+    sql("UPDATE evidence SET kind='hit' WHERE kind='example'")
+    sql("ALTER TABLE note_refs DROP CONSTRAINT ck_note_ref_kind")
+    sql(
+        """UPDATE note_refs SET kind='evidence',ref=(ref-'excerpt_id')||jsonb_build_object('evidence_id',ref->'excerpt_id') WHERE kind='excerpt'"""
+    )
 
     migration = importlib.import_module(
         "services.api.migrations.versions.0013_evidence_unique"
@@ -621,6 +631,30 @@ def test_migration_merges_duplicate_evidence(owner, project):
         for r in sql("SELECT indexname FROM pg_indexes WHERE tablename = 'evidence'")
     }
     assert {"uq_evidence_hit", "uq_evidence_stat_row"} <= names
+    sql(
+        "ALTER TABLE evidence DROP COLUMN title,DROP COLUMN updated_at,DROP COLUMN content"
+    )
+    sql("ALTER INDEX ix_excerpts_project_id RENAME TO ix_evidence_project_id")
+    sql(
+        "ALTER TABLE evidence ADD CONSTRAINT ck_evidence_kind CHECK (kind IN ('hit','stat_row','text'))"
+    )
+    sql(
+        "ALTER TABLE note_refs ADD CONSTRAINT ck_note_ref_kind CHECK (kind IN ('search','stat','evidence','chunk','term'))"
+    )
+    current = importlib.import_module("services.api.migrations.versions.0019_excerpts")
+    real_op, current.op = current.op, Op
+    try:
+        current.upgrade()
+    finally:
+        current.op = real_op
+    assert sql("SELECT id::text,note FROM excerpts") == rows
+    assert (
+        sql(
+            "SELECT ref->>'excerpt_id' FROM note_refs WHERE note_id = CAST(:n AS uuid) AND kind='excerpt'",
+            n=n["id"],
+        )
+        == refs
+    )
 
 
 def test_cancelled_span_preannotation_recounts_progress(owner, project, monkeypatch):
