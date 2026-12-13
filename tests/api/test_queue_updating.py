@@ -166,13 +166,20 @@ def test_document_sentences(owner, project):
         == en["title"]
     )
     page = owner.get(
-        f"/api/corpora/{cid}/documents/{en['id']}/sentences", params={"page_size": 1}
+        f"/api/corpora/{cid}/documents/{en['id']}/sentences", params={"limit": 1}
     ).json()
     assert page["total"] == 2
     [s] = page["items"]
     assert s["idx"] == 0 and s["text"] == "Hello world"
-    assert s["aligned"] == [{"language": "zh", "text": "你好世界"}]
     zh = next(d for d in docs if d["language"] == "zh")
+    assert s["aligned"] == [
+        {
+            "document_id": zh["id"],
+            "sentence_index": 0,
+            "language": "zh",
+            "text": "你好世界",
+        }
+    ]
     assert (
         owner.get(f"/api/corpora/{cid}/documents/{zh['id']}/sentences").json()["items"][
             1

@@ -71,13 +71,10 @@ def test_owner_edits(owner, project, member, corpus, span_set):  # noqa: F811
             },
         )
     )
-    for key in ("note", "clear"):
-        assert (
-            owner.patch(
-                url + "/" + str(span["id"]), json=API[key]["request"]
-            ).status_code
-            == 422
-        )
+    item = url + "/" + str(span["id"])
+    saved = ok(owner.patch(item, json=API["note"]["request"]))
+    assert (saved["note"], saved["status"]) == ("像固定搭配", span["status"])
+    assert owner.patch(item, json=API["clear"]["request"]).status_code == 422
 
 
 def export(owner, root, fmt):

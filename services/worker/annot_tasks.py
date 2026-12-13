@@ -31,7 +31,7 @@ from engine import annotate as ann
 from engine.kb import embed
 from services.api import effective as eff
 from services.api.annotations import LLM_BATCH, refresh_progress
-from services.api.annotators import layer_annotators
+from services.api.annotators import can_adjudicate, layer_annotators, visible
 from services.api.db import session, transaction
 from services.api.models import (
     AlignmentAnnotation,
@@ -861,7 +861,7 @@ EXPORT_SCOPE = {
         "未校对的模型建议不导出"
     ),
 }
-ANNOTATORS_SCOPE = "annotators：每位标注者自己的全部行（含建议、拒绝），用于复核一致性"
+ANNOTATORS_SCOPE = "annotators：可见标注者的全部行（含建议、拒绝），用于复核一致性"
 
 
 def _endpoint_spans(relations):
@@ -1151,6 +1151,7 @@ def run_export_xlsx(run, layer_id):
             s["label"],
             json.dumps(s["attrs"], ensure_ascii=False) if s["attrs"] else "",
             sentences.get((s["document_id"], s["sentence_index"]), ""),
+            s["note"],
         ]
         for s in spans
     ]
@@ -1159,7 +1160,17 @@ def run_export_xlsx(run, layer_id):
     _xlsx_sheet(
         wb,
         "片段",
-        ["文档", "句序", "起始码点", "结束码点", "片段", "标签", "属性", "所在句"],
+        [
+            "文档",
+            "句序",
+            "起始码点",
+            "结束码点",
+            "片段",
+            "标签",
+            "属性",
+            "所在句",
+            "备注",
+        ],
         span_rows,
         notice,
     )
@@ -1194,16 +1205,6 @@ def _layer_entry(db, x, doc_ids):
     id_set = set(doc_ids)
     if x.kind == "span":
         entry["spans"] = [_str_ids(s) for s in eff.effective_spans(db, e, doc_ids)]
-        if (x.meta or {}).get("sample"):
-            notes = dict(
-                db.execute(
-                    select(SpanAnnotation.id, SpanAnnotation.note).where(
-                        SpanAnnotation.layer_id == x.id
-                    )
-                ).all()
-            )
-            for span in entry["spans"]:
-                span["note"] = notes[span["id"]]
     elif x.kind == "relation":
         base = db.get(AnnotationLayer, x.base_layer_id)
         spans = eff.effective_spans(db, eff.eff_layer(base), doc_ids) if base else []
@@ -1249,9 +1250,12 @@ def _layer_entry(db, x, doc_ids):
     return entry
 
 
-def _annotator_rows(db, x, doc_ids):
+def _annotator_rows(db, x, doc_ids, user):
     """{annotator id: [rows]} of a multi-annotator layer: every row of each listed annotator, any status."""
-    annotators = list(layer_annotators(x))
+    annotators = layer_annotators(x)
+    if x.kind == "span" and not can_adjudicate(db, x, user):
+        allowed = visible(db, x, user)
+        annotators = [a for a in annotators if a in allowed]
     out = {a: [] for a in annotators}
     common = {"status", "source", "model_label", "label"}
     if x.kind == "span":
@@ -1261,6 +1265,7 @@ def _annotator_rows(db, x, doc_ids):
             out[s.annotator_id].append(
                 {
                     **_str_ids(eff._span_dict(s)),
+                    "note": s.note,
                     **{k: getattr(s, k) for k in common},
                 }
             )
@@ -1334,7 +1339,9 @@ def run_export_json(run, layer_id):
         entry = _layer_entry(db, layer, doc_ids)
         raw = run.params.get("annotators") and layer.mode == "multi"
         if raw:
-            entry["annotators"] = _annotator_rows(db, layer, doc_ids)
+            entry["annotators"] = _annotator_rows(
+                db, layer, doc_ids, db.get(User, run.owner_id)
+            )
         corpus = db.get(Corpus, layer.corpus_id)
         data = {
             "corpus": {

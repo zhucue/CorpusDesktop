@@ -10,6 +10,7 @@ modified, reject → rejected; spans created by hand are confirmed with source h
 (model_label null) can be deleted. Agent tokens read and suggest (POST …/spans/suggest), never confirm.
 """
 
+from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -160,6 +161,7 @@ def span_view(s, text=None) -> dict:
         "text": text[s.start_cp : s.end_cp] if text is not None else None,
         "label": s.label,
         "attrs": s.attrs or {},
+        "note": s.note,
         "source": s.source,
         "status": s.status,
         "model_label": s.model_label,
@@ -341,9 +343,7 @@ def _annotators(db, layer, user, annotator_id):
         return visible(db, layer, user, annotator_id), None
     base = span_layer_of(db, layer)
     rel = visible(db, layer, user, annotator_id)
-    if base.mode != "multi":
-        return visible(db, base, user), rel
-    return (rel if rel is not None else visible(db, base, user, annotator_id)), rel
+    return visible(db, base, user, annotator_id), rel
 
 
 def mark_reviewed(db, layer, annotator, document_id, sentence_index):
@@ -390,12 +390,202 @@ def list_spans(
     }
 
 
+def _reading(db, layer, user, annotator_id, relation_layer_id):
+    """Build the visible span and relation queries once for both reading views."""
+    base = span_layer_of(db, layer)
+    span_ann, rel_ann = _annotators(db, layer, user, annotator_id)
+    relation = layer if layer.kind == "relation" else None
+    if relation_layer_id is not None:
+        relation = db.get(AnnotationLayer, relation_layer_id)
+        if (
+            layer.kind != "span"
+            or not relation
+            or relation.kind != "relation"
+            or relation.project_id != layer.project_id
+            or relation.base_layer_id != layer.id
+        ):
+            raise ApiError(422, "INVALID_LAYER", "请选择建在该片段层上的关系层")
+        rel_ann = visible(db, relation, user, annotator_id)
+    spans = select(SpanAnnotation).where(
+        SpanAnnotation.layer_id == base.id,
+        *_of(SpanAnnotation, span_ann),
+        SpanAnnotation.document_id.in_(layer_documents_stmt(layer)),
+    )
+    edges = None
+    if relation:
+        endpoints = spans.with_only_columns(SpanAnnotation.id)
+        edges = select(RelationAnnotation).where(
+            RelationAnnotation.layer_id == relation.id,
+            *_of(RelationAnnotation, rel_ann),
+            RelationAnnotation.from_span_id.in_(endpoints),
+            RelationAnnotation.to_span_id.in_(endpoints),
+        )
+    return spans, edges, span_ann if layer.kind == "span" else rel_ann
+
+
+def _reading_views(db, spans):
+    from services.api.effective import sentence_of
+
+    texts = doc_texts(db, {s.document_id for s in spans})
+    missing = defaultdict(set)
+    for s in spans:
+        if s.sentence_index is None:
+            missing[s.document_id].update((s.start_cp, s.end_cp - 1))
+    positions = {doc: sentence_of(db, doc, cps) for doc, cps in missing.items()}
+    views = {}
+    for s in spans:
+        view = span_view(s, texts[s.document_id])
+        end = s.sentence_index
+        if end is None:
+            offsets = positions[s.document_id]
+            view["sentence_index"] = offsets[s.start_cp]
+            end = offsets[s.end_cp - 1]
+        views[s.id] = (view, end)
+    return views
+
+
+@router.get("/layers/{layer_id}/documents/{document_id}/spans")
+def document_spans(
+    layer_id: UUID,
+    document_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    relation_layer_id: UUID | None = None,
+    annotator_id: UUID | None = None,
+):
+    layer = load_layer(db, layer_id, user)
+    check_document(db, layer, document_id)
+    query, edges, who = _reading(db, layer, user, annotator_id, relation_layer_id)
+    spans = db.scalars(
+        query.where(SpanAnnotation.document_id == document_id).order_by(
+            SpanAnnotation.start_cp, SpanAnnotation.end_cp, SpanAnnotation.id
+        )
+    ).all()
+    views = _reading_views(db, spans)
+    relations = []
+    if edges is not None and spans:
+        ids = list(views)
+        relations = [
+            relation_view(r)
+            for r in db.scalars(
+                edges.where(
+                    or_(
+                        RelationAnnotation.from_span_id.in_(ids),
+                        RelationAnnotation.to_span_id.in_(ids),
+                    )
+                ).order_by(RelationAnnotation.id)
+            )
+        ]
+    done = db.scalars(
+        select(Sentence.idx)
+        .where(Sentence.document_id == document_id, ~_open(layer, who))
+        .order_by(Sentence.idx)
+    ).all()
+    return {
+        "spans": [v for v, _ in views.values()],
+        "relations": relations,
+        "done": done,
+    }
+
+
+@router.get("/layers/{layer_id}/span-items")
+def span_items(
+    layer_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    label: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    status: Annotated[
+        list[Literal["suggested", "confirmed", "modified", "rejected"]] | None, Query()
+    ] = None,
+    relation_layer_id: UUID | None = None,
+    annotator_id: UUID | None = None,
+    cursor: Annotated[str | None, Query(max_length=19)] = None,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 50,
+):
+    layer = load_layer(db, layer_id, user)
+    spans, edges, who = _reading(db, layer, user, annotator_id, relation_layer_id)
+    m, r = SpanAnnotation, RelationAnnotation
+    if layer.kind == "relation":
+        edges = edges.where(*_label_conditions(r, layer, who, label, status))
+        selected = union(
+            edges.with_only_columns(r.from_span_id),
+            edges.with_only_columns(r.to_span_id),
+        )
+        query = spans.where(m.id.in_(selected))
+    else:
+        query = spans.where(*_label_conditions(m, layer, who, label, status))
+    total = db.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+    query = query.join(Document, Document.id == m.document_id)
+    order = (Document.created_at, m.document_id, m.start_cp, m.end_cp, m.id)
+    if cursor is not None:
+        pos = None
+        if cursor.isdecimal() and int(cursor) < 2**63:
+            pos = db.execute(
+                query.with_only_columns(*order).where(m.id == int(cursor))
+            ).first()
+        if not pos:
+            raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试")
+        query = query.where(tuple_(*order) > tuple_(*pos))
+    rows = db.execute(
+        query.add_columns(Document.title).order_by(*order).limit(page_size + 1)
+    ).all()
+    page = rows[:page_size]
+    ids = {s.id for s, _ in page}
+    links = defaultdict(list)
+    others = set()
+    if edges is not None and ids:
+        for edge in db.scalars(
+            edges.where(or_(r.from_span_id.in_(ids), r.to_span_id.in_(ids))).order_by(
+                r.id
+            )
+        ):
+            a, b = edge.from_span_id, edge.to_span_id
+            for key in {a, b} & ids:
+                other = b if key == a else a
+                links[key].append((edge, other))
+                if other not in ids:
+                    others.add(other)
+    needed = [s for s, _ in page]
+    if others:
+        needed.extend(db.scalars(spans.where(m.id.in_(others))))
+    views = _reading_views(db, needed)
+    items = []
+    for s, title in page:
+        view, end = views[s.id]
+        relations = []
+        for edge, key in links[s.id]:
+            if key in views:
+                other = views[key][0]
+                relations.append(
+                    {
+                        **relation_view(edge),
+                        "other": {
+                            k: other[k] for k in ("id", "text", "sentence_index")
+                        },
+                    }
+                )
+        items.append(
+            {
+                "span": view,
+                "document_title": title,
+                "sentence_end_index": end,
+                "relations": relations,
+            }
+        )
+    return {
+        "items": items,
+        "total": total,
+        "next_cursor": str(page[-1][0].id) if len(rows) > page_size else None,
+    }
+
+
 class SpanInput(BaseModel):
     document_id: UUID
     start_cp: int = Field(ge=0)
     end_cp: int = Field(ge=1)
     label: str = Field(min_length=1, max_length=64)
     attrs: dict | None = None
+    note: str | None = Field(default=None, max_length=5000)
 
 
 class SpanAction(BaseModel):
@@ -456,6 +646,7 @@ def create_span(layer_id: UUID, body: SpanInput, user: CurrentUser, db: Db):
         end_cp=body.end_cp,
         label=label,
         attrs=clean_attrs(body.attrs),
+        note=body.note or None,
         source=f"human:{user.id}",
         status="confirmed",
         revision=1,
@@ -485,7 +676,7 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
     layer = _span_layer(db, layer_id, user)
     span = _own_span(db, layer, span_id, user)
     sample = (layer.meta or {}).get("sample")
-    if body.action in ("clear", "note") and not sample:
+    if body.action == "clear" and not sample:
         raise ApiError(422, "NOT_SAMPLE", "该操作仅适用于抽样层")
     if ("note" in body.model_fields_set) != (body.action == "note"):
         raise ApiError(422, "VALIDATION_ERROR", "请单独保存备注")
@@ -494,9 +685,7 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
         span.revision += 1
         span.updated_by, span.updated_at = user.id, now()
         db.commit()
-        return span_view(span, doc_texts(db, [span.document_id])[span.document_id]) | {
-            "note": span.note
-        }
+        return span_view(span, doc_texts(db, [span.document_id])[span.document_id])
     progress = Progress(db, layer)
     progress.move(span.document_id, span.status, None)
     if body.action == "clear":
@@ -533,10 +722,7 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
     progress.move(span.document_id, None, span.status)
     progress.apply()
     db.commit()
-    result = span_view(span, doc_texts(db, [span.document_id])[span.document_id])
-    if sample:
-        result["note"] = span.note
-    return result
+    return span_view(span, doc_texts(db, [span.document_id])[span.document_id])
 
 
 @router.delete("/layers/{layer_id}/spans/{span_id}", status_code=204)
@@ -1038,6 +1224,19 @@ def p5_documents(db, layer, annotators):
     return {"items": items, "total": len(items)}
 
 
+def _label_conditions(model, layer, annotators, label=None, status=None):
+    conditions = [
+        model.layer_id == layer.id,
+        *_of(model, annotators),
+        model.status.in_(status) if status else model.status != "rejected",
+    ]
+    if label is not None:
+        conditions.append(model.label == label)
+    if not status:
+        conditions.append(model.label != "")
+    return conditions
+
+
 def p5_stats(db, layer, annotators, progress):
     """labels: counts of the visible rows' current labels (non-rejected), of which confirmed / modified."""
     from services.api.models import AlignmentAnnotation
@@ -1074,12 +1273,7 @@ def p5_stats(db, layer, annotators, progress):
                 n.filter(m.status == "confirmed"),
                 n.filter(m.status == "modified"),
             )
-            .where(
-                m.layer_id == layer.id,
-                m.status != "rejected",
-                m.label != "",  # uncoded sample hits
-                *_of(m, annotators),
-            )
+            .where(*_label_conditions(m, layer, annotators))
             .group_by(m.label)
             .order_by(n.desc(), m.label)
         ).all()

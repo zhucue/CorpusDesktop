@@ -756,17 +756,7 @@ def document_where(corpus_id, q, filters, fields):
     return where
 
 
-@router.get("/corpora/{corpus_id}/documents")
-def list_documents(
-    corpus_id: UUID,
-    user: CurrentUser,
-    db: Db,
-    paging: Paging,
-    q: Annotated[str | None, Query(max_length=200)] = None,
-    filter: str | None = None,
-    sort: str | None = None,
-):
-    load_corpus(db, corpus_id, user)
+def _document_order(db, corpus_id, q, filter, sort):
     filters = metadata.parse_filter(filter)
     key = (sort or "").removeprefix("-")
     fields = (
@@ -801,11 +791,26 @@ def list_documents(
         else:
             raise ApiError(422, "VALIDATION_ERROR", "排序字段无效")
         order = [(col.desc() if sort.startswith("-") else col.asc()).nulls_last()]
+    return where, [*order, Document.id]
+
+
+@router.get("/corpora/{corpus_id}/documents")
+def list_documents(
+    corpus_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    paging: Paging,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    filter: str | None = None,
+    sort: str | None = None,
+):
+    load_corpus(db, corpus_id, user)
+    where, order = _document_order(db, corpus_id, q, filter, sort)
     totals = metadata.document_stats(db, where)
     rows = db.scalars(
         select(Document)
         .where(*where)
-        .order_by(*order, Document.id)
+        .order_by(*order)
         .offset((paging.page - 1) * paging.size)
         .limit(paging.size)
     )
@@ -824,40 +829,100 @@ def _document(db, corpus_id, document_id):
 
 
 @router.get("/corpora/{corpus_id}/documents/{document_id}")
-def get_document(corpus_id: UUID, document_id: UUID, user: CurrentUser, db: Db):
+def get_document(
+    corpus_id: UUID,
+    document_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    filter: str | None = None,
+    sort: str | None = None,
+):
     load_corpus(db, corpus_id, user)
-    return document_view(_document(db, corpus_id, document_id))
+    doc = _document(db, corpus_id, document_id)
+    where, order = _document_order(db, corpus_id, q, filter, sort)
+    ref = func.jsonb_build_object("id", Document.id, "title", Document.title)
+    ordered = (
+        select(
+            Document.id,
+            func.lag(ref).over(order_by=order).label("prev"),
+            func.lead(ref).over(order_by=order).label("next"),
+        )
+        .where(*where)
+        .subquery()
+    )
+    row = db.execute(select(ordered).where(ordered.c.id == document_id)).first()
+    return {
+        **document_view(doc),
+        "prev": row.prev if row else None,
+        "next": row.next if row else None,
+    }
 
 
 @router.get("/corpora/{corpus_id}/documents/{document_id}/sentences")
 def list_sentences(
-    corpus_id: UUID, document_id: UUID, user: CurrentUser, db: Db, paging: Paging
+    corpus_id: UUID,
+    document_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    start: Annotated[int, Query(alias="from", ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 5000,
 ):
-    """Stored sentences of one document in order, with aligned sentences of parallel corpora."""
     corpus = load_corpus(db, corpus_id, user)
-    _document(db, corpus_id, document_id)
-    stmt = (
-        select(Sentence)
-        .where(Sentence.document_id == document_id)
-        .order_by(Sentence.idx)
-    )
-    page = paging.run(
-        db, stmt, lambda s: {"id": s.id, "idx": s.idx, "text": s.text, "aligned": []}
-    )
-    if corpus.parallel and page["items"]:
-        by_id = {s["id"]: s for s in page["items"]}
+    doc = _document(db, corpus_id, document_id)
+    if request.query_params.keys() - {"from", "limit"}:
+        raise ApiError(422, "VALIDATION_ERROR", "请按起始句和句数读取文档")
+    # Include the preceding sentence to detect paragraph breaks at segment boundaries.
+    items = []
+    if start < doc.sentence_count:
+        text = Path(doc.text_path).read_text(encoding="utf-8")
+        prev_end = 0
+        for row in db.scalars(
+            select(Sentence)
+            .where(
+                Sentence.document_id == document_id,
+                Sentence.idx >= start - 1,
+                Sentence.idx < start + limit,
+            )
+            .order_by(Sentence.idx)
+        ):
+            if row.idx >= start:
+                items.append(
+                    {
+                        "id": row.id,
+                        "idx": row.idx,
+                        "text": row.text,
+                        "start_cp": row.start_cp,
+                        "end_cp": row.end_cp,
+                        "paragraph": row.idx == 0
+                        or "\n" in text[prev_end : row.start_cp],
+                        "aligned": [],
+                    }
+                )
+            prev_end = row.end_cp
+    if corpus.parallel and items:
+        by_id = {s["id"]: s for s in items}
         for mine, other in (
             (SentenceAlignment.src_sentence_id, SentenceAlignment.tgt_sentence_id),
             (SentenceAlignment.tgt_sentence_id, SentenceAlignment.src_sentence_id),
         ):
-            for sid, text, language in db.execute(
-                select(mine, Sentence.text, Document.language)
-                .join(Sentence, Sentence.id == other)
+            for sid, sentence, language in db.execute(
+                select(mine, Sentence, Document.language)
+                .join_from(SentenceAlignment, Sentence, Sentence.id == other)
                 .join(Document, Document.id == Sentence.document_id)
-                .where(mine.in_(list(by_id)))
+                .where(mine.in_(list(by_id)), Document.corpus_id == corpus_id)
+                .order_by(Sentence.document_id, Sentence.idx)
             ):
-                by_id[sid]["aligned"].append({"language": language, "text": text})
-    return page
+                by_id[sid]["aligned"].append(
+                    {
+                        "document_id": sentence.document_id,
+                        "sentence_index": sentence.idx,
+                        "language": language,
+                        "text": sentence.text,
+                    }
+                )
+    return {"items": items, "total": doc.sentence_count}
 
 
 @router.get("/corpora/{corpus_id}/documents/{document_id}/sentences/{sentence_index}")

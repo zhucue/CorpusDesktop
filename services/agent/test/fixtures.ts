@@ -190,7 +190,7 @@ export const ALIGN_LAYER = 'layer-align';
 export const SPAN_SENTENCE = {
   document_id: 'doc1', sentence_index: 3, text: '他们翻译这本书。', start_cp: 100, end_cp: 108,
   spans: [
-    { id: 'span-1', start_cp: 102, end_cp: 104, text: '翻译', label: '直译', attrs: {}, source: `human:${USER.id}`, status: 'confirmed', model_label: null, revision: 1, annotator_id: USER.id, updated_at: '2026-10-27T00:00:00Z' },
+    { id: 'span-1', note: '核对语境', start_cp: 102, end_cp: 104, text: '翻译', label: '直译', attrs: {}, source: `human:${USER.id}`, status: 'confirmed', model_label: null, revision: 1, annotator_id: USER.id, updated_at: '2026-10-27T00:00:00Z' },
     { id: 'span-2', start_cp: 104, end_cp: 107, text: '这本书', label: '增译', attrs: { note: '量词' }, source: 'model:fake-model', status: 'suggested', model_label: '增译', revision: 1, annotator_id: USER.id, updated_at: '2026-10-27T00:00:00Z' },
   ],
   relations: [

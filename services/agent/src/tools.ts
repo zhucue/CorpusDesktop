@@ -327,7 +327,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
       start_cp: sentence.start_cp, end_cp: sentence.end_cp,
       spans: spans.map(s => ({
         span_id: s.id, start: s.start_cp - base, end: s.end_cp - base, start_cp: s.start_cp, end_cp: s.end_cp, text: s.text,
-        label: s.label, attrs: s.attrs ?? {}, status: s.status, source: s.source, model_label: s.model_label ?? null,
+        label: s.label, attrs: s.attrs ?? {}, note: s.note ?? null, status: s.status, source: s.source, model_label: s.model_label ?? null,
         ...(s.annotator_id ? { annotator_id: s.annotator_id } : {}),
       })),
       relations: (sentence.relations ?? []).map((r: any) => ({

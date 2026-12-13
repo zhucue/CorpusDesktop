@@ -145,13 +145,16 @@ def _source(doc, title, text, spans, names, user, types, meta):
         )
         notes = []
         for item in items:
-            if attrs := item.get("attrs"):
+            parts = [f"{k}：{v}" for k, v in (item.get("attrs") or {}).items()]
+            if item.get("note"):
+                parts.append("备注：" + item["note"])
+            if parts:
                 prefix = (
                     names[item["layer_id"], item["label"]] + "："
                     if len(items) > 1
                     else ""
                 )
-                notes.append(prefix + "；".join(f"{k}：{v}" for k, v in attrs.items()))
+                notes.append(prefix + "；".join(parts))
         if notes:
             xml.SubElement(selection, "Description").text = clean("\n".join(notes))
         for item in items:

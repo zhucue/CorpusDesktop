@@ -112,7 +112,7 @@ def check(path, expected):
                 annotations = grouped[a, b]
                 notes = []
                 for item in annotations:
-                    if item.get("attrs"):
+                    if item.get("attrs") or item.get("note"):
                         prefix = (
                             names[item["layer_id"], item["label"]] + "："
                             if len(annotations) > 1
@@ -120,7 +120,17 @@ def check(path, expected):
                         )
                         notes.append(
                             prefix
-                            + "；".join(f"{k}：{v}" for k, v in item["attrs"].items())
+                            + "；".join(
+                                [
+                                    f"{k}：{v}"
+                                    for k, v in (item.get("attrs") or {}).items()
+                                ]
+                                + (
+                                    ["备注：" + item["note"]]
+                                    if item.get("note")
+                                    else []
+                                )
+                            )
                         )
                 assert selection.findtext("Description", "") == "\n".join(notes), (
                     f"description {key} {a}:{b}"

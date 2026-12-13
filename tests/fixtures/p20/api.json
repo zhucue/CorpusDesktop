@@ -1,0 +1,1181 @@
+{
+  "document": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003",
+    "request": {
+      "filter": {
+        "year": {
+          "gte": 1990,
+          "lte": 1999
+        }
+      },
+      "sort": "-meta:year",
+      "q": "essay"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "title": "essay-02",
+      "language": "en",
+      "metadata": {
+        "year": 1994
+      },
+      "sentences": 4,
+      "tokens": 11,
+      "created_at": "2026-12-13T10:00:00Z",
+      "prev": null,
+      "next": {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "title": "essay-03"
+      }
+    }
+  },
+  "sentences": {
+    "method": "GET",
+    "path": "/api/corpora/00000000-0000-4000-8000-000000000002/documents/00000000-0000-4000-8000-000000000003/sentences",
+    "request": {
+      "from": 0,
+      "limit": 5000
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": 21,
+          "idx": 0,
+          "text": "Read on.",
+          "start_cp": 0,
+          "end_cp": 8,
+          "paragraph": true,
+          "aligned": [
+            {
+              "document_id": "00000000-0000-4000-8000-000000000004",
+              "sentence_index": 0,
+              "text": "接着读。",
+              "language": "zh"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "idx": 1,
+          "text": "I get many informations.",
+          "start_cp": 9,
+          "end_cp": 33,
+          "paragraph": true,
+          "aligned": [
+            {
+              "document_id": "00000000-0000-4000-8000-000000000004",
+              "sentence_index": 1,
+              "text": "我收到了很多信息，很喜欢。",
+              "language": "zh"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "idx": 2,
+          "text": "I like it.",
+          "start_cp": 34,
+          "end_cp": 44,
+          "paragraph": false,
+          "aligned": [
+            {
+              "document_id": "00000000-0000-4000-8000-000000000004",
+              "sentence_index": 1,
+              "text": "我收到了很多信息，很喜欢。",
+              "language": "zh"
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "idx": 3,
+          "text": "Since yesterday.",
+          "start_cp": 45,
+          "end_cp": 61,
+          "paragraph": true,
+          "aligned": []
+        }
+      ],
+      "total": 4
+    }
+  },
+  "documentSpans": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/documents/00000000-0000-4000-8000-000000000003/spans",
+    "request": {
+      "relation_layer_id": "00000000-0000-4000-8000-000000000006"
+    },
+    "status": 200,
+    "response": {
+      "spans": [
+        {
+          "id": 5121,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 15,
+          "end_cp": 32,
+          "text": "many informations",
+          "label": "用词",
+          "attrs": {
+            "改正": "much information"
+          },
+          "note": "按规范记为用词",
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        },
+        {
+          "id": 5122,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 20,
+          "end_cp": 40,
+          "text": "informations. I like",
+          "label": "搭配",
+          "attrs": {},
+          "note": null,
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        },
+        {
+          "id": 5124,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 3,
+          "start_cp": 45,
+          "end_cp": 60,
+          "text": "Since yesterday",
+          "label": "搭配",
+          "attrs": {},
+          "note": null,
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "relations": [
+        {
+          "id": 88,
+          "from_span_id": 5121,
+          "to_span_id": 5124,
+          "label": "cause",
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "done": [
+        1,
+        3
+      ]
+    }
+  },
+  "relationSpans": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000006/documents/00000000-0000-4000-8000-000000000003/spans",
+    "request": {},
+    "status": 200,
+    "response": {
+      "spans": [
+        {
+          "id": 5121,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 15,
+          "end_cp": 32,
+          "text": "many informations",
+          "label": "用词",
+          "attrs": {
+            "改正": "much information"
+          },
+          "note": "按规范记为用词",
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        },
+        {
+          "id": 5122,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 20,
+          "end_cp": 40,
+          "text": "informations. I like",
+          "label": "搭配",
+          "attrs": {},
+          "note": null,
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        },
+        {
+          "id": 5124,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 3,
+          "start_cp": 45,
+          "end_cp": 60,
+          "text": "Since yesterday",
+          "label": "搭配",
+          "attrs": {},
+          "note": null,
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "relations": [
+        {
+          "id": 88,
+          "from_span_id": 5121,
+          "to_span_id": 5124,
+          "label": "cause",
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "done": [
+        1
+      ]
+    }
+  },
+  "multiSpans": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000007/documents/00000000-0000-4000-8000-000000000003/spans",
+    "request": {
+      "annotator_id": "00000000-0000-4000-8000-000000000009"
+    },
+    "status": 200,
+    "response": {
+      "spans": [
+        {
+          "id": 5131,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 15,
+          "end_cp": 32,
+          "text": "many informations",
+          "label": "搭配",
+          "attrs": {},
+          "note": "复核",
+          "source": "human:00000000-0000-4000-8000-000000000009",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000009",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "relations": [],
+      "done": [
+        1
+      ]
+    }
+  },
+  "spanItems": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/span-items",
+    "request": {
+      "relation_layer_id": "00000000-0000-4000-8000-000000000006",
+      "label": "搭配",
+      "status": [
+        "suggested",
+        "confirmed"
+      ],
+      "page_size": 1
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "span": {
+            "id": 5122,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 1,
+            "start_cp": 20,
+            "end_cp": 40,
+            "text": "informations. I like",
+            "label": "搭配",
+            "attrs": {},
+            "note": null,
+            "source": "human:00000000-0000-4000-8000-000000000008",
+            "status": "confirmed",
+            "model_label": null,
+            "model_attrs": null,
+            "revision": 1,
+            "annotator_id": "00000000-0000-4000-8000-000000000008",
+            "updated_at": "2026-12-13T10:00:00Z"
+          },
+          "document_title": "essay-02",
+          "sentence_end_index": 2,
+          "relations": []
+        }
+      ],
+      "total": 2,
+      "next_cursor": "5122"
+    }
+  },
+  "nextSpanItems": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/span-items",
+    "request": {
+      "relation_layer_id": "00000000-0000-4000-8000-000000000006",
+      "label": "搭配",
+      "status": [
+        "suggested",
+        "confirmed"
+      ],
+      "page_size": 1,
+      "cursor": "5122"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "span": {
+            "id": 5124,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 3,
+            "start_cp": 45,
+            "end_cp": 60,
+            "text": "Since yesterday",
+            "label": "搭配",
+            "attrs": {},
+            "note": null,
+            "source": "human:00000000-0000-4000-8000-000000000008",
+            "status": "confirmed",
+            "model_label": null,
+            "model_attrs": null,
+            "revision": 1,
+            "annotator_id": "00000000-0000-4000-8000-000000000008",
+            "updated_at": "2026-12-13T10:00:00Z"
+          },
+          "document_title": "essay-02",
+          "sentence_end_index": 3,
+          "relations": [
+            {
+              "id": 88,
+              "from_span_id": 5121,
+              "to_span_id": 5124,
+              "label": "cause",
+              "source": "human:00000000-0000-4000-8000-000000000008",
+              "status": "confirmed",
+              "model_label": null,
+              "revision": 1,
+              "annotator_id": "00000000-0000-4000-8000-000000000008",
+              "updated_at": "2026-12-13T10:00:00Z",
+              "other": {
+                "id": 5121,
+                "text": "many informations",
+                "sentence_index": 1
+              }
+            }
+          ]
+        }
+      ],
+      "total": 2,
+      "next_cursor": null
+    }
+  },
+  "relationItems": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000006/span-items",
+    "request": {
+      "label": "cause"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "span": {
+            "id": 5121,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 1,
+            "start_cp": 15,
+            "end_cp": 32,
+            "text": "many informations",
+            "label": "用词",
+            "attrs": {
+              "改正": "much information"
+            },
+            "note": "按规范记为用词",
+            "source": "human:00000000-0000-4000-8000-000000000008",
+            "status": "confirmed",
+            "model_label": null,
+            "model_attrs": null,
+            "revision": 1,
+            "annotator_id": "00000000-0000-4000-8000-000000000008",
+            "updated_at": "2026-12-13T10:00:00Z"
+          },
+          "document_title": "essay-02",
+          "sentence_end_index": 1,
+          "relations": [
+            {
+              "id": 88,
+              "from_span_id": 5121,
+              "to_span_id": 5124,
+              "label": "cause",
+              "source": "human:00000000-0000-4000-8000-000000000008",
+              "status": "confirmed",
+              "model_label": null,
+              "revision": 1,
+              "annotator_id": "00000000-0000-4000-8000-000000000008",
+              "updated_at": "2026-12-13T10:00:00Z",
+              "other": {
+                "id": 5124,
+                "text": "Since yesterday",
+                "sentence_index": 3
+              }
+            }
+          ]
+        },
+        {
+          "span": {
+            "id": 5124,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 3,
+            "start_cp": 45,
+            "end_cp": 60,
+            "text": "Since yesterday",
+            "label": "搭配",
+            "attrs": {},
+            "note": null,
+            "source": "human:00000000-0000-4000-8000-000000000008",
+            "status": "confirmed",
+            "model_label": null,
+            "model_attrs": null,
+            "revision": 1,
+            "annotator_id": "00000000-0000-4000-8000-000000000008",
+            "updated_at": "2026-12-13T10:00:00Z"
+          },
+          "document_title": "essay-02",
+          "sentence_end_index": 3,
+          "relations": [
+            {
+              "id": 88,
+              "from_span_id": 5121,
+              "to_span_id": 5124,
+              "label": "cause",
+              "source": "human:00000000-0000-4000-8000-000000000008",
+              "status": "confirmed",
+              "model_label": null,
+              "revision": 1,
+              "annotator_id": "00000000-0000-4000-8000-000000000008",
+              "updated_at": "2026-12-13T10:00:00Z",
+              "other": {
+                "id": 5121,
+                "text": "many informations",
+                "sentence_index": 1
+              }
+            }
+          ]
+        }
+      ],
+      "total": 2,
+      "next_cursor": null
+    }
+  },
+  "multiItems": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000007/span-items",
+    "request": {
+      "annotator_id": "00000000-0000-4000-8000-000000000009"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "span": {
+            "id": 5131,
+            "document_id": "00000000-0000-4000-8000-000000000003",
+            "sentence_index": 1,
+            "start_cp": 15,
+            "end_cp": 32,
+            "text": "many informations",
+            "label": "搭配",
+            "attrs": {},
+            "note": "复核",
+            "source": "human:00000000-0000-4000-8000-000000000009",
+            "status": "confirmed",
+            "model_label": null,
+            "model_attrs": null,
+            "revision": 1,
+            "annotator_id": "00000000-0000-4000-8000-000000000009",
+            "updated_at": "2026-12-13T10:00:00Z"
+          },
+          "document_title": "essay-02",
+          "sentence_end_index": 1,
+          "relations": []
+        }
+      ],
+      "total": 1,
+      "next_cursor": null
+    }
+  },
+  "layers": {
+    "method": "GET",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/layers",
+    "request": {
+      "document_id": "00000000-0000-4000-8000-000000000003"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "corpus_name": "学习者作文",
+          "kind": "span",
+          "name": "偏误",
+          "label_set_id": "00000000-0000-4000-8000-000000000010",
+          "source_model": "human",
+          "status": "ready",
+          "job_id": null,
+          "progress": {
+            "total": 3,
+            "suggested": 0,
+            "confirmed": 3,
+            "modified": 0,
+            "rejected": 0,
+            "failed_sentences": []
+          },
+          "documents": {
+            "total": 1,
+            "done": 1
+          },
+          "error": null,
+          "created_by": "00000000-0000-4000-8000-000000000008",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "mode": "single",
+          "annotators": [
+            "00000000-0000-4000-8000-000000000008"
+          ],
+          "base_layer_id": null,
+          "src_corpus_id": null,
+          "tgt_corpus_id": null,
+          "level": null,
+          "guideline_document_id": null,
+          "meta": {}
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "corpus_name": "学习者作文",
+          "kind": "relation",
+          "name": "偏误关系",
+          "label_set_id": "00000000-0000-4000-8000-000000000011",
+          "source_model": "human",
+          "status": "ready",
+          "job_id": null,
+          "progress": {
+            "total": 1,
+            "suggested": 0,
+            "confirmed": 1,
+            "modified": 0,
+            "rejected": 0,
+            "failed_sentences": []
+          },
+          "documents": {
+            "total": 1,
+            "done": 1
+          },
+          "error": null,
+          "created_by": "00000000-0000-4000-8000-000000000008",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "mode": "single",
+          "annotators": [
+            "00000000-0000-4000-8000-000000000008"
+          ],
+          "base_layer_id": "00000000-0000-4000-8000-000000000005",
+          "src_corpus_id": null,
+          "tgt_corpus_id": null,
+          "level": null,
+          "guideline_document_id": null,
+          "meta": {}
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "corpus_id": "00000000-0000-4000-8000-000000000002",
+          "corpus_name": "学习者作文",
+          "kind": "span",
+          "name": "双人校对",
+          "label_set_id": "00000000-0000-4000-8000-000000000010",
+          "source_model": "human",
+          "status": "ready",
+          "job_id": null,
+          "progress": {
+            "total": 2,
+            "suggested": 0,
+            "confirmed": 2,
+            "modified": 0,
+            "rejected": 0,
+            "failed_sentences": []
+          },
+          "documents": {
+            "total": 1,
+            "done": 1
+          },
+          "error": null,
+          "created_by": "00000000-0000-4000-8000-000000000008",
+          "created_at": "2026-12-13T10:00:00Z",
+          "updated_at": "2026-12-13T10:00:00Z",
+          "mode": "multi",
+          "annotators": [
+            "00000000-0000-4000-8000-000000000008",
+            "00000000-0000-4000-8000-000000000009"
+          ],
+          "base_layer_id": null,
+          "src_corpus_id": null,
+          "tgt_corpus_id": null,
+          "level": null,
+          "guideline_document_id": null,
+          "meta": {}
+        }
+      ],
+      "total": 3
+    }
+  },
+  "createSpan": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans",
+    "request": {
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "start_cp": 15,
+      "end_cp": 32,
+      "label": "用词",
+      "attrs": {
+        "改正": "much information"
+      },
+      "note": "按规范记为用词"
+    },
+    "status": 200,
+    "response": {
+      "id": 5121,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 1,
+      "start_cp": 15,
+      "end_cp": 32,
+      "text": "many informations",
+      "label": "用词",
+      "attrs": {
+        "改正": "much information"
+      },
+      "note": "按规范记为用词",
+      "source": "human:00000000-0000-4000-8000-000000000008",
+      "status": "confirmed",
+      "model_label": null,
+      "model_attrs": null,
+      "revision": 1,
+      "annotator_id": "00000000-0000-4000-8000-000000000008",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "spanNote": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/5121",
+    "request": {
+      "action": "note",
+      "note": "建议复核"
+    },
+    "status": 200,
+    "response": {
+      "id": 5121,
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 1,
+      "start_cp": 15,
+      "end_cp": 32,
+      "text": "many informations",
+      "label": "用词",
+      "attrs": {
+        "改正": "much information"
+      },
+      "note": "建议复核",
+      "source": "human:00000000-0000-4000-8000-000000000008",
+      "status": "confirmed",
+      "model_label": null,
+      "model_attrs": null,
+      "revision": 2,
+      "annotator_id": "00000000-0000-4000-8000-000000000008",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "deleteSpan": {
+    "method": "DELETE",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans/5121",
+    "request": null,
+    "status": 204,
+    "response": null
+  },
+  "createRelation": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000006/relations",
+    "request": {
+      "from_span_id": 5121,
+      "to_span_id": 5124,
+      "label": "cause"
+    },
+    "status": 200,
+    "response": {
+      "id": 88,
+      "from_span_id": 5121,
+      "to_span_id": 5124,
+      "label": "cause",
+      "source": "human:00000000-0000-4000-8000-000000000008",
+      "status": "confirmed",
+      "model_label": null,
+      "revision": 1,
+      "annotator_id": "00000000-0000-4000-8000-000000000008",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "editRelation": {
+    "method": "PATCH",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000006/relations/88",
+    "request": {
+      "action": "modify",
+      "label": "correction"
+    },
+    "status": 200,
+    "response": {
+      "id": 88,
+      "from_span_id": 5121,
+      "to_span_id": 5124,
+      "label": "correction",
+      "source": "human:00000000-0000-4000-8000-000000000008",
+      "status": "modified",
+      "model_label": null,
+      "revision": 2,
+      "annotator_id": "00000000-0000-4000-8000-000000000008",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "deleteRelation": {
+    "method": "DELETE",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000006/relations/88",
+    "request": null,
+    "status": 204,
+    "response": null
+  },
+  "confirm": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/sentences/00000000-0000-4000-8000-000000000003/0/confirm",
+    "request": {},
+    "status": 200,
+    "response": {
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "sentence_index": 0,
+      "text": "Read on.",
+      "start_cp": 0,
+      "end_cp": 8,
+      "spans": [],
+      "relations": [],
+      "done": true
+    }
+  },
+  "documents": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/documents",
+    "request": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "title": "essay-02",
+          "sentences": 4,
+          "done": 2,
+          "pending": 2
+        }
+      ],
+      "total": 1
+    }
+  },
+  "stats": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/stats",
+    "request": {},
+    "status": 200,
+    "response": {
+      "labels": [
+        {
+          "label": "搭配",
+          "count": 2,
+          "confirmed": 2,
+          "modified": 0
+        },
+        {
+          "label": "用词",
+          "count": 1,
+          "confirmed": 1,
+          "modified": 0
+        }
+      ],
+      "progress": {
+        "total": 3,
+        "suggested": 0,
+        "confirmed": 3,
+        "modified": 0,
+        "rejected": 0,
+        "failed_sentences": []
+      },
+      "per_document": [
+        {
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "title": "essay-02",
+          "sentences": 4,
+          "done": 2,
+          "pending": 2
+        }
+      ]
+    }
+  },
+  "pending": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/spans",
+    "request": {
+      "document_id": "00000000-0000-4000-8000-000000000003",
+      "status": "pending"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 0,
+          "text": "Read on.",
+          "start_cp": 0,
+          "end_cp": 8,
+          "spans": [],
+          "relations": [],
+          "done": false
+        },
+        {
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 2,
+          "text": "I like it.",
+          "start_cp": 34,
+          "end_cp": 44,
+          "spans": [
+            {
+              "id": 5122,
+              "document_id": "00000000-0000-4000-8000-000000000003",
+              "sentence_index": null,
+              "start_cp": 20,
+              "end_cp": 40,
+              "text": "informations. I like",
+              "label": "搭配",
+              "attrs": {},
+              "note": null,
+              "source": "human:00000000-0000-4000-8000-000000000008",
+              "status": "confirmed",
+              "model_label": null,
+              "model_attrs": null,
+              "revision": 1,
+              "annotator_id": "00000000-0000-4000-8000-000000000008",
+              "updated_at": "2026-12-13T10:00:00Z"
+            }
+          ],
+          "relations": [],
+          "done": false
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  "agreement": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000007/agreement",
+    "request": {},
+    "status": 200,
+    "response": {
+      "mode": "multi",
+      "annotators": [
+        {
+          "user_id": "00000000-0000-4000-8000-000000000008",
+          "email": "reader0@example.org",
+          "done": 0
+        },
+        {
+          "user_id": "00000000-0000-4000-8000-000000000009",
+          "email": "reader1@example.org",
+          "done": 0
+        }
+      ],
+      "pairwise": [
+        {
+          "a": "00000000-0000-4000-8000-000000000008",
+          "b": "00000000-0000-4000-8000-000000000009",
+          "kappa": null,
+          "n": 0
+        }
+      ],
+      "alpha": null,
+      "per_label": [],
+      "n": 0,
+      "lenient": {
+        "pairwise": [
+          {
+            "a": "00000000-0000-4000-8000-000000000008",
+            "b": "00000000-0000-4000-8000-000000000009",
+            "kappa": null,
+            "n": 0
+          }
+        ],
+        "alpha": null,
+        "n": 0
+      }
+    }
+  },
+  "adjudicate": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000007/adjudicate",
+    "request": {
+      "target_kind": "span",
+      "target_key": "00000000-0000-4000-8000-000000000003:15-32",
+      "final": {
+        "label": "用词",
+        "attrs": {}
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": 42,
+      "layer_id": "00000000-0000-4000-8000-000000000007",
+      "target_kind": "span",
+      "target_key": "00000000-0000-4000-8000-000000000003:15-32",
+      "final": {
+        "label": "用词",
+        "attrs": {}
+      },
+      "decided_by": "00000000-0000-4000-8000-000000000008",
+      "decided_at": "2026-12-13T10:00:00Z"
+    }
+  },
+  "preannotate": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/preannotate",
+    "request": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000008",
+      "owner_email": "reader0@example.org",
+      "summary": "偏误",
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "queue_ahead": 0,
+      "kind": "preannotate",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "exportJSON": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/export",
+    "request": {
+      "format": "json"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000008",
+      "owner_email": "reader0@example.org",
+      "summary": "偏误 · JSON",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "exportXLSX": {
+    "method": "POST",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/export",
+    "request": {
+      "format": "xlsx"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000008",
+      "owner_email": "reader0@example.org",
+      "summary": "偏误 · XLSX",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "exportQDPX": {
+    "method": "POST",
+    "path": "/api/projects/00000000-0000-4000-8000-000000000001/qdpx",
+    "request": {
+      "corpus_id": "00000000-0000-4000-8000-000000000002",
+      "layer_ids": [
+        "00000000-0000-4000-8000-000000000005"
+      ],
+      "documents": "coded",
+      "software": "qualcoder"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "owner_id": "00000000-0000-4000-8000-000000000008",
+      "owner_email": "reader0@example.org",
+      "summary": "质性分析软件 · QDPX",
+      "corpus_id": null,
+      "queue_ahead": 0,
+      "kind": "export",
+      "state": "queued",
+      "progress": {
+        "done": 0,
+        "total": null,
+        "message": ""
+      },
+      "result": null,
+      "error": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "finished_at": null
+    }
+  },
+  "INVALID_LAYER": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/documents/00000000-0000-4000-8000-000000000003/spans",
+    "request": {
+      "relation_layer_id": "00000000-0000-4000-8000-000000000007"
+    },
+    "status": 422,
+    "response": {
+      "error": {
+        "code": "INVALID_LAYER",
+        "message": "请选择建在该片段层上的关系层"
+      }
+    }
+  },
+  "INVALID_DOCUMENTS": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000005/documents/00000000-0000-4000-8000-000000000004/spans",
+    "request": {},
+    "status": 422,
+    "response": {
+      "error": {
+        "code": "INVALID_DOCUMENTS",
+        "message": "文档不在该层的范围内"
+      }
+    }
+  },
+  "multiAllSpans": {
+    "method": "GET",
+    "path": "/api/layers/00000000-0000-4000-8000-000000000007/documents/00000000-0000-4000-8000-000000000003/spans",
+    "request": {},
+    "status": 200,
+    "response": {
+      "spans": [
+        {
+          "id": 5131,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 1,
+          "start_cp": 15,
+          "end_cp": 32,
+          "text": "many informations",
+          "label": "搭配",
+          "attrs": {},
+          "note": "复核",
+          "source": "human:00000000-0000-4000-8000-000000000009",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000009",
+          "updated_at": "2026-12-13T10:00:00Z"
+        },
+        {
+          "id": 5132,
+          "document_id": "00000000-0000-4000-8000-000000000003",
+          "sentence_index": 3,
+          "start_cp": 45,
+          "end_cp": 60,
+          "text": "Since yesterday",
+          "label": "搭配",
+          "attrs": {},
+          "note": null,
+          "source": "human:00000000-0000-4000-8000-000000000008",
+          "status": "confirmed",
+          "model_label": null,
+          "model_attrs": null,
+          "revision": 1,
+          "annotator_id": "00000000-0000-4000-8000-000000000008",
+          "updated_at": "2026-12-13T10:00:00Z"
+        }
+      ],
+      "relations": [],
+      "done": []
+    }
+  }
+}

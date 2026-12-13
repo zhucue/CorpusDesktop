@@ -17,6 +17,7 @@ still suggested when imported (source = system, from sentence_alignments).
 """
 
 import subprocess
+from bisect import bisect_right
 from collections import defaultdict
 from typing import NamedTuple
 from uuid import UUID
@@ -536,7 +537,7 @@ def effective_spans(db, layer, document_ids=None, labels=None, attrs=None) -> li
                 SpanAnnotation.document_id, SpanAnnotation.start_cp, SpanAnnotation.id
             )
         ).all()
-        return [_span_dict(s) for s in rows]
+        return [{**_span_dict(s), "note": s.note} for s in rows]
     by_key = defaultdict(lambda: defaultdict(dict))
     sample = {}
     for s in annotator_spans(db, layer, layer.annotators, document_ids):
@@ -576,6 +577,9 @@ def effective_spans(db, layer, document_ids=None, labels=None, attrs=None) -> li
         and _attrs_match(s["attrs"], attrs or {})
     ]
     out.sort(key=lambda s: (str(s["document_id"]), s["start_cp"], s["end_cp"]))
+    # An agreed or adjudicated span has no shared annotator note.
+    for row in out:
+        row["note"] = None
     return out
 
 
@@ -806,12 +810,12 @@ def sentence_of(db, document_id, cps) -> dict:
         .where(Sentence.document_id == document_id)
         .order_by(Sentence.idx)
     ).all()
-    out = {}
-    for cp in cps:
-        hit = next((i for i, a, b in rows if a <= cp < b), None)
-        if hit is None:  # between sentences: the next one
-            hit = next((i for i, a, _ in rows if a >= cp), rows[-1][0] if rows else 0)
-        out[cp] = hit
+    # Between sentences a position belongs to the next one.
+    ends = [b for _, _, b in rows]
+    out = {
+        cp: rows[min(bisect_right(ends, cp), len(rows) - 1)][0] if rows else 0
+        for cp in cps
+    }
     return out
 
 

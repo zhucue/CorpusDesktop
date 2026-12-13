@@ -1,0 +1,419 @@
+"""Reading pages share document ordering, visible annotations and progress with existing APIs."""
+
+import io
+import json
+from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+
+from tests.api.conftest import drain, upload
+from tests.api.test_p5 import (
+    ESSAY,
+    essay,  # noqa: F401
+    export,
+    label_set,
+    make_layer,
+    span_layer,
+    sql,
+    tmx,  # noqa: F401
+)
+from tests.api.test_p12_demo_invites import admin, demo_account, demo_project, visitor  # noqa: F401
+from tests.api.test_p19 import docs, ok  # noqa: F401
+from tests.api.test_qdpx_api import download, endpoint, request
+
+API = json.loads(
+    (Path(__file__).parents[1] / "fixtures/p20/api.json").read_text("utf8")
+)
+
+
+def test_neighbors(owner, docs):  # noqa: F811
+    url, (a, b, c) = docs
+    ok(owner.patch(url, json={"field": "year", "values": [[b, 1994], [c, 1997]]}))
+    for params in (
+        {},
+        {
+            "sort": "-meta:year",
+            "filter": json.dumps({"year": {"gte": 1990}}),
+            "q": "news",
+        },
+        {"sort": "-tokens"},
+    ):
+        rows = ok(owner.get(url, params=params))["items"]
+        assert len(rows) == (2 if "q" in params else 3)
+        ordered = [None, *[{"title": v["title"], "id": v["id"]} for v in rows], None]
+        for n, row in enumerate(rows):
+            one = ok(owner.get(url + "/" + row["id"], params=params))
+            assert one == {**row, "prev": ordered[n], "next": ordered[n + 2]}
+    outside = ok(owner.get(url + "/" + a, params={"q": "news"}))
+    assert outside["prev"] is outside["next"] is None
+
+
+def test_parallel(owner, tmx):  # noqa: F811
+    url = f"/api/corpora/{tmx['id']}/documents/"
+    path = url + tmx["en"] + "/sentences"
+    for param in (
+        {"page": 1},
+        {"page_size": 1},
+        {"from": -1},
+        {"limit": 0},
+        {"limit": 5001},
+    ):
+        assert owner.get(path, params=param).status_code == 422
+    en = ok(owner.get(path))["items"]
+    zh = ok(owner.get(url + tmx["zh"] + "/sentences"))["items"]
+    sql(
+        "delete from sentence_alignments where src_sentence_id in (:a,:b) returning src_sentence_id",
+        a=en[1]["id"],
+        b=en[2]["id"],
+    )
+    sql(
+        "insert into sentence_alignments values (:a,:b) returning src_sentence_id",
+        a=en[1]["id"],
+        b=zh[0]["id"],
+    )
+    result = ok(owner.get(path))
+    assert result["total"] == 3
+    translation = [
+        {
+            "document_id": tmx["zh"],
+            "sentence_index": 0,
+            "language": "zh",
+            "text": zh[0]["text"],
+        }
+    ]
+    assert [x["aligned"] for x in result["items"]] == [translation, translation, []]
+    assert ok(owner.get(path, params={"from": 1, "limit": 1})) == {
+        "items": result["items"][1:2],
+        "total": 3,
+    }
+    assert ok(owner.get(path, params={"from": 3})) == {"items": [], "total": 3}
+    assert [
+        v["sentence_index"]
+        for v in ok(owner.get(url + tmx["zh"] + "/sentences"))["items"][0]["aligned"]
+    ] == [0, 1]
+
+
+def add(client, root, doc, word, **extra):
+    start = ESSAY.index(word)
+    return ok(
+        client.post(
+            root + "/spans",
+            json={
+                "document_id": doc,
+                "start_cp": start,
+                "end_cp": start + len(word),
+                "label": "用词",
+                **extra,
+            },
+        )
+    )
+
+
+def test_cards(owner, project, essay, member):  # noqa: F811
+    doc = essay["document_id"]
+    s = span_layer(owner, project, essay, preannotate=False, document_ids=[doc])
+    rel = make_layer(
+        owner,
+        project,
+        kind="relation",
+        name="关系",
+        base_layer_id=s["id"],
+        label_set_id=label_set(owner, "error-correction")["id"],
+        preannotate=False,
+    )
+    root = "/api/layers/" + s["id"]
+    rr = "/api/layers/" + rel["id"]
+    path = f"/documents/{doc}/spans"
+    overlay = {"relation_layer_id": rel["id"]}
+    x = add(owner, root, doc, "go")
+    y = add(owner, root, doc, "have")
+    cross = add(owner, root, doc, "friend .\nShe")
+    assert cross["sentence_index"] is None
+    edges = [
+        ok(
+            owner.post(
+                rr + "/relations",
+                json={"from_span_id": x["id"], "to_span_id": y["id"], "label": label},
+            )
+        )
+        for label in ("cause", "correction")
+    ]
+    viewer = member("viewer")
+    got = ok(viewer.get(root + path, params=overlay))
+    assert got["done"] == [0, 1] and got["relations"] == edges
+    assert got["spans"] == [x, {**cross, "sentence_index": 0}, y]
+    assert ok(owner.get(rr + path)) == {**got, "done": [0]}
+    assert ok(owner.get(root + path))["relations"] == []
+    url = root + "/span-items"
+    params = {
+        **overlay,
+        "page_size": 1,
+        "status": ["confirmed", "suggested"],
+        "label": "用词",
+    }
+    cards = []
+    for i in range(3):
+        page = ok(owner.get(url, params=params))
+        assert page["total"] == 3
+        cards.extend(page["items"])
+        params["cursor"] = page["next_cursor"]
+    assert params["cursor"] is None
+    assert [v["span"] for v in cards] == got["spans"]
+    assert [v["sentence_end_index"] for v in cards] == [0, 1, 1]
+    assert cards[0]["relations"][0]["other"] == {
+        "id": y["id"],
+        "text": "have",
+        "sentence_index": 1,
+    }
+    assert cards[-1]["relations"][1]["other"]["id"] == x["id"]
+    assert ok(owner.get(root + "/stats"))["labels"][0]["count"] == len(cards)
+    assert len(
+        sql(
+            "select id from span_annotations where layer_id=:id and status!='rejected'",
+            id=s["id"],
+        )
+    ) == len(cards)
+    assert owner.get(url, params={"cursor": "bad"}).status_code == 422
+    assert owner.get(url, params={"page_size": 101}).status_code == 422
+    assert ok(owner.get(rr + "/span-items"))["total"] == 2
+    ok(owner.patch(rr + f"/relations/{edges[0]['id']}", json={"action": "reject"}))
+    assert ok(owner.get(rr + "/span-items", params={"label": "cause"}))["total"] == 0
+    selected = ok(
+        owner.get(rr + "/span-items", params={"label": "cause", "status": "rejected"})
+    )
+    assert selected["total"] == 2 and all(
+        len(v["relations"]) == 1 for v in selected["items"]
+    )
+    ok(owner.post(root + f"/sentences/{doc}/2/confirm", json={}))
+    assert ok(owner.get(root + path))["done"] == [0, 1, 2]
+    assert ok(owner.get(root + "/documents"))["items"][0]["done"] == 3
+    assert [
+        v["sentence_index"]
+        for v in ok(owner.get(root + "/spans?status=pending"))["items"]
+    ] == [3, 4]
+    layers = f"/api/projects/{project['id']}/layers"
+    assert ok(owner.get(layers, params={"document_id": doc}))["total"] == 2
+    assert ok(owner.get(layers, params={"document_id": project["id"]}))["total"] == 0
+    for response, code in [
+        (owner.get(rr + path, params=overlay), "INVALID_LAYER"),
+        (owner.get(url, params={"relation_layer_id": s["id"]}), "INVALID_LAYER"),
+        (owner.get(root + f"/documents/{project['id']}/spans"), "INVALID_DOCUMENTS"),
+    ]:
+        assert response.status_code == 422 and response.json() == API[code]["response"]
+
+
+def test_multi(owner, project, essay, member):  # noqa: F811
+    doc = essay["document_id"]
+    ann = member("annotator")
+    editor = member("editor")
+    layer = span_layer(
+        owner,
+        project,
+        essay,
+        mode="multi",
+        annotators=[owner.user_id, ann.user_id],
+        preannotate=False,
+    )
+    root = "/api/layers/" + layer["id"]
+    path = f"{root}/documents/{doc}/spans"
+    x = add(owner, root, doc, "go", note="甲")
+    assert ok(owner.get(path))["done"] == [0]
+    assert ok(editor.get(path))["done"] == []
+    assert ok(ann.get(path))["spans"] == []
+    rel = make_layer(
+        owner,
+        project,
+        kind="relation",
+        name="关系",
+        base_layer_id=layer["id"],
+        label_set_id=label_set(owner, "error-correction")["id"],
+        preannotate=False,
+    )
+    relation_path = f"/api/layers/{rel['id']}/documents/{doc}/spans"
+    assert ok(ann.get(relation_path))["spans"] == []
+    assert (
+        ann.patch(
+            root + f"/spans/{x['id']}", json={"action": "note", "note": "乙"}
+        ).status_code
+        == 404
+    )
+    add(ann, root, doc, "go", note="乙")
+    assert ok(editor.get(path))["done"] == [0]
+    for route in (path, root + "/span-items"):
+        assert ann.get(route, params={"annotator_id": owner.user_id}).status_code == 403
+    assert ok(editor.get(root + "/span-items"))["total"] == 2
+    assert (
+        ok(editor.get(root + "/span-items", params={"annotator_id": ann.user_id}))[
+            "items"
+        ][0]["span"]["note"]
+        == "乙"
+    )
+    job = ok(owner.post(root + "/export", json={"format": "json", "annotators": True}))
+    _, content = download(owner, job)
+    data = json.loads(content)["layers"][0]
+    assert {g["rows"][0]["note"] for g in data["annotators"]} == {"甲", "乙"}
+    assert data["spans"] and not data["spans"][0].get("note")
+    own_job = ok(
+        ann.post(root + "/export", json={"format": "json", "annotators": True})
+    )
+    _, own_content = download(ann, own_job)
+    raw = json.loads(own_content)["layers"][0]["annotators"]
+    assert [g["annotator_id"] for g in raw] == [ann.user_id]
+    assert raw[0]["rows"][0]["note"] == "乙"
+
+
+def test_notes(owner, project, essay):  # noqa: F811
+    doc = essay["document_id"]
+    layer = span_layer(owner, project, essay, preannotate=False)
+    root = "/api/layers/" + layer["id"]
+    x = add(owner, root, doc, "go", note="初记", attrs={"改正": "went"})
+    assert x["note"] == "初记"
+    path = root + f"/spans/{x['id']}"
+
+    def standoff():
+        with ZipFile(io.BytesIO(export(owner, layer, "brat")[1].content)) as f:
+            return {name: f.read(name) for name in f.namelist()}
+
+    original = standoff()
+    note = "=复核\n过去时"
+    assert (
+        owner.patch(path, json={"action": "note", "note": "甲" * 5001}).status_code
+        == 422
+    )
+    result = ok(owner.patch(path, json={"action": "note", "note": note}))
+    assert result == {
+        **x,
+        "note": note,
+        "updated_at": result["updated_at"],
+        "revision": 2,
+    }
+    assert ok(owner.get(root + "/spans"))["items"][0]["spans"][0] == result
+    assert standoff() == original
+    exported = export(owner, layer, "json")[1].json()["layers"][0]["spans"][0]
+    assert exported["note"] == note and exported["attrs"] == {"改正": "went"}
+    sheet = load_workbook(io.BytesIO(export(owner, layer, "xlsx")[1].content))["片段"]
+    assert sheet[1][-1].value == "备注" and sheet[2][-1].value == "'" + note
+    assert "went" in sheet[2][6].value and all(c.font.name == "宋体" for c in sheet[1])
+    assert all(
+        not c.fill.fill_type and c.data_type != "f" for row in sheet for c in row
+    )
+    job = ok(
+        owner.post(
+            endpoint(project), json=dict(request(essay, [layer]), software="qualcoder")
+        )
+    )
+    _, raw = download(owner, job)
+    with ZipFile(io.BytesIO(raw)) as archive:
+        xml = ElementTree.fromstring(archive.read("project.qde"))
+        assert (
+            xml.findtext(".//{*}PlainTextSelection/{*}Description")
+            == "改正：went；备注：" + note
+        )
+
+
+def test_read_as_guest(admin, demo_account, demo_project):  # noqa: F811
+    project = demo_project
+    pid = project["id"]
+    corpus = ok(
+        admin.post(
+            f"/api/projects/{pid}/corpora", json={"name": "试读", "language": "en"}
+        )
+    )
+    url = f"/api/corpora/{corpus['id']}/documents"
+    text = "读😀 e\u0301. Hello!\nNext."
+    upload(admin, corpus["id"], {"story.txt": text})
+    drain()
+    doc = ok(admin.get(url))["items"][0]["id"]
+    # Keep two sentences in the same paragraph across a segment boundary.
+    second = text.index("Hello")
+    end = text.index("\n")
+    sql(
+        "update sentences set end_cp=:end, text=:text where document_id=:doc and idx=0 returning id",
+        end=second - 1,
+        text=text[: second - 1],
+        doc=doc,
+    )
+    sql(
+        "update sentences set idx=2 where document_id=:doc and idx=1 returning id",
+        doc=doc,
+    )
+    sql(
+        "insert into sentences(document_id,idx,start_cp,end_cp,text) values (:doc,1,:start,:end,:text) returning id",
+        doc=doc,
+        start=second,
+        end=end,
+        text=text[second:end],
+    )
+    sql("update documents set sentence_count=3 where id=:doc returning id", doc=doc)
+    layer = span_layer(admin, project, corpus, preannotate=False)
+    root = "/api/layers/" + layer["id"]
+    url += "/" + doc
+    guest = visitor()
+    assert ok(guest.get(url))["title"] == "story"
+    assert (
+        ok(guest.get(f"/api/projects/{pid}/layers", params={"document_id": doc}))[
+            "total"
+        ]
+        == 1
+    )
+    lines = ok(guest.get(url + "/sentences", params={"from": 1, "limit": 2}))["items"]
+    assert [s["paragraph"] for s in lines] == [False, True]
+    for a, b in [(0, 5), (1, 5), (3, 9)]:
+        row = ok(
+            admin.post(
+                root + "/spans",
+                json={"document_id": doc, "start_cp": a, "end_cp": b, "label": "用词"},
+            )
+        )
+        assert row["text"] == text[a:b]
+    path = root + f"/spans/{row['id']}"
+    ok(admin.patch(path, json={"action": "modify", "start_cp": 1, "end_cp": len(text)}))
+    assert (
+        guest.patch(path, json={"action": "note", "note": "不可写"}).status_code == 403
+    )
+    cards = ok(guest.get(root + "/span-items"))["items"]
+    assert [c["span"]["text"] for c in cards] == [text[:5], text[1:5], text[1:]]
+    assert cards[-1]["sentence_end_index"] == 2
+    assert ok(guest.get(root + f"/documents/{doc}/spans"))["spans"] == [
+        c["span"] for c in cards
+    ]
+
+
+def test_suggestions(owner, project, essay):  # noqa: F811
+    layer = span_layer(owner, project, essay, preannotate=False)
+    doc = essay["document_id"]
+    root = "/api/layers/" + layer["id"]
+    ok(
+        owner.post(
+            root + "/spans/suggest",
+            json={
+                "document_id": doc,
+                "sentence_index": 0,
+                "spans": [{"label": "用词", "start_cp": 0, "end_cp": 9}],
+            },
+        )
+    )
+    add(owner, root, doc, "go")
+    path = root + f"/documents/{doc}/spans"
+    assert not ok(owner.get(path))["done"]
+    assert (
+        ok(owner.get(root + "/span-items"))["total"]
+        == ok(owner.get(root + "/stats"))["labels"][0]["count"]
+        == 2
+    )
+    assert (
+        ok(owner.get(root + "/span-items?status=modified&status=confirmed"))["total"]
+        == 1
+    )
+    item = ok(owner.get(root + "/span-items?status=suggested"))["items"][0]["span"]
+    updated = ok(
+        owner.patch(
+            root + f"/spans/{item['id']}", json={"action": "note", "note": "待核对"}
+        )
+    )
+    assert updated["status"] == "suggested" and not ok(owner.get(path))["done"]
+    ok(owner.post(root + f"/sentences/{doc}/0/confirm", json={}))
+    assert ok(owner.get(path))["done"] == [0]
+    assert ok(owner.get(root + "/span-items?status=suggested"))["total"] == 0

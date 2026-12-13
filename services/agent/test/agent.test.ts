@@ -1071,6 +1071,7 @@ test('annot.spans then a SpanView block; annot.suggest_spans posts the suggestio
   const [suggested] = confirmedResults(model, 3);
   assert.equal(spans.document_title, '新闻 01');
   assert.equal(spans.start_cp, 100);
+  assert.deepEqual(spans.spans.map((s: any) => s.note), ['核对语境', null]);
   assert.deepEqual(spans.spans.map((s: any) => [s.span_id, s.start, s.end, s.label, s.status]),
     [['span-1', 2, 4, '直译', 'confirmed'], ['span-2', 4, 7, '增译', 'suggested']]);
   assert.deepEqual(spans.relations, [{

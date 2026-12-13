@@ -27,7 +27,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import case, exists, func, literal, select, tuple_, update
+from sqlalchemy import JSON, case, exists, func, literal, or_, select, tuple_, update
 
 from services.api.access import (
     READ,
@@ -688,11 +688,24 @@ def list_layers(
     db: Db,
     paging: Paging,
     corpus_id: UUID | None = None,
+    document_id: UUID | None = None,
 ):
     require_project(db, project_id, user)
     stmt = select(AnnotationLayer).where(AnnotationLayer.project_id == project_id)
     if corpus_id:
         stmt = stmt.where(AnnotationLayer.corpus_id == corpus_id)
+    if document_id is not None:
+        stmt = stmt.where(
+            AnnotationLayer.corpus_id
+            == select(Document.corpus_id)
+            .where(Document.id == document_id)
+            .scalar_subquery(),
+            or_(
+                AnnotationLayer.document_ids.is_(None),
+                AnnotationLayer.document_ids == JSON.NULL,
+                AnnotationLayer.document_ids.contains([str(document_id)]),
+            ),
+        )
     stmt = stmt.order_by(AnnotationLayer.created_at.desc(), AnnotationLayer.id)
     return paging.run(db, stmt, lambda layer: layer_view(db, layer))
 
