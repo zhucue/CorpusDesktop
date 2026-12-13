@@ -144,6 +144,8 @@ export const ERROR_ROWS: ErrorRow[] = [
   { code: "TOO_MANY_HITS", meaning: "命中超过上限", fix: "加条件或缩小范围" },
   { code: "TIMEOUT", meaning: "检索或统计超时", fix: "缩小范围或加条件" },
   { code: "PARSE_ERROR", meaning: "文件解析失败（编码、缺列、无文字层、解压后过大）", fix: "按错误中的文件名与原因修改后重试" },
+  { code: "INVALID_PAIRS", meaning: "按行对齐导入的配对不完整（文件没有配对、没选语言或列）", fix: "在配对表中补全后重新上传" },
+  { code: "PAIR_INVALID", meaning: "一对文件没有通过检查（行数不等、没有正文、某行过长、语言不符）", fix: "按错误中的文件名与原因改好，重新上传这一批" },
   { code: "LANGUAGE_UNSUPPORTED", meaning: "语言不在自动标注范围内", fix: "指定语言，或用 CoNLL-U 导入" },
   { code: "TOO_LARGE", meaning: "上传超过 500 MB", fix: "分批上传" },
   { code: "NO_DEPENDENCIES", meaning: "词汇画像没有依存标注", fix: "先建依存层" },

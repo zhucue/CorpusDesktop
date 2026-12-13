@@ -371,6 +371,51 @@ export interface TablePreview {
   defaults: TableMapping;
 }
 
+/** One side of a line-aligned pair: `file` counts the uploaded files, `column` those of a two-column file. */
+export interface ImportPairSide {
+  file: number;
+  column?: number;
+  language?: string;
+}
+
+/** `pairs` of POST /corpora/{id}/documents, `pair` of POST /imports/align-check (contracts/p15-import.md). */
+export interface ImportPair {
+  source: ImportPairSide;
+  target: ImportPairSide;
+  skip_blank?: boolean;
+  header?: boolean;
+  sheet?: string;
+}
+
+export interface AlignIssue {
+  code: string;
+  message: string;
+  lines: number[];
+}
+
+export interface AlignSide {
+  lines: number;
+  encoding: string | null;
+  language: string | null;
+  column?: number;
+}
+
+/** POST /imports/align-check; columns, sheets, header and rows only for a two-column file. */
+export interface AlignCheck {
+  source: AlignSide;
+  target: AlignSide;
+  aligned: number;
+  /** Lines of either side without its blank ones, when both have as many. */
+  nonblank: number | null;
+  problems: AlignIssue[];
+  warnings: AlignIssue[];
+  shifts: { from: number; to: number | null }[];
+  columns?: string[];
+  sheets?: string[];
+  header?: boolean;
+  rows?: string[][];
+}
+
 export interface Page<T> {
   items: T[];
   total: number;

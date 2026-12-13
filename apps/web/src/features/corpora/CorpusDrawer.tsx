@@ -12,6 +12,7 @@ import { fmt, fmtCount, fmtRelative, fmtTime, fmtVersion, metadataText } from ".
 import { CorpusMetaList, corpusProfile } from "./CorpusMeta";
 import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
 import { draftFrom, emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
+import { ImportModeField, PairFields, PAIRS_HINT, usePairImport } from "./PairImport";
 import { StatusCell } from "./StatusCell";
 import { TableMappingFields, useTableMapping } from "./TableMapping";
 import { AUTO_LANGUAGE, FilePicker, FORMATS_HINT, uploadFiles, uploadLanguageOptions } from "./UploadDialog";
@@ -352,23 +353,26 @@ function UploadTab({ corpusId }: { corpusId: string }) {
   const languageChoice = Form.useWatch("language", form) ?? AUTO_LANGUAGE;
   const [files, setFiles] = useState<UploadFile[]>([]);
   const rawFiles = files.map((f) => f.originFileObj as File).filter(Boolean);
-  const table = useTableMapping(rawFiles);
-  const zhSeg = useZhSegmentation(rawFiles, languageChoice, table, corpus.data?.language);
+  const pair = usePairImport(files, setFiles);
+  const table = useTableMapping(pair.active ? [] : rawFiles);
+  const zhSeg = useZhSegmentation(pair.active ? pair.zhFiles : rawFiles, pair.active ? pair.zhLanguage : languageChoice, table, corpus.data?.language, pair.zhSamples);
   const upload = useMutation({
     mutationFn: (v: { language?: string; metadata?: MetaDraft }) =>
       uploadFiles(
         corpusId,
         rawFiles,
-        zhSeg.submitLanguage,
+        pair.active ? undefined : zhSeg.submitLanguage,
         metadataFromDraft(v.metadata),
         table.mapping,
         {
+          pairs: pair.body(),
           segmentation: zhSeg.submitSegmentation,
           zhScript: zhSeg.submitZhScript,
         },
       ),
     onSuccess: (job: Job) => {
       setFiles([]);
+      pair.reset();
       jobCreated(projectId, job.id);
       qc.invalidateQueries({ queryKey: ["corpus", corpusId] });
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
@@ -380,22 +384,26 @@ function UploadTab({ corpusId }: { corpusId: string }) {
     },
   });
   return (
-    <Form form={form} layout="vertical" onFinish={(v) => !zhSeg.detecting && upload.mutate(v)} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
+    <Form form={form} layout="vertical" onFinish={(v) => pair.ready && !zhSeg.detecting && upload.mutate(v)} initialValues={{ language: AUTO_LANGUAGE, metadata: emptyMeta() }}>
+      <ImportModeField state={pair} />
       <Form.Item>
-        <FilePicker files={files} setFiles={setFiles} hint={FORMATS_HINT} />
+        <FilePicker files={files} setFiles={pair.changeFiles} hint={pair.active ? PAIRS_HINT : FORMATS_HINT} list={!pair.active} />
       </Form.Item>
+      <PairFields state={pair} />
       <TableMappingFields state={table} />
-      <Form.Item name="language" label="语言">
-        <Select options={uploadLanguageOptions} aria-label="语言" />
-      </Form.Item>
+      {!pair.active && (
+        <Form.Item name="language" label="语言">
+          <Select options={uploadLanguageOptions} aria-label="语言" />
+        </Form.Item>
+      )}
       <ZhSegmentationFields state={zhSeg} />
       <Form.Item name="metadata" label="元数据（应用到本批全部文档）" rules={[metaDraftRule]}>
         <MetadataInput />
       </Form.Item>
       <ErrorAlert error={upload.error} style={{ marginBottom: 12 }} />
-      <button className="btn p" type="submit" disabled={upload.isPending || files.length === 0 || !table.ready || zhSeg.detecting}>
+      <button className="btn p" type="submit" disabled={upload.isPending || files.length === 0 || !table.ready || !pair.ready || zhSeg.detecting}>
         <Icon name="upload" size={14} />
-        {zhSeg.detecting ? "正在识别…" : "上传"}
+        {pair.checking ? "正在检查…" : zhSeg.detecting ? "正在识别…" : "上传"}
       </button>
     </Form>
   );

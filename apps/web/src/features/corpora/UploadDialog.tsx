@@ -10,6 +10,7 @@ import {
   unavailableText,
   type Corpus,
   type CorpusMeta,
+  type ImportPair,
   type Job,
   type Metadata,
   type ZhScriptChoice,
@@ -20,6 +21,7 @@ import { Icon } from "../../components/Icon";
 import { useJobCreated } from "../../lib/data";
 import { fmt } from "../../lib/format";
 import { emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
+import { ImportModeField, PairFields, PAIRS_HINT, usePairImport } from "./PairImport";
 import { TableMappingFields, useTableMapping, type ImportMapping } from "./TableMapping";
 import { useZhSegmentation, ZhSegmentationFields } from "./zhSegment";
 
@@ -101,6 +103,8 @@ export interface UploadOptions {
   source?: SourceValues;
   segmentation?: ZhSegmentationMode;
   zhScript?: ZhScriptChoice;
+  /** Line-aligned import: the pairs carry the languages and columns, so no language or mapping is sent. */
+  pairs?: ImportPair[];
   onProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -147,6 +151,7 @@ export async function uploadFiles(
   if (language) body.append("language", language);
   if (metadata && Object.keys(metadata).length) body.append("metadata", JSON.stringify(metadata));
   if (mapping) body.append("mapping", JSON.stringify(mapping));
+  if (options.pairs) body.append("pairs", JSON.stringify(options.pairs));
   if (options.source) body.append("source", JSON.stringify(options.source));
   if (options.segmentation && options.segmentation !== "auto") body.append("segmentation", options.segmentation);
   if (options.zhScript && options.zhScript !== "auto") body.append("zh_script", options.zhScript);
@@ -175,12 +180,13 @@ function mb(n: number): string {
 export { importSummary } from "../../lib/importResult";
 
 /** File picker shared by the upload dialog and the corpus drawer: duplicates are dropped with a notice. */
-export function FilePicker({ files, setFiles, hint }: { files: UploadFile[]; setFiles: (f: UploadFile[]) => void; hint: string }) {
+export function FilePicker({ files, setFiles, hint, list = true }: { files: UploadFile[]; setFiles: (f: UploadFile[]) => void; hint: string; list?: boolean }) {
   const { message } = App.useApp();
   return (
     <Upload.Dragger
       multiple
       fileList={files}
+      showUploadList={list}
       beforeUpload={() => false}
       onChange={(i) => {
         const { files: kept, dropped } = dedupeFiles(i.fileList);
@@ -226,15 +232,18 @@ export default function UploadDialog({
   const own = corpora.filter((c) => c.project_id === projectId || (isAdmin && c.project_id === null));
   const current = own.find((c) => c.id === target);
   const rawFiles = files.map((f) => f.originFileObj as File).filter(Boolean);
-  const table = useTableMapping(rawFiles);
-  const zhSeg = useZhSegmentation(rawFiles, languageChoice, table, current?.language);
+  const pair = usePairImport(files, setFiles);
+  const table = useTableMapping(pair.active ? [] : rawFiles);
+  const zhSeg = useZhSegmentation(pair.active ? pair.zhFiles : rawFiles, pair.active ? pair.zhLanguage : languageChoice, table, current?.language, pair.zhSamples);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   // a closed dialog forgets its files (Esc, 取消 or after upload)
   useEffect(() => {
-    if (!open) setFiles([]);
-  }, [open]);
+    if (open) return;
+    setFiles([]);
+    pair.reset();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the source fields show the chosen corpus's values (empty for a new corpus)
   const currentMeta = current?.meta;
@@ -257,7 +266,7 @@ export default function UploadDialog({
         const filled = Object.fromEntries(Object.entries(sourceBody(v.source, undefined) ?? {}).filter(([, x]) => x));
         const c = await api.post<Corpus>(`/projects/${projectId}/corpora`, {
           name: v.name!.trim(),
-          language: zhSeg.submitLanguage,
+          language: pair.active ? AUTO_LANGUAGE : zhSeg.submitLanguage,
           ...(Object.keys(filled).length ? { meta: filled } : {}),
         });
         id = created = c.id;
@@ -266,10 +275,11 @@ export default function UploadDialog({
         return await uploadFiles(
           id,
           rawFiles,
-          zhSeg.submitLanguage,
+          pair.active ? undefined : zhSeg.submitLanguage,
           metadataFromDraft(v.metadata),
           table.mapping,
           {
+            pairs: pair.body(),
             source: created ? undefined : sourceBody(v.source, currentMeta),
             segmentation: zhSeg.submitSegmentation,
             zhScript: zhSeg.submitZhScript,
@@ -311,10 +321,10 @@ export default function UploadDialog({
       title="上传语料"
       open={open}
       onCancel={() => (uploading ? abort.current?.abort() : onClose())}
-      okText={zhSeg.detecting ? "正在识别…" : "上传"}
+      okText={pair.checking ? "正在检查…" : zhSeg.detecting ? "正在识别…" : "上传"}
       cancelText={uploading ? "取消上传" : "取消"}
-      width={table.tables.length ? 760 : 560}
-      okButtonProps={{ disabled: files.length === 0 || !table.ready || zhSeg.detecting, loading: uploading }}
+      width={pair.active || table.tables.length ? 760 : 560}
+      okButtonProps={{ disabled: files.length === 0 || !table.ready || !pair.ready || zhSeg.detecting, loading: uploading }}
       onOk={() => form.submit()}
       maskClosable={!uploading}
       destroyOnHidden
@@ -324,7 +334,7 @@ export default function UploadDialog({
       <Form
         form={form}
         layout="vertical"
-        onFinish={(v) => !zhSeg.detecting && upload.mutate(v)}
+        onFinish={(v) => pair.ready && !zhSeg.detecting && upload.mutate(v)}
         initialValues={{ corpus: corpusId && own.some((c) => c.id === corpusId) ? corpusId : NEW, language: AUTO_LANGUAGE, metadata: emptyMeta() }}
         requiredMark={false}
       >
@@ -349,13 +359,17 @@ export default function UploadDialog({
             </div>
           )
         )}
+        <ImportModeField state={pair} />
         <Form.Item label="文件" required>
-          <FilePicker files={files} setFiles={setFiles} hint={`${FORMATS_HINT} · Tatoeba 三件 TSV`} />
+          <FilePicker files={files} setFiles={pair.changeFiles} hint={pair.active ? PAIRS_HINT : `${FORMATS_HINT} · Tatoeba 三件 TSV`} list={!pair.active} />
         </Form.Item>
+        <PairFields state={pair} />
         <TableMappingFields state={table} />
-        <Form.Item name="language" label="语言">
-          <Select options={uploadLanguageOptions} aria-label="语言" />
-        </Form.Item>
+        {!pair.active && (
+          <Form.Item name="language" label="语言">
+            <Select options={uploadLanguageOptions} aria-label="语言" />
+          </Form.Item>
+        )}
         <ZhSegmentationFields state={zhSeg} />
         <Form.Item name="metadata" label="元数据（应用到本批全部文档）" rules={[metaDraftRule]}>
           <MetadataInput />

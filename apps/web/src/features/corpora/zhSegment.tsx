@@ -125,7 +125,7 @@ export function decodeSampleBytes(bytes: Uint8Array, truncated = false): string 
   }
 }
 
-async function readSliceBytes(blob: Blob): Promise<Uint8Array> {
+export async function readSliceBytes(blob: Blob): Promise<Uint8Array> {
   if (typeof blob.arrayBuffer === "function") {
     return new Uint8Array(await blob.arrayBuffer());
   }
@@ -237,7 +237,7 @@ export interface SampleInfo {
   hasSpace: boolean;
 }
 
-function txtSample(name: string, text: string): SampleInfo {
+export function txtSample(name: string, text: string): SampleInfo {
   return { name, text, isChinese: isChineseSample(text), isSegmented: isSegmentedSample(text), hasSpace: hasInlineSpace(text) };
 }
 
@@ -275,14 +275,17 @@ export function tableSample(
 
 type TableResult = { name: string; state: "pending" | "unknown" } | { name: string; state: "sampled"; sample: SampleInfo };
 
+/** `pairSamples`: line-aligned import, where `files` are the Chinese one-column files and these are the Chinese columns
+ * of two-column files. */
 export function useZhSegmentation(
   files: File[],
   languageChoice: string | undefined,
   table: ReturnType<typeof useTableMapping>,
   targetCorpusLanguage?: string,
+  pairSamples?: SampleInfo[],
 ) {
   const langInfo = parseUploadLanguage(languageChoice);
-  const supported = supportsWhitespaceFiles(files);
+  const supported = !!pairSamples?.length || supportsWhitespaceFiles(files);
   const onlyDocxPdf = isOnlyDocxOrPdf(files);
   const hasDocxPdf = files.some((f) => DOCX_PDF_EXT.test(f.name));
 
@@ -345,8 +348,9 @@ export function useZhSegmentation(
     () => [
       ...currentTxtItems.filter((s): s is SampleInfo => s !== null),
       ...tableResults.flatMap((r) => (r.state === "sampled" ? [r.sample] : [])),
+      ...(pairSamples ?? []),
     ],
-    [currentTxtItems, tableResults],
+    [currentTxtItems, tableResults, pairSamples],
   );
   const pending = txtPending || tableResults.some((r) => r.state === "pending");
   // DOCX / PDF are not sampled; nor is an unreadable TXT, or a table whose preview failed or that lacks a text column
@@ -374,7 +378,8 @@ export function useZhSegmentation(
       (onlyDocxPdf && (!targetCorpusLanguage || targetCorpusLanguage === "zh" || targetCorpusLanguage === "auto")));
 
   // the user's choice holds for this batch of files; clearing the files (or closing the dialog) or picking others resets it
-  const batchKey = files.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join("|");
+  // (a pair whose file is chosen again keeps it)
+  const batchKey = pairSamples ? "pairs" : files.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join("|");
   const [override, setOverride] = useState<{ batch: string; mode: ZhSegmentationMode } | null>(null);
   useEffect(() => setOverride(null), [batchKey]);
   const autoMode: ZhSegmentationMode = autoSelected ? "whitespace" : "auto";
