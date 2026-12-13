@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useIsDemo } from "../../features/demo/demo";
 import { useMembers } from "../../features/annotate/spanData";
+import { personName } from "../../lib/format";
 import { Avatar, Tip } from "../common";
 import { Icon } from "../Icon";
 import { BarStepContext } from "./barLabel";
@@ -58,7 +59,7 @@ function Members({ projectId, short }: { projectId: string; short: boolean }) {
         {items.length > 0 && (
           <span className="avs">
             {items.slice(0, 3).map((m) => (
-              <Avatar key={m.user_id} name={m.email} />
+              <Avatar key={m.user_id} name={personName(m.display_name, m.email)} />
             ))}
           </span>
         )}

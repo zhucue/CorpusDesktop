@@ -13,6 +13,8 @@ type DeleteImpact = {
   human_annotations: number;
   evidence: number;
   kb_refs: number;
+  /** Corpora only. */
+  subcorpora?: number;
 };
 
 const KIND_LABELS: Record<string, string> = { pos: "词性", dep: "依存", span: "片段", relation: "关系", alignment: "对齐" };
@@ -67,7 +69,7 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
             </div>
           </div>
         )}
-        {d && !affects && <span className="sm">{isCorpus ? `${fmt(d.documents)} 个文档、${fmt(d.sentences)} 句一并删除。` : "删除后需重建索引。"}</span>}
+        {d && !affects && <span className="sm">{isCorpus ? `${fmt(d.documents)} 个文档、${fmt(d.sentences)} 句${d.subcorpora ? `、${fmt(d.subcorpora)} 个子库` : ""}一并删除。` : "删除后索引会自动更新。"}</span>}
         {d && affects && (
           <>
             <span className="sm">以下内容会一并删除，不可恢复：</span>
@@ -79,6 +81,12 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
                     {fmt(d.documents)} 个 · {fmt(d.sentences)} 句
                   </td>
                 </tr>
+                {!!d.subcorpora && (
+                  <tr>
+                    <td className="sm">子库</td>
+                    <td className="r tnum">{fmt(d.subcorpora)} 个</td>
+                  </tr>
+                )}
                 {d.layers.map((l) => (
                   <tr key={l.id}>
                     <td className="sm">
@@ -94,7 +102,7 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
                 引用这些句子的证据 {fmt(d.evidence)} 条、笔记引用 {fmt(d.kb_refs)} 条，删除后无法回到原句
               </span>
             )}
-            {!isCorpus && <span className="sm">删除后需重建索引。</span>}
+            {!isCorpus && <span className="sm">删除后索引会自动更新。</span>}
             {needAck && (
               <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)}>
                 我确认删除这些人工标注（{fmt(d.human_annotations)} 条）

@@ -430,7 +430,7 @@ export default function NotesTab({
           </button>
         ))}
       </div>
-      {current ? <NotePane key={current} noteId={current} editable={editable} /> : <Empty icon="notebookpen" text="新建一篇笔记，或从证据篮、助手保存内容" />}
+      {current ? <NotePane key={current} noteId={current} editable={editable} /> : (editable || isDemo) && <Empty icon="notebookpen" text="新建一篇笔记，或从证据篮、助手保存内容" />}
     </section>
   );
 }

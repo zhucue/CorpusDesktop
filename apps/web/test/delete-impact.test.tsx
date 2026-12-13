@@ -58,6 +58,11 @@ describe("delete confirmation with impact", () => {
     await waitFor(() => expect(deleteButton()).toHaveProperty("disabled", false), WAIT);
   }, TEST_TIMEOUT);
 
+  it("counts the subcorpora that go with the corpus", async () => {
+    renderConfirm(() => json({ documents: 2, sentences: 4, subcorpora: 1, layers: [], human_annotations: 0, evidence: 0, kb_refs: 0 }));
+    expect(await screen.findByText("2 个文档、4 句、1 个子库一并删除。", {}, WAIT)).toBeTruthy();
+  }, TEST_TIMEOUT);
+
   it("shows the error with 重试 and keeps deleting disabled until the impact loads", async () => {
     let fail = true;
     renderConfirm(() =>

@@ -179,7 +179,7 @@ describe("new span layer", () => {
     const box = await within(dialog).findByRole("checkbox", { name: "模型预标" }, WAIT);
     expect((box as HTMLInputElement).checked).toBe(false);
     expect(within(dialog).queryByText(/将调用模型约/)).toBeNull();
-    await waitFor(() => expect(within(dialog).getByText("learner-errors · 1 个")).toBeTruthy(), WAIT);
+    await waitFor(() => expect(within(dialog).getByText("学习者偏误 · 1 个")).toBeTruthy(), WAIT);
 
     fireEvent.click(box);
     expect(await within(dialog).findByText(/将调用模型约/, {}, WAIT)).toBeTruthy();

@@ -28,11 +28,13 @@ export function filterText(filter: Filter): string {
 export default function Subcorpora({
   corpora,
   editable,
+  canCreate,
   creating,
   setCreating,
 }: {
   corpora: Corpus[];
   editable: boolean;
+  canCreate: boolean;
   creating: boolean;
   setCreating: (v: boolean) => void;
 }) {
@@ -63,7 +65,7 @@ export default function Subcorpora({
         <Empty icon="filter" text="暂无子库">
           {(editable || isDemo) && (
             <DemoGuard action="upload">
-              <button className="btn s" type="button" onClick={() => setCreating(true)}>
+              <button className="btn s" type="button" disabled={!canCreate} onClick={() => setCreating(true)}>
                 新建子库
               </button>
             </DemoGuard>

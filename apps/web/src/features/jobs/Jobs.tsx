@@ -1,18 +1,19 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Segmented, Table } from "antd";
+import { App, Segmented, Table, type TableColumnType } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, codeBeside, errorText, type Job, type JobPage } from "../../api";
 import { Empty, ErrorAlert, JobStateTag, Progress, RelTime, Sparkline, Tip } from "../../components/common";
-import { canManageJob, hasDownload, jobDuration, jobErrorText, jobKindLabels, progressText } from "../../components/global/TaskTray";
+import { canManageJob, canRetry, hasDownload, jobDuration, jobErrorText, jobKindLabels, progressText } from "../../components/global/TaskTray";
 import { queueText } from "../../lib/jobWait";
 import { Icon, type IconName } from "../../components/Icon";
 import { jobKindIcon, jobStateIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
 import { canEdit, isActiveJob, useJob, useMe, useProject, useProjectId } from "../../lib/data";
+import { fitColumns, useWidth, type Fit } from "../../lib/columns";
 import { JobDownloadLink } from "../../lib/download";
 import { DemoGuard } from "../demo/demo";
-import { fmt, fmtDuration, fmtTime } from "../../lib/format";
+import { fmt, fmtDuration, fmtTime, personName } from "../../lib/format";
 import { importSummary, importWarningCount, importWarnings } from "../../lib/importResult";
 import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
 import "./jobs.css";
@@ -34,8 +35,8 @@ export function filterJobs(items: Job[], filter: JobFilter, meId: string | undef
 }
 
 const canCancel = (j: Job, manage: boolean) => manage && isActiveJob(j);
-const canRetry = (j: Job, manage: boolean) => manage && (j.state === "failed" || j.state === "cancelled");
-const hasActions = (j: Job, manage: boolean) => canCancel(j, manage) || canRetry(j, manage) || hasDownload(j);
+const canRestart = (j: Job, manage: boolean) => manage && canRetry(j);
+const hasActions = (j: Job, manage: boolean) => canCancel(j, manage) || canRestart(j, manage) || hasDownload(j);
 
 function Actions({ job, manage, onAct, pending }: { job: Job; manage: boolean; onAct: (a: Act) => void; pending: boolean }) {
   return (
@@ -45,7 +46,7 @@ function Actions({ job, manage, onAct, pending }: { job: Job; manage: boolean; o
           取消
         </button>
       )}
-      {canRetry(job, manage) && (
+      {canRestart(job, manage) && (
         <button className="btn xs" type="button" disabled={pending} onClick={() => onAct("retry")}>
           <Icon name="retry" size={14} />
           重试
@@ -147,10 +148,10 @@ function Inspector({ id, projectId, manage, onAct, onClose, pending }: { id: str
                   <dd>{j.summary}</dd>
                 </>
               )}
-              {j.owner_email && (
+              {personName(j.owner_name, j.owner_email) && (
                 <>
                   <dt>发起人</dt>
-                  <dd>{j.owner_email}</dd>
+                  <dd>{personName(j.owner_name, j.owner_email)}</dd>
                 </>
               )}
               {j.progress.message && (
@@ -263,6 +264,7 @@ export default function Jobs() {
     ["今日完成", counts?.succeeded_today ?? 0, jobStateIcon.succeeded, "t-ok"],
   ];
   const shown = filterJobs(jobs.data?.items ?? [], filter, me.data?.id);
+  const [box, width] = useWidth();
 
   return (
     <>
@@ -302,13 +304,13 @@ export default function Jobs() {
         </section>
         {/* the detail inspector slides in over the table only (app.css .insp-host) */}
         <div className="insp-host">
-          <section className="card" style={{ minWidth: 0 }}>
+          <section className="card" style={{ minWidth: 0 }} ref={box}>
             <ErrorAlert error={jobs.error} style={{ margin: 16 }} />
             <Table<Job>
               className="jobs"
               rowKey="id"
-              // fits a 1280 px window without scrolling (table ≈ 990 px); 对象与参数 takes the rest
-              scroll={{ x: 940 }}
+              // the columns that always stay
+              scroll={{ x: 648 }}
               loading={jobs.isPending}
               dataSource={shown}
               locale={{ emptyText: <Empty icon="inbox" text="暂无任务" /> }}
@@ -326,10 +328,11 @@ export default function Jobs() {
                 ),
               }}
               pagination={{ current: page, pageSize: PAGE_SIZE, total: jobs.data?.total ?? 0, showSizeChanger: false, onChange: setPage, hideOnSinglePage: true }}
-              columns={[
+              columns={fitColumns<TableColumnType<Job> & Fit>([
                 {
                   title: "类型",
                   width: 130,
+                  min: 130,
                   render: (_, j) => (
                     <span className="jtype">
                       <span className="ji">
@@ -344,6 +347,7 @@ export default function Jobs() {
                 },
                 {
                   title: "对象与参数",
+                  min: 180,
                   ellipsis: { showTitle: false },
                   render: (_, j) =>
                     j.summary ? (
@@ -352,11 +356,12 @@ export default function Jobs() {
                       </Tip>
                     ) : null,
                 },
-                { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
+                { title: "状态", width: 96, min: 96, render: (_, j) => <JobStateTag state={j.state} /> },
                 {
                   title: "进度",
-                  // grows with the window (≈ 218 px at 1280): a long progress line is not cut while 对象与参数 sits half empty
+                  // grows with the window: a long progress line is not cut while 对象与参数 sits half empty
                   width: "22%",
+                  min: 150,
                   render: (_, j) => {
                     // a bar only while running (a queued job has no progress yet); a finished job shows its result and time (状态 already says 已完成)
                     if (j.state === "succeeded") {
@@ -393,21 +398,25 @@ export default function Jobs() {
                 {
                   title: "发起人",
                   width: 120,
+                  min: 120,
+                  drop: 1,
                   ellipsis: { showTitle: false },
-                  render: (_, j) =>
-                    j.owner_email ? (
-                      <Tip title={j.owner_email}>
-                        <span className="small">{j.owner_id && j.owner_id === me.data?.id ? "我" : j.owner_email}</span>
+                  render: (_, j) => {
+                    const name = personName(j.owner_name, j.owner_email);
+                    return name ? (
+                      <Tip title={name}>
+                        <span className="small">{j.owner_id && j.owner_id === me.data?.id ? "我" : name}</span>
                       </Tip>
-                    ) : null,
+                    ) : null;
+                  },
                 },
                 // 104: room for a date (2026/10/28) once a job is 30 days old
-                { title: "开始", width: 104, render: (_, j) => <RelTime at={j.created_at} /> },
+                { title: "开始", width: 104, min: 104, drop: 2, render: (_, j) => <RelTime at={j.created_at} /> },
                 // one action at most (取消 / 重试 / 下载), and only while a row has one; not fixed: a fixed column covered 开始
                 ...(shown.some((j) => hasActions(j, manage(j)))
-                  ? [{ title: "", width: 92, render: (_: unknown, j: Job) => <Actions job={j} manage={manage(j)} pending={act.isPending} onAct={(a) => act.mutate({ id: j.id, action: a })} /> }]
+                  ? [{ title: "", width: 92, min: 92, render: (_: unknown, j: Job) => <Actions job={j} manage={manage(j)} pending={act.isPending} onAct={(a) => act.mutate({ id: j.id, action: a })} /> }]
                   : []),
-              ]}
+              ], width)}
             />
           </section>
           {selected && <Inspector id={selected} projectId={projectId} manage={manage} pending={act.isPending} onAct={(j, a) => act.mutate({ id: j.id, action: a })} onClose={() => setParams({})} />}

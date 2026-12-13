@@ -127,6 +127,17 @@ export function ShellProvider({
     if (first) setScope({ corpus_id: first.id });
   }, [scope, items, setScope]);
 
+  // A range that was deleted, here or since the last visit, gives way to the default. One that a link named and is
+  // gone stays: the page it opened says so.
+  const had = useRef({ projectId, scope });
+  const read = !!items && !!subcorpora.data && !corpora.isFetching && !subcorpora.isFetching;
+  useEffect(() => {
+    if (had.current.projectId !== projectId) had.current = { projectId, scope };
+    if (!scope || !read) return;
+    if (describeScope(scope, items!, subcorpora.data!.items).corpus) had.current = { projectId, scope };
+    else if (had.current.scope === scope) setScope(null);
+  }, [projectId, scope, read, items, subcorpora.data, setScope]);
+
   // A finished index build counts the words of documents and subcorpora again.
   const qc = useQueryClient();
   const versions = items?.map((c) => `${c.id}:${c.index_version ?? ""}`).join();

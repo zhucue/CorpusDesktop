@@ -343,20 +343,6 @@ def stat_outdated(stat):
 
 def stat_summary(s):
     n = s.row_count
-    if s.method == "compare" and s.params.get("item_scopes"):
-        parts = []
-        for index, (item, name) in enumerate(
-            zip(s.params["items"], s.params["item_scopes"])
-        ):
-            label = item["label"]
-            if label == chr(ord("A") + index):
-                label = (
-                    item.get("search", {}).get("definition", {}).get("query")
-                    or item.get("query")
-                    or label
-                )
-            parts.append(label if label == name else f"{label}（{name}）")
-        return " / ".join(parts)
     if s.method == "frequency":
         unit = {
             "word": "词",

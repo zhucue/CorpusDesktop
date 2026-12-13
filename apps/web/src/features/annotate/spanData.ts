@@ -19,6 +19,7 @@ import {
   type SpanPatch,
 } from "../../api";
 import { useMe } from "../../lib/data";
+import { personName } from "../../lib/format";
 import { effectiveAlignPatch, effectiveSpanPatch, patchedSpan } from "./spanModel";
 
 export const SPAN_PAGE = 20;
@@ -361,10 +362,13 @@ export function useAnnotatorView(layer: Layer, canManage: boolean, projectId: st
   const myId = me.data?.id;
   const [pick, setPick] = useState<string | null | undefined>(undefined);
   const value = pick !== undefined ? pick : multi && myId && (layer.annotators ?? []).includes(myId) ? myId : null;
-  const email = (id: string) => members.data?.items.find((m) => m.user_id === id)?.email ?? (id === myId ? (me.data?.email ?? id) : id.slice(0, 8));
-  const options = multi && canManage ? [{ value: "", label: "全部标注者" }, ...(layer.annotators ?? []).map((id) => ({ value: id, label: email(id) }))] : [];
+  const name = (id: string) => {
+    const p = members.data?.items.find((m) => m.user_id === id) ?? (id === myId ? me.data : undefined);
+    return personName(p?.display_name, p?.email) || id.slice(0, 8);
+  };
+  const options = multi && canManage ? [{ value: "", label: "全部标注者" }, ...(layer.annotators ?? []).map((id) => ({ value: id, label: name(id) }))] : [];
   const keep = useCallback((x: { annotator_id: string | null }) => !multi || !value || x.annotator_id == null || x.annotator_id === value, [multi, value]);
-  return { multi, value, setValue: (v: string | null) => setPick(v), options, keep, email };
+  return { multi, value, setValue: (v: string | null) => setPick(v), options, keep, name };
 }
 
 

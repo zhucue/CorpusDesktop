@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Table } from "antd";
+import { App, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Table } from "antd";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, errorText, type Job, type KbDocument, type Scope, type Term, type TermTranslation } from "../../api";
@@ -14,7 +14,7 @@ import { fmt, fmtShortTime } from "../../lib/format";
 import { JobWait, queueNoticeKey, useQueueNotice } from "../../lib/jobWait";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useDebounced } from "../../lib/useDebounced";
-import { languageOptions } from "../corpora/UploadDialog";
+import { languageOptions, languageText } from "../corpora/CorpusMeta";
 import { useTermUpdated, useTerms } from "./data";
 import { SendNotice, useModelHost } from "./SendNotice";
 
@@ -120,8 +120,8 @@ export function TermDrawer({
           <div className="row" style={{ alignItems: "flex-start" }}>
             <div className="grow">
               <h2>{term.term}</h2>
-              <div className="mono sub small" style={{ marginTop: 2 }}>
-                {term.language} · {termSourceLabels[term.source] ?? term.source}
+              <div className="sub small" style={{ marginTop: 2 }}>
+                {languageText(term.language)} · {termSourceLabels[term.source] ?? term.source}
               </div>
             </div>
             {term.domain && <span className="tag t-gray">{term.domain}</span>}
@@ -448,13 +448,20 @@ function ExtractWatcher({ jobId, onDone }: { jobId: string; onDone: () => void }
   );
 }
 
+export type TermFormat = "csv" | "xlsx" | "tbx";
+export const TERM_FORMATS: { key: TermFormat; label: string }[] = [
+  { key: "csv", label: "CSV" },
+  { key: "xlsx", label: "XLSX" },
+  { key: "tbx", label: "TBX" },
+];
+
 export function useTermExport(projectId: string) {
   const { message } = App.useApp();
   const jobCreated = useJobCreated();
   const [jobId, setJobId] = useState<string | null>(null);
   const job = useJob(jobId);
   const m = useMutation({
-    mutationFn: (format: "csv" | "xlsx" | "tbx") => api.post<Job>(`/projects/${projectId}/kb/terms/export`, { format }),
+    mutationFn: (format: TermFormat) => api.post<Job>(`/projects/${projectId}/kb/terms/export`, { format }),
     onSuccess: (j) => {
       setJobId(j.id);
       jobCreated(projectId);
@@ -500,7 +507,6 @@ export default function TermsTab({
   const [extractJob, setExtractJob] = useState<string | null>(null);
   const [current, setCurrent] = useState<Term | null>(null);
   const jobCreated = useJobCreated();
-  const exportJob = useTermExport(projectId);
   const isDemo = useIsDemo();
   const dq = useDebounced(q.trim(), 300);
   useEffect(() => setQ(initialQ), [initialQ]);
@@ -550,24 +556,6 @@ export default function TermsTab({
             </DemoGuard>
           </>
         )}
-        <DemoGuard action="export">
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                { key: "csv", label: "CSV" },
-                { key: "xlsx", label: "XLSX" },
-                { key: "tbx", label: "TBX" },
-              ],
-              onClick: ({ key }) => exportJob.mutate(key as "csv" | "xlsx" | "tbx"),
-            }}
-          >
-            <button className="btn s" type="button" disabled={exportJob.isPending}>
-              <Icon name="download" size={14} />
-              导出
-            </button>
-          </Dropdown>
-        </DemoGuard>
       </div>
       <ErrorAlert error={terms.error} style={{ margin: 16 }} />
       <Table<Term>
@@ -575,7 +563,7 @@ export default function TermsTab({
         size="middle"
         loading={terms.isPending}
         dataSource={items}
-        locale={{ emptyText: dq || status || language ? "没有匹配的术语" : "还没有术语，可新建或从语料、文献抽取" }}
+        locale={{ emptyText: dq || status || language ? "没有匹配的术语" : editable || isDemo ? "还没有术语，可新建或从语料、文献抽取" : "还没有术语" }}
         onRow={(t) => ({ onClick: () => onOpenTerm(t.id), style: { cursor: "pointer" } })}
         pagination={
           (terms.data?.total ?? 0) > PAGE
@@ -589,7 +577,7 @@ export default function TermsTab({
             render: (_, t) => (
               <span className="row" style={{ gap: 6 }}>
                 <b style={{ fontWeight: 600 }}>{t.term}</b>
-                <span className="mono small muted">{t.language}</span>
+                <span className="small muted">{languageText(t.language)}</span>
               </span>
             ),
           },

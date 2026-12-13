@@ -1,4 +1,4 @@
-import type { Annotation, AnnotationInput, AnnotStatus, LabelDef, LayerKind, SentenceAnnot } from "../../api";
+import type { Annotation, AnnotationInput, AnnotStatus, LabelDef, LabelSet, LayerKind, SentenceAnnot } from "../../api";
 import type { DiffToken } from "../../components/annot/DiffRows";
 import type { GraphArc, GraphToken } from "../../components/annot/geometry";
 
@@ -211,6 +211,18 @@ export function keyCommand(e: KeyLike, ctx: { kind: LayerKind; labels: LabelDef[
 
 /** The value stored in annotations for a label (its id; name is the display name). */
 export const labelValue = (l: LabelDef) => l.id || l.name;
+
+const LABEL_SETS: Record<string, string> = {
+  upos: "UD 通用词性",
+  jieba: "北大词性",
+  "ud-deprel": "UD 依存关系",
+  "learner-errors": "学习者偏误",
+  "translation-strategies": "翻译策略",
+  "error-correction": "偏误更正",
+};
+
+/** What a label set is called: the built-in ones are stored under a key, a project's own under its name. */
+export const labelSetName = (s: Pick<LabelSet, "name" | "project_id">) => (s.project_id === null && LABEL_SETS[s.name]) || s.name;
 
 /** Display name of a stored label value in a label set (the value itself when unknown). */
 export function labelName(labels: LabelDef[] | undefined, value: string | null | undefined): string {

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Table } from "antd";
+import { App, Table, type TableColumnType } from "antd";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorText, type Corpus, type Job } from "../../api";
 import { ErrorAlert, RelTime, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
@@ -10,6 +10,8 @@ import { BarLabel } from "../../components/shell/barLabel";
 import { useOpenRequest } from "../../components/shell/openRequest";
 import { routes } from "../../components/shell/routes";
 import { useShell } from "../../components/shell/shell";
+import { fitColumns, useWidth, type Fit } from "../../lib/columns";
+import { changedAt, corpusUsable } from "../../lib/corpusReady";
 import { canEdit, useCorpora, useJobCreated, useMe, useProject, useProjectId } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import { DemoGuard, useIsDemo } from "../demo/demo";
@@ -21,6 +23,13 @@ import { corpusLanguages, metaEntries, scriptLabels, tagsetLabels } from "./Corp
 import { StatusCell } from "./StatusCell";
 import Subcorpora from "./Subcorpora";
 import UploadDialog from "./UploadDialog";
+
+const isFailed = (c: Corpus) => c.status === "failed" || (!c.updating && !!c.error);
+const isBusy = (c: Corpus) => c.status === "importing" || c.status === "indexing" || !!c.updating;
+
+/** The project's corpora as the list shows them: the failed ones first, then those being read, then the last changed. */
+export const listOrder = (a: Corpus, b: Corpus) =>
+  Number(isFailed(b)) - Number(isFailed(a)) || Number(isBusy(b)) - Number(isBusy(a)) || changedAt(b).localeCompare(changedAt(a));
 
 export default function Corpora() {
   const projectId = useProjectId();
@@ -42,7 +51,7 @@ export default function Corpora() {
   const isDemo = useIsDemo();
 
   const items = corpora.data?.items ?? [];
-  const own = items.filter((c) => c.project_id !== null);
+  const own = items.filter((c) => c.project_id !== null).sort(listOrder);
   const builtin = items.filter((c) => c.project_id === null);
   // the tab of the address, or that of the corpus opened
   const tab = params.get("tab") === "builtin" || builtin.some((c) => c.id === corpusId) ? "builtin" : "own";
@@ -50,6 +59,14 @@ export default function Corpora() {
     ["own", "课题语料", own],
     ["builtin", "内置语料", builtin],
   ];
+  const shown = tab === "builtin" ? builtin : own;
+  // 查看 of the failed imports on the overview points at them here
+  const pointFailed = !!(useLocation().state as { failed?: boolean } | null)?.failed;
+  const [box, width] = useWidth();
+  const canManage = (c: Corpus) => (c.project_id !== null ? editable : isAdmin);
+  const canSub = items.some(corpusUsable);
+  // 重试 or 重建 beside 删除
+  const actWidth = shown.some((c) => canManage(c) && (isFailed(c) || c.status === "stale")) ? 124 : 72;
   const noOwn = corpora.isSuccess && tab === "own" && own.length === 0;
   const listPath = (k: typeof tab) => routes.corpora(projectId, k === "builtin" ? k : undefined);
 
@@ -59,6 +76,9 @@ export default function Corpora() {
     onSuccess: () => {
       setDeleting(null);
       qc.invalidateQueries({ queryKey: ["corpora", projectId] });
+      // its subcorpora went with it, and its jobs cannot be run again
+      qc.invalidateQueries({ queryKey: ["subcorpora", projectId] });
+      qc.invalidateQueries({ queryKey: ["jobs", projectId] });
     },
     onError: (e) => message.error(errorText(e)),
   });
@@ -92,7 +112,7 @@ export default function Corpora() {
             {(editable || isDemo) && (
               <DemoGuard action="upload">
                 <BarLabel label="新建子库">
-                  <button className="btn s" type="button" onClick={() => setCreatingSub(true)} disabled={!items.some((c) => c.status === "ready" || c.status === "stale")}>
+                  <button className="btn s" type="button" onClick={() => setCreatingSub(true)} disabled={!canSub}>
                     <Icon name="filter" size={14} />
                     <span className="lbl">新建子库</span>
                   </button>
@@ -127,18 +147,20 @@ export default function Corpora() {
               <Icon name="db" />
             </span>
             <h3>课题还没有语料</h3>
-            {canUpload && (
-              <div className="row">
+            <div className="row">
+              {canUpload && (
                 <button className="btn p" type="button" onClick={() => setUploading(true)}>
-                  <Icon name="box" size={14} />
-                  导入示例语料
-                </button>
-                <button className="btn" type="button" onClick={() => setUploading(true)}>
                   <Icon name="upload" size={14} />
-                  上传文件
+                  上传语料
                 </button>
-              </div>
-            )}
+              )}
+              {builtin.length > 0 && (
+                <button className="btn" type="button" onClick={() => navigate(listPath("builtin"))}>
+                  <Icon name="db" size={14} />
+                  查看内置语料
+                </button>
+              )}
+            </div>
             {builtin.length > 0 && (
               <div className="samples">
                 {builtin.slice(0, 3).map((c) => (
@@ -161,21 +183,23 @@ export default function Corpora() {
             )}
           </section>
         ) : (
-          <section className="card" aria-label={tab === "builtin" ? "内置语料" : "课题语料"}>
+          <section className="card" aria-label={tab === "builtin" ? "内置语料" : "课题语料"} ref={box}>
             <ErrorAlert error={corpora.error} style={{ margin: 16 }} />
             <Table<Corpus>
               className="corp"
-              scroll={{ x: 984 }}
+              // the columns that always stay
+              scroll={{ x: 524 }}
               rowKey="id"
               loading={corpora.isPending}
-              dataSource={tab === "builtin" ? builtin : own}
+              dataSource={shown}
+              rowClassName={(c) => (pointFailed && isFailed(c) ? "row-new" : "")}
               pagination={false}
               locale={{ emptyText: <span className="muted">{tab === "builtin" ? "还没有内置语料" : "还没有语料"}</span> }}
               onRow={(c) => ({ onClick: () => navigate(routes.corpus(projectId, c.id)), style: { cursor: "pointer" } })}
-              columns={[
+              columns={fitColumns<TableColumnType<Corpus> & Fit>([
                 {
                   title: "名称",
-                  width: 184,
+                  min: 160,
                   render: (_, c) => (
                     <div className="cname">
                       <span>{c.name}</span>
@@ -186,6 +210,8 @@ export default function Corpora() {
                 {
                   title: "许可",
                   width: 108,
+                  min: 108,
+                  drop: 1,
                   ellipsis: true,
                   render: (_, c) => {
                     const rows = metaEntries(c.meta);
@@ -206,9 +232,11 @@ export default function Corpora() {
                 {
                   title: "语言 · 词性",
                   width: 136,
+                  min: 136,
+                  drop: 4,
                   render: (_, c) => (
                     <span className="col" style={{ gap: 2 }}>
-                      <span className="mono">{corpusLanguages(c)}</span>
+                      <span>{corpusLanguages(c)}</span>
                       {(c.meta?.script || c.meta?.tagset) && (
                         <span className="small muted">{[c.meta.script && (scriptLabels[c.meta.script] ?? c.meta.script), c.meta.tagset && (tagsetLabels[c.meta.tagset] ?? c.meta.tagset)].filter(Boolean).join(" · ")}</span>
                       )}
@@ -218,6 +246,8 @@ export default function Corpora() {
                 {
                   title: "文档",
                   width: 100,
+                  min: 100,
+                  drop: 5,
                   align: "right",
                   className: "num-col",
                   render: (_, c) =>
@@ -231,12 +261,14 @@ export default function Corpora() {
                       fmt(c.stats.documents)
                     ),
                 },
-                { title: "句", width: 84, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.sentences) },
-                { title: "词", width: 92, align: "right", className: "num-col", render: (_, c) => fmtCount(c.stats.tokens) },
-                { title: "状态", width: 148, render: (_, c) => <StatusCell c={c} /> },
+                { title: "句", width: 84, min: 84, drop: 3, align: "right", className: "num-col", render: (_, c) => fmt(c.stats.sentences) },
+                { title: "词", width: 92, min: 92, align: "right", className: "num-col", render: (_, c) => fmtCount(c.stats.tokens) },
+                { title: "状态", width: 148, min: 148, render: (_, c) => <StatusCell c={c} /> },
                 {
                   title: "索引更新",
                   width: 92,
+                  min: 92,
+                  drop: 2,
                   render: (_, c) =>
                     c.index_version == null ? (
                       <span className="muted">—</span>
@@ -248,12 +280,12 @@ export default function Corpora() {
                 },
                 {
                   title: "",
-                  width: 72,
+                  width: actWidth,
+                  min: actWidth,
                   align: "right",
                   fixed: "right",
                   render: (_, c) => {
-                    const mine = c.project_id !== null ? editable : isAdmin;
-                    if (!mine) return null;
+                    if (!canManage(c)) return null;
                     return (
                       <span className="row" style={{ justifyContent: "flex-end", gap: 4 }} onClick={(e) => e.stopPropagation()}>
                         {c.status === "stale" && (
@@ -261,7 +293,7 @@ export default function Corpora() {
                             重建
                           </button>
                         )}
-                        {(c.status === "failed" || (!c.updating && !!c.error)) && (
+                        {isFailed(c) && (
                           <button className="btn xs" type="button" onClick={() => retry.mutate(c.id)} disabled={retry.isPending}>
                             重试
                           </button>
@@ -277,12 +309,12 @@ export default function Corpora() {
                     );
                   },
                 },
-              ]}
+              ], width)}
             />
           </section>
         )}
 
-        <Subcorpora corpora={items} editable={editable} creating={creatingSub} setCreating={setCreatingSub} />
+        <Subcorpora corpora={items} editable={editable} canCreate={canSub} creating={creatingSub} setCreating={setCreatingSub} />
       </div>
 
       <UploadDialog open={uploading} projectId={projectId} corpora={items} corpusId={corpusId} isAdmin={isAdmin} onClose={() => setUploading(false)} />

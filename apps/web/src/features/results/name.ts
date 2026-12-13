@@ -1,7 +1,7 @@
 import type { SearchDefinition, StatListItem } from "../../api";
 import { fieldLabel } from "../search/fields";
 import { plainQuery } from "../search/script";
-import { statSearch } from "../stats/conditions";
+import { defaultLabel, statSearch } from "../stats/conditions";
 import { DISTRIBUTION_BY } from "../stats/measures";
 import { methodLabels } from "../stats/methodLabels";
 
@@ -10,8 +10,21 @@ const BREAKDOWNS: Record<string, string> = { word: "按词形", lemma: "按词�
 const DISTRIBUTIONS = Object.fromEntries(DISTRIBUTION_BY.map((o) => [o.value, o.label]));
 
 const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
-/** 按 年份 for a metadata field; everything else has a name of its own. */
-const by = (split: string, names: Record<string, string>) => names[split] ?? (split && `按 ${fieldLabel(split.replace(/^meta:/, ""))}`);
+/** 按年份, 按 genre for a metadata field; everything else has a name of its own. */
+const by = (split: string, names: Record<string, string>) => {
+  const field = split && fieldLabel(split.replace(/^meta:/, ""));
+  return names[split] ?? (field && `按${/^\w/.test(field) ? " " : ""}${field}`);
+};
+
+type Item = { label?: string; query?: string; search?: { definition: SearchDefinition } };
+
+/** What 对比 sets side by side: the queries, or one query with the names or ranges it was counted under. */
+function compared(items: Item[], scopes: string[]): string[] {
+  const queries = [...new Set(items.map((i) => plainQuery(text(i.search?.definition.query ?? i.query))).filter(Boolean))];
+  if (queries.length !== 1) return [queries.join(" / ")];
+  const label = (i: Item, n: number) => (text(i.label) && text(i.label) !== defaultLabel(n) ? text(i.label) : (scopes[n] ?? ""));
+  return [queries[0], [...new Set(items.map(label).filter((l) => l !== queries[0]))].join(" / ")];
+}
 
 /** What tells a result from the others of its method: the word or query, the window, what it is split by. */
 function keyParams(method: StatListItem["method"], p: Record<string, unknown>, definition: SearchDefinition | undefined): string[] {
@@ -36,7 +49,7 @@ function keyParams(method: StatListItem["method"], p: Record<string, unknown>, d
     case "vocab_profile":
       return [text((p.vocab_list as { name?: string } | null)?.name)];
     case "compare":
-      return [((p.items as { label?: string }[] | undefined) ?? []).map((i) => text(i.label)).filter(Boolean).join(" / ")];
+      return compared((p.items as Item[] | undefined) ?? [], (p.item_scopes as string[] | undefined) ?? []);
     case "word_sketch":
       return [text(p.lemma)];
     case "sketch_diff":

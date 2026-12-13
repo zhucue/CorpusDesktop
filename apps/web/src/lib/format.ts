@@ -117,6 +117,9 @@ export function fmtVersion(v: number | string | null | undefined): string {
 /** Accounts are matched on the trimmed, lower-case address (the backend stores it that way). */
 export const normalizeEmail = (v: string | undefined) => (v ?? "").trim().toLowerCase();
 
+/** What a person is called on the page: the name, or the address of an account without one. */
+export const personName = (name: string | null | undefined, email?: string | null) => name?.trim() || email || "";
+
 /** 2026/12/13 18:00 (local time). */
 export function fmtMinute(s: string): string {
   const d = new Date(s);

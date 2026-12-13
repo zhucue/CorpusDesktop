@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, type AdminDemo, type AdminProject } from "../../api";
 import { Empty, ErrorAlert, Monogram, Skeleton } from "../../components/common";
 import { Icon } from "../../components/Icon";
-import { fmt, fmtRelative } from "../../lib/format";
+import { fmt, fmtRelative, personName } from "../../lib/format";
 import { useSessions } from "../assistant/useAgentChat";
 import { DEFAULT_SIGNUP_HINT } from "../demo/demo";
 
@@ -267,7 +267,7 @@ export function DemoCard({ demo, replacing, onReplace }: { demo: ReturnType<type
             <div className="col" style={{ gap: 2, minWidth: 0 }}>
               <span className="row" style={{ gap: 8, minWidth: 0 }}>
                 <b className="ellipsis">{p.name}</b>
-                <span className="mono small muted">{p.owner_email}</span>
+                <span className="small muted">{personName(p.owner_name, p.owner_email)}</span>
               </span>
               <span className="small muted tnum">
                 {fmt(p.corpora)} 个语料库 · {fmt(p.layers)} 个标注层 · {fmt(p.documents)} 篇文献与笔记 · {fmt(p.members)} 名成员 ·{" "}

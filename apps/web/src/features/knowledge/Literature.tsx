@@ -371,13 +371,13 @@ export function LiteratureTab({
         </div>
       )}
       <ImportStrip docs={docs} sizes={imp.sizes} editable={canAdd} onRetry={(id) => reimport.mutate(id)} />
-      <DocTable docs={docs} loading={loading} error={error} onOpen={onOpen} />
+      <DocTable docs={docs} loading={loading} error={error} onOpen={onOpen} canAdd={canAdd} />
       {canAdd && <ImportDialog open={importOpen} onClose={() => onImportOpen(false)} imp={imp} docs={docs} editable={canAdd} onRetry={(id) => reimport.mutate(id)} />}
     </section>
   );
 }
 
-export function DocTable({ docs, onOpen, loading, error }: { docs: KbDocument[]; onOpen: (id: string) => void; loading: boolean; error: unknown }) {
+export function DocTable({ docs, onOpen, loading, error, canAdd }: { docs: KbDocument[]; onOpen: (id: string) => void; loading: boolean; error: unknown; canAdd: boolean }) {
   const literature = docs.filter(isLiterature);
   return (
     <div className="card">
@@ -390,7 +390,7 @@ export function DocTable({ docs, onOpen, loading, error }: { docs: KbDocument[];
       {loading ? (
         <Skeleton rows={5} />
       ) : literature.length === 0 ? (
-        <Empty icon="bookopentext" text="还没有文献，拖入文件或粘贴网页链接导入" />
+        <Empty icon="bookopentext" text={canAdd ? "还没有文献，拖入文件或粘贴网页链接导入" : "还没有文献"} />
       ) : (
         <table className="tbl mid">
           <thead>

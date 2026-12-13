@@ -25,17 +25,6 @@ import { ImportModeField, PairFields, PAIRS_HINT, usePairImport } from "./PairIm
 import { TableMappingFields, useTableMapping, type ImportMapping } from "./TableMapping";
 import { useZhSegmentation, ZhSegmentationFields } from "./zhSegment";
 
-/** Languages with automatic annotation (engine.nlp.SUPPORTED). */
-export const languageOptions = [
-  { value: "zh", label: "中文 zh" },
-  { value: "en", label: "英语 en" },
-  { value: "ja", label: "日语 ja" },
-  { value: "fr", label: "法语 fr" },
-  { value: "de", label: "德语 de" },
-  { value: "es", label: "西班牙语 es" },
-  { value: "ru", label: "俄语 ru" },
-];
-
 /** Upload language: "auto" detects each document's language from its text (CSV rows one by one). */
 export const AUTO_LANGUAGE = "auto";
 export const uploadLanguageOptions = [

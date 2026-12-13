@@ -1,6 +1,6 @@
 import { Table } from "antd";
 import type { AuditEntry } from "../../api";
-import { fmtTime } from "../../lib/format";
+import { fmtTime, personName } from "../../lib/format";
 
 /** Audit actions (contracts/p9.md §四) in Chinese. */
 export const auditActionLabels: Record<string, string> = {
@@ -50,7 +50,8 @@ export const actionLabel = (a: string) => auditActionLabels[a] ?? a;
 
 /** Who did it; failed logins have no actor but keep the email in detail. */
 function actorText(e: AuditEntry): string {
-  if (e.actor_email) return e.actor_email;
+  const name = personName(e.actor_name, e.actor_email);
+  if (name) return name;
   const email = e.detail?.email;
   return typeof email === "string" ? email : e.actor_id ? e.actor_id.slice(0, 8) : "系统";
 }
@@ -93,7 +94,7 @@ export function AuditTable({
       scroll={{ x: 720 + (projectName ? 110 : 0) + (showIp ? 130 : 0) }}
       columns={[
         { title: "时间", width: 170, render: (_, e) => <span className="num small">{fmtTime(e.at)}</span> },
-        { title: "操作人", width: 200, render: (_, e) => <span className="ellipsis">{actorText(e)}</span> },
+        { title: "操作人", width: 200, render: (_, e) => <span className="ellipsis" title={e.actor_email ?? undefined}>{actorText(e)}</span> },
         { title: "操作", width: 130, render: (_, e) => actionLabel(e.action) },
         { title: "对象", render: (_, e) => targetText(e) },
         ...(projectName ? [{ title: "课题", width: 110, ellipsis: true, render: (_: unknown, e: AuditEntry) => projectName(e) }] : []),

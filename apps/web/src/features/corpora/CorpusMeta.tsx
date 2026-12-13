@@ -77,15 +77,29 @@ export function metaFromForm(
 export const tagsetLabels: Record<string, string> = { jieba: "北大词性", upos: "UD 通用词性", mixed: "UD 通用词性、北大词性" };
 export const scriptLabels: Record<string, string> = { simplified: "简体", traditional: "繁体", mixed: "简繁混合" };
 
-/** "zh-en" for corpora whose documents are in several languages (parallel), else the corpus language. */
+/** Languages with automatic annotation (engine.nlp.SUPPORTED). */
+export const languageOptions = [
+  { value: "zh", label: "中文" },
+  { value: "en", label: "英语" },
+  { value: "ja", label: "日语" },
+  { value: "fr", label: "法语" },
+  { value: "de", label: "德语" },
+  { value: "es", label: "西班牙语" },
+  { value: "ru", label: "俄语" },
+];
+
+/** 英语 for en; an unknown code as it is. */
+export const languageText = (code: string) => languageOptions.find((l) => l.value === code)?.label ?? code;
+
+/** "中文、英语" for corpora whose documents are in several languages (parallel), else the corpus language. */
 export function corpusLanguages(c: Corpus): string {
-  const langs = c.meta?.languages ?? [];
-  if (langs.length > 1) return [c.language, ...langs.filter((l) => l !== c.language)].filter((l) => l && l !== "auto").join("-");
-  if (c.language === "auto") return langs[0] ?? "待识别";
-  return c.language;
+  const langs = [...new Set([c.language, ...(c.meta?.languages ?? [])])].filter((l) => l && l !== "auto");
+  // a corpus of one language keeps its own, whatever was detected
+  const shown = (c.meta?.languages?.length ?? 0) > 1 ? langs : langs.slice(0, 1);
+  return shown.map(languageText).join("、") || "待识别";
 }
 
-/** "zh · 繁体 · UD 通用词性": languages, Chinese script and POS tag set as detected at indexing. */
+/** "中文 · 繁体 · UD 通用词性": languages, Chinese script and POS tag set as detected at indexing. */
 export function corpusProfile(c: Corpus): string[] {
   const out = [corpusLanguages(c)];
   if (c.meta?.script) out.push(scriptLabels[c.meta.script] ?? c.meta.script);

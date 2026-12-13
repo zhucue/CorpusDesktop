@@ -225,6 +225,14 @@ describe("顶栏", () => {
     expect(within(bar).getByRole("button", { name: "助手" }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("上次用的子库已删除时，范围回到默认", async () => {
+    localStorage.setItem(`scope:${P}`, JSON.stringify({ subcorpus_id: "gone" }));
+    mockShellApi();
+    renderShell(at("stats"), <PageHeader title="统计" scope />);
+    expect(await screen.findByRole("button", { name: "切换语料：新闻英文" })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(`scope:${P}`)!)).toEqual({ corpus_id: "c1" });
+  });
+
   it("放不下时页面操作收进 ⋯", async () => {
     mockShellApi();
     // jsdom has no layout: the bar needs more than it has at every step

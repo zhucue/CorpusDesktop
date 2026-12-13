@@ -254,6 +254,7 @@ def test_summaries():
     assert summary("breakdown", 12) == "命中 86 · 12 项"
     assert summary("translations", 41) == "命中 86 · 41 个译词"
     assert summary("compare", 2) == "2 项"
+    assert summary("compare", 10, items=[], item_scopes=["甲", "乙"]) == "10 项"
     record = {
         "index_version": "v",
         "counts": {"complete": True, "hits": 84, "sentences": 79},

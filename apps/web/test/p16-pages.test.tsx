@@ -29,7 +29,14 @@ describe("最近结果", () => {
   it("没起名的结果按参数写名字", () => {
     expect(resultName(stat() as never)).toBe("搭配 · water · 左5右4");
     expect(resultName(stat({ method: "ngrams", params: { n: 3 } }) as never)).toBe("n-gram · 3 词");
-    expect(resultName(stat({ method: "distribution", params: { query: "能源", by: "meta:year" } }) as never)).toMatch(/^分布 · 能源 · 按 /);
+    expect(resultName(stat({ method: "distribution", params: { query: "能源", by: "meta:year" } }) as never)).toBe("分布 · 能源 · 按年份");
+  });
+
+  it("对比写清比的是哪几个查询；同一个查询写标签或范围", () => {
+    const item = (query: string, label = "") => ({ label, search: { definition: { query, scope: { corpus_id: "c1" } } } });
+    const compare = (...items: unknown[]) => resultName(stat({ method: "compare", params: { items } }) as never);
+    expect(compare(item("waste"), item("recycling"))).toBe("对比 · waste / recycling");
+    expect(compare(item("waste", "英式"), item("waste", "美式"))).toBe("对比 · waste · 英式 / 美式");
   });
 
   it("列出全部成员的结果；保存时先填好名字，改成“改名”；删除先确认", async () => {

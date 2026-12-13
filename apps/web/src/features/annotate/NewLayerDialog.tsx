@@ -5,12 +5,14 @@ import { api, errorText, type Doc, type LabelSet, type Layer, type LayerKind, ty
 import { ErrorAlert, Tip } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { layerIcon } from "../../components/iconSets";
+import { corpusLanguages } from "../corpora/CorpusMeta";
 import { corpusBlocks, corpusState, corpusUsable } from "../../lib/corpusReady";
 import { useCorpora, useJobCreated, useSubcorpora } from "../../lib/data";
-import { fmt } from "../../lib/format";
+import { fmt, personName } from "../../lib/format";
 import { useKbDocuments } from "../knowledge/data";
 import { SendNotice, useModelHost } from "../knowledge/SendNotice";
 import { useLabelSets, useLayers } from "./data";
+import { labelSetName } from "./model";
 import { useMembers } from "./spanData";
 
 interface Values {
@@ -39,10 +41,10 @@ const SCOPES: [NonNullable<Values["scope"]>, string][] = [
 ];
 
 /** Built-in label set templates offered for span / relation layers (contracts/p5.md §二). */
-export const TEMPLATES: { name: string; label: string; kind: "span" | "relation" }[] = [
-  { name: "learner-errors", label: "学习者偏误", kind: "span" },
-  { name: "translation-strategies", label: "翻译策略", kind: "span" },
-  { name: "error-correction", label: "偏误更正", kind: "relation" },
+export const TEMPLATES: { name: string; kind: "span" | "relation" }[] = [
+  { name: "learner-errors", kind: "span" },
+  { name: "translation-strategies", kind: "span" },
+  { name: "error-correction", kind: "relation" },
 ];
 
 /** Built-in label set for a new layer: jieba for Chinese POS, UPOS otherwise; UD relations for dependencies; first template otherwise. */
@@ -64,6 +66,8 @@ interface Estimate {
 }
 
 const DOC_PAGE = 50;
+/** Ties the button in the dialog's foot to the form. */
+const FORM = "new-layer";
 
 /** Documents of a corpus searched by title on the server, 50 at a time (scroll for more). */
 function DocumentPicker({ corpusId, value, onChange }: { corpusId?: string; value?: string[]; onChange?: (v: string[]) => void }) {
@@ -246,7 +250,7 @@ export default function NewLayerDialog({
 
   const copy = useMutation({
     mutationFn: (s: LabelSet) =>
-      api.post<LabelSet>(`/projects/${projectId}/label-sets`, { name: `${s.name}（课题）`, kind: s.kind, language: s.language ?? undefined, labels: s.labels, copy_from: s.id }),
+      api.post<LabelSet>(`/projects/${projectId}/label-sets`, { name: `${labelSetName(s)}（课题）`, kind: s.kind, language: s.language ?? undefined, labels: s.labels, copy_from: s.id }),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ["label-sets", projectId] });
       form.setFieldValue("label_set_id", s.id);
@@ -258,7 +262,7 @@ export default function NewLayerDialog({
   const defaultName = () =>
     kind === "alignment"
       ? `${corpus?.name ?? ""}${tgt && tgt.id !== corpus?.id ? ` ↔ ${tgt.name}` : ""} ${level === "word" ? "词级" : "句级"}对齐`.trim()
-      :`${corpus?.name ?? ""} ${chosen && !tokenKind ? chosen.name : kindLabels[kind]}`.trim();
+      :`${corpus?.name ?? ""} ${chosen && !tokenKind ? labelSetName(chosen) : kindLabels[kind]}`.trim();
 
   const create = useMutation({
     mutationFn: (v: Values) => {
@@ -291,7 +295,7 @@ export default function NewLayerDialog({
     },
   });
 
-  const corpusOptions = list.map((c) => ({ value: c.id, label: [c.name, c.language, corpusState(c)].filter(Boolean).join(" · ") }));
+  const corpusOptions = list.map((c) => ({ value: c.id, label: [c.name, corpusLanguages(c), corpusState(c)].filter(Boolean).join(" · ") }));
 
   return (
     <Modal
@@ -301,12 +305,28 @@ export default function NewLayerDialog({
         create.reset();
         onClose();
       }}
-      footer={null}
+      footer={
+        <div className="form-foot">
+          <button className="btn" type="button" onClick={onClose}>
+            取消
+          </button>
+          <Tip title={block?.text}>
+            <span className="tip-host">
+              <button className="btn p" type="submit" form={FORM} disabled={create.isPending || !!block}>
+                {create.isPending && <span className="spin" />}
+                {askPreannotate && !preannotate ? "新建" : "新建并预标"}
+              </button>
+            </span>
+          </Tip>
+        </div>
+      }
+      centered
+      rootClassName="modal-scroll"
       destroyOnHidden
       focusTriggerAfterClose={false}
       width={560}
     >
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: "pos", mode: "single", level: "sentence", preannotate: false, scope: "all" }} onFinish={(v) => create.mutate(v)}>
+      <Form id={FORM} form={form} layout="vertical" requiredMark={false} scrollToFirstError={{ block: "center", focus: true }} initialValues={{ kind: "pos", mode: "single", level: "sentence", preannotate: false, scope: "all" }} onFinish={(v) => create.mutate(v)}>
         <Form.Item name="kind" hidden>
           <Input />
         </Form.Item>
@@ -353,7 +373,7 @@ export default function NewLayerDialog({
                 loading={labelSets.isPending}
                 aria-label="标签集"
                 options={[
-                  ...(builtin.length ? [{ label: "内置", options: builtin.map((s) => ({ value: s.id, label: `${s.name} · ${s.labels.length} 个` })) }] : []),
+                  ...(builtin.length ? [{ label: "内置", options: builtin.map((s) => ({ value: s.id, label: `${labelSetName(s)} · ${s.labels.length} 个` })) }] : []),
                   ...(own.length ? [{ label: "课题", options: own.map((s) => ({ value: s.id, label: `${s.name} · ${s.labels.length} 个` })) }] : []),
                 ]}
               />
@@ -364,7 +384,7 @@ export default function NewLayerDialog({
                   const s = builtin.find((x) => x.name === t.name);
                   return (
                     <button key={t.name} className={`chip ${s && s.id === labelSetId ? "on" : ""}`} type="button" disabled={!s} onClick={() => s && form.setFieldValue("label_set_id", s.id)}>
-                      {t.label}
+                      {labelSetName({ name: t.name, project_id: null })}
                     </button>
                   );
                 })}
@@ -405,7 +425,7 @@ export default function NewLayerDialog({
                   placeholder="选择课题成员"
                   loading={members.isPending}
                   optionFilterProp="label"
-                  options={(members.data?.items ?? []).filter((m) => m.role !== "viewer").map((m) => ({ value: m.user_id, label: m.email }))}
+                  options={(members.data?.items ?? []).filter((m) => m.role !== "viewer").map((m) => ({ value: m.user_id, label: personName(m.display_name, m.email) }))}
                 />
               </Form.Item>
             )}
@@ -458,19 +478,6 @@ export default function NewLayerDialog({
         )}
         {usesModel && <SendNotice what="所选句子" host={modelHost} style={{ marginBottom: 12 }} />}
         <ErrorAlert error={create.error ?? labelSets.error} style={{ marginBottom: 12 }} />
-        <div className="form-foot">
-          <button className="btn" type="button" onClick={onClose}>
-            取消
-          </button>
-          <Tip title={block?.text}>
-            <span className="tip-host">
-              <button className="btn p" type="submit" disabled={create.isPending || !!block}>
-                {create.isPending && <span className="spin" />}
-                {askPreannotate && !preannotate ? "新建" : "新建并预标"}
-              </button>
-            </span>
-          </Tip>
-        </div>
       </Form>
     </Modal>
   );

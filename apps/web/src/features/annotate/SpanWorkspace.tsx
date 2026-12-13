@@ -500,7 +500,7 @@ function SpanEditor({
             layer={spanLayer ?? layer}
             canAnnotate={canAnnotate}
             canRelate={!!relLayerId}
-            annotator={annot.multi && annot.options.length ? annot.email(selSpan.annotator_id ?? "") : null}
+            annotator={annot.multi && annot.options.length ? annot.name(selSpan.annotator_id ?? "") : null}
             onConfirm={() => run({ type: "confirm" })}
             onReject={() => run({ type: "reject" })}
             onEdit={() => run({ type: "edit" })}

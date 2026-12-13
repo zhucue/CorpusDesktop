@@ -20,7 +20,7 @@ import { ErrorAlert, JobStateTag, RelTime, jobStateView } from "../../components
 import { jobKindLabels } from "../../components/global/TaskTray";
 import { Icon } from "../../components/Icon";
 import { pageOf } from "../../lib/data";
-import { fmt, fmtBytes, fmtDuration, fmtTime } from "../../lib/format";
+import { fmt, fmtBytes, fmtDuration, fmtTime, personName } from "../../lib/format";
 import { DemoCard, DemoStateError, demoStateReady, SetDemoDialog, useAdminDemo, useFreshOnOpen } from "./AdminDemo";
 import { AuditTable, auditActionLabels } from "./audit";
 
@@ -78,7 +78,7 @@ function OwnerDialog({ project, demo, onClose }: { project: AdminProject | null;
     >
       <div className="col" style={{ gap: 12 }}>
         <span className="sm">
-          当前负责人：{project?.owner?.email ?? "无"}；改派后原负责人改为编辑者。
+          当前负责人：{personName(project?.owner?.display_name, project?.owner?.email) || "无"}；改派后原负责人改为编辑者。
           {isDemo && "该课题是示例课题，操作后将不再公开。"}
         </span>
         <Select
@@ -174,7 +174,7 @@ export function AdminProjects() {
                 </span>
               ),
             },
-            { title: "负责人", width: 200, render: (_, p) => p.owner?.email ?? <span className="muted">—</span> },
+            { title: "负责人", width: 200, render: (_, p) => personName(p.owner?.display_name, p.owner?.email) || <span className="muted">—</span> },
             { title: "成员", width: 72, align: "right", render: (_, p) => <span className="num">{fmt(p.members)}</span> },
             { title: "语料库", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.corpora)}</span> },
             { title: "标注层", width: 84, align: "right", render: (_, p) => <span className="num">{fmt(p.layers)}</span> },
@@ -292,7 +292,7 @@ export function AdminJobs() {
           { title: "编号", width: 96, render: (_, j) => <span className="mono small">{j.id.slice(0, 8)}</span> },
           { title: "课题", ellipsis: true, render: (_, j) => j.project_name ?? "内置语料" },
           { title: "类型", width: 100, render: (_, j) => jobKindLabels[j.kind] ?? j.kind },
-          { title: "发起人", width: 190, ellipsis: true, render: (_, j) => j.owner_email ?? <span className="muted">—</span> },
+          { title: "发起人", width: 190, ellipsis: true, render: (_, j) => personName(j.owner_name, j.owner_email) || <span className="muted">—</span> },
           { title: "状态", width: 96, render: (_, j) => <JobStateTag state={j.state} /> },
           { title: "提交时间", width: 112, render: (_, j) => <RelTime at={j.created_at} /> },
           { title: "耗时", width: 100, align: "right", render: (_, j) => (j.duration_s == null ? <span className="muted">—</span> : <span className="tnum">{j.duration_s < 60 ? `${j.duration_s} 秒` : fmtDuration(j.duration_s * 1000)}</span>) },
@@ -355,7 +355,7 @@ export function AdminUsage() {
         pagination={false}
         locale={{ emptyText: "该月无用量" }}
         columns={[
-          { title: group === "user" ? "用户" : "课题", render: (_, r) => r.name || <span className="mono small">{r.key}</span> },
+          { title: group === "user" ? "用户" : "课题", render: (_, r) => personName(r.display_name, r.name) || <span className="mono small">{r.key}</span> },
           { title: "总 token", width: 140, align: "right", render: (_, r) => <span className="num">{fmt(r.total_tokens)}</span> },
           {
             title: "提示 / 生成",
@@ -525,7 +525,7 @@ export function AdminFeedback() {
         scroll={{ x: 900 }}
         columns={[
           { title: "时间", width: 110, render: (_, f) => <RelTime at={f.created_at} /> },
-          { title: "用户", width: 180, render: (_, f) => f.user?.email ?? <span className="muted">—</span> },
+          { title: "用户", width: 180, render: (_, f) => personName(f.user?.display_name, f.user?.email) || <span className="muted">—</span> },
           {
             title: "页面",
             width: 180,

@@ -9,9 +9,8 @@ import { isActiveJob, useBuiltinJobs, useCorpora } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import "../corpora/corpora.css";
 import CorpusDrawer from "../corpora/CorpusDrawer";
-import { corpusProfile, metaEntries, metaFromForm } from "../corpora/CorpusMeta";
+import { corpusProfile, languageOptions, metaEntries, metaFromForm } from "../corpora/CorpusMeta";
 import { StatusCell } from "../corpora/StatusCell";
-import { languageOptions } from "../corpora/UploadDialog";
 
 type BuiltinForm = { name: string; language: string; description?: string } & Partial<Record<keyof CorpusMeta, string>>;
 

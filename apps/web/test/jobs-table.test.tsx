@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "../src/api";
 import { progressText } from "../src/components/global/TaskTray";
 import Jobs from "../src/features/jobs/Jobs";
+import { fitColumns } from "../src/lib/columns";
 
 vi.mock("../src/components/shell/AppShell", () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
@@ -81,6 +82,20 @@ describe("jobs table", () => {
     expect(container.querySelector(".jobs [role=progressbar]")).toBeNull();
     expect(progressText(OTHERS_QUEUED)).toBe("排队中 · 前面还有 2 个任务");
     expect(progressText(OTHERS_NEXT)).toBe("排队中 · 下一个执行");
+  });
+
+  it("a job whose corpus was deleted cannot be retried", async () => {
+    renderJobs([OTHERS_FAILED, job({ ...OTHERS_FAILED, id: "e5555555-gone", summary: "已删除：broken.docx" })]);
+    await screen.findByText(/broken\.docx/);
+    expect(await screen.findAllByRole("button", { name: /重试/ })).toHaveLength(1);
+  });
+
+  it("narrow tables give up 发起人 first, then 开始, and keep the state and the action", () => {
+    const columns = [{ key: "对象", min: 200 }, { key: "状态", min: 100 }, { key: "发起人", min: 100, drop: 1 }, { key: "开始", min: 100, drop: 2 }, { key: "操作", min: 80 }];
+    const shown = (width: number) => fitColumns(columns, width).map((c) => c.key).join(" ");
+    expect(shown(Infinity)).toBe("对象 状态 发起人 开始 操作");
+    expect(shown(500)).toBe("对象 状态 开始 操作");
+    expect(shown(300)).toBe("对象 状态 操作");
   });
 
   it("the action column is there only while a shown row has an action", async () => {

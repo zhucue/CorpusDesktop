@@ -85,10 +85,10 @@ describe("corpus profile", () => {
     created_at: "",
     ...over,
   });
-  it("shows zh-en, script and tag set", () => {
+  it("shows the languages in Chinese, script and tag set", () => {
     const c = corpus({ meta: { languages: ["en", "zh"], script: "traditional", tagset: "upos" } });
-    expect(corpusLanguages(c)).toBe("zh-en");
-    expect(corpusProfile(c)).toEqual(["zh-en", "繁体", "UD 通用词性"]);
+    expect(corpusLanguages(c)).toBe("中文、英语");
+    expect(corpusProfile(c)).toEqual(["中文、英语", "繁体", "UD 通用词性"]);
     expect(corpusLanguages(corpus({ language: "auto", meta: {} }))).toBe("待识别");
   });
 });

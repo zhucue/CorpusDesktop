@@ -1,3 +1,4 @@
+import { Dropdown } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Icon, type IconName } from "../../components/Icon";
@@ -11,7 +12,7 @@ import GuidelinesTab from "./Guidelines";
 import KbSearch from "./KbSearch";
 import { DocDrawer, LiteratureTab } from "./Literature";
 import NotesTab from "./Notes";
-import TermsTab, { useTermExport } from "./Terms";
+import TermsTab, { TERM_FORMATS, useTermExport, type TermFormat } from "./Terms";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import "./knowledge.css";
 
@@ -71,7 +72,7 @@ export default function Knowledge() {
 
   const [importing, setImporting] = useState(false);
   function goImport() {
-    if (tab !== "lit" || docParam) set({ tab: "lit", doc: null, chunk: null });
+    if (docParam) set({ doc: null, chunk: null });
     setImporting(true);
   }
 
@@ -80,16 +81,20 @@ export default function Knowledge() {
       <PageHeader
         title="资料"
         actions={
-          <>
+          tab === "terms" ? (
             <DemoGuard action="export">
-              <BarLabel label="导出术语表">
-                <button className="btn s" type="button" disabled={exportTerms.isPending} onClick={() => exportTerms.mutate("tbx")}>
-                  <Icon name="download" size={14} />
-                  <span className="lbl">导出术语表</span>
-                </button>
-              </BarLabel>
+              <Dropdown trigger={["click"]} menu={{ items: TERM_FORMATS, onClick: ({ key }) => exportTerms.mutate(key as TermFormat) }}>
+                <BarLabel label="导出术语表">
+                  <button className="btn s" type="button" disabled={exportTerms.isPending}>
+                    <Icon name="download" size={14} />
+                    <span className="lbl">导出术语表</span>
+                  </button>
+                </BarLabel>
+              </Dropdown>
             </DemoGuard>
-            {(canAdd || isDemo) && (
+          ) : (
+            tab === "lit" &&
+            (canAdd || isDemo) && (
               <DemoGuard action="knowledge">
                 <BarLabel label="导入">
                   <button className="btn s p" type="button" data-demo-key="kb-import" onClick={goImport}>
@@ -98,8 +103,8 @@ export default function Knowledge() {
                   </button>
                 </BarLabel>
               </DemoGuard>
-            )}
-          </>
+            )
+          )
         }
       />
       <div className="content kb">

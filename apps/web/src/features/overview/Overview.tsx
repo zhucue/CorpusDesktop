@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/shell/AppShell";
 import { routes, savedHref } from "../../components/shell/routes";
 import { ScopeButton } from "../../components/shell/ScopeMenu";
 import { useShell } from "../../components/shell/shell";
+import { changedAt } from "../../lib/corpusReady";
 import { canEdit, isActiveJob, useCorpora, useMe, useProject, useProjectId, useProjectJobs } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import { useLayers } from "../annotate/data";
@@ -120,8 +121,6 @@ function corpusBusy(c: Corpus, jobs: Job[]): string | null {
   return total ? `${what} ${Math.round(((done ?? 0) / total) * 100)}%` : what;
 }
 
-const changedAt = (c: Corpus) => c.meta?.indexed_at ?? c.created_at;
-
 function CorpusTable({ projectId, corpora, inScope, jobs }: { projectId: string; corpora: Corpus[]; inScope: string | undefined; jobs: Job[] }) {
   const own = corpora.filter((c) => c.project_id !== null);
   const failed = own.filter((c) => c.status === "failed");
@@ -133,14 +132,16 @@ function CorpusTable({ projectId, corpora, inScope, jobs }: { projectId: string;
         <table className="ov-tbl ov-corpora">
           <colgroup>
             <col />
-            <col style={{ width: 64 }} />
-            <col style={{ width: 148 }} />
+            <col className="docs" />
+            <col className="words" />
           </colgroup>
           <thead>
             <tr>
               <th>名称</th>
               <th className="r">文档</th>
-              <th className="r">词（不含标点和数字）</th>
+              <th className="r" title="不含标点和数字">
+                词<span className="rule">（不含标点和数字）</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -166,7 +167,7 @@ function CorpusTable({ projectId, corpora, inScope, jobs }: { projectId: string;
           <span className="names" title={failed.map((c) => c.name).join("、")}>
             {failed.map((c) => c.name).join("、")}
           </span>
-          <Link className="ov-link" to={routes.corpora(projectId)}>
+          <Link className="ov-link" to={routes.corpora(projectId)} state={{ failed: true }}>
             查看
           </Link>
         </div>

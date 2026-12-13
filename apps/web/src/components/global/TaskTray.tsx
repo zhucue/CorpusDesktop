@@ -79,6 +79,12 @@ export function jobLink(j: Job, projectId: string): { to?: string; href?: string
   return { to: `/p/${projectId}/jobs?job=${j.id}` };
 }
 
+/** What the job worked on is gone: the summary of a job names its corpus or file only while there is one. */
+const goneJob = (j: Job) => /(^|· |对 )已删除(：| ·| 对|$)/.test(j.summary ?? "");
+
+/** 重试: not for a job whose corpus or file was deleted, it would fail again. */
+export const canRetry = (j: Job) => (j.state === "failed" || j.state === "cancelled") && !goneJob(j);
+
 /** Cancel / retry: the creator, project owners and editors; platform admins for built-in corpus jobs. */
 export function canManageJob(j: Job, me: User | undefined, projectEditable: boolean): boolean {
   if (!me) return false;
@@ -105,7 +111,7 @@ export function JobLine({ job: j, projectId, speed = [] }: { job: Job; projectId
   const project = useProject();
   const act = useJobAction(projectId);
   const manage = canManageJob(j, me.data, canEdit(project.data));
-  const action = !manage ? null : isActiveJob(j) ? "cancel" : j.state === "failed" ? "retry" : null;
+  const action = !manage ? null : isActiveJob(j) ? "cancel" : j.state === "failed" && canRetry(j) ? "retry" : null;
   const title = jobTitle(j);
   const { done, total, message } = j.progress;
   const error = j.state === "failed" ? jobErrorText(j.error) || "失败" : null;

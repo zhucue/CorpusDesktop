@@ -40,6 +40,7 @@ export interface Project {
 export interface Member {
   user_id: string;
   email: string;
+  display_name?: string | null;
   role: Role;
 }
 
@@ -361,6 +362,7 @@ export interface Job {
   project_id: string | null;
   owner_id?: string | null;
   owner_email?: string | null;
+  owner_name?: string | null;
   /** Target and parameters in one line. */
   summary?: string | null;
   kind: JobKind;
@@ -847,6 +849,7 @@ export interface AdminJob {
   kind: JobKind;
   state: JobState;
   owner_email: string | null;
+  owner_name?: string | null;
   created_at: string;
   /** Whole seconds since it started running; null before. */
   duration_s: number | null;
@@ -1165,7 +1168,7 @@ export interface AlignmentPatch {
 }
 
 export interface Agreement {
-  annotators: { user_id: string; email: string; done: number }[];
+  annotators: { user_id: string; email: string; display_name?: string | null; done: number }[];
   pairwise: { a: string; b: string; kappa: number | null; n: number }[];
   alpha: number | null;
   /** n: units where at least one annotator gave the label. */
@@ -1333,7 +1336,9 @@ export interface MyLlmUsage {
 /** GET /admin/llm-usage?group=user|project item. */
 export interface LlmUsageRow {
   key: string;
+  /** The project's name, or the user's address. */
   name: string;
+  display_name?: string | null;
   total_tokens: number;
   prompt_tokens: number;
   completion_tokens: number;
@@ -1380,6 +1385,7 @@ export interface AuditEntry {
   at: string;
   actor_id: string | null;
   actor_email: string | null;
+  actor_name?: string | null;
   action: string;
   target_type: string | null;
   target_id: string | null;
@@ -1433,6 +1439,7 @@ export interface AdminDemo {
     id: string;
     name: string;
     owner_email: string;
+    owner_name?: string | null;
     corpora: number;
     layers: number;
     documents: number;

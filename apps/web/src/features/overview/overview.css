@@ -1,5 +1,5 @@
 /* 概览: fills the main column; a row of a table is one link (its name stretches over the row). */
-.overview { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.overview { container: overview / inline-size; flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .ov-hero { display: flex; align-items: center; gap: 12px; }
 .ov-hero h1 { min-width: 0; font-size: 20px; font-weight: 650; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-hero .tag { font-weight: 400; }
@@ -44,6 +44,8 @@
 .ov-name::after { content: ""; position: absolute; inset: 0; }
 .ov-name .ic { color: var(--text-3); }
 .ov-name .tag { height: 20px; padding: 0 6px; font-weight: 400; flex-shrink: 0; }
+.ov-corpora .docs { width: 64px; }
+.ov-corpora .words { width: 148px; }
 .ov-foot { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-top: 1px solid var(--line-soft); font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
 .ov-foot > .ic { color: var(--error); }
 .ov-foot .names { min-width: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
@@ -63,10 +65,21 @@
 .ov-layers .pc { text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
 .ov-jobs { padding: 2px 8px; }
 
+/* Beside the assistant the names keep their room: the numbers move closer, then the least of them goes. */
+@container overview (max-width: 980px) {
+  .ov-corpora .rule { display: none; }
+  .ov-corpora .words { width: 92px; }
+  .ov-layers > * { grid-template-columns: minmax(0, 1fr) 48px 64px; }
+}
+@container overview (max-width: 720px) {
+  .ov-corpora :is(tr > :nth-child(2), .docs), .ov-layers > * > :nth-child(2) { display: none; }
+  .ov-layers > * { grid-template-columns: minmax(0, 1fr) 64px; }
+}
+
 /* The right column fits the window: fewer rows on a low one, fewer again while jobs run or after a failed import. */
 @media (max-height: 859px) {
   .ov-col:has(.ov-layers) .ov-corpora tr:nth-child(n + 5), .ov-col:has(.ov-corpora) .ly:nth-child(n + 6),
-  .ov-col:has(.ov-foot) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 3), .ov-col:has(.ov-jobs) .ly:nth-child(n + 4), .ov-jobs > :nth-child(n + 2) { display: none; }
+  .ov-col:has(.ov-foot) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 3), .ov-col:has(.ov-jobs) .ly:nth-child(n + 5), .ov-col:has(.ov-jobs):has(.ov-foot) .ly:nth-child(n + 4), .ov-jobs > :nth-child(n + 2) { display: none; }
 }
 @media (max-height: 919px) {
   .ov-jobs > :nth-child(n + 3) { display: none; }
@@ -77,4 +90,5 @@
   .ov-tbl td { height: 40px; }
   .ov-layers .ly { height: 50px; }
   .ov-col:has(.ov-jobs) .ov-corpora tr:nth-child(n + 4), .ov-col:has(.ov-jobs) .ly:nth-child(n + 5) { display: none; }
+  .ov-col:has(.ov-jobs > :only-child):not(:has(.ov-foot)) .ly:nth-child(n) { display: grid; }
 }

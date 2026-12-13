@@ -3,7 +3,7 @@ import { App, Input, Select } from "antd";
 import { useState } from "react";
 import { api, errorText, type Adjudication, type Agreement, type CursorPage, type Disagreement, type LabelDef, type Layer } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
-import { fmt, fmtValue } from "../../lib/format";
+import { fmt, fmtValue, personName } from "../../lib/format";
 import { labelName } from "./model";
 import { fmtKappa, kappaBand } from "./spanModel";
 
@@ -62,24 +62,20 @@ export function KappaGauge({ value, annotators }: { value: number | null; annota
 }
 
 /**
- * Short annotator names: the e-mail before @ (the full address as tooltip), the whole address when two annotators
- * share that part.
+ * What each annotator is called, by user id: the name, or the e-mail before @ of an account without one (the full
+ * address as tooltip); the whole address when two annotators are called the same.
  */
-export function shortNames(emails: string[]): Map<string, string> {
-  const local = (e: string) => e.split("@")[0] || e;
-  const count = new Map<string, number>();
-  for (const e of emails) count.set(local(e), (count.get(local(e)) ?? 0) + 1);
-  return new Map(emails.map((e) => [e, (count.get(local(e)) ?? 0) > 1 ? e : local(e)]));
+export function annotatorNames(people: Agreement["annotators"]): Map<string, string> {
+  const own = (p: Agreement["annotators"][number]) => personName(p.display_name, p.email?.split("@")[0]) || p.user_id.slice(0, 8);
+  const all = people.map(own);
+  return new Map(people.map((p, i) => [p.user_id, all.filter((n) => n === all[i]).length > 1 ? p.email || all[i] : all[i]]));
 }
 
 /** Annotator progress, pairwise κ matrix, α and per-label κ. */
 export function AgreementView({ data, labels }: { data: Agreement; labels?: LabelDef[] }) {
   const people = data.annotators;
-  const short = shortNames(people.map((p) => p.email));
-  const name = (id: string) => {
-    const e = people.find((p) => p.user_id === id)?.email;
-    return e ? (short.get(e) ?? e) : id.slice(0, 8);
-  };
+  const names = annotatorNames(people);
+  const name = (id: string) => names.get(id) ?? id.slice(0, 8);
   const cell = (a: string, b: string) => data.pairwise.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
   const mean = meanKappa(data);
   return (
@@ -374,11 +370,8 @@ export function AgreementTab({ layer, labels, canAdjudicate }: { layer: Layer; l
   const [only, setOnly] = useState(true);
   const items = (dis.data?.pages.flatMap((p) => p.items) ?? []).filter((d) => !only || !isAdjudicated(d));
   const email = (id: string, fallback?: string) => fallback ?? q.data?.annotators.find((a) => a.user_id === id)?.email ?? id.slice(0, 8);
-  const short = shortNames(q.data?.annotators.map((a) => a.email) ?? []);
-  const who = (id: string, fallback?: string) => {
-    const e = email(id, fallback);
-    return short.get(e) ?? (e.includes("@") ? e.split("@")[0] : e);
-  };
+  const names = annotatorNames(q.data?.annotators ?? []);
+  const who = (id: string, fallback?: string) => names.get(id) ?? email(id, fallback).split("@")[0];
   return (
     <div className="col gap-20">
       <ErrorAlert error={q.error} />

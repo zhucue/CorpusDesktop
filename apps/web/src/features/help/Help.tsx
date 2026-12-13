@@ -374,31 +374,6 @@ function MetricsSection() {
   );
 }
 
-function ErrorsSection() {
-  return (
-    <table className="tbl help-tbl">
-      <thead>
-        <tr>
-          <th>错误码</th>
-          <th>含义</th>
-          <th>处理</th>
-        </tr>
-      </thead>
-      <tbody>
-        {ERROR_ROWS.map((r) => (
-          <tr key={r.code}>
-            <td>
-              <code>{r.code}</code>
-            </td>
-            <td>{r.meaning}</td>
-            <td>{r.fix}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 /** The section whose head is in the upper part of the window: the one the reader is on. */
 function useActiveSection(): string {
   const [active, setActive] = useState(SECTIONS[0].id);
@@ -447,7 +422,7 @@ function HelpBody({ projectId }: { projectId?: string }) {
         )}
       </>
     ),
-    errors: <ErrorsSection />,
+    errors: <KvTable rows={ERROR_ROWS} head={["提示", "处理"]} />,
   };
   const active = useActiveSection();
   const [picked, setPicked] = useState<string | null>(null);

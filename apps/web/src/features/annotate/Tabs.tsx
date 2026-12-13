@@ -10,7 +10,8 @@ import { hbarOption } from "../stats/StatChart";
 import { searchHref } from "../search/links";
 import { Link } from "react-router";
 import { useProjectId } from "../../lib/data";
-import { diffTokens, modelName } from "./model";
+import { useLabelSets } from "./data";
+import { diffTokens, labelName, modelName } from "./model";
 
 const KIND_VIEW: [DiffKind, string, string][] = [
   ["changed", "改动", "var(--warning-solid)"],
@@ -18,6 +19,8 @@ const KIND_VIEW: [DiffKind, string, string][] = [
   ["rejected", "拒绝", "var(--error-solid)"],
   ["pending", "待办", "var(--text-4)"],
 ];
+
+const LEVEL_NAMES: Record<string, string> = { sentence: "句级", word: "词级" };
 
 /** 预标差异: GET /layers/{id}/diff for the current document; counts filter the sentence blocks. */
 export function DiffTab({ layer, docId, onOpen }: { layer: Layer; docId: string | null; onOpen: (sentenceIndex: number) => void }) {
@@ -113,13 +116,21 @@ export function labelSearchHref(projectId: string, layer: Pick<Layer, "id" | "ki
 export function StatsTab({ layer }: { layer: Layer }) {
   const projectId = useProjectId();
   const q = useQuery({ queryKey: ["layer-stats", layer.id], queryFn: () => api.get<LayerStats>(`/layers/${layer.id}/stats`) });
-  const labels = useMemo(() => [...(q.data?.labels ?? [])].sort((a, b) => b.count - a.count), [q.data]);
+  const set = useLabelSets(projectId).data?.find((s) => s.id === layer.label_set_id);
+  const labels = useMemo(
+    () =>
+      [...(q.data?.labels ?? [])]
+        .sort((a, b) => b.count - a.count)
+        // an alignment layer counts its pairs under its level
+        .map((l) => ({ ...l, name: (layer.kind === "alignment" && LEVEL_NAMES[l.label]) || labelName(set?.labels, l.label) })),
+    [q.data, set, layer.kind],
+  );
   const top = useMemo(() => labels.slice(0, 20), [labels]);
   const build = useCallback(
     (t: ChartTokens) =>
       hbarOption(
         t,
-        top.map((l) => l.label),
+        top.map((l) => l.name),
         top.map((l) => l.count),
         (i) => fmt(top[i].count),
       ),
@@ -170,7 +181,7 @@ export function StatsTab({ layer }: { layer: Layer }) {
                 <tbody>
                   {labels.map((l) => (
                     <tr key={l.label}>
-                      <td className="mono">{l.label}</td>
+                      <td className="mono">{l.name}</td>
                       <td className="r num">{fmt(l.count)}</td>
                       <td className="r num">{fmt(l.confirmed)}</td>
                       <td className="r num">{fmt(l.modified)}</td>

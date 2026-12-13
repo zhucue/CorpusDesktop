@@ -2,7 +2,7 @@
 .rs-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
 .rs-bar .set-tabs { flex: 1; margin: 0 0 -1px; border: 0; }
 .rs-scroll { overflow-x: auto; }
-.rs-tbl { width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rs-tbl { width: 100%; min-width: 612px; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .rs-tbl th { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 400; color: var(--text-3); text-align: left; white-space: nowrap; }
 .rs-tbl td { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-tbl tr:last-child td { border-bottom: 0; }

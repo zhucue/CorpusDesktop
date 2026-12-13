@@ -2,7 +2,7 @@ import { forwardRef, useState } from "react";
 import type { LabelDef, LabelSet } from "../../api";
 import { Tip } from "../../components/common";
 import { posCat } from "../../lib/pos";
-import { keyHint } from "./model";
+import { keyHint, labelSetName } from "./model";
 
 /**
  * Swatch colours: "pos" the POS palette by tag (also while 词性着色 is off: the switch only colours the tokens);
@@ -24,7 +24,7 @@ export const LabelPanel = forwardRef<
   return (
     <section className="card lab-card" aria-label="标签">
       <div className="row between" style={{ padding: "2px 4px 8px" }}>
-        <h2>{set?.name ?? "标签"}</h2>
+        <h2>{set ? labelSetName(set) : "标签"}</h2>
         <span className="small muted mono">{labels.length} 个标签</span>
       </div>
       <input

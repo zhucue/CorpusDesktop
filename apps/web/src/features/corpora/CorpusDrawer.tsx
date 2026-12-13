@@ -9,7 +9,7 @@ import { canEdit, useCorpus, useJobCreated, useMe, useProject, useProjectId } fr
 import { rowIndexField } from "../search/fields";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
 import { fmt, fmtCount, fmtRelative, fmtTime, fmtVersion, metadataText } from "../../lib/format";
-import { CorpusMetaList, corpusProfile } from "./CorpusMeta";
+import { CorpusMetaList, corpusProfile, languageText } from "./CorpusMeta";
 import { DeleteConfirm, type DeleteTarget } from "./DeleteConfirm";
 import { draftFrom, emptyMeta, MetadataInput, metadataFromDraft, metaDraftRule, type MetaDraft } from "./MetadataInput";
 import { ImportModeField, PairFields, PAIRS_HINT, usePairImport } from "./PairImport";
@@ -251,7 +251,7 @@ function DocumentView({ doc }: { doc: Doc }) {
     <div className="col gap-12">
       <dl className="kv doc-kv">
         <dt>语言</dt>
-        <dd className="mono">{doc.language || "—"}</dd>
+        <dd>{doc.language ? languageText(doc.language) : "—"}</dd>
         <dt>规模</dt>
         <dd className="num">
           {fmt(doc.sentences)} 句 · {fmtCount(doc.tokens)} 词
@@ -276,7 +276,7 @@ function DocumentView({ doc }: { doc: Doc }) {
                   {s.text}
                   {s.aligned.map((a, i) => (
                     <span className="ds-a" key={i}>
-                      <b className="mono">{a.language}</b> {a.text}
+                      <b>{languageText(a.language)}</b> {a.text}
                     </span>
                   ))}
                 </span>

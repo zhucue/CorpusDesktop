@@ -35,6 +35,30 @@ describe("语料", () => {
     expect(where()).toBe(at("corpora?tab=builtin"));
   });
 
+  it("失败的在最前，其余按最近更新", async () => {
+    const at = (name: string, indexed_at: string, over = {}) => corpus({ id: name, name, meta: { indexed_at }, ...over });
+    mockShellApi({
+      "/corpora": list(at("旧的", "2026-12-01T00:00:00Z"), at("新的", "2026-12-12T00:00:00Z"), at("坏的", "2026-11-01T00:00:00Z", { status: "failed" }), at("导入中", "2026-11-02T00:00:00Z", { status: "importing" })),
+    });
+    renderApp(`/p/${P}/corpora`);
+    await waitFor(() => expect(names().map((n) => n?.slice(0, 3).trim())).toEqual(["坏的", "导入中", "新的", "旧的"]));
+  });
+
+  it("一个语料都没有时两处“新建子库”都不能点；有内置语料才有“查看内置语料”", async () => {
+    mockShellApi({ "/corpora": list() });
+    const page = renderApp(at("corpora"));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "新建子库" }).map((b) => (b as HTMLButtonElement).disabled)).toEqual([true, true]));
+    expect(screen.queryByRole("button", { name: "查看内置语料" })).toBeNull();
+    page.unmount();
+
+    mockShellApi({ "/corpora": list(BUILTIN) });
+    renderApp(at("corpora"));
+    const look = await screen.findByRole("button", { name: "查看内置语料" });
+    expect(within(main()).queryByRole("button", { name: /示例语料/ })).toBeNull();
+    fireEvent.click(look);
+    await waitFor(() => expect(where()).toBe(at("corpora?tab=builtin")));
+  });
+
   it("就绪后写跳过和警告，点开列出明细", async () => {
     mockShellApi({
       "/corpora": list(OWN),

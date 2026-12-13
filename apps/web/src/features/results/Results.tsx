@@ -10,7 +10,8 @@ import { savedIcon, statIcon } from "../../components/iconSets";
 import { PageHeader } from "../../components/shell/AppShell";
 import { routes, savedHref } from "../../components/shell/routes";
 import { isActiveJob, useMe, useProjectId, useProjectJobs } from "../../lib/data";
-import { fmtDate, fmtShortTime, fmtTime } from "../../lib/format";
+import { fitColumns, useWidth, type Fit } from "../../lib/columns";
+import { fmtShortTime, fmtTime } from "../../lib/format";
 import { useIsDemo } from "../demo/demo";
 import "../settings/settings.css";
 import { refreshSaved, useSaved } from "./data";
@@ -33,11 +34,18 @@ interface Row {
   time: string;
   scope: string;
   summary: string;
-  /** The columns only one of the lists has: 发起人 and 来源, or 保存人. */
-  more: string[];
+  /** Who made or saved it, and where a result comes from. */
+  person: string;
+  origin?: string;
   actions: ResultAction[];
   to: string;
 }
+
+/** 3 项 for 对比, whose rows may be years; the count of the server for the others. */
+const statSummary = (s: StatListItem) => {
+  const items = s.method === "compare" && (s.params as { items?: unknown[] } | null)?.items;
+  return items ? `${items.length} 项` : (s.summary ?? "");
+};
 
 const statRow = (projectId: string, s: StatListItem): Row => ({
   kind: "stat",
@@ -48,8 +56,9 @@ const statRow = (projectId: string, s: StatListItem): Row => ({
   outdated: s.outdated,
   time: s.created_at,
   scope: s.scope.name,
-  summary: s.summary ?? "",
-  more: [s.created_by_name ?? "", s.origin ? ORIGINS[s.origin] : "—"],
+  summary: statSummary(s),
+  person: s.created_by_name ?? "",
+  origin: s.origin ? ORIGINS[s.origin] : "—",
   actions: s.actions ?? [],
   to: routes.stat(projectId, s.id),
 });
@@ -63,77 +72,97 @@ const savedRow = (projectId: string, s: SavedItem): Row => ({
   time: s.saved_at,
   scope: s.scope.name,
   summary: s.summary,
-  more: [s.saved_by_name],
+  person: s.saved_by_name,
   actions: s.actions,
   to: savedHref(projectId, s),
 });
 
-/** 16:41 today, else the date. */
-const dayOrTime = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? fmtShortTime(at) : fmtDate(at));
-
 const path = (r: Row) => (r.kind === "query" ? `/queries/${r.id}` : `/stats/${r.id}`);
 
-function Table({ rows, more, onName, onDelete }: { rows: Row[]; more: [title: string, width: number][]; onName: (r: Row) => void; onDelete: (r: Row) => void }) {
+interface Column extends Fit {
+  key: "time" | "name" | "scope" | "summary" | "person" | "origin" | "actions";
+  title?: string;
+  /** None: the name takes the rest. */
+  width?: number | string;
+}
+
+const RECENT: Column[] = [
+  { key: "time", title: "时间", width: 120, min: 120 },
+  { key: "name", title: "名称", min: 200 },
+  { key: "scope", title: "范围", width: "19%", min: 150, drop: 3 },
+  { key: "summary", title: "结果", width: 184, min: 184 },
+  { key: "person", title: "发起人", width: 84, min: 84, drop: 2 },
+  { key: "origin", title: "来源", width: 96, min: 96, drop: 1 },
+  { key: "actions", width: 108, min: 108 },
+];
+const SAVED: Column[] = RECENT.flatMap((c) => (c.key === "origin" ? [] : c.key === "person" ? [{ ...c, title: "保存人", width: 110, min: 110 }] : [c]));
+
+function Table({ rows, columns, onName, onDelete }: { rows: Row[]; columns: Column[]; onName: (r: Row) => void; onDelete: (r: Row) => void }) {
+  const [ref, width] = useWidth();
+  const shown = fitColumns(columns, width);
+  const cell = (r: Row, key: Column["key"]) => {
+    switch (key) {
+      case "time":
+        return (
+          <td key={key} title={fmtTime(r.time)}>
+            {fmtShortTime(r.time)}
+          </td>
+        );
+      case "name":
+        return (
+          <td key={key}>
+            <Link className="rs-name" to={r.to} title={r.name}>
+              <Icon name={r.icon} size={14} />
+              <span className="ellipsis">{r.name}</span>
+              {r.outdated && <span className="tag t-gray">旧版本</span>}
+            </Link>
+          </td>
+        );
+      case "actions":
+        return (
+          <td key={key}>
+            <span className="rs-act">
+              {r.actions.includes("save") && (
+                <button className="btn xs" type="button" onClick={() => onName(r)} aria-label={`${r.saved ? "改名" : "保存"}「${r.name}」`}>
+                  {r.saved ? "改名" : "保存"}
+                </button>
+              )}
+              {r.actions.includes("delete") && (
+                <Tip title="删除">
+                  <button className="btn ghost icon danger" type="button" aria-label={`删除「${r.name}」`} onClick={() => onDelete(r)}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                </Tip>
+              )}
+            </span>
+          </td>
+        );
+      default:
+        return (
+          <td key={key} title={r[key]}>
+            {r[key]}
+          </td>
+        );
+    }
+  };
   return (
-    <div className="rs-scroll">
+    <div className="rs-scroll" ref={ref}>
       <table className="rs-tbl">
         <colgroup>
-          <col style={{ width: 100 }} />
-          <col />
-          <col style={{ width: "19%" }} />
-          <col style={{ width: 184 }} />
-          {more.map(([title, width]) => (
-            <col key={title} style={{ width }} />
+          {shown.map((c) => (
+            <col key={c.key} style={{ width: c.width }} />
           ))}
-          <col style={{ width: 108 }} />
         </colgroup>
         <thead>
           <tr>
-            <th>时间</th>
-            <th>名称</th>
-            <th>范围</th>
-            <th>结果</th>
-            {more.map(([title]) => (
-              <th key={title}>{title}</th>
+            {shown.map((c) => (
+              <th key={c.key}>{c.title}</th>
             ))}
-            <th />
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}>
-              <td title={fmtTime(r.time)}>{dayOrTime(r.time)}</td>
-              <td>
-                <Link className="rs-name" to={r.to} title={r.name}>
-                  <Icon name={r.icon} size={14} />
-                  <span className="ellipsis">{r.name}</span>
-                  {r.outdated && <span className="tag t-gray">旧版本</span>}
-                </Link>
-              </td>
-              <td title={r.scope}>{r.scope}</td>
-              <td title={r.summary}>{r.summary}</td>
-              {r.more.map((v, i) => (
-                <td key={more[i][0]} title={v}>
-                  {v}
-                </td>
-              ))}
-              <td>
-                <span className="rs-act">
-                  {r.actions.includes("save") && (
-                    <button className="btn xs" type="button" onClick={() => onName(r)} aria-label={`${r.saved ? "改名" : "保存"}「${r.name}」`}>
-                      {r.saved ? "改名" : "保存"}
-                    </button>
-                  )}
-                  {r.actions.includes("delete") && (
-                    <Tip title="删除">
-                      <button className="btn ghost icon danger" type="button" aria-label={`删除「${r.name}」`} onClick={() => onDelete(r)}>
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </Tip>
-                  )}
-                </span>
-              </td>
-            </tr>
+            <tr key={r.id}>{shown.map((c) => cell(r, c.key))}</tr>
           ))}
         </tbody>
       </table>
@@ -145,14 +174,14 @@ function Table({ rows, more, onName, onDelete }: { rows: Row[]; more: [title: st
 function List({
   list,
   rows,
-  more,
+  columns,
   empty,
   page,
   onPage,
 }: {
   list: { data?: Page<unknown>; error: unknown; isFetching: boolean; refetch: () => unknown };
   rows: Row[];
-  more: [title: string, width: number][];
+  columns: Column[];
   empty: string;
   page: number;
   onPage: (page: number) => void;
@@ -192,7 +221,7 @@ function List({
       {rows.length > 0 && (
         <Table
           rows={rows}
-          more={more}
+          columns={columns}
           onName={setNaming}
           onDelete={(r) =>
             modal.confirm({
@@ -269,10 +298,7 @@ function Recent({ mine }: { mine: boolean }) {
       <List
         list={list}
         rows={(list.data?.items ?? []).map((s) => statRow(projectId, s))}
-        more={[
-          ["发起人", 84],
-          ["来源", 96],
-        ]}
+        columns={RECENT}
         empty={mine ? "你还没有统计结果" : "还没有统计结果"}
         page={page}
         onPage={setPage}
@@ -294,7 +320,7 @@ function Saved({ filter }: { filter: Filter }) {
     <List
       list={list}
       rows={(list.data?.items ?? []).map((s) => savedRow(projectId, s))}
-      more={[["保存人", 110]]}
+      columns={SAVED}
       empty={filter.kind || filter.user ? "没有符合条件的检索与统计" : "还没有保存的检索与统计"}
       page={page}
       onPage={setPage}

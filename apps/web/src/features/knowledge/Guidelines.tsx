@@ -7,6 +7,7 @@ import { Markdown, withoutTitleHeading } from "../../components/common/Markdown"
 import { Icon } from "../../components/Icon";
 import { fmtShortTime } from "../../lib/format";
 import { useLabelSets } from "../annotate/data";
+import { labelSetName } from "../annotate/model";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useKbDocument } from "./data";
 
@@ -98,7 +99,7 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
   const ls = (labelSets.data ?? []).find((l) => l.id === (editing ? labelSet : doc.meta?.label_set_id));
   const setName = (id: string | undefined) => {
     const l = (labelSets.data ?? []).find((x) => x.id === id);
-    return l ? `「${l.name}」` : "未关联";
+    return l ? `「${labelSetName(l)}」` : "未关联";
   };
 
   return (
@@ -186,11 +187,11 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
               onChange={setLabelSet}
               disabled={locked}
               loading={labelSets.isPending}
-              options={(labelSets.data ?? []).map((l) => ({ value: l.id, label: `${l.name}（${l.labels.length} 个标签）` }))}
+              options={(labelSets.data ?? []).map((l) => ({ value: l.id, label: `${labelSetName(l)}（${l.labels.length} 个标签）` }))}
               aria-label="关联标签集"
             />
           ) : (
-            <span className="sm">{ls ? `「${ls.name}」· ${ls.labels.length} 个标签` : <span className="muted">未关联</span>}</span>
+            <span className="sm">{ls ? `「${labelSetName(ls)}」· ${ls.labels.length} 个标签` : <span className="muted">未关联</span>}</span>
           )}
         </div>
         {editing ? (
@@ -297,13 +298,13 @@ export default function GuidelinesTab({
                 <span className="li-title ellipsis" style={{ display: "block" }}>
                   {g.title}
                 </span>
-                <span className="small muted">{ls ? `标签集「${ls.name}」· ${ls.labels.length} 个标签` : "未关联标签集"}</span>
+                <span className="small muted">{ls ? `标签集「${labelSetName(ls)}」· ${ls.labels.length} 个标签` : "未关联标签集"}</span>
               </span>
             </button>
           );
         })}
       </div>
-      {current ? <GuidePane key={current} id={current} editable={editable} /> : <Empty icon="scrolltext" text="新建一份标注规范，或在文献详情中把导入的 Markdown 设为规范" />}
+      {current ? <GuidePane key={current} id={current} editable={editable} /> : (editable || isDemo) && <Empty icon="scrolltext" text="新建一份标注规范，或在文献详情中把导入的 Markdown 设为规范" />}
       <Modal
         title="新建规范"
         open={naming}
@@ -329,7 +330,7 @@ export default function GuidelinesTab({
               value={newSet}
               onChange={setNewSet}
               loading={labelSets.isPending}
-              options={(labelSets.data ?? []).map((l) => ({ value: l.id, label: `${l.name}（${l.labels.length} 个标签）` }))}
+              options={(labelSets.data ?? []).map((l) => ({ value: l.id, label: `${labelSetName(l)}（${l.labels.length} 个标签）` }))}
             />
           </div>
         </div>

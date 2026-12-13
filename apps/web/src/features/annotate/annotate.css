@@ -203,7 +203,7 @@
 .align-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px; }
 .tpl-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 /* dialog buttons inside a form (footer={null}): the same rule and spacing as a modal footer */
-.form-foot { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line-soft); padding-top: 14px; margin-top: 16px; }
+.form-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* QA 2026-10-28: focusable editor card, bounded layer list, disagreement context, export scope */
 .ed-card:focus { outline: none; }

@@ -5,7 +5,7 @@ import { MAX_PAGE_SIZE, api, errorText, roleLabels, type Member, type Page, type
 import { Avatar, ErrorAlert } from "../../components/common";
 import { Icon } from "../../components/Icon";
 import { useMe } from "../../lib/data";
-import { normalizeEmail } from "../../lib/format";
+import { normalizeEmail, personName } from "../../lib/format";
 
 const roleOptions = (Object.keys(roleLabels) as Role[]).map((r) => ({ value: r, label: roleLabels[r] }));
 
@@ -94,9 +94,12 @@ export function Members({ projectId, isOwner }: { projectId: string; isOwner: bo
             {
               title: "成员",
               render: (_, m) => (
-                <span className="row">
-                  <Avatar name={m.email} />
-                  <span>{m.email}</span>
+                <span className="row member">
+                  <Avatar name={personName(m.display_name, m.email)} />
+                  <span className="col">
+                    <span className="ellipsis">{personName(m.display_name, m.email)}</span>
+                    {m.display_name && <span className="mono small muted ellipsis">{m.email}</span>}
+                  </span>
                   {m.user_id === me.data?.id && <span className="tag t-gray">我</span>}
                 </span>
               ),
@@ -117,7 +120,7 @@ export function Members({ projectId, isOwner }: { projectId: string; isOwner: bo
               render: (_, m) =>
                 isOwner &&
                 m.user_id !== me.data?.id && (
-                  <Popconfirm title={`移除 ${m.email}？`} okText="移除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => remove.mutate(m.user_id)}>
+                  <Popconfirm title={`移除 ${personName(m.display_name, m.email)}？`} okText="移除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => remove.mutate(m.user_id)}>
                     <button className="btn xs ghost danger" type="button">
                       移除
                     </button>

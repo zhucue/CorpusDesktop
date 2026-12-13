@@ -5,6 +5,9 @@ import { fmt } from "./format";
 /** A corpus with an index to search: a rebuild keeps the old one in use until the new one is ready. */
 export const corpusUsable = (c: Pick<Corpus, "status">) => c.status === "ready" || c.status === "stale";
 
+/** When its texts last changed: indexed, or created while it has no index. */
+export const changedAt = (c: Corpus) => c.meta?.indexed_at ?? c.created_at;
+
 /** 28 / 50 篇; empty before the size is known. */
 export const indexDone = (p: IndexProgress) => (p.total ? `${fmt(p.done ?? 0)} / ${fmt(p.total)} ${p.unit ?? "篇"}` : "");
 
