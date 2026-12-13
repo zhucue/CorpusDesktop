@@ -15,6 +15,7 @@ spelling. case_sensitive counts them as spelled and also applies to the translat
 
 from collections import Counter
 
+from engine import query
 from engine.antconc import WORDS, Unit
 from engine.stats import Table, _col, _ll2x2, _rank, _row
 
@@ -63,6 +64,7 @@ def table(
     *,
     query_text: str,
     no_cross: bool = False,
+    script_variants: bool = False,
     unit: Unit = WORDS,
     tagset="mixed",
     measure="dice",
@@ -97,6 +99,8 @@ def table(
     for w in items[:top]:
         item = stats[w]["item"]
         q = unit.slot(w, tagset)
+        if q and unit.name == "word":
+            q = query.literal_word(q, script_variants)
         cond = {"op": "+", "query": q} if q else None
         row = _row(item, stats[w], query_text if cond else None, search_aligned=cond)
         row["search_no_cross"] = no_cross

@@ -587,6 +587,7 @@ def _translations(reader, run, side, params):
         total,
         query_text=plan.request.query,
         no_cross=plan.no_cross,
+        script_variants=plan.request.script_variants,
         unit=unit,
         tagset=targets.tagset,
         measure=p["measure"],

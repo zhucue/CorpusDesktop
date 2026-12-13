@@ -188,17 +188,17 @@ async def import_reference_wordlist(
     if list_id not in LISTS:
         raise ApiError(404, "NOT_FOUND", "参照词表不存在")
     if not request.headers.get("content-type", "").startswith("multipart/form-data"):
-        raise ApiError(422, "VALIDATION_ERROR", "请以 multipart 上传 file 与 files")
+        raise ApiError(422, "VALIDATION_ERROR", "请上传词表文件并填写文档数")
     form = await request.form(max_files=1, max_fields=5)
     try:
         upload = form.get("file")
         if not isinstance(upload, UploadFile):
-            raise ApiError(422, "VALIDATION_ERROR", "缺少词表文件 file")
+            raise ApiError(422, "VALIDATION_ERROR", "请上传词表文件")
         raw = await upload.read(MAX_FILE + 1)
         try:
             files = int(str(form.get("files") or ""))
         except ValueError:
-            raise ApiError(422, "VALIDATION_ERROR", "files 须为整数") from None
+            raise ApiError(422, "VALIDATION_ERROR", "文档数须为整数") from None
     finally:
         await form.close()
     if len(raw) > MAX_FILE:

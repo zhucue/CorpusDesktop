@@ -305,7 +305,7 @@ def clear_my_evidence(project_id: UUID, user: CurrentUser, db: Db, mine: bool = 
     human_only(user)
     require_project(db, project_id, user)
     if not mine:
-        raise ApiError(422, "MINE_REQUIRED", "只能清空自己钉的证据（mine=true）")
+        raise ApiError(422, "MINE_REQUIRED", "只能清空自己钉的证据")
     result = db.execute(
         delete(Evidence).where(
             Evidence.project_id == project_id, Evidence.created_by == user.id

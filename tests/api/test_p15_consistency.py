@@ -1378,3 +1378,54 @@ def test_script_substring_rows(owner, examples):
             reference(owner, row["search"])[1]["counts"]["hits"]
             == row["values"]["freq"]
         )
+
+
+@pytest.mark.parametrize(
+    "q,key,count", [("语*", "語言", 2), ("学* +哈哈", "學習", 1), ("语?", "語言", 2)]
+)
+def test_variant_wildcard_lemma(owner, project, q, key, count):
+    from tests.api.test_p15_stats_api import sql
+
+    c = make_corpus(
+        owner, project, "简繁", {"a.txt": "语言 語言 語言 學習 哈哈\n学习 學習"}, "zh"
+    )
+    sql("UPDATE tokens SET lemma=form, pos='n'")
+    test_p15_layers.reindex(owner, c)
+    d = {"scope": scope(c), "query": q, "script_variants": True}
+    rows = run_stat(owner, "breakdown", {"search": {"definition": d}, "by": "lemma"})[
+        "rows"
+    ]
+    row = next(r for r in rows if r["key"] == key)
+    assert row["values"]["freq"] == count
+    assert (
+        row["search"] and reference(owner, row["search"])[1]["counts"]["hits"] == count
+    )
+
+
+def test_translation_variant_rows(owner, project):
+    c = make_corpus(
+        owner, project, "双语", {"pair.tmx": "language\t語言\nlanguage\t语言\nbook\t书"}
+    )
+    d = {"scope": scope(c), "query": "language", "script_variants": True}
+    rows = run_stat(
+        owner, "translations", {"search": {"definition": d}, "min_freq": 1}
+    )["rows"]
+    assert {r["key"]: r["values"]["cooc"] for r in rows} == {"语言": 1, "語言": 1}
+    for row in rows:
+        assert row["search"]["script_variants"]
+        assert reference(owner, row["search"])[1]["counts"]["sentences"] == 1
+
+
+@pytest.mark.parametrize(
+    "kind,name", [("pos", "词性"), ("dep", "依存"), ("span", "片段")]
+)
+def test_missing_layer_message(owner, indexed, kind, name):
+    from uuid import uuid4
+
+    d = {"scope": scope(indexed), "query": "one", "layers": {kind: str(uuid4())}}
+    r = owner.post("/api/stats/breakdown", json={"search": {"definition": d}})
+    assert r.status_code == 422
+    err = r.json()["error"]
+    assert err["code"] == "INVALID_LAYER"
+    assert err["details"]["field"] == f"search.definition.layers.{kind}"
+    assert err["message"] == f"所用的{name}标注层已删除，请重新选择"

@@ -512,10 +512,10 @@ def upload_documents(
         raise ApiError(413, "TOO_LARGE", "单次上传不超过 500 MB")
     seg = (segmentation or "").strip() or "auto"
     if seg not in SEGMENTATIONS:
-        raise ApiError(422, "VALIDATION_ERROR", "segmentation 须为 auto 或 whitespace")
+        raise ApiError(422, "VALIDATION_ERROR", "分词方式请选择自动分词或保留原分词")
     script = (zh_script or "").strip() or "auto"
     if script not in ZH_SCRIPTS:
-        raise ApiError(422, "VALIDATION_ERROR", "zh_script 须为 auto、hans 或 hant")
+        raise ApiError(422, "VALIDATION_ERROR", "中文用字请选择自动、简体或繁体")
     files = [f for f in files if f.filename]
     if not files:
         raise ApiError(422, "NO_FILES", "请选择文件")
@@ -561,7 +561,7 @@ def upload_documents(
     except json.JSONDecodeError:
         meta = None
     if not isinstance(meta, dict):
-        raise ApiError(422, "INVALID_METADATA", "metadata 须为 JSON 对象")
+        raise ApiError(422, "INVALID_METADATA", "元数据须为 JSON 对象")
     table_mapping = None
     if mapping:
         try:
@@ -570,7 +570,7 @@ def upload_documents(
             raise ApiError(
                 422,
                 "INVALID_MAPPING",
-                "mapping 须为 {text: [1–2 列], title, language, metadata}",
+                "请选择 1 至 2 列正文，并检查标题、语言和元数据列",
             ) from e
     if source:
         try:
@@ -581,7 +581,7 @@ def upload_documents(
             raise ApiError(
                 422,
                 "INVALID_SOURCE",
-                "source 须为 {license, attribution, source_url, version}，各项有长度上限",
+                "请检查许可、署名、来源网址和版本的格式与长度",
             ) from e
         merged = dict(corpus.meta or {})
         for key, value in given_src.items():

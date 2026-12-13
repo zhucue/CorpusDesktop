@@ -170,7 +170,7 @@ class FrequencyInput(WordInput):
         if self.pos and self.unit in LABEL_UNITS:
             raise ValueError("标签的频次不能加词性条件")
         if self.parts != "document" and not self.dispersion:
-            raise ValueError("parts 只用于离散度，须同时 dispersion=true")
+            raise ValueError("指定分部方式时，请同时勾选离散度")
         return self
 
 
@@ -184,7 +184,7 @@ class NgramsInput(WordInput):
     @model_validator(mode="after")
     def options_fit(self):
         if self.pos_pattern is not None and len(self.pos_pattern) != self.n:
-            raise ValueError("pos_pattern 长度须等于 n")
+            raise ValueError("词性序列的长度须等于 n-gram 的词数")
         self.contains = (self.contains or "").strip() or None
         if self.contains:
             _one_word(self.contains, "包含的词")
@@ -310,7 +310,7 @@ def _scope_project_for(db, user, scope, project_id):
         return corpus.project_id
     project_id = project_id or token_project(user)
     if project_id is None:
-        raise ApiError(422, "PROJECT_REQUIRED", "内置语料的统计须指定 project_id")
+        raise ApiError(422, "PROJECT_REQUIRED", "统计内置语料时，请先选择项目")
     require_project(db, project_id, user)
     return project_id
 
@@ -362,7 +362,9 @@ def frequency(body: FrequencyInput, user: CurrentUser, db: Db):
         kind = body.unit.split("_")[0]
         layer = layers[kind] or effective.default_layer(db, corpus, user, kind)
         if layer is None:
-            raise ApiError(422, "INVALID_LAYER", f"该语料库没有 {kind} 标注层")
+            raise ApiError(
+                422, "INVALID_LAYER", f"该语料库没有{effective.LAYER_NAMES[kind]}标注层"
+            )
         chosen = (body.layers or LayersInput()).model_copy(update={kind: layer.id})
         body = body.model_copy(update={"layers": chosen})
     if body.unit == "deprel" and not (layers["dep"] or _indexed(corpus, "deprel")):
@@ -498,7 +500,7 @@ class CompareInput(StatsInput):
         if self.test == "groups" and len(self.items) != 2:
             raise ValueError("两组比较需要恰好两项")
         if self.test == "spearman" and not self.by:
-            raise ValueError("Spearman 检验需要 by（数值字段）")
+            raise ValueError("Spearman 检验需要选择一个数值字段")
         return self
 
 

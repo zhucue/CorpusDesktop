@@ -478,7 +478,7 @@ def list_builtin_jobs(
     if not user.is_admin or token_project(user):
         raise forbidden()
     if not builtin:
-        raise ApiError(422, "VALIDATION_ERROR", "须指定 builtin=1")
+        raise ApiError(422, "VALIDATION_ERROR", "请选择内置语料的任务")
     stmt = _listed(Job.project_id.is_(None))
     page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
     return {**page, "counts": job_counts(db, stmt)}

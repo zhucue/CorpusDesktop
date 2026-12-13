@@ -346,7 +346,7 @@ def _check_documents(db, corpus_id, document_ids):
         )
     )
     if found != len(ids):
-        raise ApiError(422, "INVALID_DOCUMENTS", "document_ids 含不属于该语料库的文档")
+        raise ApiError(422, "INVALID_DOCUMENTS", "所选文档中有不属于该语料库的文档")
     return [str(i) for i in ids]
 
 
@@ -380,9 +380,7 @@ def scope_documents(db, project_id, corpus, document_ids, subcorpus_id, user):
     if subcorpus_id is None:
         return _check_documents(db, corpus.id, document_ids), None
     if document_ids:
-        raise ApiError(
-            422, "VALIDATION_ERROR", "document_ids 与 subcorpus_id 只能选一个"
-        )
+        raise ApiError(422, "VALIDATION_ERROR", "请在指定文档和选择子库中选一种")
     sub, ids = _subcorpus_documents(db, project_id, corpus, subcorpus_id, user)
     return ids, sub
 
@@ -491,10 +489,10 @@ def parse_cursor(db, cursor):
         doc, _, idx = cursor.partition(":")
         doc, idx = UUID(doc), int(idx)
     except ValueError:
-        raise ApiError(422, "INVALID_CURSOR", "cursor 无效") from None
+        raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试") from None
     created = db.scalar(select(Document.created_at).where(Document.id == doc))
     if created is None:
-        raise ApiError(422, "INVALID_CURSOR", "cursor 无效")
+        raise ApiError(422, "INVALID_CURSOR", "翻页位置无效，请刷新后重试")
     return created, doc, idx
 
 
@@ -575,7 +573,7 @@ class SentenceRange(BaseModel):
     @model_validator(mode="after")
     def ordered(self):
         if self.end <= self.start:
-            raise ValueError("sentence_range.end 须大于 start")
+            raise ValueError("结束句序号须大于起始句序号")
         return self
 
 
@@ -623,9 +621,7 @@ class SuggestInput(BaseModel):
     def collect(self):
         if self.items is None:
             if None in (self.document_id, self.sentence_index, self.token_index):
-                raise ValueError(
-                    "须提供 items 或 document_id、sentence_index、token_index"
-                )
+                raise ValueError("请选择要处理的词元，或指定文档、句子和词元序号")
             self.items = [
                 SuggestItem(**self.model_dump(include=set(SuggestItem.model_fields)))
             ]
@@ -669,10 +665,12 @@ def _check_values(db, layer, ref, label, head, labels=None):
         raise ApiError(422, "INVALID_LABEL", f"标签 {label} 不在该层的标签集中")
     if head is not None:
         if layer.kind != "dep":
-            raise ApiError(422, "VALIDATION_ERROR", "只有依存层有 head")
+            raise ApiError(422, "VALIDATION_ERROR", "只有依存层可以指定中心词")
         n = _sentence_length(db, ref.document_id, ref.sentence_index)
         if head > n or head == ref.token_index:
-            raise ApiError(422, "INVALID_HEAD", f"head 须为 0 至 {n} 且不等于自身")
+            raise ApiError(
+                422, "INVALID_HEAD", f"中心词序号须在 0 至 {n} 之间，且不能指向自身"
+            )
 
 
 def _final_status(a):
@@ -701,7 +699,7 @@ def list_layers(
 
 def _ready_corpus(db, project_id, corpus_id):
     if corpus_id is None:
-        raise ApiError(422, "VALIDATION_ERROR", "须提供 corpus_id")
+        raise ApiError(422, "VALIDATION_ERROR", "请选择语料库")
     corpus = project_corpus(db, project_id, corpus_id)
     check_ready(db, corpus)
     return corpus
@@ -748,9 +746,7 @@ def _check_guideline(db, project_id, document_id):
         return None
     doc = db.get(KbDocument, document_id)
     if not doc or doc.project_id != project_id or doc.kind != "guideline":
-        raise ApiError(
-            422, "INVALID_GUIDELINE", "guideline_document_id 须为本项目的标注规范"
-        )
+        raise ApiError(422, "INVALID_GUIDELINE", "请选择本项目的标注规范")
     return doc.id
 
 
@@ -763,9 +759,9 @@ def create_layer(project_id: UUID, body: LayerInput, user: CurrentUser, db: Db):
             db.get(AnnotationLayer, body.base_layer_id) if body.base_layer_id else None
         )
         if not base or base.project_id != project_id or base.kind != "span":
-            raise ApiError(422, "INVALID_LAYER", "base_layer_id 须为本项目的片段层")
+            raise ApiError(422, "INVALID_LAYER", "请选择本项目的片段层")
         if body.corpus_id not in (None, base.corpus_id):
-            raise ApiError(422, "INVALID_LAYER", "corpus_id 与片段层的语料库不一致")
+            raise ApiError(422, "INVALID_LAYER", "所选语料库与片段层的语料库不一致")
         corpus = _ready_corpus(db, project_id, base.corpus_id)
     elif kind == "alignment":
         if (
@@ -773,7 +769,7 @@ def create_layer(project_id: UUID, body: LayerInput, user: CurrentUser, db: Db):
             and body.src_corpus_id
             and body.corpus_id != body.src_corpus_id
         ):
-            raise ApiError(422, "VALIDATION_ERROR", "corpus_id 与 src_corpus_id 不一致")
+            raise ApiError(422, "VALIDATION_ERROR", "所选语料库与原文语料库不一致")
         corpus = _ready_corpus(db, project_id, body.src_corpus_id or body.corpus_id)
         tgt_corpus_id = _ready_corpus(
             db, project_id, body.tgt_corpus_id or corpus.id
@@ -787,7 +783,7 @@ def create_layer(project_id: UUID, body: LayerInput, user: CurrentUser, db: Db):
             raise ApiError(422, "VALIDATION_ERROR", "对齐层没有标签集")
     else:
         if body.label_set_id is None:
-            raise ApiError(422, "VALIDATION_ERROR", "须提供 label_set_id")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择标签集")
         label_set = load_label_set(db, body.label_set_id, user)
         if label_set.project_id not in (None, project_id):
             raise not_found("标签集")
@@ -862,12 +858,12 @@ def estimate_layer(project_id: UUID, body: EstimateInput, user: CurrentUser, db:
             db.get(AnnotationLayer, body.base_layer_id) if body.base_layer_id else None
         )
         if not base or base.project_id != project_id or base.kind != "span":
-            raise ApiError(422, "INVALID_LAYER", "base_layer_id 须为本项目的片段层")
+            raise ApiError(422, "INVALID_LAYER", "请选择本项目的片段层")
         corpus_id = base.corpus_id
     else:
         corpus_id = body.corpus_id
     if corpus_id is None:
-        raise ApiError(422, "VALIDATION_ERROR", "须提供 corpus_id")
+        raise ApiError(422, "VALIDATION_ERROR", "请选择语料库")
     corpus = project_corpus(db, project_id, corpus_id)
     ids, _ = scope_documents(
         db, project_id, corpus, body.document_ids, body.subcorpus_id, user
@@ -963,9 +959,9 @@ def preannotate(layer_id: UUID, body: PreannotateInput, user: CurrentUser, db: D
         raise ApiError(409, "JOB_IN_PROGRESS", "该层正在预标")
     ids = _check_documents(db, layer.corpus_id, body.document_ids)
     if ids and layer.document_ids and not set(ids) <= set(layer.document_ids):
-        raise ApiError(422, "INVALID_DOCUMENTS", "document_ids 不在该层的文档范围内")
+        raise ApiError(422, "INVALID_DOCUMENTS", "所选文档不在该层的文档范围内")
     if body.sentence_range and layer.kind in TOKEN_KINDS:
-        raise ApiError(422, "VALIDATION_ERROR", "词性与依存层不支持 sentence_range")
+        raise ApiError(422, "VALIDATION_ERROR", "词性与依存层不能指定句子范围")
     rng = body.sentence_range.model_dump() if body.sentence_range else None
     job = _enqueue_preannotate(db, layer, user, ids, rng)
     db.commit()
@@ -1080,9 +1076,9 @@ def annotate(layer_id: UUID, body: ActionInput, user: CurrentUser, db: Db):
         a.status = "rejected"
     elif body.action == "modify":
         if body.label is None and body.head is None:
-            raise ApiError(422, "VALIDATION_ERROR", "修改须提供 label 或 head")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择标签或中心词")
         if layer.kind == "pos" and body.label is None:
-            raise ApiError(422, "VALIDATION_ERROR", "修改须提供 label")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择标签")
         _check_values(db, layer, body, body.label, body.head)
         if body.label is not None:
             a.label = body.label
@@ -1292,7 +1288,7 @@ def suggest(layer_id: UUID, body: SuggestInput, user: CurrentUser, db: Db):
     items, skipped = [], []
     for item in body.items:
         if item.label is None and item.head is None:
-            raise ApiError(422, "VALIDATION_ERROR", "建议须提供 label 或 head")
+            raise ApiError(422, "VALIDATION_ERROR", "建议须包含标签或中心词")
         _check_values(db, layer, item, item.label, item.head, labels)
         a = db.scalar(
             select(Annotation)
@@ -1325,9 +1321,7 @@ def suggest(layer_id: UUID, body: SuggestInput, user: CurrentUser, db: Db):
         reason = skipped[0]["reason"]
         if reason == "not_found":
             raise not_found("标注")
-        raise ApiError(
-            409, "ANNOTATION_REVIEWED", f"该 token 已人工处理（{reason}），建议未写入"
-        )
+        raise ApiError(409, "ANNOTATION_REVIEWED", "该词元已人工处理，建议未写入")
     # suggestions only change suggested rows: the status counts stay as they are
     layer.updated_at = now()
     db.commit()

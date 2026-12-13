@@ -1120,7 +1120,8 @@ def _test_formula(method, test):
         )
     return (
         "p 值按 t 分布，自由度 n − 2，双侧。SPSS：分析 › 相关 › 双变量，勾选“斯皮尔曼”。"
-        'R：`cor.test(x, y, method = "spearman", exact = FALSE)`。' + finish
+        'R：`cor.test(x, y, method = "spearman", exact = FALSE)`。'
+        "数据用整洁数据导出，x 为所选数值字段一列，y 为该查询的每百万词一列"
     )
 
 

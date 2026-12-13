@@ -299,7 +299,7 @@ Labels = Annotated[list[LabelInput], Field(max_length=500)]
 def _labels(labels):
     ids = [x.id for x in labels]
     if len(set(ids)) != len(ids):
-        raise ApiError(422, "VALIDATION_ERROR", "标签 id 重复")
+        raise ApiError(422, "VALIDATION_ERROR", "标签编号重复")
     return [x.model_dump(exclude_none=True) for x in labels]
 
 
@@ -313,7 +313,7 @@ class LabelSetInput(BaseModel):
     @model_validator(mode="after")
     def has_labels(self):
         if self.labels is None and self.copy_from is None:
-            raise ValueError("须提供 labels 或 copy_from")
+            raise ValueError("请填写标签或选择要复制的标签集")
         return self
 
 
@@ -373,7 +373,7 @@ def create_label_set(project_id: UUID, body: LabelSetInput, user: CurrentUser, d
         if src.project_id not in (None, project_id):
             raise not_found("标签集")
         if src.kind != body.kind:
-            raise ApiError(422, "VALIDATION_ERROR", "复制来源的类型与 kind 不一致")
+            raise ApiError(422, "VALIDATION_ERROR", "复制来源与所选标签集类型不一致")
         labels = src.labels if labels is None else labels
         language = language or src.language
     s = LabelSet(

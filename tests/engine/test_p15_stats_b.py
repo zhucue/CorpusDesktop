@@ -250,3 +250,10 @@ def test_groups():
         )
     assert round(antconc.log_likelihood(120, 60, 100000, 80000), 3) == 9.244
     assert round(antconc.effect_size(120, 60, 100000, 80000, "log_ratio"), 3) == 0.678
+
+
+def test_spearman_reproduction_columns():
+    formula = methods._test_formula("spearman", {})
+    assert "x 为所选数值字段一列，y 为该查询的每百万词一列" in formula
+    assert 'cor.test(x, y, method = "spearman", exact = FALSE)' in formula
+    assert "分析 › 相关 › 双变量，勾选“斯皮尔曼”" in formula

@@ -500,7 +500,7 @@ def _uuid(x):
     try:
         return UUID(str(x))
     except ValueError:
-        raise ApiError(422, "INVALID_TARGET", "target_key 格式不正确") from None
+        raise ApiError(422, "INVALID_TARGET", "标注位置格式不正确") from None
 
 
 def _check_final(db, layer, kind, key, final):
@@ -514,7 +514,7 @@ def _check_final(db, layer, kind, key, final):
                 label = check_label(db, layer, label)
             head = final.get("head")
             if head is not None and (not isinstance(head, int) or head < 0):
-                raise ApiError(422, "INVALID_HEAD", "head 须为非负整数")
+                raise ApiError(422, "INVALID_HEAD", "中心词序号须为非负整数")
             return {"label": label, "head": head}
         if kind == "span":
             doc, a, b = eff.parse_span_key(key)
@@ -555,9 +555,7 @@ def _check_final(db, layer, kind, key, final):
         tgt = [[str(_uuid(d)), int(i)] for d, i in final.get("tgt") or []]
         return {"tgt": tgt}
     except (ValueError, TypeError, AttributeError):
-        raise ApiError(
-            422, "INVALID_TARGET", "target_key 或 final 格式不正确"
-        ) from None
+        raise ApiError(422, "INVALID_TARGET", "标注位置或裁决结果格式不正确") from None
 
 
 @router.post("/layers/{layer_id}/adjudicate")

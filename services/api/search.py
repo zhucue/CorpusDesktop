@@ -96,7 +96,7 @@ class PositionInput(StrictInput):
     @model_validator(mode="after")
     def bin_in_range(self):
         if self.bin >= self.bins:
-            raise ValueError("bin 须小于 bins")
+            raise ValueError("所选文档位置超出分段范围")
         return self
 
 
@@ -122,9 +122,9 @@ class Scope(StrictInput):
     @model_validator(mode="after")
     def one_target(self):
         if (self.corpus_id is None) == (self.subcorpus_id is None):
-            raise ValueError("scope 须且只能包含 corpus_id 或 subcorpus_id")
+            raise ValueError("请选择一个语料库或子库")
         if self.filter is not None and self.corpus_id is None:
-            raise ValueError("filter 只能与 corpus_id 一起使用")
+            raise ValueError("临时筛选只能用于整个语料库")
         return self
 
 
@@ -771,9 +771,6 @@ def resolve_scope(db, scope: Scope, user, position=False):
     return corpus
 
 
-LAYER_NAMES = {"pos": "词性", "dep": "依存", "span": "片段"}
-
-
 def condition_text(db, definition: dict, searched=None):
     """The same conditions in exported results, evidence and method appendices."""
     req = SearchDefinition.model_validate(definition)
@@ -818,7 +815,7 @@ def condition_text(db, definition: dict, searched=None):
         for kind, lid in req.layers.model_dump(exclude_none=True).items():
             layer = db.get(AnnotationLayer, lid)
             names.append(
-                f"{LAYER_NAMES[kind]} {layer.name if layer else '（标注层已删除）'}"
+                f"{effective.LAYER_NAMES[kind]} {layer.name if layer else '（标注层已删除）'}"
             )
         parts.append(f"标注层：{'、'.join(names)}")
     if c := req.collocate:

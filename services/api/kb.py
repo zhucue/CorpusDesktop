@@ -199,7 +199,7 @@ def _file_body(path, name):
 
 def _check_meta(db, project_id, meta):
     if len(json.dumps(meta, ensure_ascii=False)) > 20000:
-        raise ApiError(422, "VALIDATION_ERROR", "meta 过大")
+        raise ApiError(422, "VALIDATION_ERROR", "元数据过大")
     label_set_id = meta.get("label_set_id")
     if label_set_id is not None:
         try:
@@ -306,7 +306,7 @@ def _check_duplicate_url(db, project_id, url):
             raise ApiError(
                 409,
                 "DUPLICATE_URL",
-                f"该网址已导入：{title}（{doc_id}），重新导入请加 force",
+                f"该网址已导入：{title}（{doc_id}），请确认是否重新导入",
             )
 
 
@@ -378,7 +378,7 @@ async def create_document(
         form = await request.form(max_files=MAX_FILES + 1, max_fields=10)
         kind = form.get("kind") or "literature"
         if kind not in ("literature", "guideline"):
-            raise ApiError(422, "VALIDATION_ERROR", "kind 须为 literature 或 guideline")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择文献或标注规范")
         files = [
             f for f in form.getlist("files") if isinstance(f, UploadFile) and f.filename
         ]
@@ -577,7 +577,7 @@ def _resolve_ref(db, note, kind, ref):
     """Validate a ref against the note's project and capture what an export needs."""
     ref = dict(ref)
     if len(json.dumps(ref, ensure_ascii=False)) > 30000:
-        raise ApiError(422, "VALIDATION_ERROR", "ref 过大")
+        raise ApiError(422, "VALIDATION_ERROR", "证据引用过大")
 
     def get(model, key, what):
         try:
@@ -597,7 +597,7 @@ def _resolve_ref(db, note, kind, ref):
             if ev.ref.get("search"):
                 ref["search"] = {"definition": ev.ref["search"]["definition"]}
         if not isinstance(ref.get("text"), str) or not ref["text"].strip():
-            raise ApiError(422, "VALIDATION_ERROR", "证据引用须含 evidence_id 或 text")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择证据或填写引用文字")
     elif kind == "stat" and ref.get("stat_id"):
         stat = get(StatResult, "stat_id", "统计结果")
         ref.setdefault("method", stat.method)

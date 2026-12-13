@@ -128,13 +128,13 @@ def clean_attrs(attrs) -> dict:
     if attrs is None:
         return {}
     if len(attrs) > 20:
-        raise ApiError(422, "VALIDATION_ERROR", "attrs 最多 20 项")
+        raise ApiError(422, "VALIDATION_ERROR", "片段属性最多 20 项")
     out = {}
     for k, v in attrs.items():
         if not isinstance(k, str) or not k or len(k) > 64:
-            raise ApiError(422, "VALIDATION_ERROR", "attrs 的键须为 1–64 字符")
+            raise ApiError(422, "VALIDATION_ERROR", "属性名须为 1–64 个字符")
         if isinstance(v, bool) or not isinstance(v, (str, int, float)):
-            raise ApiError(422, "VALIDATION_ERROR", "attrs 的值须为字符串或数字")
+            raise ApiError(422, "VALIDATION_ERROR", "属性值须为文字或数字")
         out[k] = str(v)[:200]
     return out
 
@@ -409,7 +409,9 @@ class SpanAction(BaseModel):
 def _check_range(doc, start, end):
     if not 0 <= start < end <= doc.char_count:
         raise ApiError(
-            422, "INVALID_RANGE", f"片段须满足 0 ≤ start_cp < end_cp ≤ {doc.char_count}"
+            422,
+            "INVALID_RANGE",
+            f"片段起点须早于终点，位置须在 0 至 {doc.char_count} 之间",
         )
 
 
@@ -496,7 +498,7 @@ def act_span(layer_id: UUID, span_id: int, body: SpanAction, user: CurrentUser, 
             if v is not None
         }
         if not changed:
-            raise ApiError(422, "VALIDATION_ERROR", "修改须提供 label、范围或 attrs")
+            raise ApiError(422, "VALIDATION_ERROR", "请修改标签、范围或属性")
         if "label" not in changed and span.label == "":  # uncoded sample hit
             raise ApiError(422, "LABEL_REQUIRED", "未编码，请先选择标签")
         if "label" in changed:
@@ -665,7 +667,7 @@ def act_relation(
         rel.status = "modified" if rel.status == "modified" else "confirmed"
     else:
         if body.label is None:
-            raise ApiError(422, "VALIDATION_ERROR", "修改须提供 label")
+            raise ApiError(422, "VALIDATION_ERROR", "请选择标签")
         rel.label = check_label(db, layer, body.label)
         rel.status = "modified"
     rel.source, rel.revision = f"human:{user.id}", rel.revision + 1

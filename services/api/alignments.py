@@ -242,7 +242,7 @@ def _check_tokens(db, layer, src, tgt, src_tokens, tgt_tokens):
     if not src_tokens and not tgt_tokens:
         return (), ()
     if layer.level != "word":
-        raise ApiError(422, "VALIDATION_ERROR", "句级对齐层不接受 token 序号")
+        raise ApiError(422, "VALIDATION_ERROR", "句级对齐层不能指定词元序号")
     links = align.clean_links(
         [{"src": src_tokens, "tgt": tgt_tokens}],
         _sentence_length(db, *src),
@@ -252,7 +252,7 @@ def _check_tokens(db, layer, src, tgt, src_tokens, tgt_tokens):
         raise ApiError(
             422,
             "INVALID_TOKENS",
-            "src_tokens 与 tgt_tokens 须为该句内的 1 起 token 序号",
+            "原文和译文的词元序号须在各自句内，从 1 开始",
         )
     return links[0]
 
@@ -393,7 +393,7 @@ def act_alignment(
             row.tgt_sentence_index = body.tgt_sentence_index
         if body.src_tokens is not None or body.tgt_tokens is not None:
             if not row.src_tokens:
-                raise ApiError(422, "VALIDATION_ERROR", "句对行没有 token 序号")
+                raise ApiError(422, "VALIDATION_ERROR", "句对行没有词元序号")
             tgt = (row.tgt_document_id, row.tgt_sentence_index)
             s_tok, t_tok = _check_tokens(
                 db,
@@ -409,9 +409,7 @@ def act_alignment(
             and body.src_tokens is None
             and body.tgt_tokens is None
         ):
-            raise ApiError(
-                422, "VALIDATION_ERROR", "修改须提供 tgt_sentence_index 或 token 序号"
-            )
+            raise ApiError(422, "VALIDATION_ERROR", "请选择译文句子或指定词元序号")
         row.status = "modified"
     row.source, row.revision = f"human:{user.id}", row.revision + 1
     row.updated_by, row.updated_at = user.id, now()
@@ -456,7 +454,7 @@ def suggest_alignments(
         raise ApiError(
             422,
             "INVALID_TOKENS",
-            f"token 序号须在 1–{n_src}（源）与 1–{n_tgt}（目标）之间",
+            f"词元序号须在 1–{n_src}（源）与 1–{n_tgt}（目标）之间",
         )
     source = f"model:{body.model}"
     progress = Progress(db, layer)

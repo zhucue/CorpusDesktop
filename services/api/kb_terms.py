@@ -89,11 +89,11 @@ class ExtractInput(BaseModel):
     @model_validator(mode="after")
     def by_source(self):
         if self.source == "corpus" and self.scope is None:
-            raise ValueError("source=corpus 须提供 scope")
+            raise ValueError("从语料抽取术语时，请选择语料范围")
         if self.source == "literature" and (
             not self.document_ids or self.method != "model"
         ):
-            raise ValueError("source=literature 须提供 document_ids 且 method=model")
+            raise ValueError("从文献抽取术语时，请选择文献并使用模型抽取")
         return self
 
 

@@ -848,9 +848,15 @@ def merge_items(anchor, values, kind, tagset, case_sensitive, variants, layered)
                     and atom.kind == "string"
                     and not (atom.attrs or atom.span)
                     and has_han(atom.text)
-                    and v in zh_spellings(atom.text)
                 ):
-                    source = literal_word(v, True) + source[len(atom.text) :]
+                    patterns = zh_spellings(atom.text if case_sensitive else atom.low)
+                    if any(
+                        w == v or (atom.wild and _wild_regex(w).fullmatch(v))
+                        for w in patterns
+                    ):
+                        source = literal_word(v, True) + source[len(atom.text) :]
+                    elif len(patterns) > 1:
+                        return None
                 term = _with_attr(source, kind, f'"{v}"' if layered else v)
             if term not in alternatives:
                 alternatives.append(term)

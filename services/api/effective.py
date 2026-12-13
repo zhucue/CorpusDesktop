@@ -56,7 +56,7 @@ from services.api.models import (
 )
 
 HUMAN = ("confirmed", "modified")
-LAYER_KEYS = ("pos", "dep", "span", "relation")
+LAYER_NAMES = {"pos": "词性", "dep": "依存", "span": "片段", "relation": "关系"}
 
 
 class EffLayer(NamedTuple):
@@ -109,7 +109,7 @@ BATCH = 20000
 def check_layers(db, layers, corpus, user) -> dict:
     """SearchRequest.layers → {"pos", "dep", "span", "relation": EffLayer|None}; each layer must be of that kind,
     on this corpus and readable by the user."""
-    out = dict.fromkeys(LAYER_KEYS)
+    out = dict.fromkeys(LAYER_NAMES)
     for kind in out:
         layer_id = getattr(layers, kind, None) if layers else None
         if layer_id is None:
@@ -119,7 +119,9 @@ def check_layers(db, layers, corpus, user) -> dict:
             raise ApiError(
                 422,
                 "INVALID_LAYER",
-                f"layers.{kind} 不是该语料库的 {kind} 标注层",
+                f"所用的{LAYER_NAMES[kind]}标注层已删除，请重新选择"
+                if not layer
+                else f"请选择该语料库的{LAYER_NAMES[kind]}标注层",
                 {"field": f"layers.{kind}"},
             )
         require_project(db, layer.project_id, user)
