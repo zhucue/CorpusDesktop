@@ -50,7 +50,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
   ),
 }));
 
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { markTerms } from "../src/components/results/Kwic";
 import { searchHref } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
@@ -119,7 +119,7 @@ function page(at: string) {
   return render(
     <QueryClientProvider client={client}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[at]}>
             <Nav />
             <Routes>
@@ -128,7 +128,7 @@ function page(at: string) {
               <Route path="/p/:projectId/corpora" element={<p>语料页</p>} />
             </Routes>
           </MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );

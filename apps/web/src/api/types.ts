@@ -189,7 +189,7 @@ export interface SearchDefinition {
   collocate?: CollocateCondition;
 }
 
-/** A search already run, as POST /search returned it: sampling, evidence and method appendices send it back unchanged. */
+/** A search already run, as POST /search returned it: sampling, excerpts and method appendices send it back unchanged. */
 export interface SearchRef {
   definition: SearchDefinition;
   search_id?: string;
@@ -264,7 +264,7 @@ export interface Hit {
   text_map?: [number, number][];
   kpf?: number | null;
   word_index?: number;
-  /** The hit runs past its sentence (judged by the server against the sentence spans); 术语 and 钉住 keep one sentence. */
+  /** The hit runs past its sentence (judged by the server against the sentence spans); 术语 and 摘录 keep one sentence. */
   cross_sentence?: boolean;
   /** The last sentence the hit runs through; `aligned` has the translations of all of them. Not on semantic hits. */
   sentence_end_index?: number;
@@ -857,45 +857,108 @@ export interface AdminJob {
   total: number | null;
 }
 
-// ---------- P2: evidence ----------
+// ---------- P17: excerpts ----------
 
-export type EvidenceKind = "hit" | "stat_row" | "text";
+export type ExcerptKind = "example" | "table" | "figure" | "text";
+/** Tables and figures: whether their corpora (the codes, for 抽样编码) are still as they were. `deleted`: what the item is
+ * from is gone. null: an example, with nothing that could change. */
+export type ExcerptState = "current" | "changed" | "deleted" | null;
+export type ExcerptAction = "edit" | "delete";
 
-export interface EvidenceRef {
-  /** Pinned hits: the search they were found by; the server keeps its counts. A hit of the semantic search has none.
-   * Pinned statistics rows: the definition of the row's search, added by the server; null when no query lists it. */
-  search?: SearchRef | SearchDefinition | null;
-  /** Pinned hits (filled by the server): the query alone. */
-  search_query?: string;
+/** Where an item is from; which fields there are depends on what was inserted. */
+export interface ExcerptRef {
+  /** Example: the hit, and the record of the search it was found by (none for a hit of the semantic search). A row of a
+   * result: the definition alone, null when no query lists the row. */
   hit_id?: string;
   document_id?: string;
   start_cp?: number;
   end_cp?: number;
+  search?: (SearchRef & { counts?: Counts; searched_at?: string }) | SearchDefinition | null;
+  search_query?: string;
+  /** Table of search results: the documents of its rows. */
+  document_ids?: string[];
+  /** Table, figure: the result as it was. */
   stat_id?: string;
   row_key?: string;
-  /** Pinned hits (filled by the server): the hit's own sentence, the match [start, end) in code points, aligned translations. */
+  method?: StatMethod;
+  params?: Record<string, unknown>;
+  scope?: StatResult["scope"];
+  totals?: StatResult["totals"];
+  index_versions?: Record<string, number | string>;
+  computed_at?: string;
+  stat_columns?: StatColumn[];
+  /** A row kept before tables could be: its text alone. */
+  legacy_row?: boolean;
+  /** Text: the sentence of a layer, or the passage of a document of 资料. Table of 抽样编码: its layer. */
   sentence_index?: number;
-  sentence?: string;
-  match?: [number, number];
-  aligned?: { language: string; text: string }[];
-  document_title?: string;
+  layer_id?: string;
+  chunk_id?: number;
+  kb_document_id?: string;
+  sample?: Record<string, unknown>;
 }
 
-export interface Evidence {
+export interface ExampleContent {
+  sentence: string;
+  /** Code points of the match in the sentence. */
+  match: [number, number];
+  aligned: { language: string; text: string }[];
+  document_title: string;
+  sentence_index: number | null;
+  corpus_name: string;
+}
+
+export interface TableContent {
+  columns: { key: string; label: string }[];
+  /** The values as computed, in the order of the columns. */
+  rows: (string | number | boolean | null)[][];
+}
+
+export interface FigureContent {
+  width: "half" | "full";
+}
+
+interface ExcerptBase {
   id: string;
   project_id: string;
-  kind: EvidenceKind;
-  ref: EvidenceRef;
+  title: string | null;
   text: string;
+  /** One line. */
   source: string;
+  /** 详情, line by line. */
+  detail: string[];
+  ref: ExcerptRef;
+  state: ExcerptState;
+  /** What the user may do with it. */
+  actions: ExcerptAction[];
   note: string | null;
-  /** Pinned before words were counted this way. */
+  /** Added before words were counted this way. */
   outdated?: boolean;
   created_by: string;
+  created_by_name: string;
   created_at: string;
+  updated_at: string;
 }
 
-export type EvidenceInput = Pick<Evidence, "kind" | "ref" | "text" | "source"> & { note?: string };
+export type Excerpt = ExcerptBase &
+  ({ kind: "example"; content: ExampleContent } | { kind: "table"; content: TableContent } | { kind: "figure"; content: FigureContent } | { kind: "text"; content: Record<string, never> });
+
+/**
+ * One item for the button 插入 of a row, a sentence or a passage. `text` is what flies to 摘录; the server writes the text
+ * of examples and tables itself.
+ */
+export type ExcerptInput = { text: string } & (
+  | { kind: "example"; ref: Pick<ExcerptRef, "hit_id" | "document_id" | "start_cp" | "end_cp" | "sentence_index"> & { search?: SearchRef } }
+  | { kind: "table"; ref: { stat_id: string; row_key: string }; columns?: string[]; title: string }
+  | { kind: "text"; ref: Pick<ExcerptRef, "document_id" | "start_cp" | "end_cp" | "sentence_index" | "layer_id" | "chunk_id" | "kb_document_id">; source: string }
+);
+
+/** The inputs of 钉住, until the pages that still make them are changed (P17 package 3). */
+export interface EvidenceInput {
+  kind: "hit" | "stat_row" | "text";
+  ref: Pick<ExcerptRef, "hit_id" | "document_id" | "start_cp" | "end_cp" | "sentence_index" | "stat_id" | "row_key"> & { search?: SearchRef };
+  text: string;
+  source: string;
+}
 
 // ---------- P2: agent ----------
 
@@ -1297,7 +1360,7 @@ export interface Term {
   updated_at: string;
 }
 
-export type NoteRefKind = "search" | "stat" | "evidence" | "chunk" | "term";
+export type NoteRefKind = "search" | "stat" | "excerpt" | "chunk" | "term";
 
 export interface NoteRef {
   note_id?: string;

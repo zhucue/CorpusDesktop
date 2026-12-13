@@ -4,7 +4,7 @@ import { App } from "antd";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { KbDocument, KbSearchResult, Term } from "../src/api";
+import type { Excerpt, KbDocument, KbSearchResult, Term } from "../src/api";
 import { ResultContext } from "../src/components/results/cards";
 import { locatorText } from "../src/features/knowledge/data";
 import { snippetParts } from "../src/features/knowledge/highlight";
@@ -14,6 +14,10 @@ import { TermDrawer } from "../src/features/knowledge/Terms";
 import { blockMarkdown, uiBlocks } from "../src/features/knowledge/uiMarkdown";
 import { COMPONENTS } from "../src/openui/library";
 import UiBlock from "../src/openui/UiBlock";
+import fixture from "../../../tests/fixtures/p17/api.json";
+
+const EXCERPTS = fixture.list.response.items as unknown as Excerpt[];
+const EXAMPLE = EXCERPTS.find((x) => x.kind === "example")!;
 
 function wrap(node: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -149,6 +153,23 @@ describe("term confirm flow", () => {
     await waitFor(() => expect(screen.getByText("草稿")).toBeTruthy());
     expect(calls[1]).toEqual({ method: "PATCH", path: "/api/kb/terms/t9", body: { status: "draft" } });
   });
+
+  it("takes an example from 摘录: the sentence as it stands in the corpus, with its place (contracts/p17.md 2.8)", async () => {
+    const calls = mockFetch((c) => (c.path.endsWith("/excerpts") ? { items: EXCERPTS, total: EXCERPTS.length } : DRAFT));
+    wrap(<Host />);
+    fireEvent.mouseDown(await screen.findByRole("combobox", { name: "摘录里的例句" }));
+    await waitFor(() => expect([...document.querySelectorAll(".ant-select-item-option")].map((o) => o.textContent)).toEqual(["Language is a system. · a · 句 1 · 作文"]));
+    fireEvent.click(document.querySelector(".ant-select-item-option")!);
+    fireEvent.click(screen.getByRole("button", { name: "加入例句" }));
+    const { hit_id, document_id, start_cp, end_cp } = EXAMPLE.ref;
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST")).toEqual({
+        method: "POST",
+        path: "/api/kb/terms/t9/examples",
+        body: { hit_id, document_id, start_cp, end_cp, text: "Language is a system.", source: "a · 句 1 · 作文" },
+      }),
+    );
+  });
 });
 
 describe("note autosave", () => {
@@ -206,6 +227,19 @@ describe("note autosave", () => {
     expect(writes(calls)).toHaveLength(1);
   });
 
+  it("插入摘录 lists the examples and texts, and puts the one chosen at the cursor with a reference (contracts/p17.md 2.8)", async () => {
+    const calls = mockFetch((c) => (c.path.endsWith("/excerpts") ? { items: EXCERPTS, total: EXCERPTS.length } : { ...NOTE, ...(c.body as object) }));
+    wrap(<NoteEditor note={NOTE} editable />);
+    const box = screen.getByLabelText<HTMLTextAreaElement>("笔记正文");
+    box.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole("button", { name: "插入摘录" }));
+    const items = await screen.findAllByRole("menuitem", { name: "Language is a system." });
+    expect(items).toHaveLength(2); // a sentence of a layer and an example; the table and the figure are not there
+    fireEvent.click(items[1]);
+    expect(box.value).toBe("> **Language** is a system.\n>\n> —— a · 句 1 · 作文；查询式：`language`\n\n初稿");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: "/api/kb/documents/n1/refs", body: { kind: "excerpt", ref: { excerpt_id: EXAMPLE.id }, append: false } }));
+  });
+
   it("takes a newer server version (basket append) while nothing is unsaved, and saves on top of it (B12)", async () => {
     const calls = mockFetch((c) => ({ ...NOTE, ...(c.body as object), updated_at: "2026-10-27T03:00:00Z" }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -219,16 +253,16 @@ describe("note autosave", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(view(NOTE));
-    const appended = { ...NOTE, body: "初稿\n\n> 新证据", updated_at: "2026-10-27T02:00:00Z", refs: [...NOTE.refs!, { kind: "evidence" as const, ref: { text: "新证据" } }] };
+    const appended = { ...NOTE, body: "初稿\n\n> 新摘录", updated_at: "2026-10-27T02:00:00Z", refs: [...NOTE.refs!, { kind: "excerpt" as const, ref: { text: "新摘录" } }] };
     rerender(view(appended));
     const box = screen.getByLabelText("笔记正文") as HTMLTextAreaElement;
-    expect(box.value).toBe("初稿\n\n> 新证据");
+    expect(box.value).toBe("初稿\n\n> 新摘录");
     // an older copy (a refetch overtaken by a save) does not roll the editor back
     rerender(view(NOTE));
-    expect(box.value).toBe("初稿\n\n> 新证据");
-    fireEvent.change(box, { target: { value: "初稿\n\n> 新证据\n\n补充" } });
+    expect(box.value).toBe("初稿\n\n> 新摘录");
+    fireEvent.change(box, { target: { value: "初稿\n\n> 新摘录\n\n补充" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "保存" })));
-    expect(writes(calls)).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿\n\n> 新证据\n\n补充", base_updated_at: appended.updated_at } }]);
+    expect(writes(calls)).toEqual([{ method: "PATCH", path: "/api/kb/documents/n1", body: { title: "把字句英译", body: "初稿\n\n> 新摘录\n\n补充", base_updated_at: appended.updated_at } }]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -238,13 +272,13 @@ describe("note autosave", () => {
       const url = new URL(String(input), "http://x");
       calls.push({ method: init?.method ?? "GET", path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (init?.method === "PATCH")
-        return new Response(JSON.stringify({ error: { code: "NOTE_CONFLICT", message: "笔记已被更新（他人编辑或助手 / 证据篮追加），请载入最新版本后合并" } }), { status: 409, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ error: { code: "NOTE_CONFLICT", message: "笔记已被更新（他人编辑或助手追加），请载入最新版本后合并" } }), { status: 409, headers: { "Content-Type": "application/json" } });
       return json({ ...NOTE, body: "他人的版本", updated_at: "2026-10-27T02:00:00Z" });
     });
     wrap(<NoteEditor note={NOTE} editable />);
     fireEvent.change(screen.getByLabelText("笔记正文"), { target: { value: "我的修改" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "保存" })));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("笔记已被更新（他人编辑或助手 / 证据篮追加），请载入最新版本后合并"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("笔记已被更新（他人编辑或助手追加），请载入最新版本后合并"));
     fireEvent.change(screen.getByLabelText("笔记正文"), { target: { value: "我的修改 2" } });
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "保存" })));
     expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);

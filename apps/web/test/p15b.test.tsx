@@ -46,7 +46,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 }));
 
 import fixture from "../../../tests/fixtures/p15/searches.json";
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { loadHistory, pushHistory } from "../src/features/search/history";
 import { readSearch, savedQueryParams, searchHref, type SearchOrder, useOpenSearch } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
@@ -128,7 +128,7 @@ const page = (at: string, more?: React.ReactNode) =>
   render(
     <QueryClientProvider client={signedIn()}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[at]}>
             <Address />
             {more}
@@ -137,7 +137,7 @@ const page = (at: string, more?: React.ReactNode) =>
               <Route path="/p/:projectId/stats" element={<Stats />} />
             </Routes>
           </MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );

@@ -85,6 +85,7 @@ export function blockMarkdown(b: Block, projectId: string): string {
       const categories = Array.isArray(p.categories) ? p.categories : [];
       return `**${s(p.title) || "对比"}**（${s(p.unit)}）\n\n${table(["", ...series.map((x) => x.name)], categories.map((c, i) => [c, ...series.map((x) => x.values[i])]))}${statLink}`;
     }
+    case "ExcerptCard":
     case "EvidenceCard":
       return `> ${s(p.text)}\n>\n> —— ${s(p.source)}`;
     case "JobStatus":

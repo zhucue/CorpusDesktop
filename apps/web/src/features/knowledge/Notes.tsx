@@ -2,10 +2,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Dropdown, Popconfirm } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, errorCode, errorText, type Evidence, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchDefinition, type SearchScope } from "../../api";
+import { api, errorCode, errorText, type Excerpt, type Job, type KbDocument, type KbLocator, type NoteRef, type SearchDefinition, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, OUTDATED_TEXT, QueryChip, Skeleton, Tip } from "../../components/common";
 import { Markdown } from "../../components/common/Markdown";
-import { useEvidence } from "../../components/global/evidence";
+import { useAllExcerpts } from "../../components/global/excerpts";
 import { Icon, type IconName } from "../../components/Icon";
 import { useJob, useJobCreated } from "../../lib/data";
 import { fmt, fmtShortTime } from "../../lib/format";
@@ -16,16 +16,13 @@ import { searchTo } from "../search/links";
 import { methodLabels } from "../stats/methodLabels";
 import { useAutosave, type SaveState } from "./autosave";
 import { createNote, knowledgeHref, locatorText, useKbDocument } from "./data";
-import { EVIDENCE_MIME, evidenceMarkdown, evidenceRef } from "./NotePicker";
-
-type EvidenceItem = Pick<Evidence, "id" | "text" | "source" | "ref">;
 
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 
-export const refIcon: Record<NoteRef["kind"], IconName> = { search: "search", stat: "chart", evidence: "pin", chunk: "book", term: "term" };
-const refKindLabel: Record<NoteRef["kind"], string> = { search: "检索", stat: "统计", evidence: "证据", chunk: "资料片段", term: "术语" };
+export const refIcon: Record<NoteRef["kind"], IconName> = { search: "search", stat: "chart", excerpt: "filetext", chunk: "book", term: "term" };
+const refKindLabel: Record<NoteRef["kind"], string> = { search: "检索", stat: "统计", excerpt: "摘录", chunk: "资料片段", term: "术语" };
 
-/** The search a reference was kept with: for 检索 its whole record (counts as of then), for a pinned hit or a row of a
+/** The search a reference was kept with: for 检索 its whole record (counts as of then), for an example or a row of a
  *  result the definition alone. */
 type KeptSearch = { definition: SearchDefinition; counts?: { hits: number; complete: boolean } };
 function keptSearch(r: NoteRef): KeptSearch | undefined {
@@ -43,7 +40,7 @@ export function refLink(projectId: string, r: NoteRef): { to: string; state?: un
       return found ? searchTo(projectId, found) : null;
     case "stat":
       return stat;
-    case "evidence": {
+    case "excerpt": {
       const q = str(x.search_query ?? x.query);
       return stat ?? (found ? searchTo(projectId, found) : q ? searchTo(projectId, { query: q, scope: x.scope as SearchScope | undefined }) : null);
     }
@@ -60,7 +57,51 @@ function refText(r: NoteRef): string {
   const x = r.ref ?? {};
   if (r.kind === "chunk") return [str(x.title), locatorText(x.locator as KbLocator | string | null)].filter(Boolean).join(" · ") || str(x.text).slice(0, 60) || "片段";
   if (r.kind === "term") return str(x.term) || "术语";
-  return str(x.text).slice(0, 80) || str(x.source) || str(x.search_query ?? x.query) || refKindLabel[r.kind];
+  // the text of an example marks the hit with ** for the note itself
+  return str(x.text).replace(/\*\*/g, "").slice(0, 80) || str(x.source) || str(x.search_query ?? x.query) || refKindLabel[r.kind];
+}
+
+/** An item of 摘录 as a Markdown quote with its source and query, as the API writes it (kb._excerpt_block). */
+export function excerptMarkdown(x: { text: string; source: string; ref: { search_query?: string } }): string {
+  const quote = x.text
+    .trim()
+    .split("\n")
+    .map((l) => (l.trim() ? `> ${l}` : ">"))
+    .join("\n");
+  let tail = x.source ? `> —— ${x.source}` : "";
+  if (x.ref.search_query) tail += `${tail ? "；" : "> —— "}查询式：\`${x.ref.search_query}\``;
+  return tail ? `${quote}\n>\n${tail}` : quote;
+}
+
+/** 插入摘录: the examples and texts of 摘录, read when the list opens. */
+function InsertExcerpt({ projectId, onPick }: { projectId: string; onPick: (x: Excerpt) => void }) {
+  const [open, setOpen] = useState(false);
+  const all = useAllExcerpts(projectId, open);
+  const items = (all.data ?? []).filter((x) => x.kind === "example" || x.kind === "text");
+  const none = all.error ? errorText(all.error) : all.data ? "摘录里没有例句和文字" : "正在读取…";
+  return (
+    <Dropdown
+      trigger={["click"]}
+      open={open}
+      onOpenChange={setOpen}
+      menu={{
+        style: { maxHeight: 320, overflowY: "auto" },
+        items: items.length
+          ? items.map((x) => ({ key: x.id, label: <span className="ellipsis" style={{ display: "block", maxWidth: 360 }}>{x.kind === "example" ? x.content.sentence : x.text}</span> }))
+          : [{ key: "none", disabled: true, label: none }],
+        onClick: ({ key }) => {
+          const x = items.find((i) => i.id === key);
+          if (x) onPick(x);
+        },
+      }}
+    >
+      <button className="btn xs" type="button">
+        <Icon name="insert" size={14} />
+        插入摘录
+        <Icon name="down" size={12} />
+      </button>
+    </Dropdown>
+  );
 }
 
 /** 引用: what the note cites, each opening where it is from. */
@@ -114,27 +155,26 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
   // the updated_at this editor's content is based on (409 NOTE_CONFLICT when the note changed since)
   const version = useRef(note.updated_at);
   const [conflict, setConflict] = useState<{ title: string; body: string; loaded: boolean } | null>(null);
-  const ev = useEvidence();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  /** The quote is already in the body (dropped or inserted here): the ref only records it. */
-  async function recordRef(it: EvidenceItem) {
+  /** The quote is in the body already: the reference only records it. */
+  async function recordRef(x: Excerpt) {
     try {
-      await api.post(`/kb/documents/${note.id}/refs`, evidenceRef(it, false));
+      await api.post(`/kb/documents/${note.id}/refs`, { kind: "excerpt", ref: { excerpt_id: x.id }, append: false });
       void qc.invalidateQueries({ queryKey: ["kb-doc", note.id] });
     } catch (e) {
       message.error(errorText(e));
     }
   }
-  function insertEvidence(it: EvidenceItem) {
+  function insertExcerpt(x: Excerpt) {
     const el = textRef.current;
     const at = el ? el.selectionStart : body.length;
     const before = body.slice(0, at).replace(/\s*$/, "");
     const after = body.slice(at).replace(/^\s*/, "");
-    const block = evidenceMarkdown(it);
+    const block = excerptMarkdown(x);
     const next = `${before}${before ? "\n\n" : ""}${block}${after ? `\n\n${after}` : "\n"}`;
     setBody(next);
     auto.change({ title, body: next });
-    void recordRef(it);
+    void recordRef(x);
   }
   const auto = useAutosave(
     async (v: { title: string; body: string }) => {
@@ -152,7 +192,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
     1000,
     !!conflict && !conflict.loaded,
   );
-  // A newer server version (evidence basket / assistant appended) replaces the content while nothing is unsaved;
+  // A newer server version (the assistant appended) replaces the content while nothing is unsaved;
   // with local edits pending the save gets 409 and the conflict box takes over.
   useEffect(() => {
     // only newer: a refetch that started before this editor's own save may land after it
@@ -252,23 +292,10 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
               保存
             </button>
           )}
-          {editable && !preview && ev && (
-            <Dropdown
-              trigger={["click"]}
-              disabled={ev.items.length === 0}
-              menu={{
-                items: ev.items.map((it) => ({ key: it.id, label: <span className="ellipsis" style={{ display: "block", maxWidth: 360 }}>{it.text}</span> })),
-                onClick: ({ key }) => {
-                  const it = ev.items.find((x) => x.id === key);
-                  if (it) insertEvidence(it);
-                },
-              }}
-            >
-              <button className="btn xs" type="button" title={ev.items.length ? "插入到光标处，也可从证据篮拖入" : "证据篮为空"}>
-                <Icon name="pin" size={14} />
-                插入证据
-              </button>
-            </Dropdown>
+          {((editable && !preview) || isDemo) && (
+            <DemoGuard action="excerpt">
+              <InsertExcerpt projectId={note.project_id} onPick={insertExcerpt} />
+            </DemoGuard>
           )}
           <div className="seg-mini" role="tablist" aria-label="视图">
             {(editable || isDemo) && (
@@ -312,7 +339,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
         {conflict && (
           <div className="card-pad col" style={{ gap: 8, paddingBottom: 0 }}>
             <div className="alert err" role="alert">
-              <span className="grow">{conflict.loaded ? "已载入最新版本，本地内容如下，可复制后合并" : "笔记已被更新（他人编辑或助手 / 证据篮追加），请载入最新版本后合并"}</span>
+              <span className="grow">{conflict.loaded ? "已载入最新版本，本地内容如下，可复制后合并" : "笔记已被更新（他人编辑或助手追加），请载入最新版本后合并"}</span>
               <button className="btn xs" type="button" onClick={() => void copyLocal()}>
                 <Icon name="copy" size={14} />
                 复制本地内容
@@ -345,14 +372,6 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
                 setBody(e.target.value);
                 auto.change({ title, body: e.target.value });
               }}
-              onDragOver={(e) => {
-                if (e.dataTransfer.types.includes(EVIDENCE_MIME)) e.dataTransfer.dropEffect = "copy";
-              }}
-              onDrop={(e) => {
-                // the browser inserts the text/plain quote at the drop point (onChange); record the ref here
-                const raw = e.dataTransfer.getData(EVIDENCE_MIME);
-                if (raw) void recordRef(JSON.parse(raw) as EvidenceItem);
-              }}
             />
           )}
         </div>
@@ -364,7 +383,7 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
           <span className="small muted num">{refs.length}</span>
         </div>
         {refs.length === 0 ? (
-          <Empty icon="link" text={"暂无引用。证据篮\"加入笔记\"或助手保存的内容会出现在这里"} />
+          <Empty icon="link" text="暂无引用。插入的摘录和助手保存的内容会出现在这里" />
         ) : (
           <NoteRefs projectId={note.project_id} refs={refs} />
         )}
@@ -430,7 +449,7 @@ export default function NotesTab({
           </button>
         ))}
       </div>
-      {current ? <NotePane key={current} noteId={current} editable={editable} /> : (editable || isDemo) && <Empty icon="notebookpen" text="新建一篇笔记，或从证据篮、助手保存内容" />}
+      {current ? <NotePane key={current} noteId={current} editable={editable} /> : (editable || isDemo) && <Empty icon="notebookpen" text="新建一篇笔记，或在助手的回答下用“笔记”保存" />}
     </section>
   );
 }

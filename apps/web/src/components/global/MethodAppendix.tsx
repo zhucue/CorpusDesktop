@@ -17,7 +17,7 @@ export interface MethodAppendixProps {
   statIds?: string[];
   searches?: SearchRef[];
   layerIds?: string[];
-  evidence?: boolean;
+  excerpts?: boolean;
   onClose: () => void;
 }
 
@@ -28,12 +28,12 @@ export interface MethodAppendixResult {
   citations: string[];
 }
 
-export function appendixBody(p: Pick<MethodAppendixProps, "statIds" | "searches" | "layerIds" | "evidence">, style: CitationStyle) {
+export function appendixBody(p: Pick<MethodAppendixProps, "statIds" | "searches" | "layerIds" | "excerpts">, style: CitationStyle) {
   return {
     stat_ids: p.statIds ?? [],
     searches: p.searches ?? [],
     layer_ids: p.layerIds ?? [],
-    evidence: !!p.evidence,
+    excerpts: !!p.excerpts,
     style,
   };
 }
@@ -57,12 +57,12 @@ async function downloadDocx(projectId: string, body: ReturnType<typeof appendixB
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function MethodAppendix({ projectId, statIds, searches, layerIds, evidence, onClose }: MethodAppendixProps) {
+export function MethodAppendix({ projectId, statIds, searches, layerIds, excerpts, onClose }: MethodAppendixProps) {
   const { message } = App.useApp();
   const [style, setStyle] = useState<CitationStyle>("gbt7714");
   const [picking, setPicking] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const body = appendixBody({ statIds, searches, layerIds, evidence }, style);
+  const body = appendixBody({ statIds, searches, layerIds, excerpts }, style);
   const result = useQuery({
     queryKey: ["method-appendix", projectId, body],
     queryFn: () => api.post<MethodAppendixResult>(`/projects/${projectId}/method-appendix`, body),

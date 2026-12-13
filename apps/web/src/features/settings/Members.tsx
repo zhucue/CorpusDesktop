@@ -12,7 +12,7 @@ const roleOptions = (Object.keys(roleLabels) as Role[]).map((r) => ({ value: r, 
 // What each role may do, per the API permission rules (contracts p1–p5: READ / ANNOTATE / WRITE / owner).
 const MATRIX: [string, boolean[]][] = [
   ["检索、统计、导出", [true, true, true, true]],
-  ["钉住证据", [true, true, true, false]],
+  ["加入摘录", [true, true, true, false]],
   ["标注校对", [true, true, true, false]],
   ["编辑资料", [true, true, true, false]],
   ["上传语料、建子库", [true, true, false, false]],

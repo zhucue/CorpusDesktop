@@ -243,8 +243,8 @@ export function LoginShowcase() {
                         <span className="act-l">术语</span>
                       </span>
                       <span className="pin-btn">
-                        <Icon name="pin" size={14} />
-                        <span className="act-l">钉住</span>
+                        <Icon name="insert" size={14} />
+                        <span className="act-l">插入</span>
                       </span>
                     </td>
                   </tr>

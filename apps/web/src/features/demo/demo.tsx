@@ -13,7 +13,7 @@ export type DemoAction =
   | "saveQuery"
   | "export"
   | "analyze"
-  | "evidence"
+  | "excerpt"
   | "upload"
   | "statsCompute"
   | "annotate"
@@ -24,9 +24,9 @@ export type DemoAction =
 /** Popover title and line per intercepted action (contracts/p12.md §1.2). */
 export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   saveQuery: { title: "登录后可保存", body: "保存检索和统计结果。" },
-  export: { title: "登录后可导出", body: "导出检索、统计结果和证据。" },
+  export: { title: "登录后可导出", body: "导出检索、统计结果和摘录。" },
   analyze: { title: "登录后可分析检索结果", body: "分解命中、候选译法、抽样编码。" },
-  evidence: { title: "登录后可使用证据篮", body: "钉住例句和统计数字，加入笔记或生成方法附录。" },
+  excerpt: { title: "登录后可使用摘录", body: "收集例句、表和图，导出 Word。" },
   upload: { title: "登录后可上传语料", body: "在自己的课题中上传 TXT、DOCX、PDF、CSV、TMX 等语料。" },
   statsCompute: { title: "登录后可重新计算", body: "修改参数并计算新的统计结果。" },
   annotate: { title: "登录后可标注", body: "新建标注层并保存校对结果。" },

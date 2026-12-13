@@ -56,7 +56,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 }));
 vi.mock("../src/components/global/MethodAppendix", () => ({ MethodAppendix: () => <div data-testid="appendix" /> }));
 
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import CorpusDrawer from "../src/features/corpora/CorpusDrawer";
 import { TableMappingFields, useTableMapping } from "../src/features/corpora/TableMapping";
 import NewLayerDialog from "../src/features/annotate/NewLayerDialog";
@@ -117,7 +117,7 @@ function renderWorkspace(initialEntry: string) {
   const view = render(
     <QueryClientProvider client={qc}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[initialEntry]}>
             <NavProbe />
             <Routes>
@@ -126,7 +126,7 @@ function renderWorkspace(initialEntry: string) {
               <Route path="/p/:projectId/kb" element={<div>知识库</div>} />
             </Routes>
           </MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );
@@ -834,7 +834,8 @@ describe("search state kept for a return", () => {
     fireEvent.mouseEnter(exp.closest(".tip-host")!);
     expect((await screen.findByRole("tooltip", undefined, WAIT)).textContent).toBe("检索结果已失效，请重新检索");
     // a row's pin (not clicked: in the test DOM the click would reach the row and open its context)
-    expect(document.querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(true);
+    // 钉住 is 插入 since contracts/p17.md 2.2
+    expect(document.querySelector<HTMLButtonElement>('button[aria-label="插入"]')?.disabled).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
     expect(calls).toHaveLength(n);
   }

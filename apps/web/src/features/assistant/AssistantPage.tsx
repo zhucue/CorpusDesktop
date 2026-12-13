@@ -40,6 +40,9 @@ function refLink(projectId: string, ref: ToolCall["result_ref"]): string | null 
       return routes.corpus(projectId, ref.id);
     case "subcorpus":
       return routes.corpora(projectId);
+    case "excerpt":
+    case "evidence":
+      return routes.excerpts(projectId);
     case "query":
       return routes.savedQuery(projectId, ref.id);
     case "note":

@@ -5,6 +5,7 @@ import { useKbDocuments, useTerms } from "../../features/knowledge/data";
 import { SAVED_SHOWN, useSaved } from "../../features/results/data";
 import { useCorpora, useProjectId } from "../../lib/data";
 import { fmt } from "../../lib/format";
+import { useExcerpts } from "../global/excerpts";
 import { kbIcon, layerIcon, pageIcon, savedIcon } from "../iconSets";
 import { routes, savedHref, type KnowledgeTab } from "./routes";
 import { useShell } from "./shell";
@@ -22,7 +23,7 @@ export interface SubItem {
 }
 
 export interface Section {
-  key: "overview" | "corpora" | "work" | "annotate" | "knowledge";
+  key: "overview" | "corpora" | "work" | "annotate" | "knowledge" | "excerpts";
   label: string;
   icon: IconName;
   to: string;
@@ -41,7 +42,7 @@ const KNOWLEDGE: [KnowledgeTab, string, IconName][] = [
   ["notes", "笔记", kbIcon.note],
 ];
 
-/** The five sections of the sidebar with what they unfold (contracts/p16.md 3.1); a number not read yet is left out. */
+/** The sections of the sidebar with what they unfold (contracts/p16.md 3.1, p17.md 2.1); a number not read yet is left out. */
 export function useSections(): Section[] {
   const projectId = useProjectId();
   const { openSaved } = useShell();
@@ -53,6 +54,7 @@ export function useSections(): Section[] {
   const layers = useLayers(projectId);
   const docs = useKbDocuments(projectId);
   const terms = useTerms(projectId, { page: 1, page_size: 1 });
+  const excerpts = useExcerpts();
 
   const inWork = page === "search" || page === "stats";
   const shown = inWork ? (params.get("stat") ?? params.get("saved") ?? openSaved) : null;
@@ -111,5 +113,6 @@ export function useSections(): Section[] {
         on: page === "knowledge" && tab === key,
       })),
     },
+    { key: "excerpts", label: "摘录", icon: pageIcon.excerpts, to: routes.excerpts(projectId), count: excerpts?.total || undefined, on: page === "excerpts" },
   ];
 }

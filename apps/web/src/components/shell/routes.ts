@@ -37,6 +37,7 @@ export const routes = {
   annotate: (projectId: string) => page(projectId, "annotate"),
   layer: (projectId: string, layerId: string) => page(projectId, "annotate", { layer: layerId }),
   knowledge: (projectId: string, tab?: KnowledgeTab) => page(projectId, "knowledge", { tab }),
+  excerpts: (projectId: string) => page(projectId, "excerpts"),
   assistant: (projectId: string, sessionId?: string | null) => page(projectId, sessionId ? `assistant/${sessionId}` : "assistant"),
   jobs: (projectId: string, jobId?: string) => page(projectId, "jobs", { job: jobId }),
   help: (projectId: string) => page(projectId, "help"),

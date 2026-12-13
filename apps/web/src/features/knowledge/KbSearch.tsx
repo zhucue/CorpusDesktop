@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type KbKind, type KbSearchHit, type KbSearchResult, type Term } from "../../api";
 import { Empty, ErrorAlert } from "../../components/common";
-import { PinButton } from "../../components/global/evidence";
+import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { kbDocIcon } from "../../components/iconSets";
 import { fmt } from "../../lib/format";
@@ -77,11 +77,11 @@ function Hit({ projectId, h, i, words }: { projectId: string; h: KbSearchHit; i:
             <Icon name="external" size={14} />
             打开文档位置
           </button>
-          <PinButton
+          <InsertButton
+            label
             input={{
-              // evidence ref.document_id names a corpus document; a knowledge chunk is cited by its source text
               kind: "text",
-              ref: {},
+              ref: { kb_document_id: h.document.id, chunk_id: Number(h.chunk.id) },
               text: h.chunk.text,
               source: [h.document.title, loc].filter(Boolean).join(" · "),
             }}

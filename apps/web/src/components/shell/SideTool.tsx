@@ -3,7 +3,7 @@ import { focusPanel, panelKeys } from "./Menu";
 import { RailTip } from "./SideNav";
 
 /**
- * 任务 and 证据篮 at the foot of the sidebar: a row with its count (on the icon rail the icon with a corner count and the
+ * 任务 at the foot of the sidebar: a row with its count (on the icon rail the icon with a corner count and the
  * name in a tip) and the panel it opens beside the sidebar.
  */
 export function SideTool({
@@ -12,12 +12,9 @@ export function SideTool({
   tip = label,
   icon,
   count,
-  bump,
   rail,
   open,
   onToggle,
-  buttonRef,
-  buttonProps,
   children,
 }: {
   id: string;
@@ -26,17 +23,13 @@ export function SideTool({
   tip?: string;
   icon: React.ReactNode;
   count: string | null;
-  bump?: number;
   rail: boolean;
   open: boolean;
   onToggle: () => void;
-  buttonRef?: React.RefObject<HTMLButtonElement | null>;
-  buttonProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   /** The panel's head, body and foot. */
   children: React.ReactNode;
 }) {
-  const own = useRef<HTMLButtonElement>(null);
-  const button = buttonRef ?? own;
+  const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const keys = useRef(false);
   useEffect(() => {
@@ -63,7 +56,6 @@ export function SideTool({
       </div>
       <RailTip title={tip} show={rail && !open}>
         <button
-          {...buttonProps}
           ref={button}
           className={`tray ${open ? "on" : ""}`}
           type="button"
@@ -83,11 +75,7 @@ export function SideTool({
         >
           {icon}
           {!rail && <span className="lb">{label}</span>}
-          {count && (
-            <span key={bump} className={`cnt ${bump ? "bump" : ""}`}>
-              {count}
-            </span>
-          )}
+          {count && <span className="cnt">{count}</span>}
         </button>
       </RailTip>
     </div>

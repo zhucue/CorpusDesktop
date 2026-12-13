@@ -1,4 +1,4 @@
-import type { EvidenceKind, JobKind, JobState, KbKind, LayerKind, SavedItem, StatMethod } from "../api";
+import type { JobKind, JobState, KbKind, LayerKind, SavedItem, StatMethod } from "../api";
 import { Icon, type IconName } from "./Icon";
 
 /** Domain → icon maps shared by pages, the task tray, the command palette and OpenUI cards. */
@@ -12,6 +12,7 @@ export const pageIcon = {
   stats: "chart",
   annotate: "highlighter",
   knowledge: "bookopen",
+  excerpts: "filetext",
   results: "clock",
   assistant: "spark",
   jobs: "listchecks",
@@ -75,12 +76,6 @@ export const kbIcon: Record<KbKind | "term" | "pdf" | "docx" | "md" | "txt", Ico
   docx: "filetype",
   md: "filecode",
   txt: "filetext",
-};
-
-export const evidenceIcon: Record<EvidenceKind, IconName> = {
-  hit: "textquote",
-  stat_row: "chartbar",
-  text: "quote",
 };
 
 const FORMAT_ICON: Record<string, IconName> = {

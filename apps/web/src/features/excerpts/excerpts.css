@@ -1,0 +1,65 @@
+/* 摘录: one column of cards; tables, examples and titles are set as in a paper */
+:root { --paper-font: "Times New Roman", "Songti SC", SimSun, "Noto Serif SC", serif; }
+
+.ex-list { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 960px; justify-self: center; }
+.ex-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.ex-bar > .btn.danger { margin-left: auto; }
+.ex-bar .seg-mini .tnum { margin-left: 4px; color: var(--text-3); font-weight: 400; }
+.ex-bar.chosen { position: sticky; top: calc(var(--top-h) + var(--banner-h)); z-index: 5; padding: 3px 12px 3px 18px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-2); }
+.ex-bar.chosen b { margin-right: auto; font-weight: 600; font-size: 13px; }
+.ex-next { align-self: center; }
+
+.ex-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 14px; padding: 14px 16px 10px 18px; }
+.ex-card.on { border-color: var(--accent-line); background: var(--accent-fill); }
+.ex-check { align-self: start; margin-top: 2px; }
+.ex-main { min-width: 0; }
+.ex-sent { font: 15.5px/1.72 var(--paper-font); overflow-wrap: anywhere; }
+.ex-sent p + p { color: var(--text-2); }
+.ex-sent b { font-weight: 700; }
+.ex-text { line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+.ex-text.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ex-more { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.ex-more:hover { text-decoration: underline; }
+
+.ex-fig { margin: 0; }
+.ex-fig figcaption { display: flex; justify-content: center; }
+.ex-title { font: 600 14.5px/1.6 var(--paper-font); text-align: center; overflow-wrap: anywhere; }
+textarea.ex-title { max-width: 720px; }
+.ex-title.fig { font-weight: 400; margin-top: 6px; }
+.ex-img { display: flex; justify-content: center; }
+.ex-img .ant-image, .ex-img.ant-image { display: flex; justify-content: center; }
+/* a figure is drawn for white paper */
+/* in its own proportions: AntD draws it 100% wide */
+.ex-img img.ant-image-img { width: auto; height: auto; max-width: 100%; max-height: 200px; padding: 6px; border-radius: 6px; background: #fff; }
+
+/* three lines: above and below the table, and under its head */
+.three-box { overflow-x: auto; margin-top: 4px; }
+/* as wide as a page of print where that is enough */
+.three { width: auto; min-width: min(100%, 567px); margin: 0 auto; border-collapse: collapse; font: 13.5px/1.5 var(--paper-font); border-top: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text); }
+.three :is(th, td) { padding: 3px 10px; text-align: left; vertical-align: top; }
+.three th { border-bottom: .75px solid var(--text); font-weight: 600; text-align: center; white-space: nowrap; }
+.three td { max-width: 420px; overflow-wrap: break-word; white-space: pre-line; }
+.three td.end { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.three td.mid { text-align: center; white-space: nowrap; }
+.three .lead { width: 30px; padding-right: 0; }
+.ex-fig .ex-more { margin-top: 4px; }
+
+.ex-src { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.ex-src > span:first-child { min-width: 0; }
+.ex-state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; white-space: nowrap; }
+.ex-src .tag { margin-left: auto; }
+.ex-state.ok { color: var(--success); }
+.ex-state.warn { color: var(--warning); }
+.ex-state.off { color: var(--text-3); }
+.ex-detail { margin: 4px 0 2px; padding: 8px 12px; list-style: none; border-radius: var(--radius); background: var(--surface-2); font-size: 12.5px; line-height: 1.75; color: var(--text-2); overflow-wrap: anywhere; }
+
+.ex-foot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 12.5px; }
+.ex-by { align-self: start; line-height: 26px; color: var(--text-3); white-space: nowrap; }
+.ex-acts { align-self: start; display: flex; align-items: center; gap: 4px; grid-column: 3; }
+.ex-note { color: var(--text); line-height: 1.6; padding: 3px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ex-edit { max-width: 100%; border: 0; border-radius: 4px; background: none; color: inherit; text-align: inherit; cursor: text; }
+textarea.ex-note.ant-input { padding: 3px 6px; margin-left: -7px; }
+button.ex-note { justify-self: start; padding: 3px 6px; margin-left: -6px; font: inherit; text-align: left; line-height: 1.6; }
+button.ex-title { padding: 0 8px; }
+.ex-edit:hover { background: var(--fill-hover); }
+.ex-edit.none { color: var(--text-3); }

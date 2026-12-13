@@ -69,7 +69,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
 }));
 
 import { readSearch, savedQueryParams, searchHref } from "../src/features/search/links";
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { loadHistory, pushHistory } from "../src/features/search/history";
 import Search from "../src/features/search/Search";
 import Stats from "../src/features/stats/Stats";
@@ -151,7 +151,7 @@ function commonGet(path: string, opts: { corpora?: Corpus[]; queries?: SavedQuer
   if (path === "/api/corpora") return json({ items: opts.corpora ?? CORPORA, total: (opts.corpora ?? CORPORA).length });
   if (path === "/api/projects/p1/subcorpora") return json({ items: [], total: 0 });
   if (path === "/api/projects/p1/layers" || path === "/api/label-sets") return json({ items: [], total: 0 });
-  if (path === "/api/projects/p1/evidence") return json({ items: [], total: 0 });
+  if (path === "/api/projects/p1/excerpts") return json({ items: [], total: 0 });
   if (path === "/api/projects/p1/stoplists") return json({ items: [STOPLIST], total: 1 });
   if (path === "/api/projects/p1/stats") return json({ items: [], total: 0 });
   if (path === "/api/projects/p1/queries") return json({ items: opts.queries ?? [], total: (opts.queries ?? []).length });
@@ -180,7 +180,7 @@ function renderWorkspace(initialEntry: string) {
   return render(
     <QueryClientProvider client={qc}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[initialEntry]}>
             <NavProbe />
             <Routes>
@@ -189,7 +189,7 @@ function renderWorkspace(initialEntry: string) {
               <Route path="/p/:projectId/annotate" element={<div data-testid="coding" />} />
             </Routes>
           </MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );
@@ -1374,10 +1374,11 @@ describe("P13 UI B — results bound to the search on screen", () => {
     // greyed as soon as the page shows: no per-row check to wait for
     const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!;
     for (const id of ["h-cross", "h-newline"]) {
-      expect(row(id).querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(true);
+      // 钉住 is 插入 since contracts/p17.md 2.2
+      expect(row(id).querySelector<HTMLButtonElement>('button[aria-label="插入"]')?.disabled).toBe(true);
       expect(row(id).querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(true);
     }
-    expect(row("h-one").querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')?.disabled).toBe(false);
+    expect(row("h-one").querySelector<HTMLButtonElement>('button[aria-label="插入"]')?.disabled).toBe(false);
     expect(row("h-one").querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]')?.disabled).toBe(false);
     // the page asks nothing per row
     await new Promise((r) => setTimeout(r, 200));
@@ -1679,7 +1680,7 @@ describe("P13 UI B — results bound to the search they came from", () => {
     await waitFor(() => expect(exportBtn().disabled).toBe(false), WAIT);
     expect(retryBtn()).toBeUndefined();
     expect(document.querySelector(".results-row .alert.err")).toBeNull();
-    const pins = [...document.querySelectorAll<HTMLButtonElement>('tr[data-row] button[aria-label="钉住到证据篮"]')];
+    const pins = [...document.querySelectorAll<HTMLButtonElement>('tr[data-row] button[aria-label="插入"]')];
     expect(pins.length).toBeGreaterThan(0);
     expect(pins.every((b) => !b.disabled)).toBe(true);
     expect((await exportItem()).getAttribute("aria-disabled")).not.toBe("true");
@@ -1760,7 +1761,7 @@ describe("P13 UI B — fixes after the browser test", () => {
     ];
     const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!;
     const termBtn = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label="加入术语例句"]');
-    const pinBtn = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]');
+    const pinBtn = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label="插入"]');
     async function open(role: Project["role"]) {
       const bodies: Record<string, unknown>[] = [];
       const spy = mockWorkspace(

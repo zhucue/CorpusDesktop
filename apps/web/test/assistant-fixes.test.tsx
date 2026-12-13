@@ -140,11 +140,11 @@ describe("confirm card", () => {
   it("two confirmed items, the first done and then stopped: 执行中 while it runs, then 部分执行 with a mark per item (第三轮 #3)", () => {
     const item = (id: string, text: string): ToolCall => ({
       id,
-      name: "evidence.add",
+      name: "excerpts.add",
       args: { kind: "text", text },
       state: "confirmed",
       result_summary: "已确认执行",
-      confirm: { title: `加入证据篮：${text}`, lines: [] },
+      confirm: { title: `加入摘录：${text}`, lines: [] },
     });
     const run = (status: ChainMessage["status"], tools: ToolCall[]): ChainMessage => ({ ...stored({ id: "m2" }), status, tools });
     const did = (from: ToolCall, id: string, state: ToolCall["state"]): ToolCall => ({ ...from, id, state, confirm: undefined, result_summary: "" });
@@ -180,11 +180,11 @@ describe("confirm card", () => {
   it("one of two items confirmed (an API caller may confirm a subset), the first executed: reloaded, 部分执行 with 已执行 on the first (第四轮 #4)", () => {
     const item = (id: string, text: string, state: ToolCall["state"]): ToolCall => ({
       id,
-      name: "evidence.add",
+      name: "excerpts.add",
       args: { kind: "text", text },
       state,
       result_summary: "",
-      confirm: { title: `加入证据篮：${text}`, lines: [] },
+      confirm: { title: `加入摘录：${text}`, lines: [] },
     });
     const card: AgentMessage = { id: "m1", role: "assistant", content: "", parts: [], tool_calls: [item("t1", "甲", "confirmed"), item("t2", "乙", "needs_confirmation")], created_at: "2026-10-28T00:00:00Z" };
     const run: AgentMessage = {
@@ -192,7 +192,7 @@ describe("confirm card", () => {
       role: "assistant",
       content: "已加入。",
       parts: [{ type: "text", text: "已加入。" }],
-      tool_calls: [{ id: "r1", name: "evidence.add", args: { text: "甲", kind: "text" }, state: "succeeded", result_summary: "已加入证据篮", duration_ms: 4 }],
+      tool_calls: [{ id: "r1", name: "excerpts.add", args: { text: "甲", kind: "text" }, state: "succeeded", result_summary: "已加入摘录", duration_ms: 4 }],
       created_at: "2026-10-28T00:00:01Z",
     };
     wrap(<AiMessage m={fromMessage(card)} next={fromMessage(run)} />);
@@ -272,12 +272,12 @@ describe("unknown OpenUI components", () => {
 });
 
 describe("confirm-execute run refreshes what the write tool changed (R1)", () => {
-  it("invalidates the evidence basket when evidence.add succeeds in the confirm stream", async () => {
+  it("invalidates the excerpts when excerpts.add succeeds in the confirm stream", async () => {
     const { renderHook, waitFor } = await import("@testing-library/react");
     const { useAgentChat } = await import("../src/features/assistant/useAgentChat");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const spy = vi.spyOn(client, "invalidateQueries");
-    const call = { id: "t2", name: "evidence.add", args: {}, state: "succeeded", result_summary: "已加入证据篮", duration_ms: 5 };
+    const call = { id: "t2", name: "excerpts.add", args: {}, state: "succeeded", result_summary: "已加入摘录", duration_ms: 5 };
     const sse = [
       `event: start\ndata: ${JSON.stringify({ message_id: "m2" })}\n\n`,
       `event: tool_call\ndata: ${JSON.stringify({ ...call, state: "running" })}\n\n`,
@@ -295,7 +295,7 @@ describe("confirm-execute run refreshes what the write tool changed (R1)", () =>
     await act(async () => {
       await result.current.confirm(["t1"], "execute");
     });
-    await waitFor(() => expect(spy.mock.calls.some(([f]) => JSON.stringify(f?.queryKey) === '["evidence"]')).toBe(true));
+    await waitFor(() => expect(spy.mock.calls.some(([f]) => JSON.stringify(f?.queryKey) === '["excerpts"]')).toBe(true));
   });
 });
 

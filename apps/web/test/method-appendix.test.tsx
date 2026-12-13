@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EvidenceBasket, EvidenceProvider } from "../src/components/global/evidence";
 import { MethodAppendix } from "../src/components/global/MethodAppendix";
 import { markdownHtml } from "../src/components/common/Markdown";
 
@@ -81,7 +80,7 @@ describe("method appendix dialog", () => {
       // the dialog head names it; the preview does not repeat the H1
       expect(screen.queryByRole("heading", { name: "方法附录" })).toBeNull();
       const first = calls.find((c) => c.path === "/api/projects/p1/method-appendix")!;
-      expect(first.body).toEqual({ stat_ids: ["s1"], searches: [], layer_ids: ["l1"], evidence: false, style: "gbt7714" });
+      expect(first.body).toEqual({ stat_ids: ["s1"], searches: [], layer_ids: ["l1"], excerpts: false, style: "gbt7714" });
 
       fireEvent.click(screen.getByText("APA"));
       expect(await screen.findByText("Dunning, T. (1993).", {}, WAIT)).toBeTruthy();
@@ -96,24 +95,6 @@ describe("method appendix dialog", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "关闭" }));
       expect(onClose).toHaveBeenCalled();
-    },
-    SLOW,
-  );
-
-  it(
-    "evidence basket opens the appendix for the basket",
-    async () => {
-      const items = [{ id: "e1", project_id: "p1", kind: "text", ref: {}, text: "证据", source: "笔记", note: null, created_by: "me", created_at: "" }];
-      const calls = mockFetch((c) => (c.path === "/api/projects/p1/evidence" ? { items, total: 1 } : {}));
-      renderIt(
-        <EvidenceProvider projectId="p1">
-          <EvidenceBasket projectId="p1" open onToggle={() => {}} />
-        </EvidenceProvider>,
-      );
-      expect(await screen.findByText("1 条", {}, WAIT)).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: /生成方法附录/ }));
-      expect(await screen.findByRole("heading", { name: "1 语料" }, WAIT)).toBeTruthy();
-      expect(calls.find((c) => c.path.endsWith("/method-appendix"))?.body).toMatchObject({ evidence: true });
     },
     SLOW,
   );

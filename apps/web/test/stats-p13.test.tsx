@@ -68,7 +68,7 @@ vi.mock("../src/components/global/MethodAppendix", () => ({
   ),
 }));
 
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { TaskTray } from "../src/components/global/TaskTray";
 import Stats from "../src/features/stats/Stats";
 import { parseStoplistWords } from "../src/features/stats/stoplists";
@@ -162,7 +162,7 @@ function commonGet(
     return json({ items: listItems, total: listItems.length });
   }
   if (pathname === "/api/projects/p1/jobs") return json({ items: opts?.jobs ?? [], total: (opts?.jobs ?? []).length });
-  if (pathname === "/api/projects/p1/evidence") return json({ items: [], total: 0 });
+  if (pathname === "/api/projects/p1/excerpts") return json({ items: [], total: 0 });
   if (pathname === "/api/stats/reference-wordlists") return json(opts?.wordlists ?? readyBe06);
   if (pathname.endsWith("/metadata-fields")) return json([]);
   return json({});
@@ -184,7 +184,7 @@ function renderPage(path: string, node: React.ReactNode, routePath = "/p/:projec
         <MemoryRouter initialEntries={[path]}>
           <Nav />
           <Routes>
-            <Route path={routePath} element={<EvidenceProvider projectId="p1">{node}</EvidenceProvider>} />
+            <Route path={routePath} element={<ExcerptsProvider projectId="p1">{node}</ExcerptsProvider>} />
           </Routes>
         </MemoryRouter>
       </App>
@@ -1259,20 +1259,21 @@ describe("P13 slice 1 — stoplists & hidden rows", () => {
     const vView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
     const recomputeBtn = await screen.findByText("重算", { selector: "button" }, WAIT);
     expect(recomputeBtn.hasAttribute("disabled")).toBe(false);
-    expect(screen.queryByLabelText("钉住到证据篮")).toBeNull();
+    // 钉住 is 插入 since contracts/p17.md 2.2
+    expect(screen.queryByLabelText("插入")).toBeNull();
 
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     vView.unmount();
 
     role = "annotator";
     const aView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
-    expect(await screen.findByLabelText("钉住到证据篮", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByLabelText("插入", {}, WAIT)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     aView.unmount();
 
     role = "editor";
     const eView = renderPage("/p/p1/stats?stat=s-owner", <Stats />);
-    expect(await screen.findByLabelText("钉住到证据篮", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByLabelText("插入", {}, WAIT)).toBeTruthy();
     expect(screen.getByRole("button", { name: "保存" })).toBeTruthy();
     eView.unmount();
   }, SLOW);
@@ -1725,7 +1726,7 @@ describe("P13 round-3 review regressions — simplified snapshot rule, fast off-
             <Link to="/p/p1/corpora">去语料页</Link>
             <Link to="/p/p1/stats">回统计页</Link>
             <Routes>
-              <Route path="/p/:projectId/stats" element={<EvidenceProvider projectId="p1"><Stats /></EvidenceProvider>} />
+              <Route path="/p/:projectId/stats" element={<ExcerptsProvider projectId="p1"><Stats /></ExcerptsProvider>} />
               <Route path="/p/:projectId/corpora" element={<div data-testid="corpora-page">语料页</div>} />
             </Routes>
           </App>
@@ -1931,7 +1932,7 @@ describe("P13 round-4 review regressions — single shownStatId per method acros
             <Link to="/p/p1/stats">回统计页</Link>
             <Link to="/p/p1/corpora">去语料页</Link>
             <Routes>
-              <Route path="/p/:projectId/stats" element={<EvidenceProvider projectId="p1"><Stats /></EvidenceProvider>} />
+              <Route path="/p/:projectId/stats" element={<ExcerptsProvider projectId="p1"><Stats /></ExcerptsProvider>} />
               <Route path="/p/:projectId/corpora" element={<div>已离开</div>} />
             </Routes>
           </App>

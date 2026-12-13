@@ -5,6 +5,7 @@ import { DemoGuard, useEndDemo, useIsDemo } from "../../features/demo/demo";
 import { useProject, useProjectId } from "../../lib/data";
 import { readJson, writeJson } from "../../lib/storage";
 import { Monogram } from "../common";
+import { useExcerpts } from "../global/excerpts";
 import { Icon } from "../Icon";
 import { AccountButton, DemoMenu } from "./AccountMenu";
 import { Menu, MenuItem, MenuLine } from "./Menu";
@@ -32,11 +33,19 @@ function SubRow({ item }: { item: SubItem }) {
   );
 }
 
+/** What is inserted flies to the row 摘录, and its count jumps. */
+function useLanding(section: Section) {
+  const ex = useExcerpts();
+  const here = section.key === "excerpts";
+  return { ref: here ? ex?.rowRef : undefined, bump: here ? ex?.bump : undefined };
+}
+
 /** One section: its row, the arrow that unfolds it, and what it holds. */
 function SectionRow({ section, open, onToggle }: { section: Section; open: boolean; onToggle: () => void }) {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const { label, icon, count, items } = section;
+  const { ref, bump } = useLanding(section);
   const unfolds = !!items?.length;
   // the row gives the selection to the item on screen while that item shows
   const inItem = open && !!items?.some((i) => i.on);
@@ -44,6 +53,7 @@ function SectionRow({ section, open, onToggle }: { section: Section; open: boole
     <>
       <div className={`ni ${section.on ? (inItem ? "cur" : "on") : ""}`}>
         <Link
+          ref={ref}
           to={section.to}
           aria-current={section.on && !inItem ? "page" : undefined}
           onClick={(e) => {
@@ -55,7 +65,11 @@ function SectionRow({ section, open, onToggle }: { section: Section; open: boole
         >
           <Icon name={icon} />
           <span className="lb">{label}</span>
-          {count !== undefined && <span className="cnt">{count}</span>}
+          {count !== undefined && (
+            <span key={bump} className={`cnt ${bump ? "bump" : ""}`}>
+              {count}
+            </span>
+          )}
         </Link>
         {unfolds && (
           <button className="tw" type="button" aria-expanded={open} aria-label={`${open ? "收起" : "展开"}${label}`} onClick={onToggle}>
@@ -79,10 +93,11 @@ function RailSection({ section }: { section: Section }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<null | "mouse" | "keys">(null);
   const { label, icon, count, items, on, to } = section;
+  const landing = useLanding(section);
   if (!items)
     return (
       <RailTip title={label}>
-        <Link className={`ni ${on ? "on" : ""}`} to={to} aria-label={label} aria-current={on ? "page" : undefined}>
+        <Link ref={landing.ref} className={`ni ${on ? "on" : ""}`} to={to} aria-label={label} aria-current={on ? "page" : undefined}>
           <Icon name={icon} />
         </Link>
       </RailTip>
@@ -151,8 +166,8 @@ function DemoFoot({ rail }: { rail: boolean }) {
 }
 
 /**
- * The left column (contracts/p16.md 3.1): project, 搜索或跳转, the five sections, then 任务, 证据篮 (`tools`) and the
- * account. `rail`: folded to its icons.
+ * The left column (contracts/p16.md 3.1): project, 搜索或跳转, the sections, then 任务 (`tools`) and the account.
+ * `rail`: folded to its icons.
  */
 export default function SideNav({ rail, onToggle, tools }: { rail: boolean; onToggle: () => void; tools: React.ReactNode }) {
   const projectId = useProjectId();

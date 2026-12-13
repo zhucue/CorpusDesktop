@@ -37,13 +37,13 @@ describe("delete confirmation with impact", () => {
           { id: "l2", name: "词性", kind: "pos", human: 0 },
         ],
         human_annotations: 12,
-        evidence: 3,
+        excerpts: 3,
         kb_refs: 1,
       }),
     );
     expect(await screen.findByText(/标注层「偏误」/, {}, WAIT)).toBeTruthy();
     expect(screen.getByText("人工 12 条")).toBeTruthy();
-    expect(screen.getByText(/证据 3 条、笔记引用 1 条/)).toBeTruthy();
+    expect(screen.getByText(/摘录 3 条、笔记引用 1 条/)).toBeTruthy();
     expect(deleteButton()).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(deleteButton()).toHaveProperty("disabled", false), WAIT);
@@ -52,7 +52,7 @@ describe("delete confirmation with impact", () => {
   }, TEST_TIMEOUT);
 
   it("keeps the plain confirmation when nothing else is affected", async () => {
-    renderConfirm(() => json({ documents: 1, sentences: 5, layers: [], human_annotations: 0, evidence: 0, kb_refs: 0 }));
+    renderConfirm(() => json({ documents: 1, sentences: 5, layers: [], human_annotations: 0, excerpts: 0, kb_refs: 0 }));
     expect(await screen.findByText("1 个文档、5 句一并删除。", {}, WAIT)).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     await waitFor(() => expect(deleteButton()).toHaveProperty("disabled", false), WAIT);
@@ -68,7 +68,7 @@ describe("delete confirmation with impact", () => {
     renderConfirm(() =>
       fail
         ? json({ error: { code: "INTERNAL", message: "数据库忙" } }, 500)
-        : json({ documents: 1, sentences: 5, layers: [], human_annotations: 0, evidence: 0, kb_refs: 0 }),
+        : json({ documents: 1, sentences: 5, layers: [], human_annotations: 0, excerpts: 0, kb_refs: 0 }),
     );
     expect(await screen.findByText(/数据库忙/, {}, WAIT)).toBeTruthy();
     expect(deleteButton()).toHaveProperty("disabled", true);

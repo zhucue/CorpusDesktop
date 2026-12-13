@@ -43,7 +43,7 @@ vi.mock("../src/features/stats/StatChart", async (original) => ({
   StatChart: ({ stat }: { stat: StatResult }) => <div data-testid="chart">{stat.rows.map((r) => r.key).join(" ")}</div>,
 }));
 
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { ResultContext } from "../src/components/results/cards";
 import Help from "../src/features/help/Help";
 import { QUERY_ROWS, SYNTAX_ROWS } from "../src/features/help/content";
@@ -101,7 +101,7 @@ function show(node: React.ReactNode, at = "/p/p1/stats") {
   return render(
     <QueryClientProvider client={client}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[at]}>
             <Address />
             <ResultContext.Provider value={{ projectId: "p1", scope: null }}>
@@ -112,7 +112,7 @@ function show(node: React.ReactNode, at = "/p/p1/stats") {
               </Routes>
             </ResultContext.Provider>
           </MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );

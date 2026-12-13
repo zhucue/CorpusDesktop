@@ -53,7 +53,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 import fixture from "../../../tests/fixtures/p15/searches.json";
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
-import { EvidenceProvider } from "../src/components/global/evidence";
+import { ExcerptsProvider } from "../src/components/global/excerpts";
 import { CollocationTableCard, FreqChartCard, KeywordTableCard, KwicTableCard, ResultContext } from "../src/components/results/cards";
 import { AlignmentGraphCard, SpanViewCard } from "../src/components/results/annot2Cards";
 import { DependencyTreeCard } from "../src/components/results/annotCards";
@@ -120,8 +120,8 @@ function mockApi(crossDefault: boolean, hits: number, gone: string[] = [], role 
       });
     }
     if (path === "/projects/p1/samples") return json({ layer_id: "L9", total: hits, sampled: hits, seed: 7 }, 201);
-    if (path === "/projects/p1/evidence" && body) return json({ id: "e1", project_id: "p1", ...body, created_at: "2026-12-13T00:00:00Z" }, 201);
-    if (path === "/projects/p1/evidence/lookup" || path === "/projects/p1/evidence") return json({ items: [], total: 0 });
+    if (path === "/projects/p1/excerpts" && body) return json({ id: "e1", project_id: "p1", ...body, created_by_name: "owner", actions: ["edit", "delete"], created_at: "2026-12-13T00:00:00Z", existing: false });
+    if (path === "/projects/p1/excerpts/lookup" || path === "/projects/p1/excerpts") return json({ items: [], total: 0 });
     return json({ items: [], total: 0 });
   });
   return calls;
@@ -137,9 +137,9 @@ const renderIn = (node: React.ReactNode, at: string) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App>
-        <EvidenceProvider projectId="p1">
+        <ExcerptsProvider projectId="p1">
           <MemoryRouter initialEntries={[at]}>{node}</MemoryRouter>
-        </EvidenceProvider>
+        </ExcerptsProvider>
       </App>
     </QueryClientProvider>,
   );
@@ -162,7 +162,8 @@ const tipOf = async (el: Element) => {
   fireEvent.mouseEnter(el.closest(".tip-host")!);
   return (await screen.findByRole("tooltip", undefined, WAIT)).textContent;
 };
-const pins = () => document.querySelector<HTMLButtonElement>('button[aria-label="钉住到证据篮"]')!;
+// 钉住 is 插入 since contracts/p17.md 2.2
+const pins = () => document.querySelector<HTMLButtonElement>('button[aria-label="插入"]')!;
 
 interface Case {
   name: string;
@@ -215,8 +216,8 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
     await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe(line), WAIT);
     await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
     fireEvent.click(pins());
-    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
-    const cardRef = calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref;
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/excerpts")).toBe(true), WAIT);
+    const cardRef = calls.find((c) => c.path === "/projects/p1/excerpts")!.body.ref;
     expect(cardRef).toEqual({ hit_id: "d1:0-2", search: { definition: whole, search_id: "s0", index_version: "v0" } });
     const href = screen.getByRole("link", { name: /打开完整结果/ }).getAttribute("href")!;
     shown.unmount();
@@ -246,8 +247,8 @@ describe("one search under every condition (contracts/p15-a.md 验收 9, 10)", (
 
     // 钉住 a row of the page
     fireEvent.click(pins());
-    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
-    const ref = calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref;
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/excerpts")).toBe(true), WAIT);
+    const ref = calls.find((c) => c.path === "/projects/p1/excerpts")!.body.ref;
     expect(ref.search).toEqual({ definition: whole, search_id: "s1", index_version: "v1" });
     expect(ref).not.toHaveProperty("scope");
 
@@ -380,7 +381,7 @@ describe("the index changed since the search (contracts/p15-a.md §2.2)", () => 
   };
 
   it.each([
-    ["钉住", "/projects/p1/evidence", async () => void fireEvent.click(pins())],
+    ["钉住", "/projects/p1/excerpts", async () => void fireEvent.click(pins())],
     ["计算分布", "/stats/distribution", async () => void fireEvent.click(button("计算"))],
     ["整洁数据", "/stats/tidy_export", () => menuPick("导出", "整洁数据 CSV")],
     ["命中导出", "/search/export", () => menuPick("导出", "命中 CSV")],
@@ -682,8 +683,8 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
     card(<KwicTableCard search_id="" query="我喜欢读书" scope_name="样例" counts={counts} rows={[{ ...rows[0], score: 0.8 }]} total={3} mode="semantic" />);
     await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
     fireEvent.click(pins());
-    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
-    expect(calls.find((c) => c.path === "/projects/p1/evidence")!.body.ref).toEqual({ hit_id: "d1:0-2" });
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/excerpts")).toBe(true), WAIT);
+    expect(calls.find((c) => c.path === "/projects/p1/excerpts")!.body.ref).toEqual({ hit_id: "d1:0-2" });
   });
 
   it("says how many rows of the result it shows", () => {
@@ -737,8 +738,8 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
       const { unmount } = card(node);
       await waitFor(() => expect(pins()).toBeTruthy(), WAIT);
       fireEvent.click(pins());
-      await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/evidence")).toBe(true), WAIT);
-      expect(calls.find((c) => c.path === "/projects/p1/evidence")!.body.source).toBe(name);
+      await waitFor(() => expect(calls.some((c) => c.path === "/projects/p1/excerpts")).toBe(true), WAIT);
+      expect(calls.find((c) => c.path === "/projects/p1/excerpts")!.body.source).toBe(name);
       unmount();
       vi.restoreAllMocks();
     }

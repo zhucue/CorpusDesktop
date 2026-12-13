@@ -1,0 +1,16 @@
+/* 插入表格 and 插入图 */
+.ins-form { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px 12px; align-items: baseline; }
+.ins-form > :is(label, span) { color: var(--text-2); }
+/* beside a box, its name stands at the top */
+.ins-form > span:has(+ :is(.ins-preview, .ins-figure)) { align-self: start; padding-top: 10px; }
+.ins-form > .alert, .ins-form > .ant-pagination { grid-column: 1 / -1; }
+.ins-form > .seg-mini { justify-self: start; }
+.ins-cols { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.ins-preview { max-height: 320px; overflow: auto; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.ins-preview .three-box { overflow-x: visible; margin: 0; }
+/* ten rows and their source show without scrolling */
+.ins-preview .three :is(th, td) { padding-block: 1.5px; }
+.ins-line { margin-top: 6px; font: 12.5px/1.6 var(--paper-font); color: var(--text-2); }
+.ins-figure { display: grid; place-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+.ins-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ins-foot > span { margin-right: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }

@@ -6,7 +6,7 @@ import { useProjectId } from "../../lib/data";
 import { readJson, writeJson } from "../../lib/storage";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import CommandPalette from "../global/CommandPalette";
-import { EvidenceBasket, EvidenceProvider } from "../global/evidence";
+import { ExcerptsProvider } from "../global/excerpts";
 import KeysOverlay from "../global/KeysOverlay";
 import { TaskTray } from "../global/TaskTray";
 import { MainNarrowContext, pageKey, ShellProvider, usePageId, useShell, useViewportWidth } from "./shell";
@@ -99,7 +99,7 @@ function ShellFrame() {
   const shell = useShell();
   const demo = useIsDemo();
   const vw = useViewportWidth();
-  const [panel, setPanel] = useState<"tray" | "ev" | null>(null);
+  const [panel, setPanel] = useState(false);
   const drawer = shell.assistantOpen && page !== "assistant";
   const side = useSideFold(drawer, vw);
   const mainRef = useRef<HTMLElement>(null);
@@ -111,17 +111,17 @@ function ShellFrame() {
     if (!panel) return;
     const close = (e: MouseEvent) => {
       // Element, not HTMLElement: a press on the button's SVG icon is inside too (then the button's click toggles it)
-      if (!(e.target instanceof Element) || !e.target.closest(".side-tool-host")) setPanel(null);
+      if (!(e.target instanceof Element) || !e.target.closest(".side-tool-host")) setPanel(false);
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [panel]);
-  useEffect(() => setPanel(null), [loc.pathname]);
+  useEffect(() => setPanel(false), [loc.pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setPanel(null);
+        setPanel(false);
         closeInspector(e);
       }
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -141,12 +141,7 @@ function ShellFrame() {
   }, []);
 
   const cls = ["app", drawer && "has-asst", side.rail && "folded", narrow && "main-narrow", demo && "demo"].filter(Boolean).join(" ");
-  const tools = (
-    <>
-      <TaskTray projectId={projectId} rail={side.rail} open={panel === "tray"} onToggle={() => setPanel(panel === "tray" ? null : "tray")} />
-      <EvidenceBasket projectId={projectId} rail={side.rail} open={panel === "ev"} onToggle={() => setPanel(panel === "ev" ? null : "ev")} />
-    </>
-  );
+  const tools = <TaskTray projectId={projectId} rail={side.rail} open={panel} onToggle={() => setPanel(!panel)} />;
   return (
     <MainNarrowContext.Provider value={narrow}>
       {demo && <DemoBanner />}
@@ -203,11 +198,11 @@ export default function AppShell() {
 
   return (
     <ShellProvider projectId={projectId} openPalette={(q = "") => setPalette({ open: true, q })} openKeys={() => setKeys(true)}>
-      <EvidenceProvider projectId={projectId}>
+      <ExcerptsProvider projectId={projectId}>
         <ShellFrame />
         <CommandPalette open={palette.open} initial={palette.q} onClose={() => setPalette({ open: false, q: "" })} />
         <KeysOverlay open={keys} page={page} onClose={() => setKeys(false)} />
-      </EvidenceProvider>
+      </ExcerptsProvider>
     </ShellProvider>
   );
 }

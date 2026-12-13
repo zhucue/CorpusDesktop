@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { api, errorText, type Job, type KbDocument, type Scope, type Term, type TermTranslation } from "../../api";
 import { ErrorAlert } from "../../components/common";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
-import { useEvidence } from "../../components/global/evidence";
+import { useAllExcerpts } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
 import { useOptionalShell } from "../../components/shell/shell";
 import { scopeBlock } from "../../lib/corpusReady";
@@ -54,11 +54,12 @@ export function TermDrawer({
 }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const ev = useEvidence();
   const [tr, setTr] = useState<TermTranslation[]>([]);
   const [definition, setDefinition] = useState("");
   const [domain, setDomain] = useState("");
-  const [evId, setEvId] = useState<string | undefined>();
+  const [picked, setPicked] = useState<string | undefined>();
+  const [picking, setPicking] = useState(false);
+  const excerpts = useAllExcerpts(term?.project_id, picking);
   const id = term?.id;
 
   useEffect(() => {
@@ -75,7 +76,7 @@ export function TermDrawer({
     onSuccess: (t) => {
       onChange(t);
       void qc.invalidateQueries({ queryKey: ["kb-terms"] });
-      setEvId(undefined);
+      setPicked(undefined);
       message.success("已加入例句");
     },
     onError: (e) => message.error(errorText(e)),
@@ -90,7 +91,7 @@ export function TermDrawer({
     onError: (e) => message.error(errorText(e)),
   });
 
-  const hits = (ev?.items ?? []).filter((e) => e.kind === "hit");
+  const examples = (excerpts.data ?? []).flatMap((x) => (x.kind === "example" ? [x] : []));
   const cleanTr = tr.map((t) => ({ language: t.language.trim(), text: t.text.trim() })).filter((t) => t.text);
   const dirty =
     !!term &&
@@ -231,27 +232,29 @@ export function TermDrawer({
                 <Select
                   size="small"
                   className="grow"
-                  placeholder={hits.length ? "从证据篮选择命中" : "证据篮里没有命中"}
-                  disabled={!hits.length}
-                  value={evId}
-                  onChange={setEvId}
-                  options={hits.map((h) => ({ value: h.id, label: `${h.text.slice(0, 40)} · ${h.source}` }))}
-                  aria-label="证据篮命中"
+                  placeholder="从摘录选例句"
+                  value={picked}
+                  onChange={setPicked}
+                  onOpenChange={(open) => open && setPicking(true)}
+                  loading={excerpts.isFetching}
+                  notFoundContent={excerpts.error ? errorText(excerpts.error) : excerpts.data ? "摘录里没有例句" : "正在读取…"}
+                  options={examples.map((x) => ({ value: x.id, label: `${x.content.sentence.slice(0, 40)} · ${x.source}` }))}
+                  aria-label="摘录里的例句"
                 />
                 <button
                   className="btn xs"
                   type="button"
-                  disabled={!evId || addExample.isPending}
+                  disabled={!picked || addExample.isPending}
                   onClick={() => {
-                    const h = hits.find((x) => x.id === evId);
-                    if (h)
+                    const x = examples.find((e) => e.id === picked);
+                    if (x)
                       addExample.mutate({
-                        hit_id: h.ref.hit_id,
-                        document_id: h.ref.document_id,
-                        start_cp: h.ref.start_cp,
-                        end_cp: h.ref.end_cp,
-                        text: h.text,
-                        source: h.source,
+                        hit_id: x.ref.hit_id,
+                        document_id: x.ref.document_id,
+                        start_cp: x.ref.start_cp,
+                        end_cp: x.ref.end_cp,
+                        text: x.content.sentence,
+                        source: x.source,
                       });
                   }}
                 >

@@ -33,8 +33,11 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "methods.appendix": { title: "生成方法附录", label: "正在生成方法附录…", icon: "scrolltext" },
   "sample.create": { title: "抽样编码", label: "正在抽样…", icon: "listchecks" },
   "sample.summary": { title: "读取抽样汇总", label: "正在汇总抽样编码…", icon: "sigma" },
-  "evidence.add": { title: "加入证据篮", label: "正在保存证据…", icon: "pin" },
-  "evidence.list": { title: "读取证据篮", label: "正在读取证据…", icon: "basket" },
+  "excerpts.add": { title: "加入摘录", label: "正在加入摘录…", icon: "insert" },
+  "excerpts.list": { title: "读取摘录", label: "正在读取摘录…", icon: "filetext" },
+  // by their names in conversations of before
+  "evidence.add": { title: "加入摘录", label: "正在加入摘录…", icon: "insert" },
+  "evidence.list": { title: "读取摘录", label: "正在读取摘录…", icon: "filetext" },
   "queries.save": { title: "保存检索", label: "正在保存检索…", icon: "bookmark" },
   "queries.list": { title: "读取保存的检索与统计", label: "正在读取保存的检索与统计…", icon: "bookmark" },
   "export.create": { title: "创建导出", label: "正在创建导出…", icon: "filedown" },
@@ -60,9 +63,9 @@ export const TOOL_VIEW: Record<string, { title: string; label: string; icon: Ico
   "kb.documents": { title: "列出资料文档", label: "正在读取资料文档…", icon: "bookopentext" },
 };
 
-/** Query-key prefixes a succeeded write tool makes stale (manual pin and assistant share the same caches). */
+/** Query-key prefixes a succeeded write tool makes stale (the pages and the assistant share the same caches). */
 export const TOOL_INVALIDATES: Record<string, string[][]> = {
-  "evidence.add": [["evidence"]],
+  "excerpts.add": [["excerpts"]],
   "subcorpora.create": [["subcorpora"], ["corpora"]],
   "queries.save": [["saved"], ["queries"]],
   "stats.save": [["saved"], ["stats-list"], ["stat"]],

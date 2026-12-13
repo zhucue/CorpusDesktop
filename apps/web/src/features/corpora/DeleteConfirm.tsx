@@ -11,7 +11,7 @@ type DeleteImpact = {
   sentences: number;
   layers: { id: string; name: string; kind: string; human: number }[];
   human_annotations: number;
-  evidence: number;
+  excerpts: number;
   kb_refs: number;
   /** Corpora only. */
   subcorpora?: number;
@@ -33,7 +33,7 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
   });
   const d = impact.data;
   const isCorpus = target?.kind === "corpus";
-  const affects = !!d && (d.layers.length > 0 || d.evidence > 0 || d.kb_refs > 0);
+  const affects = !!d && (d.layers.length > 0 || d.excerpts > 0 || d.kb_refs > 0);
   const needAck = !!d && d.human_annotations > 0;
   const close = () => {
     setAck(false);
@@ -97,9 +97,9 @@ export function DeleteConfirm({ target, pending, onConfirm, onClose }: { target:
                 ))}
               </tbody>
             </table>
-            {(d.evidence > 0 || d.kb_refs > 0) && (
+            {(d.excerpts > 0 || d.kb_refs > 0) && (
               <span className="sm tnum">
-                引用这些句子的证据 {fmt(d.evidence)} 条、笔记引用 {fmt(d.kb_refs)} 条，删除后无法回到原句
+                引用这些句子的摘录 {fmt(d.excerpts)} 条、笔记引用 {fmt(d.kb_refs)} 条，删除后无法回到原句
               </span>
             )}
             {!isCorpus && <span className="sm">删除后索引会自动更新。</span>}

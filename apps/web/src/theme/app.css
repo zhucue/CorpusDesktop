@@ -99,14 +99,14 @@ h1, h2, h3, h4, p { margin: 0; }
 .side .si.on > .ic { color: var(--accent); }
 .side .si.on .m { font-weight: 400; }
 
-/* foot: 任务, 证据篮, the account; the counts are numbers in a pill, on the rail a corner badge */
+/* foot: 任务, the account; the counts are numbers in a pill, on the rail a corner badge */
 .side-foot { border-top: 1px solid var(--line); padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
 .side .tray { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px 0 10px; border-radius: 7px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
 .side .tray > .ic { color: var(--text-3); }
 .side .tray .ring { width: 16px; height: 16px; flex-shrink: 0; }
 .side .tray .ring .bg { stroke: var(--line-strong); }
 .side .tray .cnt { margin-left: auto; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-solid); color: #fff; font-size: 11px; font-weight: 600; }
-.side .tray .cnt.bump { animation: bump 460ms var(--ease-spring); }
+.side .ni .cnt.bump { animation: bump 460ms var(--ease-spring); }
 @keyframes bump { 35% { transform: scale(1.45); } }
 .side .me { display: flex; align-items: center; gap: 9px; width: 100%; height: 40px; padding: 0 8px; border-radius: 7px; }
 .side .me .avatar { width: 26px; height: 26px; }
@@ -604,8 +604,8 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .callout.info { background: var(--info-soft); color: var(--info); }
 .callout.warning { background: var(--warning-soft); color: var(--warning); }
 
-/* pin + fly */
-/* --text-3 at rest, --accent-text when hovered or pinned: ≥ 4.5:1 on cards, hovered and selected rows, light and dark */
+/* 插入 and the other small buttons of a row */
+/* --text-3 at rest, --accent-text when hovered or in 摘录: ≥ 4.5:1 on cards, hovered and selected rows, light and dark */
 .pin-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; vertical-align: middle; padding: 0; transition: background var(--t-fast), color var(--t-fast); }
 tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--text-2); }
 .pin-btn:hover { background: var(--fill-hover); color: var(--accent-text); }
@@ -614,9 +614,18 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .pin-btn.on .ic { animation: pop 300ms var(--ease-spring); }
 .pin-btn .ic { width: 14px; height: 14px; }
 .pin-btn[disabled] { background: none; color: var(--text-3); opacity: .5; cursor: not-allowed; }
+/* in a row 插入 shows on hover and focus, and where the item is in; a card of an answer shows it always */
+@media (hover: hover) {
+  tr .ins-btn:not(.on) { opacity: 0; }
+  :is(tr:hover, tr:focus-within, .ou tr) .ins-btn:not([disabled]) { opacity: 1; }
+  :is(tr:hover, tr:focus-within, .ou tr) .ins-btn[disabled] { opacity: .5; }
+}
+.ins-done { display: inline-flex; align-items: center; gap: 12px; }
+.ins-undo { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.ins-undo:hover { text-decoration: underline; }
 .fly { position: fixed; z-index: 400; max-width: 180px; padding: 4px 10px; border-radius: 999px; background: var(--accent-solid); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: var(--shadow-pop); left: 0; top: 0; }
 
-/* Panels of 任务 and 证据篮, beside the sidebar at its foot. */
+/* The panel of 任务, beside the sidebar at its foot. */
 .ring { width: 22px; height: 22px; display: block; }
 .ring circle { fill: none; stroke-width: 3; }
 .ring .bg { stroke: var(--fill); }
@@ -632,16 +641,8 @@ tr:hover .pin-btn, .ou:hover .pin-btn, .pin-btn:focus-visible { color: var(--tex
 .dp-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line-soft); border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; }
 .dp-head b { font-weight: 600; font-size: 13px; }
 .dp-body { flex: 1; overflow: auto; padding: 6px 8px; }
-.dp-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line-soft); }
 .dp-all { display: flex; align-items: center; justify-content: center; gap: 4px; height: 38px; flex-shrink: 0; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--accent-text); border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px); }
 .dp-all:hover { background: var(--fill-hover); }
-.ev-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 8px; align-items: start; padding: 8px; border-radius: var(--radius); font-size: 13px; animation: rise 300ms var(--ease-out) both; }
-.ev-item:hover { background: var(--fill-hover); }
-.ev-k { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--fill); color: var(--text-2); }
-.ev-k .ic { width: 12px; height: 12px; }
-.ev-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ev-s { grid-column: 2; font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ev-old { font-family: inherit; font-size: 12px; color: var(--warning); white-space: normal; }
 .job-mini { padding: 8px; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .job-mini > .ic { margin-top: 3px; }
 .job-mini > .btn { margin-top: -2px; }
@@ -711,7 +712,7 @@ body:has(.asst-page) .ant-notification-bottomRight { margin-bottom: 116px; }
 
 /* Ant Design touch-ups */
 .ant-message-notice-content { background: var(--toast-bg) !important; color: var(--toast-text) !important; border-radius: var(--radius-md) !important; box-shadow: var(--shadow-pop) !important; }
-.ant-message-notice-content a { color: #84CAFF; }
+.ant-message-notice-content :is(a, .ins-undo) { color: #84CAFF; }
 /* a queued job's notice (lib/jobWait useQueueNotice): hourglass, then "导出 CSV · 排队中 · 前面还有 2 个任务" */
 .ant-message-custom-content > .queue-ic { margin-right: 8px; vertical-align: -2px; opacity: .8; }
 .ant-table-wrapper .num-col { font-family: var(--mono); font-variant-numeric: tabular-nums; }

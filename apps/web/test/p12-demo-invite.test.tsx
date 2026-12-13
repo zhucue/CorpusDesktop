@@ -63,7 +63,7 @@ describe("DemoGuard", () => {
     fireEvent.click(screen.getByRole("button", { name: "CSV" }));
     expect(run).not.toHaveBeenCalled();
     expect(await screen.findByText("登录后可导出")).toBeTruthy();
-    expect(screen.getByText("导出检索、统计结果和证据。")).toBeTruthy();
+    expect(screen.getByText("导出检索、统计结果和摘录。")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "获取账号" }));
     expect(await screen.findByText("找王老师要邀请链接", undefined, WAIT)).toBeTruthy();
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);

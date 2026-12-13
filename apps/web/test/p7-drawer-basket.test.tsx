@@ -17,11 +17,8 @@ const shell = {
   openPalette: () => {},
   openKeys: () => {},
 };
-// a small page size keeps the basket test light (the real one is 200)
-vi.mock("../src/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/api")>()), MAX_PAGE_SIZE: 4 }));
 vi.mock("../src/components/shell/shell", () => ({ useShell: () => shell, useOptionalShell: () => shell, useMainNarrow: () => false }));
 
-import { EvidenceBasket, EvidenceProvider } from "../src/components/global/evidence";
 import AssistantDrawer from "../src/features/assistant/AssistantDrawer";
 
 const WAIT = { timeout: 10_000 };
@@ -86,48 +83,5 @@ describe("助手抽屉", () => {
     await waitFor(() => expect(localStorage.getItem("drawer-session:p1")).toBe(JSON.stringify("s11")), WAIT);
     fireEvent.click(screen.getByRole("button", { name: "全部对话" }));
     expect((await screen.findByTestId("where", {}, WAIT)).textContent).toBe("/p/p1/assistant/s11");
-  }, SLOW);
-});
-
-describe("evidence basket", () => {
-  const item = (i: number, mine: boolean) => ({
-    id: `e${i}`,
-    project_id: "p1",
-    kind: "text",
-    ref: {},
-    text: `证据 ${i}`,
-    source: "笔记",
-    note: null,
-    created_by: mine ? "me" : "other",
-    created_at: "",
-  });
-
-  it("shows 显示 n / 共 N, loads the next page and clears only the user's own items", async () => {
-    const all = Array.from({ length: 6 }, (_, i) => item(i, i % 2 === 0));
-    const calls = mockFetch((method, path, q) => {
-      if (path === "/api/projects/p1/evidence" && method === "GET") {
-        const page = Number(q.get("page") ?? 1);
-        return { items: all.slice((page - 1) * 4, page * 4), total: all.length };
-      }
-      if (path === "/api/projects/p1/evidence" && method === "DELETE") return { deleted: 3 };
-      return {};
-    });
-    renderAt(
-      "/p/p1/search",
-      <EvidenceProvider projectId="p1">
-        <EvidenceBasket projectId="p1" open onToggle={() => {}} />
-      </EvidenceProvider>,
-    );
-    expect(await screen.findByText("显示 4 / 共 6", {}, WAIT)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-    expect(await screen.findByText("6 条", {}, WAIT)).toBeTruthy();
-    expect(calls).toContain("GET /api/projects/p1/evidence?page=2&page_size=4");
-    expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "清空我钉的" }));
-    fireEvent.click(screen.getByRole("button", { name: "确认清空我钉的" }));
-    await waitFor(() => expect(calls).toContain("DELETE /api/projects/p1/evidence?mine=true"), WAIT);
-    // one request for the whole clear, never item by item
-    expect(calls.some((c) => c.startsWith("DELETE /api/evidence/"))).toBe(false);
   }, SLOW);
 });

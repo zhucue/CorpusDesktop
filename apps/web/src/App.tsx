@@ -16,6 +16,7 @@ const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
 const Knowledge = lazy(() => import("./features/knowledge/Knowledge"));
+const Excerpts = lazy(() => import("./features/excerpts/Excerpts"));
 const Assistant = lazy(() => import("./features/assistant/AssistantPage"));
 const Jobs = lazy(() => import("./features/jobs/Jobs"));
 const Results = lazy(() => import("./features/results/Results"));
@@ -188,6 +189,7 @@ function AppRoutes() {
         <Route path="results" element={<Results />} />
         <Route path="annotate" element={<Annotate />} />
         <Route path="knowledge" element={<Knowledge />} />
+        <Route path="excerpts" element={<Excerpts />} />
         <Route path="assistant" element={<Assistant />} />
         <Route path="assistant/:sessionId" element={<Assistant />} />
         <Route path="jobs" element={<Jobs />} />

@@ -20,13 +20,14 @@ beforeEach(() => {
 });
 
 describe("左栏", () => {
-  it("五个分区带数量，默认展开检索与统计，列出保存的内容", async () => {
+  // 摘录 after 资料: contracts/p17.md 2.1
+  it("分区带数量，默认展开检索与统计，列出保存的内容", async () => {
     mockShellApi();
     renderShell(at("overview"));
     await within(nav()).findByRole("link", { name: "work 搭配" });
     const rows = [...nav().querySelectorAll(".ni > a")].map((a) => a.textContent);
-    await waitFor(() => expect([...nav().querySelectorAll(".ni > a")].map((a) => a.textContent)).toEqual(["概览", "语料1", "检索与统计", "标注1", "资料"]));
-    expect(rows).toHaveLength(5);
+    await waitFor(() => expect([...nav().querySelectorAll(".ni > a")].map((a) => a.textContent)).toEqual(["概览", "语料1", "检索与统计", "标注1", "资料", "摘录"]));
+    expect(rows).toHaveLength(6);
     expect(within(nav()).getByRole("link", { name: "概览" }).getAttribute("aria-current")).toBe("page");
     expect(within(nav()).getByRole("link", { name: "work 搭配" }).getAttribute("href")).toBe(at("stats?stat=s1"));
     expect(within(nav()).getByRole("link", { name: "work 用例" }).getAttribute("href")).toBe(at("search?saved=q1"));

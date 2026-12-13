@@ -150,7 +150,7 @@ export const hasContent = (m: ChainMessage) => answerParts(m).some((p) => (p.typ
 export const pendingCalls = (m: ChainMessage) => m.tools.filter((t) => t.state === "needs_confirmation");
 
 const ID_KEY =
-  /\b(?:search|stat|hit|job|layer|document|doc|chunk|term|corpus|subcorpus|evidence|note|span|relation|annotation|alignment|label_set|query|kb_document|src_document|tgt_document)_ids?\s*[:=：]?\s*[`"'“]?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::\d+-\d+)?|[\w.:-]*\d[\w.:-]*)[`"'”]?/gi;
+  /\b(?:search|stat|hit|job|layer|document|doc|chunk|term|corpus|subcorpus|excerpt|evidence|note|span|relation|annotation|alignment|label_set|query|kb_document|src_document|tgt_document)_ids?\s*[:=：]?\s*[`"'“]?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::\d+-\d+)?|[\w.:-]*\d[\w.:-]*)[`"'”]?/gi;
 const UUID = /[`"']?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::\d+-\d+)?[`"']?/gi;
 /** Bare hex ids of 12+ characters mixing digits and letters (search ids, index versions). */
 const HEX = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b/gi;
@@ -169,7 +169,8 @@ const COMPONENT_TITLES: Record<string, string> = {
   CollocationTable: "搭配表",
   KeywordTable: "关键词表",
   DistributionChart: "分布图",
-  EvidenceCard: "证据卡",
+  ExcerptCard: "摘录卡",
+  EvidenceCard: "摘录卡",
   JobStatus: "任务卡",
   DependencyTree: "依存树",
   AnnotationDiff: "标注差异",

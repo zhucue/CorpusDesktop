@@ -48,7 +48,7 @@ export function canEdit(p?: Project): boolean {
 /** Why an action is off for the roles canEdit leaves out. */
 export const EDITORS_ONLY = "编辑者和负责人可用";
 
-/** Evidence basket write access (services/api/evidence.py PIN): owner, editor, annotator. */
+/** Who may add to 摘录 (services/api/excerpts.py): owner, editor, annotator. */
 export function canPin(p?: Project): boolean {
   return p?.role === "owner" || p?.role === "editor" || p?.role === "annotator";
 }
