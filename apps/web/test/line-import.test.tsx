@@ -78,7 +78,7 @@ const corpus: Corpus = {
 };
 
 /** The server's answer for one request: the pair it was asked about and the names of the files it got. */
-type Answer = (pair: ImportPair, names: string[]) => Partial<AlignCheck> | { error: string };
+type Answer = (pair: ImportPair, names: string[]) => Partial<AlignCheck> | { error: string; sheets?: string[] };
 let answer: Answer;
 let gate: Promise<void> | null;
 let checks: { pair: ImportPair; names: string[] }[];
@@ -116,7 +116,7 @@ beforeEach(() => {
       checks.push(asked);
       await gate;
       const a = answer(asked.pair, asked.names);
-      return "error" in a ? json({ error: { code: "PARSE_ERROR", message: a.error } }, 422) : json(report(a));
+      return "error" in a ? json({ error: { code: "PARSE_ERROR", message: a.error, details: a.sheets && { sheets: a.sheets } } }, 422) : json(report(a));
     }
     if (path === "/api/projects/p1/corpora" && init?.method === "POST") {
       created.push(JSON.parse(String(init.body)));
@@ -247,8 +247,21 @@ describe("upload dialog: line-aligned texts (§3)", () => {
     expect(document.querySelector(".pair-scroll")).toBeNull();
     expect(checks.at(-1)!.names).toEqual(["ch1_en.txt", "fixed.txt"]);
     expect(shown("译文语言")).toEqual(["中文（繁体）"]);
-    const { body } = await send();
-    expect(body.get("zh_script")).toBe("hant");
+    const { pairs, body } = await send();
+    expect(pairs[0].target).toEqual({ file: 1, language: "zh", zh_script: "hant" });
+    expect(body.has("zh_script")).toBe(false);
+  });
+
+  it("each pair has its own Chinese script, sent as chosen", async () => {
+    open();
+    await add(EN, ZH, txt("ch2_en.txt", "One."), txt("ch2_zh.txt", "一。"), txt("ch3_en.txt", "One."), txt("ch3_zh.txt", "一。"));
+    await ready();
+    await pick("译文语言", "中文（简体）", 0);
+    await pick("译文语言", "中文（繁体）", 1);
+    expect(shown("译文语言")).toEqual(["中文（简体）", "中文（繁体）", "中文（自动）"]);
+    const { pairs, body } = await send();
+    expect(pairs.map((p) => [p.source.zh_script, p.target.zh_script])).toEqual([[undefined, "hans"], [undefined, "hant"], [undefined, undefined]]);
+    expect(body.has("zh_script")).toBe(false);
   });
 
   it("moves between places and to a line", async () => {
@@ -315,7 +328,8 @@ describe("upload dialog: line-aligned texts (§3)", () => {
         source: { lines: 2, encoding: null, language: p.source.language ?? language(a), column: a },
         target: { lines: 2, encoding: null, language: p.target.language ?? language(b), column: b },
         columns: ["编号", "英文", "中文"],
-        sheets: ["Sheet1", "对照"],
+        sheets: ["封面", "术语", "对照"],
+        sheet: p.sheet ?? "术语",
         header: p.header ?? true,
         rows,
       };
@@ -326,6 +340,8 @@ describe("upload dialog: line-aligned texts (§3)", () => {
     expect(await screen.findByText("两侧各 2 行")).toBeTruthy();
     expect(checks[0]).toEqual({ pair: { source: { file: 0 }, target: { file: 0 } }, names: ["terms.xlsx"] });
     expect(shown("原文列")).toEqual(["第 2 列 · 英文"]);
+    // the worksheet the check took, not the cover page before it
+    expect(shown("工作表")).toEqual(["术语"]);
     const cells = () => [...document.querySelectorAll(".pair-lines tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent));
     expect(cells()).toEqual([["2", "One.", "一。"], ["3", "Two.", "二。"]]);
     // the other side's column: the two change places
@@ -337,6 +353,33 @@ describe("upload dialog: line-aligned texts (§3)", () => {
     fireEvent.click(await screen.findByLabelText("第一行是列名"));
     await waitFor(() => expect(checks.at(-1)!.pair.header).toBe(false));
     expect((await send()).pairs).toEqual([{ source: { file: 0, column: 1, language: "en" }, target: { file: 0, column: 2, language: "zh" }, header: false, sheet: "对照" }]);
+  });
+
+  it("a two-column table that is not a workbook has no worksheet to choose", async () => {
+    answer = () => ({ columns: ["One.", "一。"], sheets: [], header: false, rows: [["One.", "一。"]] });
+    open();
+    await add(txt("lines.csv", "One.,一。"));
+    byText();
+    expect(await screen.findByText("两侧各 3 行")).toBeTruthy();
+    expect(screen.getByText("第一行是列名")).toBeTruthy();
+    expect(shown("工作表")).toEqual([]);
+  });
+
+  it("a worksheet that cannot be read: says so, and another can be chosen", async () => {
+    const sheets = ["封面", "说明", "对照"];
+    answer = (p) => (p.sheet === "对照" ? { columns: ["原文", "译文"], sheets, sheet: "对照", header: true, rows: [["One.", "一。"]] } : { error: p.sheet ? `terms.xlsx 工作表 ${p.sheet} 没有两列正文` : "terms.xlsx 没有包含两列正文的工作表", sheets });
+    open();
+    await add(new File(["x"], "terms.xlsx"));
+    byText();
+    expect(await screen.findByText(/terms.xlsx 没有包含两列正文的工作表/)).toBeTruthy();
+    expect(shown("工作表")).toEqual([undefined]);
+    expect(ok().disabled).toBe(true);
+    await pick("工作表", "说明");
+    expect(await screen.findByText(/terms.xlsx 工作表 说明 没有两列正文/)).toBeTruthy();
+    expect(shown("工作表")).toEqual(["说明"]);
+    await pick("工作表", "对照");
+    expect(await screen.findByText("两侧各 3 行")).toBeTruthy();
+    expect((await send()).pairs[0]).toMatchObject({ sheet: "对照" });
   });
 
   it("a language not found is asked for; a file not read can be chosen again", async () => {

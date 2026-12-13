@@ -1026,6 +1026,47 @@ describe("table column mapping", () => {
     await waitFor(() => expect(state()).toMatchObject({ metadata: null, ready: true }), WAIT);
   }, SLOW);
 
+  it("a worksheet without data: says so, and another can be chosen", async () => {
+    const sheets = ["数据", "空表"];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const p = new URL(String(input), "http://x").pathname;
+      if (p !== "/api/imports/preview") return commonGet(p);
+      if ((init!.body as FormData).get("sheet") === "空表") return json({ error: { code: "PARSE_ERROR", message: "a.xlsx 工作表 空表 没有数据", details: { sheets } } }, 422);
+      return json({ columns: ["text"], rows: [["First."]], sheets, defaults: { text: ["text"], title: null, language: null, metadata: null, sheet: "数据" } });
+    });
+    const files = [new File(["x"], "a.xlsx")];
+    function Probe() {
+      const state = useTableMapping(files);
+      return (
+        <>
+          <TableMappingFields state={state} />
+          <output data-testid="ready">{String(state.ready)}</output>
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App>
+          <Probe />
+        </App>
+      </QueryClientProvider>,
+    );
+    const sheet = () => screen.getAllByLabelText("工作表")[0].closest(".ant-select")!;
+    const choose = async (title: string) => {
+      fireEvent.mouseDown(sheet().querySelector(".ant-select-selector")!);
+      fireEvent.click(await waitFor(() => document.querySelector(`.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="${title}"]`)!, WAIT));
+    };
+    const ready = (v: string) => waitFor(() => expect(screen.getByTestId("ready").textContent).toBe(v), WAIT);
+    await ready("true");
+    await choose("空表");
+    expect(await screen.findByText(/a.xlsx 工作表 空表 没有数据/, {}, WAIT)).toBeTruthy();
+    expect(sheet().textContent).toContain("空表");
+    await ready("false");
+    await choose("数据");
+    await ready("true");
+    expect(screen.queryByText(/a.xlsx 工作表 空表 没有数据/)).toBeNull();
+  }, SLOW);
+
   it("a column made the title leaves the columns picked: with none left, the upload waits", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const p = new URL(String(input), "http://x").pathname;

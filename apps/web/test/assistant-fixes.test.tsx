@@ -93,10 +93,10 @@ describe("confirm card", () => {
     expect(state(run({ status: "running" }))).toBe("执行中");
     expect(state(run({ status: "running", tools: [call({ state: "running" })] }))).toBe("执行中");
     expect(state(run({ status: "error", error: { code: "INTERNAL", message: "服务内部错误" } }))).toBe("未执行");
-    expect(state(run({ status: "stopped", tools: [call({ state: "cancelled" })] }))).toBe("未执行");
+    expect(state(run({ status: "stopped", tools: [call({ state: "cancelled" })] }))).toBe("已取消");
     expect(state()).toBe("未执行");
-    // a call that ran and failed was executed: its error shows in the run's steps
-    expect(state(run({ status: "done", tools: [call({ state: "failed", result_summary: "FORBIDDEN" })] }))).toBe("已执行");
+    // contracts/p15-a.md 第七节: what was not done says so, also where the conversation has no reason for it
+    expect(state(run({ status: "done", tools: [call({ state: "failed", result_summary: "FORBIDDEN" })] }))).toBe("执行失败");
     expect(state(run({ status: "done", tools: [call({ state: "succeeded" })] }))).toBe("已执行");
   });
 
@@ -164,9 +164,9 @@ describe("confirm card", () => {
     expect(show(card, run("running", [did(a, "r1", "succeeded")]))).toEqual({ state: "执行中", marks: [null, null] });
     expect(show(card, run("running", [did(a, "r1", "succeeded"), did(b, "r2", "running")]))).toEqual({ state: "执行中", marks: [null, null] });
     expect(show(card, run("stopped", [did(a, "r1", "succeeded")]))).toEqual({ state: "部分执行", marks: ["已执行", "未执行"] });
-    expect(show(card, run("stopped", [did(a, "r1", "succeeded"), did(b, "r2", "cancelled")]))).toEqual({ state: "部分执行", marks: ["已执行", "未执行"] });
+    expect(show(card, run("stopped", [did(a, "r1", "succeeded"), did(b, "r2", "cancelled")]))).toEqual({ state: "部分执行", marks: ["已执行", "已取消"] });
     expect(show(card, run("stopped", []))).toEqual({ state: "未执行", marks: [null, null] });
-    expect(show(card, run("done", [did(a, "r1", "succeeded"), did(b, "r2", "failed")]))).toEqual({ state: "已执行", marks: [null, null] });
+    expect(show(card, run("done", [did(a, "r1", "succeeded"), did(b, "r2", "failed")]))).toEqual({ state: "部分执行", marks: ["已执行", "执行失败"] });
 
     // the same call proposed twice: one result covers one item only
     const twin = stored({ tool_calls: [a, { ...a, id: "t3" }] });

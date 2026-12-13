@@ -172,8 +172,7 @@ interface Case {
 }
 const SHARED: Case[] = fixture.searches.map((s) => {
   const d = s.definition as SearchDefinition;
-  // the page names a document as it names a filter (contracts/p15-b.md §2.1): 文档 = en
-  return { ...s, definition: d, conditions: s.conditions.replace(/^文档 (?=en)/, "文档 = "), cross: d.no_cross ?? !!d.aligned };
+  return { ...s, definition: d, cross: d.no_cross ?? !!d.aligned };
 });
 /** A condition of §2.1 the shared file has no search for. */
 const MORE: Case[] = [
@@ -697,7 +696,7 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
     expect(of(<KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll" rows={words} total={20} />)).toMatch(/(?<!前 )20 项/);
   });
 
-  it("搭配 and 关键词 say what they are sorted by; what the card is of is written in full beside the count (B87, B89)", () => {
+  it("搭配 and 关键词 say what they are sorted by; what the card is of is written in full beside the count (B87, B89)", async () => {
     const words = [{ collocate: "c", word: "w", freq: 9, target_freq: 9, reference_freq: 1, score: 5 }];
     const head = (node: React.ReactNode) => {
       const { container, unmount } = card(node);
@@ -707,7 +706,14 @@ describe("cards of the assistant (contracts/p15-a.md §2.7)", () => {
     };
     const node = "waste|recycling|food|energy|environmental|reduction";
     expect(head(<CollocationTableCard stat_id="" node={node} window_left={4} window_right={4} measure="ll4" rows={words} total={99} />)).toEqual([`${node} · 左 4 — 右 4 · 按 LL 排序`, "前 1 项，共 99 项"]);
-    expect(head(<KeywordTableCard stat_id="" target="甲" reference="乙" measure="ll4" rows={words} total={30} />)).toEqual(["甲 对 乙 · 按 LL 排序", "前 1 项，共 30 项"]);
+    // keywords come by LL, or in the order of the words asked for: the result says which
+    for (const [sort, order] of [["likelihood", " · 按 LL 排序"], ["items", " · 按指定次序"], [undefined, ""]] as const) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: "kw", method: "keywords", params: { sort }, rows: [] }));
+      const { container, unmount } = card(<KeywordTableCard stat_id="kw" target="甲" reference="乙" measure="ll4" rows={words} total={30} />);
+      await waitFor(() => expect(container.querySelector(".ou-meta")!.textContent).toBe(`甲 对 乙${order}`), WAIT);
+      expect(container.querySelector(".ou-count")!.textContent).toBe("前 1 项，共 30 项");
+      unmount();
+    }
   });
 
   it("what is pinned from a card names it as the reader knows it (B95)", async () => {

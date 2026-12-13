@@ -18,7 +18,6 @@ import {
   type PairSide,
   type SideKey,
 } from "./linePairs";
-import { tablePreviewQuery } from "./TableMapping";
 import { uploadLanguageOptions } from "./UploadDialog";
 import { parseUploadLanguage, txtSample, type SampleInfo } from "./zhSegment";
 
@@ -31,7 +30,6 @@ const PAIR_BYTES = 50 * 1024 * 1024;
 interface PairView extends LinePair {
   table: boolean;
   report?: AlignCheck;
-  /** Worksheets, kept when the chosen one cannot be read. */
   sheets?: string[];
   checking: boolean;
   error: unknown;
@@ -41,11 +39,15 @@ interface PairView extends LinePair {
 
 /** The pair as the API takes it; `at` gives a file's place among the files sent. */
 function pairBody(p: LinePair, at: (uid: string) => number): ImportPair {
-  const side = ({ uid, column, language }: PairSide) => ({
-    file: at(uid!),
-    ...(column === undefined ? {} : { column }),
-    ...(language ? { language: parseUploadLanguage(language).language } : {}),
-  });
+  const side = ({ uid, column, language }: PairSide) => {
+    const { language: code, zhScript } = parseUploadLanguage(language);
+    return {
+      file: at(uid!),
+      ...(column === undefined ? {} : { column }),
+      ...(language ? { language: code } : {}),
+      ...(zhScript === "auto" ? {} : { zh_script: zhScript }),
+    };
+  };
   return {
     source: side(p.source),
     target: side(p.target),
@@ -71,8 +73,9 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
   const active = (picked ?? (auto ? "pairs" : "each")) === "pairs";
   const [kinds, setKinds] = useState<Record<string, FileKind>>({});
   const [pairs, setPairs] = useState<LinePair[]>([]);
-  // the last result of a pair stays in view while the next check runs
+  // the last result of a pair stays in view while the next check runs, and the worksheets also where one cannot be read
   const last = useRef(new Map<number, AlignCheck>());
+  const books = useRef(new Map<number, string[]>());
 
   const fileOf = (uid: string | null) => files.find((f) => f.uid === uid)?.originFileObj as File | undefined;
   const filesKey = files.map((f) => f.uid).join("|");
@@ -103,9 +106,17 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
         staleTime: Infinity,
         retry: (n: number, e: Error) => n < 1 && e instanceof ApiError && (e.status === 0 || e.status >= 500),
         queryFn: async () => {
-          const report = await checkPair(sent, body!);
-          last.current.set(p.id, report);
-          return report;
+          // other tables have none
+          const keep = (sheets: string[] | undefined) => sheets?.length && books.current.set(p.id, sheets);
+          try {
+            const report = await checkPair(sent, body!);
+            last.current.set(p.id, report);
+            keep(report.sheets);
+            return report;
+          } catch (e) {
+            if (e instanceof ApiError) keep(e.details?.sheets);
+            throw e;
+          }
         },
         placeholderData: () => last.current.get(p.id),
       };
@@ -116,7 +127,6 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
     const q = checks[i];
     const complete = !!p.source.uid && !!p.target.uid;
     const report = complete ? q.data : undefined;
-    const sheets = report?.sheets ?? last.current.get(p.id)?.sheets;
     const side = (k: SideKey): PairSide => ({
       uid: p[k].uid,
       language: p[k].language ?? report?.[k].language ?? undefined,
@@ -127,10 +137,10 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
     return {
       ...v,
       header: p.header ?? report?.header,
-      sheet: p.sheet ?? sheets?.[0],
+      sheet: p.sheet ?? report?.sheet ?? undefined,
       table: complete && p.source.uid === p.target.uid,
       report,
-      sheets,
+      sheets: books.current.get(p.id),
       checking,
       error: checking ? null : q.error,
       retry: () => void q.refetch(),
@@ -169,6 +179,7 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
       setAuto(false);
       setPairs([]);
       last.current.clear();
+      books.current.clear();
     },
     views,
     files,
@@ -193,7 +204,8 @@ export function usePairImport(files: UploadFile[], setFiles: Dispatch<SetStateAc
     checking: active && files.length > 0 && (!known || views.some((v) => v.checking)),
     ready: !active || (known && files.length > 0 && free.length === 0 && views.every((v) => v.ready)),
     zhFiles: zh.filter(({ v }) => !v.table).flatMap(({ v, k }) => fileOf(v[k].uid) ?? []),
-    zhLanguage: zh.length ? (zhLanguages.length === 1 ? zhLanguages[0] : "zh") : undefined,
+    // 简体 or 繁体 chosen for a pair: which dictionary is used needs no word
+    zhLanguage: zh.length ? (zhLanguages.find((l) => l !== "zh") ?? "zh") : undefined,
     zhSamples: active && files.length ? samples : undefined,
     body: (): ImportPair[] | undefined => (active ? views.map((v) => pairBody(v, (uid) => files.findIndex((f) => f.uid === uid))) : undefined),
   };
@@ -456,11 +468,7 @@ function CheckResult({ view: { source, target, report, checking, error, retry } 
 
 /** File name, worksheet and header row of a two-column file, with its first five rows in the chosen columns. */
 function TableOptions({ view, file, update }: { view: PairView; file: File; update: (patch: Partial<LinePair>) => void }) {
-  const { source, target, header, report, error } = view;
-  const xlsx = /\.xlsx$/i.test(file.name);
-  // a first worksheet the check cannot read (a cover page) still lets another be chosen
-  const book = useQuery(tablePreviewQuery(xlsx && error && !view.sheets ? file : undefined, null));
-  const sheets = view.sheets ?? book.data?.sheets;
+  const { source, target, header, report, sheets } = view;
   const rows = report?.rows ?? [];
   return (
     <div className="pair-panel">
@@ -468,13 +476,14 @@ function TableOptions({ view, file, update }: { view: PairView; file: File; upda
         <b className="ellipsis" title={file.name}>
           {file.name}
         </b>
-        {xlsx && sheets && (
+        {sheets && (
           <label className="pair-field">
             工作表
             <Select
               size="small"
               aria-label="工作表"
-              value={view.sheet ?? sheets[0]}
+              placeholder="选择工作表"
+              value={view.sheet}
               options={sheets.map((s) => ({ value: s, label: s }))}
               popupMatchSelectWidth={false}
               style={{ minWidth: 120 }}

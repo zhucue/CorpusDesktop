@@ -652,7 +652,8 @@ describe("近义词对比", () => {
     const row = (c: string, fa: number, fb: number, diff: number, group: string) => ({
       key: `amod_of\t${c}`,
       values: { relation: "amod_of", relation_label: "所修饰的词（amod）", collocate: c, freq_a: fa, freq_b: fb, logdice_a: 8, logdice_b: 8 - diff, diff, group },
-      search: { query: `"${c}" + "${fa ? "big" : "large"}"`, scope: { corpus_id: "c1" } },
+      search: fa ? { query: `"${c}" + "big"`, scope: { corpus_id: "c1" } } : null,
+      search_b: fb && c !== "house" ? { query: `"${c}" + "large"`, scope: { corpus_id: "c1" } } : null,
     });
     const stat: StatResult = {
       ...base,
@@ -684,10 +685,13 @@ describe("近义词对比", () => {
     expect(within(colB).getByText("number")).toBeTruthy();
     expect(within(colB).getByText("−5.00")).toBeTruthy();
     expect(sideOf(stat.rows[3])).toBe("b");
-    // a row has one search, A's where A has hits: on the side of B it is not offered as B's
-    expect(within(colB).queryByRole("button", { name: "number" })).toBeNull();
-    fireEvent.click(within(colB).getByRole("button", { name: "scale" }));
-    expect(opened().query).toBe('"scale" + "large"');
+    // each count opens its own examples; none, or no search with just as many hits: no link
+    const counts = (col: HTMLElement) => [...col.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].slice(1, 3).map((c) => [c.textContent, !!c.querySelector("button")]));
+    expect(counts(colA)).toEqual([[["9", true], ["0", false]]]);
+    expect(counts(common)).toEqual([[["4", true], ["5", false]]]);
+    expect(counts(colB)).toEqual([[["0", false], ["7", true]], [["1", true], ["9", true]]]);
+    fireEvent.click(within(colB).getByRole("button", { name: "9" }));
+    expect(opened().query).toBe('"number" + "large"');
   }, SLOW);
 });
 
@@ -708,6 +712,29 @@ describe("导出整洁数据", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /导.?出/ }));
     await waitFor(() => expect(posted(calls, "/api/stats/tidy_export")).toBeTruthy(), WAIT);
     expect(posted(calls, "/api/stats/tidy_export")).toEqual({ project_id: "p1", scope: { corpus_id: "c1" }, searches: ["big", "large"].map((query) => ({ definition: { scope: { corpus_id: "c1" }, query } })), metrics: true, format: "xlsx" });
+  }, SLOW);
+
+  it("another corpus: every query loses the conditions it cannot have there, the first as well as the last", async () => {
+    const layer = { id: "L1", project_id: "p1", corpus_id: "c1", name: "词性校对", kind: "pos", status: "ready", label_set_id: "ls1", progress: {}, documents: {}, meta: {} };
+    const search = (query: string) => ({ query, match: "word", script_variants: false, case_sensitive: false, layers: { pos: "L1" }, scope: { corpus_id: "c1" } });
+    const saved = ["big{pos=ADJ}", "large{pos=ADJ}"].map((query, i) => ({ id: `q${i}`, project_id: "p1", name: `形容词${i + 1}`, definition: search(query), sort: "right3", outdated: false, created_at: "2026-12-13T00:00:00Z" }));
+    mockFetch((_, path) =>
+      path === "/api/projects/p1/layers" ? { items: [layer], total: 1 } : path === "/api/projects/p1/queries" ? { items: saved, total: 2 } : defaults(path),
+    );
+    renderAt("/p/p1/stats");
+    fireEvent.click(await screen.findByRole("button", { name: /导出整洁数据/ }, WAIT));
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    fireEvent.click(within(dialog).getByRole("button", { name: /添加查询/ }));
+    const rows = () => [...dialog.querySelectorAll<HTMLElement>(".tidy-query")];
+    await waitFor(() => expect(rows()).toHaveLength(2), WAIT);
+    for (const i of [0, 1]) {
+      fireEvent.click(within(rows()[i]).getByRole("button", { name: "最近检索" }));
+      fireEvent.click(await screen.findByTitle(`形容词${i + 1}`, {}, WAIT));
+      await waitFor(() => expect(rows()[i].textContent).toContain("标注层：词性「词性校对」"), WAIT);
+    }
+    fireEvent.mouseDown(dialog.querySelector(".tidy-scope .ant-select-selector")!);
+    fireEvent.click(await waitFor(() => [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find((o) => o.textContent?.includes("学习者中文"))!, WAIT));
+    await waitFor(() => expect(rows().map((r) => r.querySelector(".cond-row")?.textContent)).toEqual(Array(2).fill("已换语料，去掉了标注层条件")), WAIT);
   }, SLOW);
 
   it("holds 10 queries at most, and says which one the server refused", async () => {

@@ -63,10 +63,11 @@ export const FORMAT_ROWS: FormatRow[] = [
   { format: "DOCX", unit: "1 篇", rule: "正文段落与表格单元格；文本框、脚注、页眉页脚、图片不读" },
   { format: "PDF", unit: "1 篇", rule: "读文字层，元数据加页数与作者；扫描件（无文字层）不支持" },
   { format: "CSV / TSV", unit: "每行 1 篇", rule: "按列映射取正文、标题、语言与元数据；正文为空的行跳过" },
-  { format: "XLSX", unit: "每行 1 篇", rule: "列映射同 CSV，可选工作表（默认第一个）；表头为第一个非空行" },
+  { format: "XLSX", unit: "每行 1 篇", rule: "列映射同 CSV，可选工作表（默认第一个有内容的）；表头为第一个非空行" },
   { format: "JSONL", unit: "每行 1 篇", rule: "字段映射同 CSV；嵌套对象展开为点号键（meta.year），数组存为 JSON 文本" },
   { format: "CoNLL-U", unit: "1 篇，或每个 # newdoc 1 篇", rule: "保留词形、词元、UPOS、依存；自带分词，任何语言均可" },
   { format: "TMX", unit: "每种语言 1 篇", rule: "句对对齐，语言取 xml:lang；行内格式标签去掉" },
+  { format: "按行对齐的双语", unit: "原文、译文各 1 篇", rule: "两份 TXT，原文第 n 行对译文第 n 行；或一份两列的 TXT、TSV、CSV、XLSX，选原文列和译文列" },
   { format: "Tatoeba", unit: "每种语言 1 篇", rule: "sentences / links TSV（可为 .bz2）一起上传，识别为平行语料" },
 ];
 
@@ -89,6 +90,7 @@ export const IMPORT_LIMITS: [string, string][] = [
 export interface MetricGroup {
   title: string;
   keys: string[];
+  note?: string;
 }
 
 /** Metric keys of GET /help/metrics (engine/methods.py METRICS), grouped by statistics method. */
@@ -103,7 +105,11 @@ export const METRIC_GROUPS: MetricGroup[] = [
     keys: ["ttr", "sttr", "mtld", "lexical_density", "mean_sentence_length", "mean_dependency_distance", "flesch_reading_ease", "flesch_kincaid_grade"],
   },
   { title: "词汇等级", keys: ["coverage", "ngsl"] },
-  { title: "多项对比", keys: ["mann_whitney", "spearman"] },
+  {
+    title: "多项对比",
+    keys: ["mann_whitney", "wilcoxon", "spearman"],
+    note: "比较两组文档：两组没有相同的文档，用 Mann-Whitney 检验；在同一批文档里比较两个查询式，用 Wilcoxon 符号秩检验；两组部分重叠，不检验",
+  },
   { title: "词汇画像与近义词对比", keys: ["word_sketch", "logdice", "logdice_diff"] },
 ];
 

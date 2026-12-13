@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Select, Table } from "antd";
 import { useEffect, useState } from "react";
-import { api, type TableMapping, type TablePreview } from "../../api";
+import { api, ApiError, type TableMapping, type TablePreview } from "../../api";
 import { ErrorAlert } from "../../components/common";
 
 /** Matches PREVIEW_BYTES in services/api/corpora.py: only the head of a large CSV/TSV/JSONL is sent; an XLSX is sent whole. */
@@ -71,9 +71,23 @@ export function useTableMapping(files: File[]) {
 }
 
 export function TableMappingFields({ state }: { state: ReturnType<typeof useTableMapping> }) {
-  const { tables, preview, mapping, setMapping, metaMode, setMetaMode, setSheet } = state;
+  const { tables, preview, mapping, setMapping, metaMode, setMetaMode, sheet, setSheet } = state;
   if (tables.length === 0) return null;
-  if (preview.error) return <ErrorAlert error={preview.error} style={{ marginBottom: 12 }} />;
+  const sheetField = (sheets: string[], value: string | undefined) => (
+    <>
+      <label>工作表</label>
+      <Select size="small" placeholder="选择工作表" value={value} options={sheets.map((s) => ({ value: s, label: s }))} onChange={(s: string) => setSheet(s)} aria-label="工作表" />
+    </>
+  );
+  if (preview.error) {
+    const sheets = preview.error instanceof ApiError ? preview.error.details?.sheets : undefined;
+    return (
+      <>
+        <ErrorAlert error={preview.error} style={{ marginBottom: 12 }} />
+        {sheets && <div className="table-map-grid" style={{ marginBottom: 16 }}>{sheetField(sheets, sheet ?? undefined)}</div>}
+      </>
+    );
+  }
   if (!preview.data || !mapping) return <div className="small muted" style={{ marginBottom: 12 }}>读取 {tables[0].name} 的列…</div>;
   const { columns, rows, sheets } = preview.data;
   const options = columns.map((c) => ({ value: c, label: c }));
@@ -96,12 +110,7 @@ export function TableMappingFields({ state }: { state: ReturnType<typeof useTabl
         </span>
       </div>
       <div className="table-map-grid">
-        {sheets && (
-          <>
-            <label>工作表</label>
-            <Select size="small" value={mapping.sheet ?? sheets[0]} options={sheets.map((s) => ({ value: s, label: s }))} onChange={(s: string) => setSheet(s)} aria-label="工作表" />
-          </>
-        )}
+        {sheets && sheetField(sheets, mapping.sheet ?? sheets[0])}
         <label>正文列</label>
         <Select
           mode="multiple"

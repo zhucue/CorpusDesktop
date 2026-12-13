@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { StatResult, StatRow } from "../api";
-import { Empty } from "../components/common";
+import { Empty, OUTDATED_TEXT } from "../components/common";
 import { Card, rowButton, type RowKey, useOpenRow } from "../components/results/cards";
 import { EChart, baseOption, type ChartTokens, type EChartsOption } from "../components/results/EChart";
 import { num } from "../features/stats/columns";
@@ -66,7 +66,7 @@ export function WordSketchCard(p: WordSketchProps) {
 }
 
 /* ---------- SketchDiff ---------- */
-type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & RowKey;
+type DiffRow = { relation: string; collocate: string; freq_a: number; freq_b: number; diff: number } & RowKey & Pick<StatRow, "search" | "search_b">;
 export interface SketchDiffProps {
   stat_id: string;
   lemma_a: string;
@@ -81,8 +81,7 @@ export interface SketchDiffProps {
 
 type Sides = { a: DiffRow[]; common: DiffRow[]; b: DiffRow[] };
 
-/** Every row of a stored sketch_diff result by side, most distinctive first (as on the stats page). A row opens the examples with A,
- * or with B when only B has it: one of both words on the side of B has none to open. */
+/** Every row of a stored sketch_diff result by side, most distinctive first (as on the stats page). */
 export function diffSides(stat: StatResult): Sides {
   const sides: Record<"a" | "common" | "b", StatRow[]> = { a: [], common: [], b: [] };
   for (const r of stat.rows) sides[sideOf(r)].push(r);
@@ -94,12 +93,25 @@ export function diffSides(stat: StatResult): Sides {
     freq_b: num(r.values.freq_b) ?? 0,
     diff: diff(r),
     key: r.key,
+    search: r.search,
+    search_b: r.search_b,
   });
   return {
     a: [...sides.a].sort((x, y) => diff(y) - diff(x)).map(row),
     common: [...sides.common].sort((x, y) => diff(y) - diff(x)).map(row),
     b: [...sides.b].sort((x, y) => diff(x) - diff(y)).map(row),
   };
+}
+
+/** The count with A or with B; it opens its own examples, where the result has a search for that side. */
+function SideFreq({ row, side, open }: { row: DiffRow; side: "search" | "search_b"; open: ReturnType<typeof useOpenRow> }) {
+  const freq = side === "search" ? row.freq_a : row.freq_b;
+  if (!freq || !row.key || row[side] === null) return <>{fmt(freq)}</>;
+  return (
+    <button className="numlink" type="button" title="打开例句" onClick={() => open(row, side)}>
+      {fmt(freq)}
+    </button>
+  );
 }
 
 /**
@@ -135,7 +147,7 @@ export function SketchDiffCard(p: SketchDiffProps) {
           <Empty icon="barchart" text="无结果" />
         ) : (
           <div className="sk-cols three">
-            {columns.map(([title, rows], side) => (
+            {columns.map(([title, rows]) => (
               <section className="sk-col" key={title}>
                 <div className="sk-col-h">
                   <span>{title}</span>
@@ -149,13 +161,17 @@ export function SketchDiffCard(p: SketchDiffProps) {
                   <table>
                     <tbody>
                       {rows.map((r, i) => (
-                        <tr key={i} {...(side === 2 && r.freq_a > 0 ? {} : rowButton(r, open))}>
+                        <tr key={i} title={r.key ? undefined : OUTDATED_TEXT}>
                           <td className="w">
                             {r.collocate}
                             {r.relation && <span className="rel">{r.relation}</span>}
                           </td>
-                          <td className="r">{fmt(r.freq_a)}</td>
-                          <td className="r">{fmt(r.freq_b)}</td>
+                          <td className="r">
+                            <SideFreq row={r} side="search" open={open} />
+                          </td>
+                          <td className="r">
+                            <SideFreq row={r} side="search_b" open={open} />
+                          </td>
                           <td className="r">{fmtFixed(r.diff, 2)}</td>
                         </tr>
                       ))}

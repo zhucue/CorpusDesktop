@@ -47,7 +47,7 @@ vi.mock("../src/components/shell/AppShell", () => ({
 import fixture from "../../../tests/fixtures/p15/searches.json";
 import { EvidenceProvider } from "../src/components/global/evidence";
 import { loadHistory, pushHistory } from "../src/features/search/history";
-import { readSearch, savedQueryParams, searchHref, type SearchOrder } from "../src/features/search/links";
+import { readSearch, savedQueryParams, searchHref, type SearchOrder, useOpenSearch } from "../src/features/search/links";
 import Search from "../src/features/search/Search";
 import Stats from "../src/features/stats/Stats";
 import { ran } from "./searchMock";
@@ -123,13 +123,14 @@ function signedIn() {
   client.setQueryData(["me"], OWNER);
   return client;
 }
-const page = (at: string) =>
+const page = (at: string, more?: React.ReactNode) =>
   render(
     <QueryClientProvider client={signedIn()}>
       <App>
         <EvidenceProvider projectId="p1">
           <MemoryRouter initialEntries={[at]}>
             <Address />
+            {more}
             <Routes>
               <Route path="/p/:projectId/search" element={<Search />} />
               <Route path="/p/:projectId/stats" element={<Stats />} />
@@ -199,7 +200,7 @@ describe("a search kept in an address, the history and a saved query (contracts/
 
   it("too long for an address: it has the range only; this browser opens it again, another one says what to do", async () => {
     const href = searchHref("p1", LONG);
-    expect(href).toBe("/p/p1/search?corpus=en&long=1");
+    expect(href).toMatch(/^\/p\/p1\/search\?corpus=en&long=\d+$/);
     let calls = mockApi();
     const other = page(href);
     expect(await screen.findByText("这次检索的条件太长，链接里放不下，请让对方保存查询后再打开", {}, WAIT)).toBeTruthy();
@@ -212,6 +213,37 @@ describe("a search kept in an address, the history and a saved query (contracts/
     await counted();
     expect(searches(calls)).toHaveLength(1);
     expect(ran(searches(calls)[0]).definition).toEqual(LONG);
+  }, SLOW);
+
+  it("two searches too long for an address, in the same corpus: each opens, from a link or by its address", async () => {
+    const other = { ...LONG, query: LONG.query.replace("word0", "other") };
+    expect(searchHref("p1", other)).not.toBe(searchHref("p1", LONG));
+    const calls = mockApi();
+    const Links = () => {
+      const open = useOpenSearch("p1");
+      return (
+        <>
+          <button onClick={() => open(LONG)}>first</button>
+          <button onClick={() => open(other)}>other</button>
+        </>
+      );
+    };
+    const { unmount } = page("/p/p1/search", <Links />);
+    const asked = (n: number, d: SearchDefinition) =>
+      waitFor(() => {
+        expect(searches(calls)).toHaveLength(n);
+        expect(ran(searches(calls)[n - 1]).definition).toEqual(d);
+        expect(queryBox()).toBe(d.query);
+      }, WAIT);
+    fireEvent.click(await screen.findByText("first", {}, WAIT));
+    await asked(1, LONG);
+    await counted();
+    fireEvent.click(screen.getByText("other"));
+    await asked(2, other);
+    await waitFor(() => expect(loadHistory(OWNER, "p1")).toHaveLength(2), WAIT);
+    unmount();
+    page(searchHref("p1", LONG));
+    await asked(3, LONG);
   }, SLOW);
 
   it("a long saved query is opened by its number", async () => {
@@ -314,6 +346,34 @@ describe("a search counted on the statistics page (contracts/p15-b.md §2.1, §2
     expect(searches(calls)[1]).toMatchObject({ query: "energy policy{pos=NOUN}", scope: { corpus_id: "parallel" }, layers: { pos: "pos2" } });
     expect(searches(calls)[1]).not.toHaveProperty("aligned");
   }, 60_000);
+
+  it.each([
+    ["breakdown", (search: unknown) => ({ by: "word", min_freq: 1, min_range: 1, search })],
+    ["collocations", (search: unknown) => ({ window_left: 5, window_right: 5, threshold: "p05_bonf", min_freq: 5, search })],
+    ["compare", (search: unknown) => ({ test: "chi2", items: [{ label: "甲", search }, { label: "乙", search }] })],
+  ])("%s after the corpus has changed: 重算 searches again, and does not hold to the index of before", async (method, params) => {
+    const definition = ran({ query: "energy", scope: { corpus_id: "en" } }).definition;
+    const old = {
+      id: "old",
+      project_id: "p1",
+      method,
+      scope: { corpus_id: "en", subcorpus_id: null, name: "大小写样例" },
+      index_version: "v0",
+      created_at: AT,
+      row_count: 0,
+      params: params({ definition, index_version: "v0" }),
+      totals: { hits: 1, node_freq: 1, tokens: 9, docs: 1, threshold: "p05_bonf", rows_total: 0, hidden: 0, rows_visible: 0 },
+      columns: [],
+      rows: [],
+      paging: { page: 1, page_size: 100, total: 0, show_hidden: false },
+    };
+    const calls = mockApi((path, body) => (path === "/stats/old" ? old : path.startsWith("/stats/") && body ? json({ error: { code: "STOP", message: "已记录请求" } }, 422) : undefined));
+    page("/p/p1/stats?stat=old");
+    fireEvent.click(await screen.findByText("重算", { selector: "button" }, WAIT));
+    await waitFor(() => expect(posts(calls, method)).toHaveLength(1), WAIT);
+    const [sent] = posts(calls, method);
+    expect((sent.items ?? [sent]).map((x: { search: unknown }) => x.search)).toEqual((sent.items ?? [sent]).map(() => ({ definition })));
+  }, SLOW);
 
   it("a new statistic has no conditions", async () => {
     const calls = statsApi(breakdown);

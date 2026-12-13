@@ -95,7 +95,7 @@ export function StatTable({
   const numbered = !stat.columns.some((c) => c.key === "rank");
 
   return (
-    <table className="tbl mid stat-tbl">
+    <table className={`tbl mid stat-tbl ${stat.method === "text_metrics" ? "many" : ""}`}>
       <thead>
         <tr>
           {numbered && <th style={{ width: 44 }}>#</th>}

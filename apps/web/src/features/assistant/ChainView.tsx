@@ -282,9 +282,9 @@ const ran = (call?: ToolCall) => call?.state === "succeeded" || call?.state === 
 
 /** What became of a confirmed proposal, by its own call. A failed call of before has no reason to give. */
 function resultOf(call?: ToolCall): "已执行" | "执行失败" | "已取消" | "未执行" {
-  if (call?.proposal_id && call.state === "failed") return "执行失败";
-  if (call?.proposal_id && call.state === "cancelled") return "已取消";
-  return ran(call) ? "已执行" : "未执行";
+  if (call?.state === "failed") return "执行失败";
+  if (call?.state === "cancelled") return "已取消";
+  return call?.state === "succeeded" ? "已执行" : "未执行";
 }
 
 /**

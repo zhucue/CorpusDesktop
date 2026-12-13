@@ -215,6 +215,11 @@ function MetricsSection() {
                     })}
                   </tbody>
                 </table>
+                {g.note && (
+                  <ul className="help-notes">
+                    <li>{g.note}</li>
+                  </ul>
+                )}
               </Fragment>
             ))}
             <ul className="help-notes">

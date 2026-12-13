@@ -1248,8 +1248,8 @@ export default function Search() {
     const link = readSearch(params);
     const saved = link.saved ? savedQueries.data?.items.find((x) => x.id === link.saved) : undefined;
     if (link.saved && !savedQueries.data && !savedQueries.error) return;
-    const first = link.long && !linkState?.search ? loadHistory(me, projectId)[0] : undefined;
-    const kept = link.long ? (linkState?.search ?? (first && searchParams(first.definition, first).toString() === s ? { definition: first.definition, order: first } : undefined)) : undefined;
+    const run = link.long ? loadHistory(me, projectId).find((h) => searchParams(h.definition, h).toString() === s) : undefined;
+    const kept = link.long ? (linkState?.search ?? (run && { definition: run.definition, order: run })) : undefined;
     const { definition, order = {} } = saved ? { definition: saved.definition as SearchLink, order: saved } : (kept ?? link);
     if (definition.query && (!listed || (kindsRead(definition.query, definition.aligned).length > 0 && layersQ.isPending))) return;
     lastParams.current = s;

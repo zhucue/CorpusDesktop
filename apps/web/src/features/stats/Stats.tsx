@@ -8,6 +8,7 @@ import {
   api,
   errorCode,
   errorText,
+  type CompareItem,
   type Corpus,
   type Filter,
   type KeywordReference,
@@ -40,7 +41,7 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt, fmtFixed, fmtPct, fmtRelative, fmtShortTime, fmtTime } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
-import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
+import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel } from "./measures";
 import { num, PAGED_METHODS } from "./columns";
 import { cannotCount, frequencyLayers, olderSearch, SEARCH_METHODS, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
@@ -209,11 +210,15 @@ const REQUEST_FIELDS: Record<StatMethod, string[]> = {
 };
 
 /** 重算 of a result on an older index: its request exactly as stored (parameters, annotation layers and other fields
- * the card does not show, range with its filter, reference), not the parameter card. */
+ * the card does not show, range with its filter, reference), not the parameter card. Its searches are run again: the
+ * index they were counted on is gone. */
 function storedRequest(stat: StatResult, projectId: string): Body {
   const p = stat.params as Body;
   const body: Body = { project_id: projectId };
   for (const k of REQUEST_FIELDS[stat.method]) if (p[k] != null) body[k] = p[k];
+  const again = ({ definition }: StatSearch): StatSearch => ({ definition });
+  if (body.search) body.search = again(body.search as StatSearch);
+  if (stat.method === "compare") body.items = (body.items as CompareItem[]).map((x) => ({ ...x, search: again(x.search) }));
   const stoplist = (p.stoplist as StoplistSnapshot | null | undefined)?.id;
   if (stoplist) body.stoplist_id = stoplist;
   // a stored reference carries its name (and both ids for a subcorpus)
@@ -1067,6 +1072,7 @@ function ResultView({
       </>,
     );
     pushMeasures("候选");
+    if (p.sort) parts.push(KEYWORD_ORDER[String(p.sort)]);
   } else {
     parts.push(<ClipText>{resultScopeName(stat)}</ClipText>);
     if (t.tokens != null) parts.push(words(t.tokens));

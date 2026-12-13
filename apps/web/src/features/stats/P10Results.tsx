@@ -421,11 +421,11 @@ function collocateOf(stat: StatResult, r: StatRow): string {
 }
 
 /** The collocate, a link to its examples when the relation has an equivalent query. */
-function Collocate({ stat, row, projectId, search = row.search }: { stat: StatResult; row: StatRow; projectId: string; search?: SearchDefinition | null }) {
+function Collocate({ stat, row, projectId }: { stat: StatResult; row: StatRow; projectId: string }) {
   const open = useOpenSearch(projectId);
   const text = collocateOf(stat, row);
-  return search ? (
-    <button className="wordlink" type="button" onClick={() => open(search)} title="回到例句">
+  return row.search ? (
+    <button className="wordlink" type="button" onClick={() => open(row.search!)} title="回到例句">
       {text}
     </button>
   ) : (
@@ -513,6 +513,7 @@ export function sideOf(r: StatRow): Side {
 }
 
 function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId: string; head: React.ReactNode }) {
+  const open = useOpenSearch(projectId);
   const p = stat.params as { lemma_a?: string; lemma_b?: string };
   const a = p.lemma_a ?? "A";
   const b = p.lemma_b ?? "B";
@@ -520,34 +521,39 @@ function SketchDiffView({ stat, projectId, head }: { stat: StatResult; projectId
   const diff = (r: StatRow) => num(r.values.diff) ?? 0;
   const list = (rows: StatRow[], side: Side) => {
     const sorted = [...rows].sort((x, y) => (side === "b" ? diff(x) - diff(y) : diff(y) - diff(x)));
-    // an empty column keeps its header, so the three columns stay aligned
-    const span = side === "common" ? 4 : 3;
+    // each count opens its own examples, where there is a search for that side
+    const freq = (text: string, search: SearchDefinition | null | undefined) =>
+      search ? (
+        <button className="numlink" type="button" onClick={() => open(search)} title="回到例句">
+          {text}
+        </button>
+      ) : (
+        text
+      );
     return (
       <table className="tbl mid stat-tbl">
         <thead>
           <tr>
             <th>搭配词</th>
-            {side !== "b" && <th className="r">{a}</th>}
-            {side !== "a" && <th className="r">{b}</th>}
+            <th className="r">{a}</th>
+            <th className="r">{b}</th>
             <th className="r">
               <HeadLabel k="diff" label="diff" />
             </th>
           </tr>
         </thead>
         <tbody>
+          {/* an empty column keeps its header, so the three columns stay aligned */}
           {!sorted.length && (
             <tr className="diff-empty">
-              <td colSpan={span}>{side === "common" ? "无共同搭配" : "无搭配"}</td>
+              <td colSpan={4}>{side === "common" ? "无共同搭配" : "无搭配"}</td>
             </tr>
           )}
           {sorted.map((r, i) => (
             <tr key={r.key + i}>
-              <td>
-                {/* a collocate of both words opens the examples with A: none to give on the side of B */}
-                {side === "b" && (num(r.values.freq_a) ?? 0) > 0 ? collocateOf(stat, r) : <Collocate stat={stat} row={r} projectId={projectId} />}
-              </td>
-              {side !== "b" && <td className="r num">{colText("freq_a", r.values.freq_a)}</td>}
-              {side !== "a" && <td className="r num">{colText("freq_b", r.values.freq_b)}</td>}
+              <td>{collocateOf(stat, r)}</td>
+              <td className="r num">{freq(colText("freq_a", r.values.freq_a), r.search)}</td>
+              <td className="r num">{freq(colText("freq_b", r.values.freq_b), r.search_b)}</td>
               <td className="r num">{colText("diff", r.values.diff)}</td>
             </tr>
           ))}

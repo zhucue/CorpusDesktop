@@ -376,6 +376,8 @@ export interface ImportPairSide {
   file: number;
   column?: number;
   language?: string;
+  /** Of a Chinese side; left out is auto. */
+  zh_script?: ZhScriptChoice;
 }
 
 /** `pairs` of POST /corpora/{id}/documents, `pair` of POST /imports/align-check (contracts/p15-import.md). */
@@ -412,6 +414,8 @@ export interface AlignCheck {
   shifts: { from: number; to: number | null }[];
   columns?: string[];
   sheets?: string[];
+  /** The worksheet read: the first with two columns of text, where none was chosen. */
+  sheet?: string | null;
   header?: boolean;
   rows?: string[][];
 }
@@ -689,6 +693,8 @@ export interface StatRow {
   values: Record<string, string | number | boolean | null | number[]>;
   /** The search that lists exactly the hits counted in the row; null when no query does. */
   search?: SearchDefinition | null;
+  /** 近义词对比: `search` lists the hits with A, this one those with B. */
+  search_b?: SearchDefinition | null;
   /** 对比 by a field: one search per item, its range narrowed to the row's value. */
   searches?: { label: string; search: SearchDefinition | null }[];
   /** 分布 by document: which of 200 equal cells of the document hold a hit. */

@@ -4,7 +4,8 @@ import { Link } from "react-router";
 import { api, errorText, type EvidenceInput, type JobKind, type JobState, type Scope, type SearchDefinition, type StatRow } from "../../api";
 import { useSearchText } from "../../features/search/definition";
 import { searchTo, useOpenSearch } from "../../features/search/links";
-import { COOC_TIP, distributionBy, measureDigits, measureLabel, NO_SEARCH } from "../../features/stats/measures";
+import { COOC_TIP, distributionBy, KEYWORD_ORDER, measureDigits, measureLabel, NO_SEARCH } from "../../features/stats/measures";
+import { useStatResult } from "../../features/stats/useStatJob";
 import { useJob } from "../../lib/data";
 import { fmt, fmtFixed, fmtValue } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
@@ -23,14 +24,14 @@ export interface RowKey {
   key?: string;
 }
 
-/** Opens the example sentences of a row: the search is the one the result has for it. */
-export function useOpenRow(statId: string): (r: RowKey) => void {
+/** Opens the example sentences of a row: the search is the one the result has for it (近义词对比: one for A, one for B). */
+export function useOpenRow(statId: string): (r: RowKey, side?: "search" | "search_b") => void {
   const { projectId } = useContext(ResultContext);
   const { message } = App.useApp();
   const openSearch = useOpenSearch(projectId);
-  return async (r) => {
+  return async (r, side = "search") => {
     try {
-      const { search } = await api.get<Pick<StatRow, "search">>(`/stats/${statId}/rows/search`, { key: r.key });
+      const { [side]: search } = await api.get<Pick<StatRow, "search" | "search_b">>(`/stats/${statId}/rows/search`, { key: r.key });
       if (search) openSearch(search);
       else message.info(NO_SEARCH);
     } catch (e) {
@@ -286,7 +287,7 @@ export function CollocationTableCard(p: CollocationTableProps) {
       title="搭配"
       meta={
         <>
-          {p.node} · 左 {p.window_left} — 右 {p.window_right} · <span className="ou-cond nowrap">按 LL 排序</span>
+          {p.node} · 左 {p.window_left} — 右 {p.window_right} · <span className="ou-cond nowrap">{KEYWORD_ORDER.likelihood}</span>
         </>
       }
       right={rowsShown(p.rows?.length ?? 0, p.total)}
@@ -341,6 +342,7 @@ export interface KeywordTableProps {
 
 export function KeywordTableCard(p: KeywordTableProps) {
   const open = useOpenRow(p.stat_id);
+  const order = KEYWORD_ORDER[String(useStatResult(p.stat_id).data?.params.sort)];
   return (
     <Card
       component="KeywordTable"
@@ -348,7 +350,13 @@ export function KeywordTableCard(p: KeywordTableProps) {
       title="关键词"
       meta={
         <>
-          {p.target} 对 {p.reference} · <span className="ou-cond nowrap">按 LL 排序</span>
+          {p.target} 对 {p.reference}
+          {order && (
+            <>
+              {" · "}
+              <span className="ou-cond nowrap">{order}</span>
+            </>
+          )}
         </>
       }
       right={rowsShown(p.rows?.length ?? 0, p.total)}

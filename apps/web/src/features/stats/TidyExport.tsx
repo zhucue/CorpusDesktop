@@ -49,7 +49,11 @@ export function TidyExportDialog({ open, onClose, projectId, scope }: { open: bo
     form.setFieldValue("searches", rows);
     setRefused(null);
   };
-  const setRow = (i: number, v: SearchDraft) => setRows(searches.map((x, k) => (k === i ? v : x)));
+  // written by itself: a new range changes several rows at once
+  const setRow = (i: number, v: SearchDraft) => {
+    form.setFieldValue(["searches", i], v);
+    setRefused(null);
+  };
   /** Several lines pasted are a row each, from the row they are pasted into. */
   const paste = (i: number, text: string) => {
     const lines = queryLines(text);

@@ -39,12 +39,12 @@ const where = () => new URL(screen.getByTestId("where").textContent!, "http://x"
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
 const OUTDATED = "旧版本结果，请重新检索或重算";
 
-/** The searches of the rows of a result, by their keys (contracts/p15-b.md §3.2, 第八节). */
-function mockRows(searches: Record<string, SearchDefinition | null>, stat?: unknown) {
+/** The searches of the rows of a result, by their keys (contracts/p15-b.md §3.2, 第八节); `b`: 近义词对比, those with B. */
+function mockRows(searches: Record<string, SearchDefinition | null>, stat?: unknown, b: Record<string, SearchDefinition | null> = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = new URL(String(input), "http://x");
     const key = url.searchParams.get("key");
-    if (/\/stats\/[^/]+\/rows\/search$/.test(url.pathname) && key) return json({ search: searches[key] });
+    if (/\/stats\/[^/]+\/rows\/search$/.test(url.pathname) && key) return json({ search: searches[key], ...(key in b ? { search_b: b[key] } : {}) });
     return stat ? json(stat) : json({ error: { code: "NOT_FOUND", message: "统计结果不存在" } }, 404);
   });
 }
@@ -84,15 +84,16 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     expect(screen.getByRole("link", { name: /在统计中打开/ }).getAttribute("href")).toBe("/p/p1/stats?stat=stat-ws");
   });
 
-  it("SketchDiff: three columns 偏 A / 共同 / 偏 B with both counts and the difference", async () => {
+  it("SketchDiff: three columns 偏 A / 共同 / 偏 B; each count opens the examples of its own word", async () => {
     const lang = [
       'root = SketchDiff("stat-sd", "big", "large", a, common, b)',
       'a = [{relation: "修饰", collocate: "deal", freq_a: 12, freq_b: 0, diff: 9.1, key: "amod:deal"}]',
       "common = []",
       'b = [{relation: "修饰", collocate: "number", freq_a: 0, freq_b: 20, diff: -10.2}, {relation: "修饰", collocate: "part", freq_a: 2, freq_b: 30, diff: -3, key: "amod:part"}]',
     ].join("\n");
-    const search = { query: "{lemma=big} {lemma=deal}", scope: { corpus_id: "c1" }, layers: { dep: "layer-dep" } };
-    mockRows({ "amod:deal": search });
+    const search = { query: "{lemma=big} {lemma=part}", scope: { corpus_id: "c1" }, layers: { dep: "layer-dep" } };
+    const searchB = { ...search, query: "{lemma=large} {lemma=part}" };
+    mockRows({ "amod:part": search, "amod:deal": null }, undefined, { "amod:part": searchB, "amod:deal": null });
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("近义词对比")).toBeTruthy();
     const columns = [...document.querySelectorAll(".sk-col")] as HTMLElement[];
@@ -103,20 +104,29 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     // the true minus sign, two decimals
     expect(within(number).getByText("−10.20")).toBeTruthy();
     expect(number.title).toBe(OUTDATED);
-    // the search of a collocate of both words is the one with big: none to open on the side of large
-    expect(within(columns[2]).getByText("part").closest("tr")!.getAttribute("role")).toBeNull();
-    fireEvent.click(within(columns[0]).getByText("deal").closest("tr")!);
-    expect(await opened()).toMatchObject(search);
+    expect(within(number).queryByRole("button")).toBeNull();
+    // no hit, no link
+    const deal = within(columns[0]).getByText("deal").closest("tr")!;
+    expect(within(deal).getAllByRole("button").map((b) => b.textContent)).toEqual(["12"]);
+    fireEvent.click(within(deal).getByRole("button", { name: "12" }));
+    expect(await screen.findByText("这一行写不成检索式，不能回到例句")).toBeTruthy();
+    const part = within(columns[2]).getByText("part").closest("tr")!;
+    fireEvent.click(within(part).getByRole("button", { name: "30" }));
+    expect(await opened()).toMatchObject(searchB);
+    fireEvent.click(within(part).getByRole("button", { name: "2" }));
+    await waitFor(async () => expect(await opened()).toMatchObject(search));
   });
 
   it("SketchDiff shows every row of the stored result, not only the rows the model copied (B14)", async () => {
     const row = (collocate: string, group: string, fa: number, fb: number, diff: number) => ({
       key: `${group}:${collocate}`,
       values: { relation: "amod", relation_label: "修饰", collocate, freq_a: fa, freq_b: fb, diff, group },
+      search: fa ? { query: collocate, scope: { corpus_id: "c1" } } : null,
+      search_b: collocate === "house" ? null : { query: collocate, scope: { corpus_id: "c1" } },
     });
     const rows = [row("deal", "a", 12, 0, 9.1), row("house", "common", 5, 6, -0.3), ...Array.from({ length: 17 }, (_, i) => row(`w${i}`, "b", 0, 2, -(1 + i)))];
     const search = { query: "{lemma=large} {lemma=w16}", scope: { corpus_id: "c1" }, layers: { dep: "layer-dep" } };
-    const fetch = mockRows({ "b:w16": search }, { id: "stat-sd", method: "sketch_diff", params: {}, scope: {}, totals: {}, columns: [], rows, row_count: rows.length });
+    const fetch = mockRows({ "b:w16": null }, { id: "stat-sd", method: "sketch_diff", params: {}, scope: {}, totals: {}, columns: [], rows, row_count: rows.length }, { "b:w16": search });
     try {
       // the model copied one row per side
       const lang = [
@@ -132,7 +142,9 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
       // B: most distinctive first
       const first = columns[2].querySelector("tr")!;
       expect(within(first).getByText("w16")).toBeTruthy();
-      fireEvent.click(first);
+      // a side the result has no search for is not a link
+      expect(within(columns[1]).getAllByRole("button").map((b) => b.textContent)).toEqual(["5"]);
+      fireEvent.click(within(first).getByRole("button", { name: "2" }));
       expect(await opened()).toMatchObject(search);
     } finally {
       fetch.mockRestore();
@@ -145,7 +157,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
     );
     try {
       const lang = [
-        'root = SketchDiff("stat-gone", "big", "large", a, [], b, null, {a: 15, common: 1, b: 15})',
+        'root = SketchDiff("stat-gone", "big", "large", a, [], b, {a: 15, common: 1, b: 15}, null)',
         'a = [{relation: "修饰", collocate: "deal", freq_a: 12, freq_b: 0, diff: 9.1}]',
         'b = [{relation: "修饰", collocate: "w0", freq_a: 0, freq_b: 2, diff: -1}]',
       ].join("\n");
@@ -169,7 +181,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
 
   it("KwicTable in semantic mode shows the similarity and no full-results link", async () => {
     const lang =
-      'root = KwicTable("", "我喜欢读书", "UD 中文", {hits: 2, sentences: 2, documents: 1}, [{hit_id: "d1:0-5", left: "", match: "我爱看书。", right: "", source: "文档 1", score: 0.873}, {hit_id: "d1:6-11", left: "", match: "他喜欢阅读。", right: "", source: "文档 1", score: 0.81}], 2, "semantic")';
+      'root = KwicTable("", "我喜欢读书", "UD 中文", {hits: 2, sentences: 2, documents: 1}, [{hit_id: "d1:0-5", left: "", match: "我爱看书。", right: "", source: "文档 1", score: 0.873}, {hit_id: "d1:6-11", left: "", match: "他喜欢阅读。", right: "", source: "文档 1", score: 0.81}], 2, {}, "", "semantic")';
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("语义检索")).toBeTruthy();
     expect(screen.getByText("2 句")).toBeTruthy();
@@ -179,7 +191,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
 
   it("KwicTable without mode stays the query KWIC card", async () => {
     const lang =
-      'root = KwicTable("s1", "翻译", "UD 中文", {hits: 3, sentences: 3, documents: 1}, [{hit_id: "d1:3-5", left: "已经被", match: "翻译", right: "成英文。", source: "文档 1"}], 3, "query", {query: "翻译", scope: {corpus_id: "c1"}}, "v1")';
+      'root = KwicTable("s1", "翻译", "UD 中文", {hits: 3, sentences: 3, documents: 1}, [{hit_id: "d1:3-5", left: "已经被", match: "翻译", right: "成英文。", source: "文档 1"}], 3, {query: "翻译", scope: {corpus_id: "c1"}}, "v1", "query")';
     wrap(<UiBlock lang={lang} />);
     expect(await screen.findByText("KWIC")).toBeTruthy();
     expect(screen.getByText("3 命中")).toBeTruthy();
@@ -213,7 +225,7 @@ describe("P10 OpenUI components (OpenUI Lang through the renderer)", () => {
       'root = KeywordTable("stat-kw", "EEB 英文", "BE06", "dice", rows)',
       'rows = [{word: "waste", target_freq: 300, reference_freq: 2, score: 0.0167, key: "waste"}]',
     ].join("\n");
-    mockRows({ waste: { query: "waste", scope: { corpus_id: "c1" } } });
+    mockRows({ waste: { query: "waste", scope: { corpus_id: "c1" } } }, { id: "stat-kw", method: "keywords", params: { sort: "likelihood" }, rows: [] });
     wrap(<UiBlock lang={lang} />);
     await waitFor(() => expect(document.querySelector(".ou-meta")?.textContent).toBe("EEB 英文 对 BE06 · 按 LL 排序"));
     const row = screen.getByText("waste").closest("tr")!;

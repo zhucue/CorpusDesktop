@@ -35,8 +35,13 @@ export function countedLayers(d: Pick<SearchDefinition, "query" | "aligned" | "l
 
 /* ---------- addresses (contracts/p15-b.md 第七节) ---------- */
 
-/** Longer addresses are cut off on the way: they carry the range only. */
+/** Longer addresses are cut off on the way: they carry the range, and a number that differs from search to search. */
 const MAX_LENGTH = 6000;
+const numberOf = (s: string) => {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return String(h);
+};
 
 /** Every condition and the order as parameters; what is as by default is left out. */
 function parameters(d: SearchLink, order: SearchOrder = {}): URLSearchParams {
@@ -78,9 +83,10 @@ function parameters(d: SearchLink, order: SearchOrder = {}): URLSearchParams {
 /** The address of a search: opened, it lists the same hits in the same order. */
 export function searchParams(d: SearchLink, order?: SearchOrder): URLSearchParams {
   const p = parameters(d, order);
-  if (p.toString().length <= MAX_LENGTH) return p;
+  const whole = p.toString();
+  if (whole.length <= MAX_LENGTH) return p;
   const range = parameters({ scope: d.scope });
-  range.set("long", "1");
+  range.set("long", numberOf(whole));
   return range;
 }
 
@@ -208,7 +214,7 @@ export function readSearch(p: URLSearchParams): ReadSearch {
   const seed = read("seed", (s) => (/^\d+$/.test(s) ? Number(s) : null));
 
   const saved = read("saved", text);
-  const long = read("long", flag) === true;
+  const long = read("long", text) != null;
   if (left.size > 0) broken = true;
 
   const definition: SearchLink = {

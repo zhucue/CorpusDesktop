@@ -45,6 +45,8 @@ export interface ErrorDetails {
   field?: string;
   position?: number;
   suggestion?: string | null;
+  /** Worksheets of a workbook whose chosen one cannot be read. */
+  sheets?: string[];
 }
 
 export class ApiError extends Error {

@@ -41,9 +41,9 @@ export const KwicTable = defineComponent({
       }),
     ),
     total: z.number(),
-    mode: z.enum(["query", "semantic"]).optional(),
     definition: z.record(z.string(), z.unknown()).optional(),
     index_version: z.string().optional(),
+    mode: z.enum(["query", "semantic"]).default("query").optional(),
   }),
   component: ({ props }) => <KwicTableCard {...props} />,
 });
@@ -291,8 +291,8 @@ export const SketchDiff = defineComponent({
     a: z.array(diffRow),
     common: z.array(diffRow),
     b: z.array(diffRow),
-    layers: sketchLayers,
     side_totals: z.object({ a: z.number(), common: z.number(), b: z.number() }).optional(),
+    layers: sketchLayers,
   }),
   component: ({ props }) => <SketchDiffCard {...props} />,
 });

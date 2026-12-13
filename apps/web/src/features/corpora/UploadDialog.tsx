@@ -103,7 +103,7 @@ export interface UploadOptions {
   source?: SourceValues;
   segmentation?: ZhSegmentationMode;
   zhScript?: ZhScriptChoice;
-  /** Line-aligned import: the pairs carry the languages and columns, so no language or mapping is sent. */
+  /** Line-aligned import: the pairs carry the languages, Chinese scripts and columns, so none of these is sent. */
   pairs?: ImportPair[];
   onProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
@@ -154,7 +154,7 @@ export async function uploadFiles(
   if (options.pairs) body.append("pairs", JSON.stringify(options.pairs));
   if (options.source) body.append("source", JSON.stringify(options.source));
   if (options.segmentation && options.segmentation !== "auto") body.append("segmentation", options.segmentation);
-  if (options.zhScript && options.zhScript !== "auto") body.append("zh_script", options.zhScript);
+  if (!options.pairs && options.zhScript && options.zhScript !== "auto") body.append("zh_script", options.zhScript);
   return postForm<Job>(`/corpora/${corpusId}/documents`, body, options);
 }
 
