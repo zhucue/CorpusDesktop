@@ -427,6 +427,15 @@ def stat_view(s, rows=None, *, user, role, creator=None):
     return view
 
 
+def semantic_example(e):
+    # Semantic hits carry the whole sentence as their location and no query search.
+    return (
+        e.kind == "example"
+        and not e.ref.get("search")
+        and e.content["match"] == [0, len(e.content["sentence"])]
+    )
+
+
 def excerpt_outdated(e):
     if e.kind == "example":
         return not e.ref.get("schema") or (

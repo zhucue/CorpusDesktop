@@ -109,6 +109,7 @@ def test_post_lookup_and_frozen_appendix(owner, project, corpus, member, url):
     first = add(owner, url, "example", ref={"hit_id": key, "search": ref})
     assert first["content"] == API["example"]["response"]["content"]
     assert first["state"] is None
+    assert ok(owner.get(f"/api/projects/{project['id']}/usage"))["excerpts"] == 1
     other = member("annotator")
     duplicate = ok(other.post(url, json=request("example", ref={"hit_id": key})))
     assert duplicate["existing"] and duplicate["id"] == first["id"]
@@ -186,6 +187,7 @@ def test_sample_snapshot(owner, project, corpus, span_set, url, n, case):
         ok(owner.patch(path, json={"action": "modify", "label": "lit"}))
     data = add(owner, url, case, layer_id=lid)
     assert data["state"] == "current"
+    assert data["source"].endswith(f"占有效例句（共 {n} 条）")
     assert data["content"]["columns"] == API[case]["response"]["content"]["columns"]
     assert data["content"]["rows"][0][:3] == ["字面", n, 1]
     assert data["content"]["rows"][0][5 if n == 2 else 3] == 3
@@ -241,6 +243,12 @@ def test_selected_exports_and_images(owner, member, url, corpus):
     assert xml.count("w:cantSplit") == 3 and "w:tblHeader" in xml and "w:shd" not in xml
     assert xml.count('w:sz="12"') == 2 and xml.count('w:sz="6"') == 2
     assert doc.tables[0].cell(1, 1).text == "4"
+    for row in doc.tables[0].rows:
+        for cell in row.cells:
+            fmt = cell.paragraphs[0].paragraph_format
+            assert fmt.space_before == fmt.space_after == 0
+            assert fmt.line_spacing == 1.0
+            assert cell.vertical_alignment == 1
     csv_rows = list(
         csv.reader(io.StringIO(export(viewer, url, "csv", ids).decode("utf-8-sig")))
     )
@@ -495,6 +503,8 @@ def test_snapshot_headers(owner, corpus, url):
     assert [c["label"] for c in item["content"]["columns"]] == expected
     doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
     assert [c.text for c in doc.tables[0].rows[0].cells] == expected
+    note = next(p.text for p in doc.paragraphs if p.text.startswith("数据来源："))
+    assert "查询式：" + stat["params"]["search"]["definition"]["query"] in note
     assert [c["label"] for c in stat["columns"]] in exported(owner, stat)
 
 
@@ -612,3 +622,96 @@ def test_old_table_display(owner, corpus, url):
     assert old["text"].endswith("2001\t2,001")
     doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
     assert [c.text for c in doc.tables[0].rows[1].cells] == ["2001", "2,001"]
+
+
+def test_partial_sample_source(owner, project, corpus, span_set, url):
+    lid = ok(sample(owner, project, corpus, span_set, n=3, seed=7))["layer_id"]
+    it = items(owner, lid)[0]
+    path = f"/api/layers/{lid}/spans/{it['span']['id']}"
+    ok(owner.patch(path, json={"action": "modify", "label": "lit"}))
+    item = add(owner, url, "sample", layer_id=lid)
+    assert item["source"].endswith("占有效例句（共 1 条，基于已审阅 1 / 3 条）")
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    note = next(p.text for p in doc.paragraphs if p.text.startswith("数据来源："))
+    assert item["source"] in note and "语料：作文；查询式：language" in note
+
+
+def test_semantic_sentence_and_kwic_notes(owner, corpus, url):
+    hits, ref = hit(owner, corpus)
+    h = hits[0]
+    whole = f"{h['document_id']}:0-{len('Language is a system.')}"
+    example = add(owner, url, "example", ref={"hit_id": whole})
+    kwic = add(
+        owner, url, "kwic", search={**ref, "sort": "position"}, hit_ids=[h["hit_id"]]
+    )
+    doc = Document(io.BytesIO(export(owner, url, "docx", [example["id"], kwic["id"]])))
+    sentence = next(p for p in doc.paragraphs if p.text.startswith("（1）"))
+    assert "Language is a system." in sentence.text
+    assert not any(r.bold for r in sentence.runs)
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "语义检索" in text and "数据来源：范围：作文；查询式：language" in text
+    widths = {
+        c["key"]: col.width
+        for c, col in zip(kwic["content"]["columns"], doc.tables[0].columns)
+    }
+    assert widths["n"] < widths["left"] == widths["right"]
+
+
+def test_missing_metrics(owner, en, url):
+    stat = test_stats_p10_api.run_stat(
+        owner, "text_metrics", {"scope": {"corpus_id": en["id"]}}
+    )
+    item = stat_excerpt(owner, url, stat, None)
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    index = next(
+        j for j, c in enumerate(item["content"]["columns"]) if c["key"] == "sttr"
+    )
+    assert item["content"]["rows"][0][index] is None
+    assert "—" in item["text"] and doc.tables[0].cell(1, index).text == "—"
+
+    from tests.api.test_p15_stats_api import download
+
+    raw = download(
+        owner, owner.post(f"/api/stats/{stat['id']}/export", json={"format": "xlsx"})
+    )
+    sheet = sheet_rows(raw, "xlsx")
+    header = next(i for i, row in enumerate(sheet) if "STTR" in row)
+    assert sheet[header + 1][sheet[header].index("STTR")] is None
+
+
+def test_wide_table_sections():
+    from types import SimpleNamespace
+
+    from docx.enum.section import WD_ORIENT
+
+    from services.worker.excerpt_export import write_word
+
+    def item(count):
+        columns = [
+            {"key": f"rate_{i}", "label": "每百万词", "type": "number"}
+            for i in range(count)
+        ]
+        return SimpleNamespace(
+            kind="table",
+            title="各组频次",
+            source="对比",
+            ref={"method": "frequency"},
+            note=None,
+            content={"columns": columns, "rows": [[150000.0] * count]},
+        )
+
+    out = io.BytesIO()
+    write_word(out, "课题", [item(8), item(12), item(3)], [None] * 3, [], "方法附录")
+    doc = Document(out)
+    assert [s.orientation for s in doc.sections] == [
+        WD_ORIENT.PORTRAIT,
+        WD_ORIENT.LANDSCAPE,
+        WD_ORIENT.PORTRAIT,
+    ]
+    assert [t.cell(1, 0).paragraphs[0].runs[0].font.size.pt for t in doc.tables] == [
+        7.5,
+        7.5,
+        9,
+    ]
+    for t, s in zip(doc.tables, doc.sections):
+        assert abs(sum(c.width for c in t.columns) - (s.page_width - Cm(6))) < Cm(0.01)

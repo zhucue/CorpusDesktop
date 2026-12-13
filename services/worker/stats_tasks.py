@@ -1049,10 +1049,24 @@ def run_export_stats(run):
     run.check()
     name, header = f"统计-{METHODS[method]}", [c["label"] for c in columns]
     keys = [c["key"] for c in columns]
+    fmt = run.params["format"]
+    mark_missing = {
+        c["key"]
+        for c in columns
+        if fmt == "docx" or (fmt == "xlsx" and c["type"] != "number")
+    }
+
+    def values(row):
+        for k in keys:
+            v = display_value(method, params, k, row["values"].get(k))
+            yield "—" if k in mark_missing and v in (None, "") else v
+
     if method not in PAGED:
         header.append("查询式")
         data = json.loads(path.read_text(encoding="utf-8"))["rows"]
-        rows = [_plain_row(keys, expand_row(stat, r), method, params) for r in data]
+        rows = [
+            _plain_row(keys, values(r), expand_row(stat, r).get("search")) for r in data
+        ]
         _finish_export(run, name, header, rows, notice=notice)
         return
     plot = method == "distribution" and params["by"] == "document"
@@ -1063,23 +1077,22 @@ def run_export_stats(run):
 
     def visible_rows():
         for r in iter_visible_rows(path):
-            values = [r["values"].get(k) for k in keys]
+            cells = list(values(r))
             if plot:
-                values.extend(r["values"]["segments"])
+                cells.extend(r["values"]["segments"])
             if method == "translations":
                 search = expand_row(stat, r).get("search") or {}
                 condition = search.get("aligned")
-                values.extend(
+                cells.extend(
                     [
                         search.get("query"),
                         condition and f"{condition['op']}{condition['query']}",
                     ]
                 )
-            yield values
+            yield cells
 
     rows = visible_rows()
     places = [_places(params, k) for k in keys] + [0] * (len(header) - len(keys))
-    fmt = run.params["format"]
     out = export_path(run.id, fmt)
     out.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "csv":
@@ -1102,16 +1115,15 @@ def run_export_stats(run):
         run.succeed(db, {"rows": exported, "filename": filename})
 
 
-def _plain_row(keys, row, method, params) -> list:
+def _plain_row(keys, values, search) -> list:
     """Values of a row that is not paged, then its query: decimals at 2 places, 4 for FINE."""
     from services.worker.tasks import _cell
 
     out = []
-    for k in keys:
-        v = _cell(display_value(method, params, k, row["values"].get(k)))
+    for k, value in zip(keys, values):
+        v = _cell(value)
         out.append(round(v, 4 if k in FINE else 2) if isinstance(v, float) else v)
-    search = row.get("search") or {}
-    out.append(search.get("query"))
+    out.append((search or {}).get("query"))
     return out
 
 

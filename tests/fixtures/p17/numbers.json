@@ -110,7 +110,7 @@
     "type": "number",
     "key": "freq",
     "value": null,
-    "expected": ""
+    "expected": "—"
   },
   {
     "method": "distribution",

@@ -59,9 +59,9 @@ SHARES = {"sample_pct", "ci_low", "ci_high"}
 
 
 def fmt_stat(key, value, method=None, effect=None, params=None):
-    if value is None:
-        return "—" if method == "sample" else ""
-    if isinstance(value, bool) or value == "":
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, bool):
         return str(value)
     try:
         n = Decimal(str(value))
@@ -114,6 +114,11 @@ def display_value(method, params, key, value):
 def column_type(column, ref):
     if "type" in column:
         return column["type"]
+    # Early samples and concordances have no separate result columns.
+    if "sample" in ref:
+        return "string" if column["key"] == "name" else "number"
+    if "search" in ref and not ref.get("method") and column["key"] == "n":
+        return "number"
     # Older excerpts kept the types only in the original result columns.
     return next(
         (
@@ -127,10 +132,12 @@ def column_type(column, ref):
 
 def cell(column, value, ref):
     key = column["key"]
+    if value == "" and ref.get("method"):
+        return "—"
     params = ref.get("params") or {}
     value = display_value(ref.get("method"), params, key, value)
     if column_type(column, ref) != "number":
-        return "" if value is None else str(value)
+        return "—" if value is None else str(value)
     effect = (ref.get("totals") or {}).get("effect") or params.get("effect")
     return fmt_stat(
         key, value, "sample" if "sample" in ref else ref.get("method"), effect, params

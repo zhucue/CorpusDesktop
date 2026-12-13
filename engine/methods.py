@@ -1044,6 +1044,8 @@ def _tool_lines(t, refs, version):
 
 
 def _search_line(i, s):
+    if s.get("semantic"):
+        return f"{i}. 语义检索"
     if s.get("outdated"):
         return f"{i}. 旧版本结果 {_n(s['count'])} 条，请重新检索或重算"
     return f"{i}. " + "；".join(search_details(s))

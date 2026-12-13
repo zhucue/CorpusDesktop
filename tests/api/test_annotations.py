@@ -750,6 +750,7 @@ def test_project_rename_usage_and_delete(owner, project, corpus, member):
         "notes": 1,
         "kb_documents": 0,
         "terms": 0,
+        "excerpts": 0,
         "members": 2,
     }
     assert owner.delete(f"/api/projects/{pid}").status_code == 204

@@ -36,7 +36,12 @@ from services.api.models import (
     StatResult,
     Subcorpus,
 )
-from services.api.views import document_processing, excerpt_outdated, stat_outdated
+from services.api.views import (
+    document_processing,
+    excerpt_outdated,
+    semantic_example,
+    stat_outdated,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -389,6 +394,9 @@ def collect(db, project_id, body: AppendixInput, user, *, selected=None) -> dict
                     stat_ids.append(sid)
             elif e.kind in ("example", "table") and ref.get("search"):
                 add_search(ref["search"], pinned=True)
+            elif semantic_example(e):
+                if {"semantic": True} not in searches:
+                    searches.append({"semantic": True})
         if outdated:
             searches.append({"outdated": True, "count": outdated})
     stats = [_stat_view(stat, corpora) for stat in frozen_stats.values()]

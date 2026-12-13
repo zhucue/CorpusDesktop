@@ -36,3 +36,6 @@ def test_legacy_columns():
         cell(column, 2001, {"stat_columns": [{**column, "type": "number"}]}) == "2,001"
     )
     assert cell(column, 2001, {}) == "2001"
+    assert cell({"key": "sample_pct"}, 1, {"sample": {}}) == "100.0%"
+    assert cell({"key": "ci_low"}, 0.51010916, {"sample": {}}) == "51.0%"
+    assert cell({"key": "n"}, 1000, {"search": {}}) == "1,000"

@@ -120,7 +120,7 @@ def _count(db, model, *where):
 
 @router.get("/{project_id}/usage")
 def project_usage(project_id: UUID, user: CurrentUser, db: Db):
-    """What deleting the project removes: corpora, annotation layers, notes, other KB documents, terms, members."""
+    """What deleting the project removes: corpora, annotation layers, notes, other KB documents, terms, excerpts, members."""
     require_project(db, project_id, user)
     kb = KbDocument.project_id == project_id
     return {
@@ -129,6 +129,7 @@ def project_usage(project_id: UUID, user: CurrentUser, db: Db):
         "notes": _count(db, KbDocument, kb, KbDocument.kind == "note"),
         "kb_documents": _count(db, KbDocument, kb, KbDocument.kind != "note"),
         "terms": _count(db, KbTerm, KbTerm.project_id == project_id),
+        "excerpts": _count(db, Excerpt, Excerpt.project_id == project_id),
         "members": _count(
             db,
             ProjectMember,

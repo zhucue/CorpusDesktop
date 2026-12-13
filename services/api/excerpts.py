@@ -572,6 +572,14 @@ def indexed_table(db, user, project_id, body):
     )
 
 
+def sample_source(ref):
+    s = ref["sample"]
+    base = f"共 {s['valid']:,} 条"
+    if s["reviewed"] < s["sampled"]:
+        base += f"，基于已审阅 {s['reviewed']:,} / {s['sampled']:,} 条"
+    return f"抽样编码 · {ref['layer']['name']} · 占有效例句（{base}）"
+
+
 def sample_table(db, user, project_id, body):
     layer, _sample = samples._sample_layer(db, body.layer_id, user)
     if layer.project_id != project_id:
@@ -593,7 +601,12 @@ def sample_table(db, user, project_id, body):
                 estimate_high="条数 95% 区间上限",
             )
     rows = [{**r, "sample_pct": r["pct"]} for r in summary["labels"]]
-    ref = {"layer_id": str(layer.id), "sample": summary, "layer": snapshot}
+    ref = {
+        "layer_id": str(layer.id),
+        "sample": summary,
+        "layer": snapshot,
+        "corpus_name": db.get(Corpus, layer.corpus_id).name,
+    }
     return (
         ref,
         content(
@@ -603,7 +616,7 @@ def sample_table(db, user, project_id, body):
             "name",
             {k: "string" if k == "name" else "number" for k in labels},
         ),
-        "抽样编码 · " + layer.name,
+        sample_source(ref),
     )
 
 
@@ -728,6 +741,7 @@ def views(db, user, role, rows):
                 {**col, "type": column_type(col, e.ref)} for col in data["columns"]
             ]
             data = {**data, "columns": columns}
+        if e.kind == "table":
             text = table_text(e.title, data, e.ref)
         out.append(
             {
@@ -738,7 +752,7 @@ def views(db, user, role, rows):
                 "content": data,
                 "text": text,
                 "ref": e.ref,
-                "source": e.source,
+                "source": sample_source(e.ref) if "sample" in e.ref else e.source,
                 "note": e.note,
                 "created_at": e.created_at,
                 "updated_at": e.updated_at,
