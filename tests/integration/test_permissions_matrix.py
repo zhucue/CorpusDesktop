@@ -2193,6 +2193,180 @@ def show(expected):
     return "✓" if expected == OK else str(expected)
 
 
+@pytest.fixture
+def demo_reader(world):
+    """Use a separate host so the admin under test remains outside the project."""
+    owner = world.u["owner"]
+    host = create_accounts(["demo-host"], admin=("demo-host",))["demo-host"]
+    assert not host.ok("GET", "/api/demo")["open"]
+    project = world.ids["project"]
+    member = f"/api/projects/{project}/members/{host.id}"
+    owner.ok("PUT", member, json={"role": "owner"})
+    try:
+        host.ok("PUT", "/api/admin/demo", json={"project_id": project})
+        try:
+            guest = Client("demo")
+            guest.ok("POST", "/api/demo/session")
+            yield guest
+        finally:
+            host.ok("DELETE", "/api/admin/demo")
+    finally:
+        owner.ok("DELETE", member)
+
+
+def test_p19_p21_matrix(world, demo_reader):
+    """Contracts P19–P21 §5. The guest reads this same project and can run searches."""
+    i, o = world.ids, world.u["owner"]
+    clients = {r: world.u[r] for r in ROLES if r != "bearer"} | {
+        "bearer": world.bearer,
+        "demo": demo_reader,
+    }
+    errors = []
+    count = 0
+    print("\nP19–P21", *clients)
+
+    def check(method, path, rule, body=None, *, params=None, guest=403):
+        nonlocal count
+        count += 1
+        cells = []
+        for role, c in clients.items():
+            data = body(role) if callable(body) else body
+            r = c.req(method, path, params=params, json=data)
+            want = guest if role == "demo" else rule[role]
+            good = r.is_success if want == OK else r.status_code == want
+            cells.append(str(r.status_code) if good else f"{r.status_code}!")
+            if not good:
+                errors.append((method, path, role, want, r.status_code, r.text[:200]))
+            if role == "demo" and want == 403 and method != "GET":
+                assert r.json()["error"]["code"] == "DEMO_READ_ONLY", path
+        print(method, path, *cells)
+
+    p = f"/api/projects/{i['project']}"
+    docs = f"/api/corpora/{i['corpus']}/documents"
+    doc = docs + "/" + i["doc_en"]
+    # Keep the index used by the other cases ready during metadata edits.
+    edits = f"/api/corpora/{i['victim']}/documents"
+    target = edits + "/" + i["victim_docs"][0]
+    order = {"filter": "{}", "sort": "-title"}
+    check("GET", docs, READ, params=order, guest=OK)
+    check(
+        "PATCH",
+        target,
+        WRITE,
+        lambda r: {
+            "set": {"grade": r},
+            "base": {"grade": o.ok("GET", target)["metadata"].get("grade")},
+        },
+    )
+    check(
+        "PATCH",
+        edits,
+        WRITE_H,
+        {"field": "year", "value": 2020, "document_ids": i["victim_docs"][:2]},
+    )
+    preview = {"field": "year", "value": 2021, "filter": {}, "dry_run": True}
+    check("PATCH", edits, WRITE_H, preview)
+    check("PATCH", f"/api/corpora/{i['builtin']}/documents", ADMIN, preview)
+    terms = p + "/kb/terms"
+    term = f"/api/kb/terms/{i['term']}"
+    check(
+        "GET",
+        terms,
+        READ,
+        params={"filter": '{"status":["draft"]}', "sort": "term"},
+        guest=OK,
+    )
+    check(
+        "PATCH",
+        term,
+        EDIT_C,
+        lambda r: {"domain": r, "base": {"domain": o.ok("GET", term)["domain"]}},
+    )
+    check(
+        "PATCH",
+        terms,
+        EDIT_C,
+        {"term_ids": [i["term"]], "set": {"status": "confirmed"}},
+    )
+
+    def deletion(author):
+        def selection(role):
+            name = f"batch-{author}-{role}"
+            row = world.u[author].ok("POST", terms, json={"term": name})
+            return {"term_ids": [row["id"]]}
+
+        return selection
+
+    check("POST", terms + "/delete", DELETE_C, deletion("owner"))
+    check("POST", terms + "/delete", EDIT_C, deletion("annotator"))
+
+    sample = f"/api/layers/{i['layer_sample']}"
+    entries = sample + "/sample-items"
+    check("GET", entries, READ, guest=OK)
+    first = o.ok("GET", entries)["items"][0]["span"]["id"]
+    code = f"{sample}/spans/{first}"
+    for action in [
+        {"action": "modify", "label": i["span_label"]},
+        {"action": "note", "note": "待核对"},
+        {"action": "clear"},
+    ]:
+        check("PATCH", code, CREATOR_H, action)
+    check("POST", sample + "/export", READ, {"format": "xlsx"})
+
+    check("GET", doc, READ, params=order, guest=OK)
+    check("GET", doc + "/sentences", READ, params={"from": 0, "limit": 1}, guest=OK)
+    check("GET", p + "/layers", READ, params={"document_id": i["doc_en"]}, guest=OK)
+    layer = f"/api/layers/{i['layer_span']}"
+    multi = f"/api/layers/{i['layer_multi']}"
+    spans = layer + "/spans"
+    data = {
+        "document_id": i["doc_en"],
+        "start_cp": 0,
+        "end_cp": 8,
+        "label": i["span_label"],
+        "note": "首词",
+    }
+    check("POST", spans, CREATOR_H, data)
+    row = o.ok("GET", layer + "/span-items")["items"][0]["span"]
+    check(
+        "PATCH", f"{spans}/{row['id']}", CREATOR_H, {"action": "note", "note": "复核"}
+    )
+    for suffix in (f"/documents/{i['doc_en']}/spans", "/span-items"):
+        check(
+            "GET",
+            layer + suffix,
+            READ,
+            params={"relation_layer_id": i["layer_rel"]},
+            guest=OK,
+        )
+        # Only owner/editor may select another annotator. The bearer belongs to owner.
+        check("GET", multi + suffix, WRITE, params={"annotator_id": o.id})
+    check("POST", layer + "/export", READ, {"format": "json"})
+
+    scope = {"corpus_id": i["corpus"]}
+    definition = {"scope": scope, "query": "language"}
+    draw = {"sample": {"size": 1, "seed": 21}}
+    check("POST", "/api/search", READ, {**definition, **draw}, guest=OK)
+    check("POST", "/api/search/export", READ, {**definition, **draw, "format": "csv"})
+    check(
+        "POST",
+        p + "/queries",
+        WRITE,
+        lambda r: {"name": f"抽样-{r}", "definition": definition, **draw},
+    )
+    for endpoint in ("/queries", "/saved"):
+        check("GET", p + endpoint, READ, guest=OK)
+    search = {"definition": definition}
+    for method, params in [
+        ("distribution", {"search": search, "by": "document"}),
+        ("collocations", {"search": search}),
+        ("ngrams", {"scope": scope, "contains": "language"}),
+    ]:
+        check("POST", "/api/stats/" + method, READ, {"origin": "overview", **params})
+    print(f"{count} × {len(clients)} = {count * len(clients)}；不符 {len(errors)}")
+    assert not errors, errors
+
+
 def test_permission_matrix(world):
     w = world
     clients = {r: w.u[r] for r in ROLES if r != "bearer"} | {"bearer": w.bearer}
