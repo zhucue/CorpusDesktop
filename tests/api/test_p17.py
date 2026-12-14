@@ -526,6 +526,38 @@ def test_sampled_conditions(owner, project, url, corpus):
         assert desc in rows[1][rows[0].index("检索条件")]
 
 
+def test_short_sample_conditions(owner, project, url):
+    from tests.api.test_p13_antconc_api import make_corpus
+    from tests.api.test_p15_consistency import appendix, reference
+    from tests.api.test_p15_stats_api import download
+
+    corpus = make_corpus(owner, project, "例句", {"a.txt": "language matters.\n" * 4})
+    definition = {"scope": {"corpus_id": corpus["id"]}, "query": "language"}
+    sample = {"size": 10, "seed": 7}
+    ref, page = reference(owner, definition, sample=sample)
+    assert page["sampled"] == len(page["items"]) == 4
+    desc = "抽样 10 条（命中不足，实得 4 条） · 种子 7"
+    assert desc in appendix(owner, project, searches=[ref])
+    item = add(
+        owner, url, "example", ref={"hit_id": page["items"][0]["hit_id"], "search": ref}
+    )
+    assert desc in item["detail"][1]
+    doc = Document(io.BytesIO(export(owner, url, "docx", [item["id"]])))
+    assert any(desc in p.text for p in doc.paragraphs)
+    for fmt in ("csv", "xlsx"):
+        rows = sheet_rows(export(owner, url, fmt, [item["id"]]), fmt)
+        assert desc in rows[1][rows[0].index("检索条件")]
+        body = {
+            **definition,
+            "sample": sample,
+            "search_id": ref["search_id"],
+            "format": fmt,
+        }
+        raw = download(owner, owner.post("/api/search/export", json=body))
+        head = sheet_rows(raw, fmt)[0][0]
+        assert "抽样：10 条（命中不足，实得 4 条），种子 7，全部命中 4" in head
+
+
 def test_snapshot_headers(owner, corpus, url):
     from tests.api.test_p15_stats_api import exported
 

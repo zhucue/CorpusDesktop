@@ -38,7 +38,11 @@ def row(db, item):
         c["document_title"],
         c["sentence_index"] + 1 if c["sentence_index"] is not None else None,
         d["query"] if d else item.ref.get("search_query"),
-        search.condition_text(db, d, sample=record.get("sample")) if d else None,
+        search.condition_text(
+            db, d, sample=record.get("sample"), counts=record.get("counts")
+        )
+        if d
+        else None,
         item.note,
     ]
     return [clean(v) if isinstance(v, str) else v for v in values]

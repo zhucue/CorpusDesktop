@@ -252,6 +252,7 @@ def _stat_view(stat: StatResult, corpora: _Corpora):
                 d,
                 collocations=stat.method == "collocations",
                 sample=item["search"].get("sample"),
+                counts=item["search"].get("counts"),
             )
             conditions.append(f"{label}：`{d['query']}`；{text}")
         scope = "、".join(dict.fromkeys(names))
@@ -364,7 +365,7 @@ def collect(db, project_id, body: AppendixInput, user, *, selected=None) -> dict
         item = {
             "query": definition["query"],
             "conditions": search_api.condition_text(
-                db, definition, sample=record.get("sample")
+                db, definition, sample=record.get("sample"), counts=record.get("counts")
             ),
             "counts": record["counts"],
             "searched_at": record["searched_at"],

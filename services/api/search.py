@@ -858,6 +858,13 @@ def scope_text(db, sc: Scope, name=None):
     return name
 
 
+def sample_size_text(size: int, hits: int | None) -> str:
+    text = f"{size} 条"
+    if hits is not None and hits < size:
+        text += f"（命中不足，实得 {hits} 条）"
+    return text
+
+
 def condition_text(
     db,
     definition: dict,
@@ -865,6 +872,7 @@ def condition_text(
     *,
     collocations=False,
     sample=None,
+    counts=None,
     scope_name=None,
 ):
     """The same conditions in exported results, excerpts and method appendices."""
@@ -896,7 +904,9 @@ def condition_text(
     if c := req.collocate:
         parts.append(f"左右窗口：{window_text(c)}")
     if sample:
-        parts.append(f"抽样 {sample['size']} 条 · 种子 {sample['seed']}")
+        hits = counts["hits"] if counts and counts.get("complete") else None
+        size = sample_size_text(sample["size"], hits)
+        parts.append(f"抽样 {size} · 种子 {sample['seed']}")
     return "；".join(parts)
 
 

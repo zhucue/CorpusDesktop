@@ -649,6 +649,7 @@ def details(db, ref):
                             if method != "compare"
                             else None,
                             sample=item["search"].get("sample"),
+                            counts=item["search"].get("counts"),
                         ),
                     ]
                 )
@@ -678,6 +679,7 @@ def details(db, ref):
                 db,
                 d,
                 sample=record.get("sample"),
+                counts=record.get("counts"),
                 scope_name=ref.get("scope_text"),
             ),
             "数据版本：" + record["index_version"],

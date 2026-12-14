@@ -552,6 +552,20 @@ def test_language_names():
     assert names == ["英语", "中文", "ko", "未指定", "未指定"]
 
 
+def test_corpus_language_order():
+    corpus = {
+        "name": "平行",
+        "language": "en",
+        "documents": 2,
+        "sentences": 4,
+        "tokens": 12,
+    }
+    corpus["meta"] = {"languages": ["zh", "en"]}
+    assert methods._corpus_lines(corpus) == [
+        "- **平行**（语言 中文、英语）：2 篇文档，4 句，12 词"
+    ]
+
+
 def test_stat_totals_display_names():
     values = {
         "per_million": 214285.714,

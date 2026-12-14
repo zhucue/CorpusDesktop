@@ -58,6 +58,7 @@ from services.api.search import (
     enrich,
     plan_request,
     sample_rows,
+    sample_size_text,
     search_context,
 )
 from services.api.storage import (
@@ -1075,10 +1076,8 @@ def _export_head(db, corpus, plan, req, counts: cwb.Counts, at):
     parts += [f"命中：{counts.hits}", f"句：{counts.sentences}"]
     parts.append(f"文档：{counts.documents}")
     if req.sample:
-        size = min(req.sample.size, counts.hits)
-        parts.append(
-            f"抽样：{size} 条，种子 {req.sample.seed}，全部命中 {counts.hits:,}"
-        )
+        size = sample_size_text(req.sample.size, counts.hits)
+        parts.append(f"抽样：{size}，种子 {req.sample.seed}，全部命中 {counts.hits:,}")
     parts.append(f"导出时间：{local_time(at)}")
     parts.append(f"索引版本：{corpus.index_version or '—'}")
     return "；".join(parts)

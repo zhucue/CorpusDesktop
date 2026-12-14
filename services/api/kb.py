@@ -604,7 +604,10 @@ def _resolve_ref(db, user, project_id, kind, ref):
         return {
             "search": record,
             "conditions": condition_text(
-                db, record["definition"], sample=record.get("sample")
+                db,
+                record["definition"],
+                sample=record.get("sample"),
+                counts=record.get("counts"),
             ),
         }
     if kind == "excerpt":

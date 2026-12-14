@@ -4,7 +4,7 @@ build(data, style) → {"markdown", "citations"}; only the parts present in `dat
 
 data = {
   "corpora": [{name, language, documents, sentences, tokens, indexed_at (YYYY-MM-DD), meta: {license, attribution,
-               source_url, version}, builtin: bool, subcorpora: [{name, filter, documents, sentences, tokens}]}],
+               source_url, version, languages}, builtin: bool, subcorpora: [{name, filter, documents, sentences, tokens}]}],
   "tools": {auto, whitespace, traditional, zh_dep, languages, conllu, jieba?, stanza?},
   "searches": [{query, conditions, counts?: {hits, sentences, documents, complete},
                 searched_at?, error?}],
@@ -997,7 +997,11 @@ def _language(value):
 def _corpus_lines(c):
     meta = c.get("meta") or {}
     size = f"{_n(c.get('documents', 0))} 篇文档，{_n(c.get('sentences', 0))} 句，{_n(c.get('tokens', 0))} 词"
-    parts = [f"**{c['name']}**（语言 {_language(c.get('language'))}）：{size}"]
+    languages = meta.get("languages") or []
+    if len(languages) < 2:
+        languages = [c.get("language")]
+    names = "、".join(_language(lang) for lang in languages)
+    parts = [f"**{c['name']}**（语言 {names}）：{size}"]
     for key, label in (
         ("attribution", "来源"),
         ("source_url", "链接"),

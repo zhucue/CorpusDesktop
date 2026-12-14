@@ -344,6 +344,7 @@ def test_appendix_sampled_aligned_search_listed_once(
     )
     assert r.status_code == 200, r.text
     md = r.json()["markdown"]
+    assert "**作文**（语言 英语、中文）：3 篇文档，4 句" in md
     assert (
         '1. 查询式："language"' in md
         and "范围：作文；译文条件：含 语言；命中 1 次" in md

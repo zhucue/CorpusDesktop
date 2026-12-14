@@ -834,7 +834,11 @@ def _conditions(method, p: dict, totals: dict, db) -> list[str]:
     def describe(search):
         d = search["definition"]
         text = condition_text(
-            db, d, collocations=method == "collocations", sample=search.get("sample")
+            db,
+            d,
+            collocations=method == "collocations",
+            sample=search.get("sample"),
+            counts=search.get("counts"),
         )
         return f"查询式 {d['query']}；{text}"
 
@@ -1171,9 +1175,13 @@ def run_export_tidy(run):
                             side.sizes(plan.part),
                         )
                     )
-                    queries.append(
-                        f"查询式：{q}；{condition_text(reader.db, definition, sample=search.get('sample'))}"
+                    conditions = condition_text(
+                        reader.db,
+                        definition,
+                        sample=search.get("sample"),
+                        counts=search.get("counts"),
                     )
+                    queries.append(f"查询式：{q}；{conditions}")
             except JobFailed as e:
                 if e.code == "SEARCH_EXPIRED":
                     raise
