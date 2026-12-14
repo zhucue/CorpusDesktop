@@ -57,11 +57,12 @@ type Column = TableContent["columns"][number];
 
 const contentOf = (columns: Column[], rows: Row[]): TableContent => ({ columns, rows: rows.map((r) => columns.map((c) => (r.values[c.key] ?? null) as TableContent["rows"][number][number])) });
 
-/** 前 10 行, 前 20 行, 前 50 行: those there are rows for; 全部 n 行 where that is all of them. */
-function rangesOf(total: number, first = "前"): [number, string][] {
+/** 前 10 行, 前 20 行, 前 50 行: those there are rows for; 全部 n 行 where that is all of them. `of`: 本页 where the rows are
+ * those of one page. */
+function rangesOf(total: number, of = ""): [number, string][] {
   const steps = [10, 20, MOST].filter((n) => n < total);
-  const list = steps.map((n, i): [number, string] => [n, `${i ? "前" : first} ${n} 行`]);
-  return total <= MOST ? [...list, [total, `全部 ${fmt(total)} 行`]] : list;
+  const list = steps.map((n, i): [number, string] => [n, `${i ? "" : of}前 ${n} 行`]);
+  return total <= MOST ? [...list, [total, `${of}全部 ${fmt(total)} 行`]] : list;
 }
 
 /**
@@ -317,7 +318,7 @@ function HitsDialog({ source: { result, request }, onClose }: { source: Extract<
       columns={columns}
       shown={columns.map((c) => c.key)}
       fixed="match"
-      rows={{ top: rows, ranges: rangesOf(rows.length, "本页前"), page: rows, from: 0, error: null }}
+      rows={{ top: rows, ranges: rangesOf(rows.length, "本页"), page: rows, from: 0, error: null }}
       body={(title, columns, hit_ids) => ({
         kind: "table",
         search: {

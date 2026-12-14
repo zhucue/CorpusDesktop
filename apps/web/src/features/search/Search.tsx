@@ -2054,7 +2054,15 @@ export default function Search() {
                   ))}
                 </div>
               )}
-              {shownSearchError ? <ErrorAlert error={shownSearchError} style={{ margin: 16 }} /> : null}
+              {shownSearchError ? (
+                <ErrorAlert error={shownSearchError} style={{ margin: 16 }}>
+                  {errorCode(shownSearchError) === "UNAVAILABLE" && (
+                    <button className="btn xs" type="button" onClick={() => void search.refetch()}>
+                      重试
+                    </button>
+                  )}
+                </ErrorAlert>
+              ) : null}
               {pollError ? <ErrorAlert error={pollError} style={{ margin: 16 }} /> : null}
               {expired ? (
                 <ErrorAlert error={expired} style={{ margin: 16 }}>

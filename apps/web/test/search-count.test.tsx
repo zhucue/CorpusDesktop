@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SearchRequest } from "../src/api";
+import { ApiError, type SearchRequest } from "../src/api";
 import { pendingNote, refetchOnComplete, useCountPoll, type SearchCounts, type SearchPage } from "../src/features/search/countPoll";
 
 const req: SearchRequest = { scope: { corpus_id: "c1" }, query: "语言", sort: "left3", page: 1, page_size: 2 } as SearchRequest;
@@ -68,6 +68,15 @@ describe("count polling", () => {
     await tick();
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith({ ...req, search_id: "s1" });
+  });
+
+  it("goes on after a lost connection, and the reason goes away", async () => {
+    const { post, hook, tick } = setup([page({ counts: done, sort_applied: true })]);
+    post.mockRejectedValueOnce(new ApiError(0, "UNAVAILABLE", "网络已断开，请稍后重试"));
+    await tick();
+    expect(hook.result.current.error).toMatchObject({ message: "网络已断开，请稍后重试" });
+    await tick();
+    expect(hook.result.current).toEqual({ counts: done, error: null });
   });
 
   it("stops polling when the count fails", async () => {

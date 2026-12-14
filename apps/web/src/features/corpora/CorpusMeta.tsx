@@ -1,4 +1,4 @@
-import type { Corpus, CorpusMeta as FullMeta } from "../../api";
+import type { Corpus, CorpusMeta as FullMeta, Filter, ScopePosition, SearchScope } from "../../api";
 import { langCode } from "./zhSegment";
 
 /** The source and license fields (the index profile in `meta` is shown elsewhere). */
@@ -104,6 +104,18 @@ export function corpusLanguages(c: Corpus): string {
   // a corpus of one language keeps its own, whatever was detected
   const shown = (c.meta?.languages?.length ?? 0) > 1 ? langs : langs.slice(0, 1);
   return shown.map(languageText).join("、") || "待识别";
+}
+
+/** What follows the total of a range: "词（不含标点和数字）". Of a whole corpus in several languages it names them, as its
+ * total covers them all; which of them a subcorpus, one document or a filter leaves is not known. */
+export function rangeWords(c: Corpus | undefined, scope: SearchScope | undefined): string {
+  const s = { ...scope } as { corpus_id?: string; subcorpus_id?: string; filter?: Filter; document_id?: string; position?: ScopePosition };
+  const whole = s.corpus_id && !s.subcorpus_id && !s.document_id && !s.position && !Object.keys(s.filter ?? {}).length;
+  const rank = (name: string) => languageOptions.findIndex((l) => l.label === name) + 1 || languageOptions.length + 1;
+  const names = whole ? [...new Set(c?.meta?.languages?.map(languageText))].sort((a, b) => rank(a) - rank(b)) : [];
+  const short = names.length === 2 && names.every((x) => /[语文]$/.test(x));
+  const languages = names.length < 2 ? "" : short ? `，含${names[0][0]}${names[1][0]}两种语言` : `，含${names.join("、")}`;
+  return `词（不含标点和数字${languages}）`;
 }
 
 /** "中文 · 繁体 · UD 通用词性": languages, Chinese script and POS tag set as detected at indexing. */

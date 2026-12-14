@@ -396,9 +396,13 @@ export function NoteEditor({ note, editable }: { note: KbDocument; editable: boo
 
 function NotePane({ noteId, editable }: { noteId: string; editable: boolean }) {
   const note = useKbDocument(noteId);
-  if (note.error) return <ErrorAlert error={note.error} />;
-  if (!note.data) return <div className="card"><Skeleton rows={6} /></div>;
-  return <NoteEditor key={note.data.id} note={note.data} editable={editable} />;
+  // read again in vain, the note stays, and what is being written in it
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <ErrorAlert error={note.error} />
+      {note.data ? <NoteEditor key={note.data.id} note={note.data} editable={editable} /> : !note.error && <div className="card"><Skeleton rows={6} /></div>}
+    </div>
+  );
 }
 
 export default function NotesTab({

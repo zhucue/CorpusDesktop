@@ -176,7 +176,7 @@ describe("插入表格", () => {
     const posted = show(<InsertTable source={{ result: hits(12), request: { context: { unit: "word", size: 8 }, sort: "random", sort_mode: undefined, seed: 7 } }} />);
     const dialog = await open("插入表格");
     expect((dialog.getByLabelText("表题") as HTMLTextAreaElement).value).toBe("“language”的索引行");
-    expect(dialog.getAllByRole("tab").map((t) => t.textContent)).toEqual(["本页前 10 行", "全部 12 行", "自选"]);
+    expect(dialog.getAllByRole("tab").map((t) => t.textContent)).toEqual(["本页前 10 行", "本页全部 12 行", "自选"]);
     expect(dialog.queryByRole("checkbox", { name: "译文" })).toBeNull();
     expect(table()[0]).toEqual(["51", "The", "language", "is", "a · 句 1"]);
     // B171: both passages have the same width, the others what they hold
@@ -190,6 +190,12 @@ describe("插入表格", () => {
       columns: ["n", "left", "match", "right", "source"],
       title: "“language”的索引行",
     }), WAIT);
+  }, SLOW);
+
+  it("of a sample larger than the hits: the title has as many rows as there are", async () => {
+    show(<InsertTable source={{ result: { ...hits(4), sample: { size: 10, seed: 7 }, sampled: 4 }, request: { context: { unit: "word", size: 8 }, sort: "right3", sample: { size: 10, seed: 7 } } }} />);
+    const dialog = await open("插入表格");
+    expect((dialog.getByLabelText("表题") as HTMLTextAreaElement).value).toBe("“language”的索引行（抽样 4 条 · 种子 7）");
   }, SLOW);
 
   it("of a sample: whole, with counts for one of every hit and the intervals for a part", async () => {

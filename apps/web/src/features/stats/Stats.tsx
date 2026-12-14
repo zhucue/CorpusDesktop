@@ -50,7 +50,7 @@ import { JobWait } from "../../lib/jobWait";
 import { isWordlistRef, KeywordLanguageWarning, KeywordRefSelect, toKeywordRef, useReferenceWordlists } from "./KeywordRef";
 import { COLLOCATION_EFFECT_OPTIONS, DISTRIBUTION_BY, distributionBy, EFFECT_OPTIONS, effectLabel, emptyList, KEYWORD_ORDER, LIKELIHOOD_OPTIONS, likelihoodLabel, NO_DOCUMENT_CHART, noCollocates, statEffect, THRESHOLD_OPTIONS, thresholdShortLabel, TRANSLATIONS_NOTE } from "./measures";
 import { num, PAGED_METHODS, RANGE_METHODS, SKETCHES } from "./columns";
-import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statSearch } from "./conditions";
+import { cannotCount, frequencyLayers, itemText, olderSearch, scopeNames, SEARCH_METHODS, statRanges, statSearch } from "./conditions";
 import { requestSearch, type SearchDraft, SearchInput, SearchTags, useRanges } from "./SearchField";
 import {
   type Body,
@@ -70,6 +70,7 @@ import {
 } from "./formParts";
 import { queryExample, wordExample } from "../search/examples";
 import { orderOf } from "../search/chain";
+import { rangeWords } from "../corpora/CorpusMeta";
 import { baseOf, useConditions } from "../search/definition";
 import { rowIndexField } from "../search/fields";
 import { isP10, p10Defaults, P10MethodForm, p10Values } from "./P10Forms";
@@ -109,7 +110,7 @@ import { plainQuery } from "../search/script";
 import { HelpButton } from "../help/HelpButton";
 import { refreshSaved } from "../results/data";
 import { resultName } from "../results/name";
-import { isOneWord } from "../word/oneWord";
+import { isOneWord, ONE_WORD } from "../word/oneWord";
 
 /** Methods with the 区分大小写 option (merged case variants by default, contracts/p11.md §一); 分解, 搭配 and 候选译法 have
  * it in their search. */
@@ -819,7 +820,7 @@ function MethodForm({
             >
               <Input className="mono" placeholder="VERB NOUN" style={{ width: 160 }} />
             </Form.Item>
-            <Form.Item name="contains" label="包含词" rules={[{ validator: (_, v?: string) => (v?.trim() && !isOneWord(v) ? Promise.reject(new Error("只能填一个词")) : Promise.resolve()) }]}>
+            <Form.Item name="contains" label="包含词" rules={[{ validator: (_, v?: string) => (v?.trim() && !isOneWord(v) ? Promise.reject(new Error(ONE_WORD)) : Promise.resolve()) }]}>
               <Input className="mono" placeholder={wordExample(scopeCorpus)} style={{ width: 120 }} allowClear />
             </Form.Item>
           </>
@@ -1064,7 +1065,12 @@ function ResultView({
   const t = stat.totals;
   const n = (v: number) => <b className="num">{fmt(v)}</b>;
   /** The total of a range, as every number per million words is based on it. */
-  const words = (v: number | null | undefined) => <>{n(v ?? 0)} 词（不含标点和数字）</>;
+  const words = (v: number | null | undefined, range: SearchScope | undefined) => (
+    <>
+      {n(v ?? 0)} {rangeWords(corpora.data?.items.find((c) => !!range && "corpus_id" in range && c.id === range.corpus_id), range)}
+    </>
+  );
+  const [[range], [refRange] = []] = statRanges(stat);
   const oldIndex = dataChanged(stat, corpora.data?.items ?? []);
   const hasItems = stat.method === "keywords" && Array.isArray(p.items) && p.items.length > 0;
   const th = String(t.threshold ?? p.threshold ?? "p05_bonf");
@@ -1107,12 +1113,12 @@ function ResultView({
     const refInfo = (p.reference as { name?: string; wordlist?: string } | undefined) ?? {};
     lead.push(
       <>
-        目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {words(t.target_tokens)}
+        目标 {resultScopeName(stat)} {n(t.target_docs ?? 0)} 篇 {words(t.target_tokens, range)}
       </>,
     );
     lead.push(
       <>
-        参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {refInfo.wordlist ? <>{n(t.ref_tokens ?? 0)} 词（沿用 AntConc 计数，含标点）</> : words(t.ref_tokens)}
+        参照 {refInfo.name ?? "参照"} {n(t.ref_docs ?? 0)} 篇 {refInfo.wordlist ? <>{n(t.ref_tokens ?? 0)} 词（沿用 AntConc 计数，含标点）</> : words(t.ref_tokens, refRange)}
       </>,
     );
     pushMeasures("候选");
@@ -1121,7 +1127,7 @@ function ResultView({
     lead.push(resultScopeName(stat));
     if (stat.method === "collocations") lead.push(<>节点 {n(t.node_hits ?? 0)} 次</>);
     else if (stat.method === "breakdown" || stat.method === "distribution") lead.push(<>命中 {n(t.hits ?? 0)} 次</>);
-    if (t.tokens != null) (lead.length > 1 ? parts : lead).push(words(t.tokens));
+    if (t.tokens != null) (lead.length > 1 ? parts : lead).push(words(t.tokens, range));
   }
   if (stat.method === "frequency") {
     const name = UNIT_NAMES[String(p.unit)];

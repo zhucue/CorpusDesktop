@@ -76,7 +76,7 @@ function Where() {
 }
 
 function renderIn(path: string, routes: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: queryDefaults.mutations } });
+  const qc = new QueryClient({ defaultOptions: { queries: { ...queryDefaults.queries, retry: false }, mutations: queryDefaults.mutations } });
   return render(
     // the router outermost, as in main.tsx: messages hold links
     <MemoryRouter initialEntries={["/password", path]}>

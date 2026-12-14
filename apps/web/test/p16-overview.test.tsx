@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import Overview from "../src/features/overview/Overview";
 import { resetScopeStore } from "../src/lib/scope";
@@ -95,5 +96,12 @@ describe("概览", () => {
     broken = false;
     fireEvent.click(within(layers).getByRole("button", { name: "重试" }));
     expect(await within(layers).findByRole("link", { name: /词性校对/ })).toBeTruthy();
+
+    // read again in vain: the reason, above what was read before
+    broken = true;
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    expect(await within(layers).findByText(/读取标注层失败/)).toBeTruthy();
+    expect(within(layers).getByRole("link", { name: /词性校对/ })).toBeTruthy();
   });
 });

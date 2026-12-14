@@ -11,6 +11,7 @@ import { useShell } from "../../components/shell/shell";
 import { corpusBlock } from "../../lib/corpusReady";
 import { describeScope, sameScope, useCorpora, useProject, useProjectId, useSubcorpora } from "../../lib/data";
 import { fmt, fmtTime, shortAge } from "../../lib/format";
+import { rangeWords } from "../corpora/CorpusMeta";
 import { useIsDemo } from "../demo/demo";
 import { orderOf } from "../search/chain";
 import { baseOf } from "../search/definition";
@@ -170,7 +171,7 @@ export default function Word() {
                 {on.corpus && (
                   <>
                     {" · "}
-                    <b className="num">{fmt(totals?.tokens ?? (on.subcorpus ?? on.corpus).stats.tokens)}</b> 词（不含标点和数字）
+                    <b className="num">{fmt(totals?.tokens ?? (on.subcorpus ?? on.corpus).stats.tokens)}</b> {rangeWords(on.corpus, view.scope)}
                   </>
                 )}
                 {on.corpus?.meta?.indexed_at && !changed && (

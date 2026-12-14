@@ -230,9 +230,13 @@ function GuideEditor({ doc, editable }: { doc: KbDocument; editable: boolean }) 
 
 function GuidePane({ id, editable }: { id: string; editable: boolean }) {
   const doc = useKbDocument(id);
-  if (doc.error) return <ErrorAlert error={doc.error} />;
-  if (!doc.data) return <div className="card"><Skeleton rows={6} /></div>;
-  return <GuideEditor key={doc.data.id} doc={doc.data} editable={editable} />;
+  // read again in vain, the text stays, and what is being written in it
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <ErrorAlert error={doc.error} />
+      {doc.data ? <GuideEditor key={doc.data.id} doc={doc.data} editable={editable} /> : !doc.error && <div className="card"><Skeleton rows={6} /></div>}
+    </div>
+  );
 }
 
 export default function GuidelinesTab({

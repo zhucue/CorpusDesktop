@@ -76,10 +76,12 @@ function withQuery(path: string, query?: Query): string {
 
 /** Searches, statistics, previews and exports go by POST and change nothing. */
 const READS = /^\/(search|stats|imports)(\/|$)|\/(export|qdpx|method-appendix|preview|estimate|lookup|kb\/search)(\/|$)/;
-/** Gateway errors and failed connections (backend restarting): one Chinese message saying whether a write was lost. */
+/** Gateway errors and failed connections (backend restarting, no network): one Chinese message saying whether a write
+ * was lost. */
 const UNAVAILABLE_STATUS = new Set([502, 503, 504]);
 export function unavailableText(method = "GET", path = ""): string {
-  return method === "GET" || (method === "POST" && READS.test(path)) ? "服务暂时不可用，请稍后重试" : "服务暂时不可用，本次修改未保存，请重试";
+  const why = navigator.onLine ? "服务暂时不可用" : "网络已断开";
+  return method === "GET" || (method === "POST" && READS.test(path)) ? `${why}，请稍后重试` : `${why}，本次修改未保存，请重试`;
 }
 
 export async function errorFromResponse(res: Response, method?: string, path?: string): Promise<ApiError> {

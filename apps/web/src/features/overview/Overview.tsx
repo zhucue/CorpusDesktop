@@ -28,13 +28,15 @@ const ROWS = 5;
 const JOBS = 3;
 
 interface Loading {
+  data: unknown;
   isPending: boolean;
   isFetching: boolean;
   error: unknown;
   refetch: () => unknown;
 }
 
-/** A card of the overview: its own title, count and 全部; its own skeleton, or the reason it has nothing with 重试. */
+/** A card of the overview: its own title, count and 全部; its own skeleton, the reason it could not be read with 重试;
+ * what was read before stays under it. */
 function Card({ title, count, all, load, className = "", children }: { title: string; count?: string; all?: string; load: Loading; className?: string; children: React.ReactNode }) {
   return (
     <section className={`card ov-card ${className}`} aria-label={title}>
@@ -50,14 +52,15 @@ function Card({ title, count, all, load, className = "", children }: { title: st
       </div>
       {load.isPending ? (
         <Skeleton rows={4} />
-      ) : load.error ? (
-        <ErrorAlert error={load.error} style={{ margin: 16 }}>
-          <button className="btn xs" type="button" disabled={load.isFetching} onClick={() => void load.refetch()}>
-            重试
-          </button>
-        </ErrorAlert>
       ) : (
-        children
+        <>
+          <ErrorAlert error={load.error} style={{ margin: 16 }}>
+            <button className="btn xs" type="button" disabled={load.isFetching} onClick={() => void load.refetch()}>
+              重试
+            </button>
+          </ErrorAlert>
+          {load.data !== undefined && children}
+        </>
       )}
     </section>
   );

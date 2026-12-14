@@ -1,8 +1,10 @@
-import { Input, InputNumber, Popover, Segmented } from "antd";
+import { Input, InputNumber, type InputProps, Popover, Segmented } from "antd";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { CollocateCondition, SearchDefinition, SearchOrder, SearchSample, SearchSort } from "../../api";
 import { byNeighbour, joinQuery, orderOf, orderText, sampleText, type SentenceCondition, sentenceText, splitQuery } from "../../features/search/chain";
+import { isOneWord, ONE_WORD } from "../../features/word/oneWord";
 import { windowText } from "../../lib/conditions";
+import { fmt } from "../../lib/format";
 import { ClipText, Tip } from "../common";
 import { Icon } from "../Icon";
 import "./chain.css";
@@ -225,6 +227,19 @@ type Filter = SentenceCondition | CollocateCondition;
 
 const WINDOW_TAKEN = "已有一个左右窗口筛选，点它可以修改";
 
+/** What a form was refused for, and the field it is about. */
+interface Refusal<F> {
+  at: F;
+  text: string;
+}
+
+const Why = ({ why }: { why: Refusal<string> | null }) =>
+  why && (
+    <p className="field-err" role="alert">
+      {why.text}
+    </p>
+  );
+
 /** A filter as it is added or changed: 同句 含 / 不含, or a word in the window. A refused one stays as it was typed. */
 function FilterForm({
   start,
@@ -243,22 +258,24 @@ function FilterForm({
   const [text, setText] = useState(sentence?.text ?? (near ? `${near.word}${near.pos ? `/${near.pos}` : ""}` : ""));
   const [left, setLeft] = useState(near?.window_left ?? 5);
   const [right, setRight] = useState(near?.window_right ?? 5);
-  const [why, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<Refusal<"text" | "window"> | null>(null);
   const [busy, setBusy] = useState(false);
   const value = text.trim();
+  const lemma = kind === "window" && near?.unit === "lemma";
   const apply = async () => {
     if (!value || busy) return;
-    if (kind === "window" && !left && !right) return setWhy("左右窗口不能都为 0");
-    if (kind === "window" && /[\s*?|"{}[\]]/.test(value)) return setWhy("左右窗口只填一个词，不用通配符和符号");
     const [word, pos] = /^(.+)\/([^/]+)$/.exec(value)?.slice(1) ?? [value];
+    if (kind === "window" && !left && !right) return setWhy({ at: "window", text: "左右窗口不能都为 0" });
+    if (kind === "window" && (!isOneWord(word) || /[\s*?|"{}[\]]/.test(pos ?? ""))) return setWhy({ at: "text", text: ONE_WORD });
     setBusy(true);
-    setWhy(await onApply(kind === "sentence" ? { op, text: value } : { word, window_left: left, window_right: right, unit: near?.unit ?? "word", ...(pos ? { pos } : {}) }));
+    const refused = await onApply(kind === "sentence" ? { op, text: value } : { word, window_left: left, window_right: right, unit: near?.unit ?? "word", ...(pos ? { pos } : {}) });
+    setWhy(refused ? { at: "text", text: refused } : null);
     setBusy(false);
   };
   const side = (label: string, n: number, set: (n: number) => void) => (
     <label>
       {label}
-      <InputNumber min={0} max={10} precision={0} value={n} onChange={(v) => set(v ?? 0)} />
+      <InputNumber min={0} max={10} precision={0} value={n} status={why?.at === "window" ? "error" : undefined} onChange={(v) => set(v ?? 0)} />
     </label>
   );
   return (
@@ -293,14 +310,17 @@ function FilterForm({
             onChange={setOp}
           />
         )}
-        <Input
-          autoFocus
-          aria-label={kind === "sentence" ? "同句条件" : near?.unit === "lemma" ? "词元" : "词"}
-          placeholder={kind === "sentence" ? "词或词组" : near?.unit === "lemma" ? "词元" : "词"}
-          value={text}
-          status={why ? "error" : undefined}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <label>
+          {lemma && "词元"}
+          <Input
+            autoFocus
+            aria-label={kind === "sentence" ? "同句条件" : lemma ? "词元" : "词"}
+            placeholder={kind === "sentence" ? "词或词组" : lemma ? "词元" : "词"}
+            value={text}
+            status={why?.at === "text" ? "error" : undefined}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
       </div>
       {kind === "window" && (
         <div className="cap-line">
@@ -308,11 +328,7 @@ function FilterForm({
           {side("右", right, setRight)}
         </div>
       )}
-      {why && (
-        <p className="field-err" role="alert">
-          {why}
-        </p>
-      )}
+      <Why why={why} />
       <button className="btn p s" type="submit" disabled={!value || busy}>
         {busy && <span className="spin" />}
         应用
@@ -321,29 +337,40 @@ function FilterForm({
   );
 }
 
-/** How many rows to draw, and with which seed. */
+const MOST_ROWS = 500;
+const MOST_SEED = 2147483647;
+
+/** How many rows to draw, and with which seed. What is out of range stays as it was typed, and the range is written. */
 function SampleForm({ start, onApply }: { start: SearchSample | null; onApply: (next: SearchSample) => void }) {
-  const [size, setSize] = useState<number | null>(start?.size ?? 100);
-  const [seed, setSeed] = useState<number | null>(start?.seed ?? null);
+  const [size, setSize] = useState(String(start?.size ?? 100));
+  const [seed, setSeed] = useState(String(start?.seed ?? ""));
+  const [why, setWhy] = useState<Refusal<"size" | "seed"> | null>(null);
+  const apply = () => {
+    const within = (text: string, min: number, max: number) => /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max;
+    if (!within(size, 1, MOST_ROWS)) return setWhy({ at: "size", text: `条数为 1–${MOST_ROWS} 的整数` });
+    if (seed && !within(seed, 0, MOST_SEED)) return setWhy({ at: "seed", text: `种子为 0–${fmt(MOST_SEED)} 的整数，留空为随机` });
+    onApply({ size: Number(size), seed: seed ? Number(seed) : null });
+  };
+  const field = (label: string, at: "size" | "seed", value: string, set: (v: string) => void, props: InputProps) => (
+    <label>
+      {label}
+      <Input {...props} inputMode="numeric" value={value} status={why?.at === at ? "error" : undefined} onChange={(e) => set(e.target.value.trim())} />
+    </label>
+  );
   return (
     <form
       className="cap-form"
       aria-label="抽样"
       onSubmit={(e) => {
         e.preventDefault();
-        if (size) onApply({ size, seed });
+        apply();
       }}
     >
       <div className="cap-line">
-        <label>
-          条数
-          <InputNumber autoFocus min={1} max={500} precision={0} value={size} onChange={setSize} />
-        </label>
-        <label>
-          种子
-          <InputNumber min={0} max={2147483647} precision={0} placeholder="随机" value={seed} onChange={setSeed} />
-        </label>
+        {field("条数", "size", size, setSize, { autoFocus: true })}
+        {field("种子", "seed", seed, setSeed, { placeholder: "随机" })}
       </div>
+      <Why why={why} />
       <button className="btn p s" type="submit" disabled={!size}>
         应用
       </button>

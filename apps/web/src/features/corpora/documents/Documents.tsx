@@ -279,6 +279,13 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
       </button>
     </DemoGuard>
   );
+  const unread = (
+    <ErrorAlert error={corpus.error}>
+      <button type="button" className="btn xs" onClick={() => void corpus.refetch()}>
+        重试
+      </button>
+    </ErrorAlert>
+  );
 
   return (
     <>
@@ -321,14 +328,11 @@ export default function Documents({ corpusId, projectId, back, canWrite, frame }
             )}
           </>
         ),
-        children: corpus.error ? (
-          <ErrorAlert error={corpus.error}>
-            <button type="button" className="btn xs" onClick={() => void corpus.refetch()}>
-              重试
-            </button>
-          </ErrorAlert>
+        children: !c && corpus.error ? (
+          unread
         ) : (
           <>
+            {unread}
             {c && <StateLine c={c} editable={editable && !demo} />}
             <section className="card doc-card" aria-label="文档" ref={card}>
               {c ? (

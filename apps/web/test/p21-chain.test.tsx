@@ -178,9 +178,48 @@ describe("the chain on the search page (contracts/p21.md 2.5, 2.7)", () => {
     fireEvent.click(within(form).getByText("左右窗口"));
     type("词", form, "water supply");
     apply();
-    expect((await within(form).findByRole("alert", {}, WAIT)).textContent).toBe("左右窗口只填一个词，不用通配符和符号");
+    expect((await within(form).findByRole("alert", {}, WAIT)).textContent).toBe("只能填一个词，不含数字和标点");
     expect(searches(calls)).toHaveLength(1);
     expect(queryBox().value).toBe("water");
+  }, SLOW);
+
+  it("a window of 0 marks the numbers, not the word; a word with an apostrophe is not one word; 词元 is written", async () => {
+    const calls = mockApi();
+    show(<Search />, searchHref("p1", { query: "water", scope: EN, collocate: { word: "take", unit: "lemma", window_left: 5, window_right: 5 } }));
+    await lastSearch(calls, 1);
+    fireEvent.click(capsule("左 1–5、右 1–5 含词元 take"));
+    const form = await screen.findByRole("form", { name: "筛选" }, WAIT);
+    const marked = () => [...form.querySelectorAll(".ant-input-status-error, .ant-input-number-status-error")].map((x) => x.closest("label")!.textContent);
+    expect(form.querySelector(".cap-line")!.textContent).toBe("词元");
+    type("左", form, "0");
+    type("右", form, "0");
+    apply();
+    expect(within(form).getByRole("alert").textContent).toBe("左右窗口不能都为 0");
+    expect(marked()).toEqual(["左", "右"]);
+    type("右", form, "3");
+    type("词元", form, "don't");
+    apply();
+    expect(within(form).getByRole("alert").textContent).toBe("只能填一个词，不含数字和标点");
+    expect(marked()).toEqual(["词元"]);
+    expect(searches(calls)).toHaveLength(1);
+  }, SLOW);
+
+  it("a sample out of range says the range and keeps what was typed", async () => {
+    const calls = mockApi();
+    show(<Search />, searchHref("p1", { query: "water", scope: EN }));
+    await lastSearch(calls, 1);
+    const form = await add("抽样");
+    const value = (label: string) => (within(form).getByLabelText(label) as HTMLInputElement).value;
+    type("条数", form, "501");
+    apply();
+    expect([within(form).getByRole("alert").textContent, value("条数")]).toEqual(["条数为 1–500 的整数", "501"]);
+    type("条数", form, "20");
+    type("种子", form, "abc");
+    apply();
+    expect([within(form).getByRole("alert").textContent, value("种子")]).toEqual(["种子为 0–2,147,483,647 的整数，留空为随机", "abc"]);
+    type("种子", form, "7");
+    apply();
+    expect(await lastSearch(calls, 2)).toMatchObject({ sample: { size: 20, seed: 7 } });
   }, SLOW);
 
   it("a filter still being checked is dropped once its popover is closed or another filter is taken away", async () => {

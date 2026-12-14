@@ -1,7 +1,9 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../../../tests/fixtures/p21/api.json";
 import { getProjectScope, resetScopeStore, setProjectScope } from "../src/lib/scope";
+import { rangeWords } from "../src/features/corpora/CorpusMeta";
 import { methodDefaults } from "../src/features/stats/Stats";
 import { ran } from "./searchMock";
 import { at, corpus, mockShellApi, P, renderApp } from "./shellMock";
@@ -104,7 +106,71 @@ async function tips(el: Element, shown: string) {
   fireEvent.mouseLeave(el);
 }
 
+/** Takes the connection away; the function returned gives it back. */
+function offline() {
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  const line = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+  act(() => onlineManager.setOnline(false));
+  return () => {
+    vi.mocked(fetch).mockImplementation(answer);
+    line.mockReturnValue(true);
+    act(() => onlineManager.setOnline(true));
+  };
+}
+const OFFLINE = "网络已断开，请稍后重试重试";
+
+describe("断网（B242）", () => {
+  it("一词概览：四张卡立刻写明原因，可重试；恢复后自动算完", async () => {
+    server();
+    renderApp(word());
+    await settled();
+    const back = offline();
+    await compute("fire");
+    for (const c of await Promise.all(CARDS.map(card))) await waitFor(() => expect(text(within(c).getByRole("alert"))).toBe(OFFLINE), WAIT);
+    back();
+    await settled();
+    expect(document.querySelector(".wd-cards [role=alert]")).toBeNull();
+    expect((await card("例句")).querySelectorAll(".ex-tbl tbody")).toHaveLength(10);
+  }, SLOW);
+
+  it("检索：不留下上一次的结果，写明原因，可重试；恢复后自动检索", async () => {
+    const s = server();
+    renderApp(at(`search?q=water&corpus=${EN}`));
+    const listed = () => waitFor(() => expect(document.querySelectorAll(".results-row .kwic tr[data-row]").length).toBeGreaterThan(0), WAIT);
+    await listed();
+    const back = offline();
+    fireEvent.change(document.querySelector("#q")!, { target: { value: "people" } });
+    fireEvent.click(button("检索"));
+    const why = async () => text(await within(document.querySelector<HTMLElement>(".results-row")!).findByRole("alert", {}, WAIT));
+    expect(await why()).toBe(OFFLINE);
+    expect(document.querySelector(".chain, .results-row .kwic")).toBeNull();
+    fireEvent.click(button("重试"));
+    expect(await why()).toBe(OFFLINE);
+    back();
+    await listed();
+    expect(s.searches().at(-1)!.body.query).toBe("people");
+    expect(text(document.querySelector(".chain .cap-q"))).toBe("people");
+  }, SLOW);
+});
+
 describe("一词概览", () => {
+  it("整个语料含多种语言时，总词数后写明语言；缩小过的范围不写", async () => {
+    const both = corpus({ id: EN, name: "平行语料", parallel: true, index_version: VERSION, stats: { documents: 2, sentences: 48, tokens: 230 }, meta: { languages: ["en", "zh"] } });
+    server({ corpora: [both, NEWS] });
+    renderApp(word());
+    await settled();
+    expect(text(document.querySelector(".wd-basis"))).toContain("词（不含标点和数字，含中英两种语言）");
+    fireEvent.click(within(await card("搭配")).getByRole("link", { name: "在搭配中打开" }));
+    await waitFor(() => expect(text(document.querySelector(".res-basis"))).toContain("词（不含标点和数字，含中英两种语言）"), WAIT);
+    const PLAIN = "词（不含标点和数字）";
+    const of = (languages: string[] | undefined, scope: object = {}) => rangeWords({ ...both, meta: { languages } } as never, { corpus_id: EN, ...scope } as never);
+    expect(of(["ja", "eng", "zh"])).toBe("词（不含标点和数字，含中文、英语、日语）");
+    for (const one of [undefined, ["en"], ["en", "eng"]]) expect(of(one)).toBe(PLAIN);
+    for (const part of [{ filter: { year: 2021 } }, { document_id: "d1" }, { subcorpus_id: "s1" }]) expect(of(["en", "zh"], part)).toBe(PLAIN);
+    expect(of(["en", "zh"], { filter: {} })).toBe("词（不含标点和数字，含中英两种语言）");
+  }, SLOW);
+
   it("先检索，有命中再依次提交三个统计；省略的参数与参数卡的初始值相同", async () => {
     const s = server();
     renderApp(word());
@@ -191,7 +257,7 @@ describe("一词概览", () => {
     expect(document.querySelector(".wd-card, .wd-basis")).toBeNull();
     for (const bad of ["two words", "covid19", "wom*n", "well-known"]) {
       fireEvent.change(input, { target: { value: bad } });
-      expect(text(document.querySelector(".field-err"))).toBe("只能填一个词");
+      expect(text(document.querySelector(".field-err"))).toBe("只能填一个词，不含数字和标点");
       expect(button("计算").disabled).toBe(true);
     }
     for (const good of ["água", "语言", " water "]) {
@@ -460,7 +526,7 @@ describe("一词概览", () => {
     await tips(go.closest(".tip-host")!, "请输入一个词");
     fireEvent.change(query, { target: { value: "water supply" } });
     expect(go.disabled).toBe(true);
-    await tips(go.closest(".tip-host")!, "一词概览只能填一个词");
+    await tips(go.closest(".tip-host")!, "一词概览只能填一个词，不含数字和标点");
     fireEvent.change(query, { target: { value: "water" } });
     fireEvent.click(go);
     await settled();

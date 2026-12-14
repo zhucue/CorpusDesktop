@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, type Corpus, type SearchScope } from "../../api";
+import { api, type Corpus, errorCode, type SearchScope } from "../../api";
 import { Empty, ErrorAlert, Tip } from "../../components/common";
 import { InsertButton } from "../../components/global/excerpts";
 import { Icon } from "../../components/Icon";
@@ -177,7 +177,13 @@ export default function SemanticSearch({ projectId, scope, corpus }: { projectId
               {result.data && <span className="small muted tnum">{fmt(items.length)} 句 · 按相似度排序</span>}
               {result.data?.status === "stale" && <span className="tag t-warn">语义索引已过期</span>}
             </div>
-            <ErrorAlert error={result.error} style={{ margin: 16 }} />
+            <ErrorAlert error={result.error} style={{ margin: 16 }}>
+              {errorCode(result.error) === "UNAVAILABLE" && (
+                <button className="btn xs" type="button" onClick={() => void result.refetch()}>
+                  重试
+                </button>
+              )}
+            </ErrorAlert>
             {result.isFetching && !result.data ? (
               <div className="col" style={{ padding: 16 }}>
                 {Array.from({ length: 6 }, (_, i) => (

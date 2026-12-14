@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Counts, SearchRequest, SearchResult } from "../../api";
+import { type Counts, errorCode, type SearchRequest, type SearchResult } from "../../api";
 
 /** POST /search fields of contracts/p7.md §1: the background count can fail; the order applies
  *  only once the count is complete (sort_applied). */
@@ -28,7 +28,7 @@ export function refetchOnComplete(shown: SearchPage, counts: SearchCounts): bool
 
 /**
  * Re-request the shown page with its search_id every COUNT_POLL_MS while the background count runs; stop
- * once it is complete or failed. Returns the latest counts and a polling error.
+ * once it is complete or failed. Returns the latest counts and a polling error, for as long as it lasts.
  */
 export function useCountPoll(o: {
   req: SearchRequest | null;
@@ -68,6 +68,7 @@ export function useCountPoll(o: {
       try {
         const r = await cb.current.post({ ...body, search_id: id });
         if (stopped) return;
+        setError(null);
         setPolled({ id, counts: r.counts });
         if (r.counts.complete || r.counts.failed) cb.current.settled?.(id, r.counts, r.other_script);
         if (r.counts.complete) {
@@ -79,9 +80,10 @@ export function useCountPoll(o: {
         if (r.counts.failed) return;
       } catch (e) {
         if (stopped) return;
-        if (cb.current.isExpired(e)) cb.current.expired(e);
-        else setError({ id, error: e });
-        return;
+        if (cb.current.isExpired(e)) return cb.current.expired(e);
+        setError({ id, error: e });
+        // it goes on once the server can be reached again
+        if (errorCode(e) !== "UNAVAILABLE") return;
       }
       timer = setTimeout(tick, cb.current.intervalMs ?? COUNT_POLL_MS);
     };

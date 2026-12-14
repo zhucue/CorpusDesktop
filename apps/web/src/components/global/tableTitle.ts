@@ -86,7 +86,8 @@ export function tableTitle(stat: StatResult, names: Names = {}): string {
 
 /** The same for a page of hits. */
 export function searchTableTitle(result: Pick<SearchResult, "definition" | "sample" | "sampled">, names: Names = {}): string {
-  const sample = result.sampled != null ? result.sample : null;
+  // of fewer hits than asked for the sample is all of them
+  const sample = result.sample && result.sampled != null ? { ...result.sample, size: result.sampled } : null;
   return title(say(quoted(result.definition.query), "的索引行"), captionParts(conditionsOf(result.definition, { ...names, sample })));
 }
 

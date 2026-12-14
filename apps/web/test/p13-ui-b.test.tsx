@@ -487,7 +487,7 @@ describe("P13 UI B — n-gram", () => {
     fireEvent.change(field("包含词"), { target: { value: "food waste" } });
     fireEvent.change(field("词性模式"), { target: { value: "VERB NOUN" } });
     fireEvent.click(submitStatsBtn());
-    expect(await screen.findByText("只能填一个词", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText("只能填一个词，不含数字和标点", {}, WAIT)).toBeTruthy();
     expect(screen.getByText("请填 3 个词性，不限的位置写 *")).toBeTruthy();
     expect(posts).toHaveLength(0);
     fireEvent.change(field("包含词"), { target: { value: "waste" } });

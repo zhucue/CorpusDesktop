@@ -172,7 +172,7 @@ function Table({ rows, columns, onName, onDelete }: { rows: Row[]; columns: Colu
   );
 }
 
-/** The card both lists share: skeleton, the error of the whole table with 重试, or its rows and pages. */
+/** The card both lists share: skeleton, why it could not be read with 重试, its rows and pages. */
 function List({
   list,
   rows,
@@ -207,19 +207,14 @@ function List({
     if (beyond) onPage(1);
   }, [beyond]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (list.error)
-    return (
-      <section className="card">
-        <ErrorAlert error={list.error} style={{ margin: 16 }}>
-          <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
-            重试
-          </button>
-        </ErrorAlert>
-      </section>
-    );
   return (
     <section className="card">
-      {!list.data || beyond ? <Skeleton rows={8} /> : rows.length === 0 ? <Empty icon="clock" text={empty} /> : null}
+      <ErrorAlert error={list.error} style={{ margin: 16 }}>
+        <button className="btn xs" type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>
+          重试
+        </button>
+      </ErrorAlert>
+      {beyond || (!list.data && !list.error) ? <Skeleton rows={8} /> : list.data && rows.length === 0 ? <Empty icon="clock" text={empty} /> : null}
       {rows.length > 0 && (
         <Table
           rows={rows}
