@@ -158,10 +158,12 @@ describe("agreement", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (init?.method === "POST") sent.push(JSON.parse(String(init.body)).final);
-      return new Response(JSON.stringify(path.includes("/disagreements") ? { items: [item], next_cursor: null } : path.includes("/agreement") ? FIX : {}), { headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(path.includes("/disagreements") ? { items: [item], next_cursor: null } : path.includes("/agreement") ? FIX : path.endsWith("/documents") ? [{ document_id: "d1", title: "essay-02", sentences: 8 }] : {}), { headers: { "Content-Type": "application/json" } });
     });
-    wrap(<AgreementTab layer={{ id: "l1", kind: "span", mode: "multi" } as Layer} labels={[]} canAdjudicate />);
+    wrap(<AgreementTab layer={{ id: "l1", kind: "span", mode: "multi", project_id: "p1", corpus_id: "c1" } as Layer} labels={[]} canAdjudicate />);
     const adopt = await screen.findAllByRole("button", { name: "采用" });
+    const source = await screen.findByRole("link", { name: "essay-02 · 句 1" });
+    expect(source.getAttribute("href")).toBe("/p/p1/corpora/c1/documents/d1?s=0");
     fireEvent.click(adopt[0]);
     await waitFor(() => expect(sent).toEqual([{ label: "用词", attrs: {} }]));
     await waitFor(() => expect((adopt[1] as HTMLButtonElement).disabled).toBe(false));

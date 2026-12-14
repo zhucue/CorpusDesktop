@@ -1,9 +1,12 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Select } from "antd";
 import { useState } from "react";
+import { Link } from "react-router";
 import { api, errorText, type Adjudication, type Agreement, type CursorPage, type Disagreement, type LabelDef, type Layer } from "../../api";
 import { Empty, ErrorAlert, Skeleton } from "../../components/common";
+import { routes } from "../../components/shell/routes";
 import { fmt, fmtValue } from "../../lib/format";
+import { useLayerDocs } from "./data";
 import { labelName } from "./model";
 import { annotatorNames } from "./spanData";
 import { fmtKappa, kappaBand } from "./spanModel";
@@ -244,14 +247,17 @@ const isAdjudicated = (d: Disagreement) => !!d.adjudicated;
 
 function Adjudicate({
   d,
-  layerId,
+  layer,
+  title,
   labels,
   canAdjudicate,
   email,
   who,
 }: {
   d: Disagreement;
-  layerId: string;
+  layer: Layer;
+  /** The document it is in. */
+  title?: string;
   labels: LabelDef[];
   canAdjudicate: boolean;
   email: (id: string, fallback?: string) => string;
@@ -264,11 +270,11 @@ function Adjudicate({
   const first = d.values.find((v) => v.value != null)?.value;
   const labelish = typeof first === "string" || (!!first && typeof first === "object" && typeof (first as { label?: unknown }).label === "string");
   const save = useMutation({
-    mutationFn: (final: unknown) => api.post<Adjudication>(`/layers/${layerId}/adjudicate`, { target_kind: d.target_kind, target_key: d.target_key, final }),
+    mutationFn: (final: unknown) => api.post<Adjudication>(`/layers/${layer.id}/adjudicate`, { target_kind: d.target_kind, target_key: d.target_key, final }),
     onSuccess: () => {
       message.success("已仲裁");
-      qc.invalidateQueries({ queryKey: ["disagreements", layerId] });
-      qc.invalidateQueries({ queryKey: ["agreement", layerId] });
+      qc.invalidateQueries({ queryKey: ["disagreements", layer.id] });
+      qc.invalidateQueries({ queryKey: ["agreement", layer.id] });
     },
     onError: (e) => void message.error(errorText(e)),
   });
@@ -286,8 +292,14 @@ function Adjudicate({
   return (
     <div className="disagree" data-key={d.target_key}>
       <div className="row" style={{ alignItems: "baseline" }}>
-        <span className="mono small muted" style={{ flexShrink: 0 }}>
-          {d.sentence_index != null ? `句 ${d.sentence_index + 1}` : d.target_key}
+        <span className="small muted" style={{ flexShrink: 0 }}>
+          {d.document_id && d.sentence_index != null ? (
+            <Link to={routes.document(layer.project_id, layer.corpus_id, d.document_id, { s: d.sentence_index })}>
+              {title && `${title} · `}句 {d.sentence_index + 1}
+            </Link>
+          ) : (
+            d.target_key
+          )}
         </span>
         {d.target_text && <b className="dis-target">{d.target_text}</b>}
         <span className="grow" />
@@ -358,6 +370,7 @@ export function AgreementTab({ layer, labels, canAdjudicate }: { layer: Layer; l
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  const docs = useLayerDocs(canAdjudicate ? layer.id : undefined).data;
   const [only, setOnly] = useState(true);
   const items = (dis.data?.pages.flatMap((p) => p.items) ?? []).filter((d) => !only || !isAdjudicated(d));
   const email = (id: string, fallback?: string) => fallback ?? q.data?.annotators.find((a) => a.user_id === id)?.email ?? id.slice(0, 8);
@@ -385,7 +398,7 @@ export function AgreementTab({ layer, labels, canAdjudicate }: { layer: Layer; l
         ) : (
           <div className="diff-list">
             {items.map((d) => (
-              <Adjudicate key={`${d.target_kind}:${d.target_key}`} d={d} layerId={layer.id} labels={labels} canAdjudicate={canAdjudicate} email={email} who={who} />
+              <Adjudicate key={`${d.target_kind}:${d.target_key}`} d={d} layer={layer} title={docs?.find((x) => x.document_id === d.document_id)?.title} labels={labels} canAdjudicate={canAdjudicate} email={email} who={who} />
             ))}
           </div>
         )}
