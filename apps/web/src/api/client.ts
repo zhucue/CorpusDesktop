@@ -19,7 +19,7 @@ const codeLabels: Record<string, { label: string; detail?: boolean; server?: boo
   UNSUPPORTED_FORMAT: { label: "不支持的文件格式", detail: true },
   PARSE_ERROR: { label: "文件解析失败", detail: true },
   INVALID_MAPPING: { label: "列映射无效", detail: true },
-  TOO_LARGE: { label: "文件超过 500 MB" },
+  TOO_LARGE: { label: "文件超过 500 MB", server: true },
   SESSION_BUSY: { label: "这个对话正在运行" },
   MODEL_NOT_CONFIGURED: { label: "未配置对话模型" },
   LABEL_SET_IN_USE: { label: "标签集正被标注层使用" },
@@ -98,7 +98,10 @@ export async function errorFromResponse(res: Response, method?: string, path?: s
   } catch {
     /* non-JSON body */
   }
-  if (res.status === 413 && code === "http_error") code = "TOO_LARGE";
+  if (res.status === 413 && code === "http_error") {
+    code = "TOO_LARGE";
+    message = "";
+  }
   if (res.status === 429 && code === "http_error") {
     code = "RATE_LIMITED";
     message = "";

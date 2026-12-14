@@ -200,6 +200,8 @@ a.mi:hover, .mi:hover, .mi:focus-visible { background: var(--fill-hover); color:
 .tb-actions { display: flex; align-items: center; gap: 6px; }
 .tb-more { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .tb-div { width: 1px; height: 20px; margin: 0 4px; background: var(--line); flex-shrink: 0; }
+/* a page without anything to do for this member */
+.tb-actions:empty, .tb-actions:empty + .tb-div { display: none; }
 .members { display: flex; align-items: center; gap: 8px; height: 30px; flex-shrink: 0; padding: 0 10px 0 4px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); font-size: 13px; color: var(--text-2); transition: background var(--t-fast); }
 .members:hover { background: var(--fill-hover); color: var(--text-2); }
 .members .avs { display: flex; }

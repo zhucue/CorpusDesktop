@@ -234,6 +234,12 @@ describe("例句与对比表", () => {
     expect((await down("/corpora")).message).toBe("服务暂时不可用，本次修改未保存，请重试");
   });
 
+  it("内容过大时写服务器给的上限，网关拦下的写 500 MB", async () => {
+    const refused = (body: string) => errorFromResponse(new Response(body, { status: 413 }), "POST", "/kb/documents");
+    expect((await refused('{"error":{"code":"TOO_LARGE","message":"论文.pdf 超过 50 MB"}}')).message).toBe("论文.pdf 超过 50 MB");
+    expect((await refused("<html>413</html>")).message).toBe("文件超过 500 MB");
+  });
+
   it("对比表不重复查询式和唯一的范围", () => {
     const columns = ["label", "scope", "query", "hits"].map((key) => ({ key, label: key, type: key === "hits" ? "number" : "string" }));
     const table = (...rows: [label: string, scope: string, query: string][]) =>
