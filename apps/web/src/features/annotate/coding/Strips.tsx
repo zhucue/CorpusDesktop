@@ -1,4 +1,4 @@
-import { Component, useLayoutEffect, useRef, type RefObject } from "react";
+import { Component, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { DocSentence } from "../../../api";
 import type { ReadingHandle, ReadingSide } from "../../../components/reading";
 import { fmt } from "../../../lib/format";
@@ -66,13 +66,18 @@ export function sideOf(ticks: boolean, slot: (label: string) => string): Reading
   };
 }
 
-/** Puts the bars of some lines where their spans are: everything is measured before anything is moved. */
+/** Puts the bars of some lines where their spans are, and number and tick beside the first line of a sentence that has
+ * room for arcs: everything is measured before anything is moved. */
 function placeBars(lines: Iterable<HTMLElement>, leading: number) {
   const moves: [HTMLElement, number, number][] = [];
+  const firsts: [HTMLElement, string][] = [];
   for (const line of lines) {
+    const top = line.getBoundingClientRect().top;
+    const raised = line.querySelector(".rd-up") && line.querySelector("[data-cp]")!.getClientRects()[0];
+    const first = raised ? `${Math.round((raised.top + raised.bottom) / 2 - top - leading / 2)}px` : "";
+    if (first !== line.style.getPropertyValue("--rd-first")) firsts.push([line, first]);
     const bars = line.querySelectorAll<HTMLElement>("[data-bar]");
     if (!bars.length) continue;
-    const top = line.getBoundingClientRect().top;
     const extent = new Map<string, [number, number]>();
     for (const part of line.querySelectorAll<HTMLElement>(".rd-m > [data-cp]")) {
       const boxes = part.getClientRects();
@@ -96,33 +101,35 @@ function placeBars(lines: Iterable<HTMLElement>, leading: number) {
       moves.push([bar, from, to - from]);
     }
   }
+  for (const [line, first] of firsts) line.style.setProperty("--rd-first", first);
   for (const [bar, top, height] of moves) {
     bar.style.top = `${top}px`;
     bar.style.height = `${height}px`;
   }
 }
 
-/** Keeps the bars in place: `segment` names the text on the page, `rows` what is marked in it. */
-export function useBars(text: RefObject<ReadingHandle | null>, segment: string, rows: ReadonlyMap<number, CodingRow>) {
-  const placed = useRef<{ segment: string; rows: ReadonlyMap<number, CodingRow> } | null>(null);
+/** Keeps the bars in place: `rows` is what is marked in the text. */
+export function useBars(text: RefObject<ReadingHandle | null>, rows: ReadonlyMap<number, CodingRow>) {
+  // the text may come to the page later than its rows, and another one in its place
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setScroller(text.current?.scroller ?? null));
+  const placed = useRef<{ scroller: HTMLElement; rows: ReadonlyMap<number, CodingRow> } | null>(null);
   const leadingOf = (scroller: HTMLElement) => parseFloat(getComputedStyle(scroller).getPropertyValue("--rd-leading")) || 32;
   useLayoutEffect(() => {
-    const scroller = text.current?.scroller;
     if (!scroller) return;
-    const before = placed.current?.segment === segment ? placed.current.rows : null;
-    placed.current = { segment, rows };
+    const before = placed.current?.scroller === scroller ? placed.current.rows : null;
+    placed.current = { scroller, rows };
     const changed: HTMLElement[] = [];
     if (!before) changed.push(...scroller.querySelectorAll<HTMLElement>("[data-line]"));
     else if (before !== rows)
-      for (const [idx, row] of rows)
-        if (row !== before.get(idx) && row.bars.length) {
+      for (const idx of new Set([...before.keys(), ...rows.keys()]))
+        if (rows.get(idx) !== before.get(idx)) {
           const line = scroller.querySelector<HTMLElement>(`[data-line="${idx}"]`);
           if (line) changed.push(line);
         }
     if (changed.length) placeBars(changed, leadingOf(scroller));
-  }, [text, segment, rows]);
+  }, [scroller, rows]);
   useLayoutEffect(() => {
-    const scroller = text.current?.scroller;
     const box = scroller?.querySelector<HTMLElement>(".rd-text");
     if (!scroller || !box || typeof ResizeObserver === "undefined") return;
     let width = box.clientWidth;
@@ -137,7 +144,7 @@ export function useBars(text: RefObject<ReadingHandle | null>, segment: string, 
     const ro = new ResizeObserver(again);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [text, segment]);
+  }, [scroller]);
 }
 
 /** A column more or less changes the width of the text: the line being read stays where it is on the screen. */

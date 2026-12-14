@@ -15,8 +15,10 @@
 .ws-right > .lab-card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ws-right > .lab-card > * { flex: none; }
 .ws-right > .lab-card > .lab-list { flex: 0 1 auto; min-height: 0; }
+/* a column without labels: the current pair takes it */
+.ws-right.plain > .cur-card { flex: 1 0 auto; }
 /* on a low screen they also take the place of the shortcuts under them, which are in 快捷键 (?) as well */
-@media (max-height: 840px) { .ws-right > .lab-card + .card { display: none; } }
+@media (max-height: 840px) { .ws-right > .lab-card + .card, .ws-right.plain > .cur-card + .card { display: none; } }
 /* the editor card takes the rest of the centre column; its body scrolls inside */
 .ws-center:not(.wide) > .panel-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ws-center:not(.wide) > .panel-in > .ed-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }

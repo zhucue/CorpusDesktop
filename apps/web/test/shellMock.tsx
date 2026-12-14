@@ -45,6 +45,7 @@ export function mockShellApi(over: Record<string, unknown | (() => unknown)> = {
     [`/projects/${P}/saved`]: list(SAVED),
     [`/projects/${P}/kb/documents`]: list([{ id: "d1", kind: "literature", title: "语料库语言学" }, { id: "d2", kind: "note", title: "笔记一" }]),
     [`/projects/${P}/kb/terms`]: list([], 7),
+    "/corpora/c1/metadata-fields": [],
     "/me/deleted-projects": [],
   };
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });

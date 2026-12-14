@@ -1,6 +1,7 @@
 import { useLocation } from "react-router";
 import type { IconName } from "../Icon";
 import { useLayers } from "../../features/annotate/data";
+import { layerDone } from "../../features/annotate/model";
 import { useKbDocuments, useTerms } from "../../features/knowledge/data";
 import { SAVED_SHOWN, useSaved } from "../../features/results/data";
 import { useCorpora, useProjectId } from "../../lib/data";
@@ -74,15 +75,18 @@ export function useSections(): Section[] {
   ];
 
   const all = [...(layers.data ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const layerItems: SubItem[] = all.slice(0, LAYERS_SHOWN).map((l) => ({
-    key: l.id,
-    label: l.name,
-    icon: layerIcon[l.kind],
-    meta: l.progress.total ? `${fmt(l.progress.confirmed + l.progress.modified + l.progress.rejected)} / ${fmt(l.progress.total)}` : undefined,
-    title: `${l.name} · ${l.corpus_name}`,
-    to: routes.layer(projectId, l.id),
-    on: page === "annotate" && params.get("layer") === l.id,
-  }));
+  const layerItems: SubItem[] = all.slice(0, LAYERS_SHOWN).map((l) => {
+    const { done, total } = layerDone(l);
+    return {
+      key: l.id,
+      label: l.name,
+      icon: layerIcon[l.kind],
+      meta: total ? `${fmt(done)} / ${fmt(total)}` : undefined,
+      title: `${l.name} · ${l.corpus_name}`,
+      to: routes.layer(projectId, l.id),
+      on: page === "annotate" && params.get("layer") === l.id,
+    };
+  });
   if (all.length > LAYERS_SHOWN) layerItems.push({ key: "all", label: `全部 ${fmt(all.length)}`, icon: "listtree", to: routes.annotate(projectId), on: page === "annotate" && !params.get("layer") });
 
   const kinds = docs.data;

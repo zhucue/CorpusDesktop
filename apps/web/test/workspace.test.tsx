@@ -264,7 +264,12 @@ describe("保存 of a statistic", () => {
     await press("保存");
     await nameIt(proposed, "常用词");
     await waitFor(() => expect(headState()).toContain("已保存"), WAIT);
-    expect(document.querySelector(".res-head h2")!.textContent).toBe("常用词");
+    const name = document.querySelector(".res-head h2")!;
+    expect(name.textContent).toBe("常用词");
+    // cut off in its narrow head, it shows whole on hover
+    Object.defineProperty(name, "scrollWidth", { value: 200 });
+    fireEvent.mouseEnter(name);
+    await waitFor(() => expect(document.querySelector(".ant-tooltip")?.textContent).toBe("常用词"), WAIT);
     expect(shell.openSaved).toBe("st1");
     // the rows stay
     expect(tableText()).toContain("water");

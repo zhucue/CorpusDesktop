@@ -1,14 +1,14 @@
 /* The text of a document, a sentence a line (contracts/p20.md §2.2). A page sets the measures: --rd-width the widest
    the text gets, --rd-size and --rd-leading its type, --rd-no the room for the numbers at the left, --rd-side the one kept at the right
-   of each line for Side. */
+   of each line for Side. --rd-first is how far the first line of a sentence stands below its top. */
 .rd { --rd-width: 760px; --rd-size: 16px; --rd-leading: 30px; --rd-no: 48px; --rd-side: 0px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; outline: none; }
 .rd:focus-visible { outline: none; }
 .rd-text { position: relative; max-width: var(--rd-width); margin: 0 auto; padding: 16px 0 24px; font-size: var(--rd-size); line-height: var(--rd-leading); overflow-wrap: anywhere; }
-.rd-line { position: relative; padding: 0 calc(8px + var(--rd-side)) 0 var(--rd-no); border-radius: var(--radius-sm); line-height: calc(var(--rd-leading) + var(--rd-space, 0px)); }
-/* the room for arcs stands above each line, not half above and half below */
-.rd-src { position: relative; top: calc(var(--rd-space, 0px) / 2); }
+.rd-line { position: relative; padding: 0 calc(8px + var(--rd-side)) 0 var(--rd-no); border-radius: var(--radius-sm); }
+/* the room for arcs, all of it above the line: a taller box raised by half of what it has more, its text put back */
+.rd-up { position: relative; top: calc(var(--rd-space) / 2); line-height: calc(var(--rd-leading) + var(--rd-space)); vertical-align: calc(var(--rd-space) / 2); }
 .rd-line.p:not(:first-child) { margin-top: 14px; }
-.rd-line::before { content: attr(data-n); position: absolute; margin-top: calc(var(--rd-space, 0px) / 2); right: calc(100% - var(--rd-no) + 14px); font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+.rd-line::before { content: attr(data-n); position: absolute; margin-top: var(--rd-first, 0px); right: calc(100% - var(--rd-no) + 14px); font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
 .rd-line.cur { background: var(--accent-tint); }
 .rd-line.cur::before { color: var(--accent); }
 

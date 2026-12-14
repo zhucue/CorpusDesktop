@@ -1,4 +1,4 @@
-import type { Annotation, AnnotationInput, AnnotStatus, LabelDef, LabelSet, LayerKind, SentenceAnnot } from "../../api";
+import type { Annotation, AnnotationInput, AnnotStatus, LabelDef, LabelSet, Layer, LayerKind, SentenceAnnot } from "../../api";
 import type { DiffToken } from "../../components/annot/DiffRows";
 import type { GraphArc, GraphToken } from "../../components/annot/geometry";
 
@@ -270,8 +270,12 @@ export function nextPending(views: TokView[], from: number): number | null {
   return null;
 }
 
-export function layerPct(p: { total: number; confirmed: number; modified: number; rejected: number }): number {
-  return p.total ? Math.round(((p.confirmed + p.modified + p.rejected) / p.total) * 100) : 0;
+/** How far a layer is: the finished sentences of one that is coded in the text, the reviewed annotations of the others. */
+export function layerDone({ kind, meta, sentences, progress: p }: Pick<Layer, "kind" | "meta" | "sentences" | "progress">): { done: number; total: number; pct: number } {
+  const coded = (kind === "span" || kind === "relation") && !meta?.sample;
+  const { done, total } = coded && sentences ? sentences : { done: p.confirmed + p.modified + p.rejected, total: p.total };
+  // 100% is for a layer with nothing left to do
+  return { done, total, pct: total ? Math.min(Math.round((done / total) * 100), done < total ? 99 : 100) : 0 };
 }
 
 /**

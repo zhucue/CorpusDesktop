@@ -27,7 +27,7 @@ import {
   type StoplistSummary,
   type Subcorpus,
 } from "../../api";
-import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton } from "../../components/common";
+import { ClipText, Empty, ErrorAlert, exportTip, IndexPendingNote, OUTDATED_TEXT, OutdatedNote, Skeleton, Tip } from "../../components/common";
 import { IndexNotice } from "../../components/common/IndexNotice";
 import { ScopeSelect } from "../../components/common/ScopeSelect";
 import { Icon, type IconName } from "../../components/Icon";
@@ -940,6 +940,18 @@ function OutdatedResult({ stat, gone, onRefill }: { stat: StatResult; gone: stri
   );
 }
 
+/** The name of a result: where it is cut off, all of it shows on hover. */
+function ResultName({ children }: { children: string }) {
+  const [cut, setCut] = useState(false);
+  return (
+    <Tip title={cut && children}>
+      <h2 className="ellipsis" onMouseEnter={(e) => setCut(e.currentTarget.scrollWidth > e.currentTarget.clientWidth)}>
+        {children}
+      </h2>
+    </Tip>
+  );
+}
+
 const UNIT_NAMES: Record<string, string> = { lemma: "词元", pos: "词性", deprel: "依存关系", span_label: "片段标签", relation_label: "关系标签" };
 
 /** What the chart beside the table draws, for 导出图表; `off`: why there is none. */
@@ -1230,9 +1242,7 @@ function ResultView({
   const head = (
     <>
       <div className="card-head res-head">
-        <h2>
-          <ClipText>{stat.name ?? resultName(stat)}</ClipText>
-        </h2>
+        <ResultName>{stat.name ?? resultName(stat)}</ResultName>
         {isNegativeKw && <span className="tag t-line">负关键词</span>}
         <span className="res-count">
           <span className="num">{count}</span> 项

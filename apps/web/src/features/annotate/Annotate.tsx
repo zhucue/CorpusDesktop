@@ -17,14 +17,14 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { canWriteLayer, listOf, useLabelSets, useLayers } from "./data";
-import { failedRetryBody, layerPct, modelName } from "./model";
+import { failedRetryBody, layerDone, modelName } from "./model";
 import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
 import { AgreementTab, KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import { scrollWithin } from "./Stream";
 import AlignWorkspace from "./AlignWorkspace";
 import { CodingPage } from "./coding/CodingPage";
-import { readAgain } from "./coding/edits";
 import { Seg } from "./coding/Seg";
+import { isPreannotating, usePreannotations } from "./preannotation";
 import SampleTable from "./SampleTable";
 import { sampleOf } from "./spanData";
 import { SpanDiffTab, StatsTab } from "./Tabs";
@@ -50,6 +50,7 @@ export const EXPORT_SCOPE: Record<LayerKind, string> = {
 const formatName = (layer: Layer, format: string) => (format === "xlsx" && sampleOf(layer) ? "XLSX 编码表和汇总" : (FORMAT_NAMES[format] ?? format));
 const FORMAT_NOTE: Record<string, string> = { conllu: "sent_id = 文档名-句号", tmx: "词对序号从 1 起", brat: "码点偏移" };
 const COLLAPSE_KEY = "annotate.layers.collapsed";
+const NO_LAYERS: Layer[] = [];
 
 /** The question before a layer is deleted. */
 const deleteText = (layer: Layer) => ({ title: `删除标注层「${layer.name}」？`, text: "该层的全部标注一并删除。" });
@@ -90,10 +91,9 @@ function LayerItem({
   onDelete: () => void;
   onRetry: (body?: object) => void;
 }) {
-  const busy = layer.status === "preannotating" || layer.status === "created";
+  const busy = isPreannotating(layer);
   const job = useJob(busy ? layer.job_id : null, 2000);
-  const pct = layerPct(layer.progress);
-  const done = layer.progress.confirmed + layer.progress.modified + layer.progress.rejected;
+  const { done, total, pct } = layerDone(layer);
   const jp = job.data?.progress;
   const multi = layer.mode === "multi";
   const agreement = useAgreement(layer.id, multi && layer.status === "ready");
@@ -135,7 +135,7 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
                 </span>
               )}
               <span className="num" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-                {fmt(done)} / {fmt(layer.progress.total)}
+                {fmt(done)} / {fmt(total)}
               </span>
             </span>
           </span>
@@ -184,13 +184,6 @@ function CodingLayer({ view, onView, ...props }: React.ComponentProps<typeof Cod
   const { layer, projectId, canManage } = props;
   const [params] = useSearchParams();
   const sets = useLabelSets(projectId);
-  const qc = useQueryClient();
-  // a pre-annotation has begun or ended: all the pages show what came of it
-  const status = useRef(layer.status);
-  useEffect(() => {
-    if (status.current !== layer.status) readAgain(qc, projectId);
-    status.current = layer.status;
-  }, [layer.status, qc, projectId]);
   useFoldedSide();
   if (view === "edit") return <CodingPage {...props} />;
   if (view === "diff")
@@ -235,7 +228,7 @@ export default function Annotate() {
   const showNew = canManage || isDemo;
   const me = useMe();
   const canAnnotateRole = role === "owner" || role === "editor" || role === "annotator";
-  const list = layers.data ?? [];
+  const { layers: list, begun } = usePreannotations(projectId, layers.data ?? NO_LAYERS);
   const layerParam = params.get("layer");
   const docParam = params.get("doc");
 
@@ -276,9 +269,9 @@ export default function Annotate() {
 
   const preannotate = useMutation({
     mutationFn: ({ id, body }: { id: string; body?: object }) => api.post<Job>(`/layers/${id}/preannotate`, body ?? {}),
-    onSuccess: (job) => {
+    onSuccess: (job, { id }) => {
       jobCreated(projectId);
-      qc.invalidateQueries({ queryKey: ["layers", projectId] });
+      begun(id, job);
       message.success(`已提交预标注任务 #${job.id.slice(0, 8)}`);
     },
     onError: (e) => void message.error(errorText(e)),
@@ -368,7 +361,7 @@ export default function Annotate() {
     </section>
   );
 
-  const busy = layer && (layer.status === "preannotating" || layer.status === "created");
+  const busy = layer && isPreannotating(layer);
   const canAnnotate = !!layer && canWriteLayer(layer, me.data?.id, role);
   const readOnlyNote = canAnnotateRole ? "只有创建者和名单内的标注者可以修改此层" : "查看者只读";
 

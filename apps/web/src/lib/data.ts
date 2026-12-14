@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
   ApiError,
@@ -149,9 +149,8 @@ export function useJobCreated() {
   };
 }
 
-/** Poll one job until it finishes. */
-export function useJob(id: string | null | undefined, interval = 1000) {
-  return useQuery({
+export const jobQuery = (id: string | null | undefined, interval = 1000) =>
+  queryOptions({
     queryKey: ["job", id],
     queryFn: () => api.get<Job>(`/jobs/${id}`),
     enabled: !!id,
@@ -164,7 +163,9 @@ export function useJob(id: string | null | undefined, interval = 1000) {
           : false,
     meta: { background: true },
   });
-}
+
+/** Poll one job until it finishes. */
+export const useJob = (id: string | null | undefined, interval = 1000) => useQuery(jobQuery(id, interval));
 
 /* ---------- scope helpers ---------- */
 

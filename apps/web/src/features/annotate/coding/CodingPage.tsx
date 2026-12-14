@@ -11,6 +11,7 @@ import { routes } from "../../../components/shell/routes";
 import { useCorpus, useMe, useProject } from "../../../lib/data";
 import { fmt } from "../../../lib/format";
 import { canWriteLayer, useLabelSets } from "../data";
+import { isPreannotating } from "../preannotation";
 import { effectiveSpanPatch, isSuggested, spanKeyCommand, type SpanCommand } from "../spanModel";
 import { controlKey, typingTarget } from "../Stream";
 import { Arcs } from "./Arcs";
@@ -131,7 +132,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
   const total = sentences.data?.total ?? doc?.sentences ?? null;
   const following = segmentsOf(total ?? 0).find((x) => x.from > place.segment);
 
-  const busy = layer.status === "preannotating" || layer.status === "created";
+  const busy = isPreannotating(layer);
   const [edits, queue] = useEdits(me?.id, { id: layer.id, name: layer.name, kind, spanLayer: spanLayer.id, projectId });
   // while the relations of another layer are read the spans are those on the page
   const saved = useDocumentSpans(layer.id, outside ? null : docId, who, kind === "span" ? relationLayer?.id : undefined, busy && !queue.length);
@@ -226,14 +227,14 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
 
   // a column of bars for each label used in the document
   const strips = useMemo(() => {
-    const used = new Set(now.spans.filter((x) => shows(x, suggestions)).map((x) => x.label));
+    const used = new Set(shownSpans.filter((x) => x.status !== "rejected").map((x) => x.label));
     return withUsed(spanLabels, used).list.flatMap((l, i): Strip[] => (used.has(l.value) ? [{ label: l.value, name: l.name, color: l.color, slot: `x${i}` }] : []));
-  }, [now.spans, suggestions, spanLabels]);
+  }, [shownSpans, spanLabels]);
   const slots = useRef(new Map<string, string>());
   slots.current = new Map(strips.map((s) => [s.label, s.slot]));
   const Side = useMemo(() => sideOf(canCode, (value) => slots.current.get(value) ?? "x"), [canCode]);
   const text = `${docId}:${place.segment}`;
-  useBars(reading, text, rows);
+  useBars(reading, rows);
 
   /* ---------- the cards ---------- */
   const relationsOf = useMemo(
@@ -811,7 +812,7 @@ export function CodingPage({ layer, layers, projectId, canManage, readOnlyNote, 
         target={place.target}
         current={place.current}
         translation={parallel && translationOn ? "below" : undefined}
-        head={strips.length > 0 && <StripHead strips={strips} />}
+        head={<StripHead strips={strips} />}
         foot={
           following && (
             <div className="cd-following">

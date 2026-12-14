@@ -137,7 +137,7 @@ export interface CodingRow extends ReadingRow {
   /** Finishing it could not be saved. */
   failed: boolean;
   /** What the row was made from: a row of the same is kept. */
-  of: { spans: DocumentSpan[]; selected: string | null; draft: string };
+  of: { spans: DocumentSpan[]; space: number[]; selected: string | null; draft: string };
 }
 
 export interface RowsInput {
@@ -151,7 +151,8 @@ export interface RowsInput {
   done: ReadonlySet<number>;
   pending: ReadonlyMap<number, number>;
   failed: ReadonlySet<number>;
-  space: ReadonlyMap<number, number>;
+  /** Room for the arcs above the line a span begins on (arcRoom). */
+  space: ReadonlyMap<string, number>;
 }
 
 const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -181,25 +182,25 @@ export function buildRows(input: RowsInput, before: ReadonlyMap<number, CodingRo
     const done = input.done.has(s.idx);
     const pending = input.pending.get(s.idx) ?? 0;
     const failed = input.failed.has(s.idx);
-    const space = input.space.get(s.idx) ?? 0;
+    const space = here.map((x) => input.space.get(x.id) ?? 0);
     const mark = drafted(s) ? `${draft!.start}:${draft!.end}` : "";
     if (!here.length && !done && !pending && !failed && !mark) continue;
     const selected = input.selected && here.some((x) => x.id === input.selected) ? input.selected : null;
     const old = before.get(s.idx);
-    if (old && old.done === done && old.pending === pending && old.failed === failed && old.space === space && old.of.selected === selected && old.of.draft === mark && same(old.of.spans, here)) {
+    if (old && old.done === done && old.pending === pending && old.failed === failed && old.of.selected === selected && old.of.draft === mark && same(old.of.spans, here) && same(old.of.space, space)) {
       rows.set(s.idx, old);
       continue;
     }
-    const marks = here.map((x): ReadingMark => ({ id: x.id, start: x.start_cp, end: x.end_cp, color: input.color(x.label), suggested: isSuggested(x), selected: x.id === selected }));
+    const marks = here.map((x, i): ReadingMark => ({ id: x.id, start: x.start_cp, end: x.end_cp, color: input.color(x.label), suggested: isSuggested(x), selected: x.id === selected, space: space[i] }));
     if (mark) marks.push({ id: "draft", start: draft!.start, end: draft!.end, color: 1, draft: true });
     rows.set(s.idx, {
       marks,
-      bars: here.map((x) => ({ id: x.id, label: x.label, color: input.color(x.label), suggested: isSuggested(x), before: x.start_cp < s.start_cp, after: x.end_cp > s.end_cp })),
+      // the text still shows what was rejected while it is selected, the columns do not
+      bars: here.filter((x) => x.status !== "rejected").map((x) => ({ id: x.id, label: x.label, color: input.color(x.label), suggested: isSuggested(x), before: x.start_cp < s.start_cp, after: x.end_cp > s.end_cp })),
       done,
       pending,
       failed,
-      space,
-      of: { spans: here, selected, draft: mark },
+      of: { spans: here, space, selected, draft: mark },
     });
   }
   return rows;
@@ -234,11 +235,12 @@ const MOST_LEVELS = 4;
 
 export const pairKey = (x: { from: string; to: string }) => `${x.from}>${x.to}`;
 
-/** The level of each arc and the room its upper sentence needs for it, so that arcs never run over the line above. */
-export function arcRoom(relations: { id: string; from: string; to: string; label: string }[], spans: ReadonlyMap<string, DocumentSpan>): { level: Map<string, number>; space: Map<number, number> } {
+/** The level of each arc and the room needed for it above the line of its upper end, the one that comes first in the text,
+ * so that arcs never run over the line above. */
+export function arcRoom(relations: { id: string; from: string; to: string; label: string }[], spans: ReadonlyMap<string, DocumentSpan>): { level: Map<string, number>; space: Map<string, number> } {
   const level = new Map<string, number>();
-  const space = new Map<number, number>();
-  const lines = new Map<number, { key: string; lo: number; hi: number; mx: number; lw: number; lvl: number }[]>();
+  const space = new Map<string, number>();
+  const lines = new Map<number, { key: string; upper: string; lo: number; hi: number; mx: number; lw: number; lvl: number }[]>();
   for (const shared of sharedArcs(relations)) {
     const a = spans.get(shared[0].from);
     const b = spans.get(shared[0].to);
@@ -246,15 +248,18 @@ export function arcRoom(relations: { id: string; from: string; to: string; label
     const upper = a.start_cp <= b.start_cp ? a : b;
     const middle = (x: DocumentSpan) => ((x.start_cp + x.end_cp) / 2) * CHAR;
     const ends = a.sentence_index === b.sentence_index ? [middle(a), middle(b)] : [middle(upper), middle(upper)];
-    const arc = { key: pairKey(shared[0]), lo: Math.min(...ends), hi: Math.max(...ends), mx: (ends[0] + ends[1]) / 2, lw: shared.reduce((w, x) => w + relationLabelWidth(x.label), 0), lvl: 1 };
+    const arc = { key: pairKey(shared[0]), upper: upper.id, lo: Math.min(...ends), hi: Math.max(...ends), mx: (ends[0] + ends[1]) / 2, lw: shared.reduce((w, x) => w + relationLabelWidth(x.label), 0), lvl: 1 };
     const line = lines.get(upper.sentence_index);
     if (line) line.push(arc);
     else lines.set(upper.sentence_index, [arc]);
   }
-  for (const [line, arcs] of lines) {
+  for (const arcs of lines.values()) {
     stackArcs(arcs);
-    for (const arc of arcs) level.set(arc.key, Math.min(arc.lvl, MOST_LEVELS));
-    space.set(line, Math.max(...arcs.map((arc) => level.get(arc.key)!)) * ARC_LEVEL + 4);
+    for (const { key, upper, lvl } of arcs) {
+      const at = Math.min(lvl, MOST_LEVELS);
+      level.set(key, at);
+      space.set(upper, Math.max(space.get(upper) ?? 0, at * ARC_LEVEL + 8));
+    }
   }
   return { level, space };
 }

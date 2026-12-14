@@ -13,6 +13,7 @@ import { changedAt } from "../../lib/corpusReady";
 import { canEdit, isActiveJob, useCorpora, useMe, useProject, useProjectId, useProjectJobs } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import { useLayers } from "../annotate/data";
+import { layerDone } from "../annotate/model";
 import { kindLabels } from "../annotate/NewLayerDialog";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useSaved } from "../results/data";
@@ -181,7 +182,7 @@ function CorpusTable({ projectId, corpora, inScope, jobs }: { projectId: string;
 function layerState(l: Layer): string | null {
   if (l.status === "created" || l.status === "preannotating") return "预标中";
   if (l.status === "failed") return "预标失败";
-  return l.progress.total ? null : "没有文档";
+  return layerDone(l).total ? null : "没有文档";
 }
 
 function LayerRows({ projectId, layers }: { projectId: string; layers: Layer[] }) {
@@ -190,10 +191,10 @@ function LayerRows({ projectId, layers }: { projectId: string; layers: Layer[] }
       <div className="hd">
         <span>标注层</span>
         <span />
-        <span>已校对</span>
+        <span>进度</span>
       </div>
       {layers.map((l) => {
-        const done = l.progress.confirmed + l.progress.modified + l.progress.rejected;
+        const { done, total } = layerDone(l);
         const state = layerState(l);
         return (
           <Link className="ly" key={l.id} to={routes.layer(projectId, l.id)} title={l.name}>
@@ -208,10 +209,10 @@ function LayerRows({ projectId, layers }: { projectId: string; layers: Layer[] }
               <span />
             ) : (
               <span className="bar" aria-hidden>
-                <i style={{ width: `${(done / l.progress.total) * 100}%` }} />
+                <i style={{ width: `${(done / total) * 100}%` }} />
               </span>
             )}
-            <span className="pc">{state ?? `${fmt(done)} / ${fmt(l.progress.total)}`}</span>
+            <span className="pc">{state ?? `${fmt(done)} / ${fmt(total)}`}</span>
           </Link>
         );
       })}

@@ -184,15 +184,15 @@ describe("the drawer asks on the range of the page", () => {
   );
 });
 
-describe("the drawer on the page of a corpus", () => {
-  it("asks about that corpus, not the one searched last", async () => {
+describe("the drawer on the page of a corpus or a layer", () => {
+  it.each(["/p/p1/corpora/c1", "/p/p1/annotate?layer=l1"])("asks about that corpus, not the one searched last: %s", async (path) => {
     const corpora = [
       { id: "c1", name: "Tatoeba 中文侧", status: "ready" },
       { id: "c2", name: "UD 英文 EWT", status: "ready" },
     ];
-    const answers: Record<string, unknown> = { "/api/corpora": { items: corpora, total: 2 }, "/agent/health": { ok: true, model_id: "m" } };
+    const answers: Record<string, unknown> = { "/api/corpora": { items: corpora, total: 2 }, "/api/projects/p1/layers": { items: [{ id: "l1", corpus_id: "c1", status: "ready" }], total: 1 }, "/agent/health": { ok: true, model_id: "m" } };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => json(answers[new URL(String(input), "http://x").pathname] ?? { items: [], total: 0 }));
-    wrap("/p/p1/corpora/c1", <AssistantDrawer onClose={() => {}} />);
+    wrap(path, <AssistantDrawer onClose={() => {}} />);
     await waitFor(() => expect(document.querySelector(".composer-bar .pill")?.textContent).toBe("Tatoeba 中文侧 · 不限子库"), WAIT);
   }, SLOW);
 });

@@ -232,7 +232,9 @@ function Editor<T>({ row, column, editing }: { row: T; column: EditColumn<T>; ed
         // bubbling: Enter and Tab first take the highlighted choice
         act(e);
         byKey.current = false;
-        e.stopPropagation();
+        // Ctrl+K leaves the cell like a click elsewhere, and goes on to the page: it opens the command palette
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") leave();
+        else e.stopPropagation();
       }}
       onBlur={(e) => {
         const from = e.target;

@@ -9,6 +9,7 @@ import { corpusUsable } from "../../lib/corpusReady";
 import { useCorpora } from "../../lib/data";
 import { fmtShortTime } from "../../lib/format";
 import { readJson, writeJson } from "../../lib/storage";
+import { useLayers } from "../annotate/data";
 import { useDemoInfo, useIsDemo } from "../demo/demo";
 import "./assistant.css";
 import AssistantPanel from "./AssistantPanel";
@@ -90,16 +91,20 @@ function DemoDrawer({ onClose }: { onClose: () => void }) {
 function MemberDrawer({ onClose }: { onClose: () => void }) {
   const shell = useShell();
   const navigate = useNavigate();
-  const [, , , pageId, itemId] = useLocation().pathname.split("/"); // /p/{project}/{page}/{item}
+  const at = useLocation();
+  const [, , , pageId, itemId] = at.pathname.split("/"); // /p/{project}/{page}/{item}
   const key = `drawer-session:${shell.projectId}`;
   const [sessionId, setSessionId] = useState<string | null>(() => readJson<string | null>(key, null));
   const sessions = useSessions(shell.projectId);
   // The search page gives its search only while it is on the search's range (B16). The search of a distribution part
   // has a range of its own, so it is not compared with the shell's here.
   const ctx = shell.assistantContext;
-  // The page of a corpus is about that corpus, whatever range was searched last.
+  // The page of a corpus or of a layer is about that corpus, whatever range was searched last.
   const corpora = useCorpora(shell.projectId).data?.items;
-  const viewed = pageId === "corpora" ? corpora?.find((c) => c.id === itemId && corpusUsable(c)) : undefined;
+  const layerId = pageId === "annotate" ? new URLSearchParams(at.search).get("layer") : null;
+  const layer = useLayers(shell.projectId).data?.find((l) => l.id === layerId);
+  const about = pageId === "corpora" ? itemId : layer?.corpus_id;
+  const viewed = about ? corpora?.find((c) => c.id === about && corpusUsable(c)) : undefined;
   const scope = useMemo<Scope | null>(() => (viewed ? { corpus_id: viewed.id } : shell.scope), [viewed?.id, shell.scope]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = ctx?.label ?? viewed?.name ?? shell.scopeInfo.name;
 

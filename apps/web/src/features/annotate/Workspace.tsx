@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Popconfirm, Select, Tabs } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -56,16 +55,7 @@ export default function Workspace({
 }) {
   const isDemo = useIsDemo();
   const [params, setParams] = useSearchParams();
-  const qc = useQueryClient();
   const docs = useLayerDocs(layer.id);
-  // Documents and sentences read while the layer was still preannotating are empty; reload them when it settles.
-  const seenStatus = useRef(layer.status);
-  useEffect(() => {
-    if (seenStatus.current === layer.status) return;
-    seenStatus.current = layer.status;
-    qc.invalidateQueries({ queryKey: ["layer-docs", layer.id] });
-    qc.invalidateQueries({ queryKey: ["annot-sentences", layer.id] });
-  }, [layer.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const labelSets = useLabelSets(projectId);
   const set = labelSets.data?.find((s) => s.id === layer.label_set_id);
   const labels = useMemo(() => set?.labels ?? [], [set]);

@@ -102,6 +102,17 @@ describe("阅读页", () => {
     expect(scroller().scrollTop).toBe(700);
   }, SLOW);
 
+  it("“下一段”从那一段的第一句读起，地址里原来定位的句只标出；字段按文档表的次序", async () => {
+    server({ total: 12_000, doc: { metadata: { genre: "新闻", memo: "初稿", year: 1994 } }, over: { "/corpora/c1/metadata-fields": ["year", "genre"].map((field) => ({ field, type: "string" })) } });
+    renderApp(`${PAGE}?s=5001&from=0`);
+    await loaded();
+    await waitFor(() => expect(document.querySelector(".rp-meta")!.textContent).toMatch(/年份 1994 · 体裁 新闻 · memo 初稿$/));
+    // nothing has a size here: going to a sentence leaves a trace in scrollTop, staying at the beginning none
+    fireEvent.click(screen.getByRole("button", { name: "下一段" }));
+    await loaded(5000);
+    expect([where(), document.querySelector(".rd")!.scrollTop, line(5001).classList.contains("cur")]).toEqual([`${PAGE}?s=5001&from=5000`, 0, true]);
+  }, SLOW);
+
   it("元数据一行：没计词不写词数，行号字段不写，网址可点", async () => {
     server({ doc: { tokens: null as never, metadata: { idx: 3, year: 1994, genre: "新闻", url: "https://example.org/a", empty: null } } });
     renderApp(PAGE);

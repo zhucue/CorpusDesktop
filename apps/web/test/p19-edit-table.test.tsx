@@ -117,6 +117,19 @@ describe("键盘", () => {
     await waitFor(() => expect(cell(1, "年份").textContent).toBe("1994"));
   });
 
+  it("Ctrl+K 先保存这一格，再交给页面打开命令面板；别的键不出这一格", async () => {
+    const { user, onSave } = open();
+    const keys: string[] = [];
+    const listen = (e: KeyboardEvent) => void (e.ctrlKey && keys.push(e.key));
+    document.addEventListener("keydown", listen);
+    await user.click(cell(1, "年份"));
+    await user.keyboard("1994{Control>}bk{/Control}");
+    document.removeEventListener("keydown", listen);
+    expect(keys).toEqual(["k"]);
+    expect(sent(onSave)).toEqual([["d1", "year", 1994, 1990]]);
+    expect(at()).toBeNull();
+  });
+
   it("末行按 Enter 只保存，焦点留在这一格", async () => {
     const { user, onSave } = open();
     await user.click(cell(3, "年份"));

@@ -56,13 +56,6 @@ export default function AlignWorkspace({
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const docs = useLayerDocs(layer.id);
-  const seenStatus = useRef(layer.status);
-  useEffect(() => {
-    if (seenStatus.current === layer.status) return;
-    seenStatus.current = layer.status;
-    qc.invalidateQueries({ queryKey: ["layer-docs", layer.id] });
-    qc.invalidateQueries({ queryKey: ["align-pairs", layer.id] });
-  }, [layer.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const corpora = useCorpora(projectId);
   const cname = (id: string | null | undefined) => corpora.data?.items.find((c) => c.id === id)?.name ?? "";
   const word = layer.level !== "sentence";
@@ -399,7 +392,7 @@ export default function AlignWorkspace({
   );
 
   const right = (
-    <aside className="col gap-16 ws-right" aria-label="当前句对">
+    <aside className="col gap-16 ws-right plain" aria-label="当前句对">
       <section className="card card-pad col gap-12 cur-card" aria-label="当前">
         <div className="row between">
           <h2>当前</h2>

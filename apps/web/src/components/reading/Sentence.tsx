@@ -1,7 +1,7 @@
-import { memo, type ComponentType, type ReactNode } from "react";
+import { Fragment, memo, type ComponentType, type ReactNode } from "react";
 import type { AlignedSentence, DocSentence } from "../../api";
 import { fmt } from "../../lib/format";
-import { cpLength, cpToUtf16, segmentText, spanLevels } from "../annot/spans";
+import { cpLength, cpSlice, cpToUtf16, graphemeBounds, segmentText, spanLevels } from "../annot/spans";
 import type { LineRange } from "./scroll";
 
 /** A stretch of text that is marked: a span, with its label's colour. Positions in code points of the document; it may
@@ -17,13 +17,13 @@ export interface ReadingMark {
   selected?: boolean;
   /** Selected text that has no label yet. */
   draft?: boolean;
+  /** Room kept above the line the mark begins on, in px: the arcs that start from it. */
+  space?: number;
 }
 
 /** What a page knows of one sentence beyond its text. A new object draws that sentence again, and no other. */
 export interface ReadingRow {
   marks?: ReadingMark[];
-  /** Room kept above every line of the sentence, in px: the arcs of its relations. */
-  space?: number;
 }
 
 /** What a page puts to the right of every sentence, e.g. its tick. */
@@ -38,11 +38,27 @@ function marked(s: DocSentence, marks: ReadingMark[]): ReactNode {
   const levels = spanLevels(here);
   const byId = new Map(here.map((m) => [m.id, m]));
   return segmentText(length, here, levels).map((part) => {
-    let node: ReactNode = (
-      <span key={part.start} data-cp={s.start_cp + part.start}>
-        {s.text.slice(cpToUtf16(s.text, part.start), cpToUtf16(s.text, part.end))}
-      </span>
-    );
+    const text = s.text.slice(cpToUtf16(s.text, part.start), cpToUtf16(s.text, part.end));
+    const space = Math.max(0, ...marks.map((m) => (m.space && m.start - s.start_cp === part.start ? m.space : 0)));
+    let node: ReactNode;
+    if (space) {
+      // the first character alone keeps the room: the rest of the mark may be on the next line
+      const first = graphemeBounds(text)[1] ?? 0;
+      const rest = text.slice(cpToUtf16(text, first));
+      node = (
+        <Fragment key={part.start}>
+          <span className="rd-up" data-cp={s.start_cp + part.start} style={{ ["--rd-space" as string]: `${space}px` }}>
+            {cpSlice(text, 0, first)}
+          </span>
+          {rest && <span data-cp={s.start_cp + part.start + first}>{rest}</span>}
+        </Fragment>
+      );
+    } else
+      node = (
+        <span key={part.start} data-cp={s.start_cp + part.start}>
+          {text}
+        </span>
+      );
     for (const id of [...part.ids].reverse()) {
       const m = byId.get(id)!;
       node = (
@@ -70,7 +86,7 @@ interface SentenceProps<R extends ReadingRow> {
  */
 function Line<R extends ReadingRow>({ sentence: s, translation, row, current, Side }: SentenceProps<R>) {
   return (
-    <div className={`rd-line${s.paragraph ? " p" : ""}${current ? " cur" : ""}`} data-line={s.idx} data-n={fmt(s.idx + 1)} aria-current={current || undefined} style={row?.space ? { ["--rd-space" as string]: `${row.space}px` } : undefined}>
+    <div className={`rd-line${s.paragraph ? " p" : ""}${current ? " cur" : ""}`} data-line={s.idx} data-n={fmt(s.idx + 1)} aria-current={current || undefined}>
       <div className="rd-src" data-text>
         {row?.marks?.length ? marked(s, row.marks) : <span data-cp={s.start_cp}>{s.text}</span>}
       </div>

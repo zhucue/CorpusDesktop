@@ -1141,6 +1141,8 @@ export interface Layer {
   status: "created" | "preannotating" | "ready" | "failed";
   job_id: string | null;
   progress: LayerProgress;
+  /** Span and relation layers: the sentences of the layer, and those that are finished. */
+  sentences?: { done: number; total: number };
   documents: { total: number; done: number };
   error: string | null;
   created_by: string;

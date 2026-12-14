@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { Popover } from "antd";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Doc } from "../../../api";
+import { api, type Doc, type MetadataField } from "../../../api";
 import { Icon } from "../../../components/Icon";
 import { fmt } from "../../../lib/format";
 import { fieldLabel, rowIndexField } from "../../search/fields";
@@ -19,7 +20,11 @@ const value = (v: unknown): ReactNode => {
 };
 
 /** 42 句 · 812 词 · 英语 · 年份 1994 · 体裁 新闻 on one line; what does not fit is listed under 全部. */
-export default function MetaLine({ doc }: { doc: Doc }) {
+export default function MetaLine({ corpusId, doc }: { corpusId: string; doc: Doc }) {
+  // the fields stand as in the table of the corpus
+  const known = useQuery({ queryKey: ["metadata-fields", corpusId], queryFn: () => api.get<MetadataField[]>(`/corpora/${corpusId}/metadata-fields`) }).data;
+  const names = [...new Set([...(known ?? []).map((f) => f.field), ...Object.keys(doc.metadata)])];
+  const fields = names.filter((field) => !rowIndexField(field) && cellText(doc.metadata[field])).map((field) => [field, doc.metadata[field]] as const);
   const line = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -33,7 +38,6 @@ export default function MetaLine({ doc }: { doc: Doc }) {
   }, [doc]);
 
   const size = [`${fmt(doc.sentences)} 句`, doc.tokens != null && `${fmt(doc.tokens)} 词`, doc.language && languageText(doc.language)].filter(Boolean).join(" · ");
-  const fields = Object.entries(doc.metadata).filter(([field, v]) => !rowIndexField(field) && cellText(v));
   return (
     <div className="rp-meta">
       <div className="ellipsis tnum" ref={line}>

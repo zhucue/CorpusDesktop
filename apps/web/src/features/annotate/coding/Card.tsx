@@ -62,9 +62,13 @@ const MOST_ATTRS = 20;
 const MOST_NAME = 64;
 const MOST_VALUE = 200;
 const MOST_NOTE = 5000;
+/** A longer span (characters) is cut after a few lines in its card: all of it is marked in the text. */
+const LONG = 120;
 
 /** Made by hand: it can be deleted, not rejected. */
 export const isOwnWork = (x: { model_label?: string | null }) => x.model_label == null;
+/** The model's and accepted: it can still be rejected. */
+const isAccepted = (x: { model_label?: string | null; status: AnnotStatus }) => !isOwnWork(x) && (x.status === "confirmed" || x.status === "modified");
 
 const Status = ({ status }: { status: AnnotStatus }) => <span className={`cd-st ${STATUS[status].cls}`}>{STATUS[status].name}</span>;
 
@@ -243,6 +247,11 @@ function RelationRow({ item, entry: { relation: r, other }, selected, open, rela
           <Icon name="trash" size={14} />
         </button>
       )}
+      {canRelation && isAccepted(r) && (
+        <button type="button" className="cd-mini bare" data-hint="拒绝（Del）" aria-label={`拒绝关系 ${name} ${other.text}`} onClick={(e) => (e.stopPropagation(), act.reject(item, r.id))}>
+          <Icon name="x" size={14} />
+        </button>
+      )}
     </div>
   );
 }
@@ -291,7 +300,7 @@ function SpanCard(props: CardProps) {
         )}
       </div>
       <div className="cd-l2">
-        <span className={span.status === "rejected" ? "struck" : undefined}>{span.text}</span>
+        <span className={`tx${span.status === "rejected" ? " struck" : ""}${span.text.length > LONG ? " long" : ""}`}>{span.text}</span>
         {selected && editor === "fix" ? (
           <>
             <span className="ar">→</span>
@@ -380,6 +389,12 @@ function SpanCard(props: CardProps) {
             <button type="button" className="btn xs ghost danger" onClick={() => act.remove(item)}>
               <Icon name="trash" size={14} />
               删除
+            </button>
+          )}
+          {canSpan && isAccepted(span) && (
+            <button type="button" className="btn xs ghost danger" data-hint="Del" onClick={() => act.reject(item)}>
+              <Icon name="x" size={14} />
+              拒绝
             </button>
           )}
         </div>

@@ -59,8 +59,9 @@ export function Reading({ corpusId, documentId, projectId, back, frame }: { corp
   /* ---------- where in the document ---------- */
   const s = numberIn(params, "s");
   const e = numberIn(params, "e");
-  // a segment chosen by hand stands in the address too, so that a reload stays in it
-  const from = segmentOf(numberIn(params, "from") ?? s ?? 0);
+  // a segment chosen by hand stands in the address too, so that a reload stays in it; it is read from its beginning
+  const chosen = numberIn(params, "from");
+  const from = segmentOf(chosen ?? s ?? 0);
   const setFrom = (idx: number) =>
     setParams(
       (now) => {
@@ -141,7 +142,7 @@ export function Reading({ corpusId, documentId, projectId, back, frame }: { corp
         ref={text}
         sentences={items}
         language={doc.data?.language}
-        target={top === undefined ? target : null}
+        target={top === undefined && chosen === null ? target : null}
         current={current}
         onCurrent={onCurrent}
         translation={beside ? "beside" : undefined}
@@ -196,7 +197,7 @@ export function Reading({ corpusId, documentId, projectId, back, frame }: { corp
               </nav>
             </div>
             <div className="rp-sub">
-              {doc.data && <MetaLine doc={doc.data} />}
+              {doc.data && <MetaLine corpusId={corpusId} doc={doc.data} />}
               {segments.length > 1 && (
                 <Select
                   size="small"

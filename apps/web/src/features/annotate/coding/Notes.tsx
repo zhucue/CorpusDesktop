@@ -4,11 +4,12 @@ import { useJob } from "../../../lib/data";
 import { fmt } from "../../../lib/format";
 import { JobWait } from "../../../lib/jobWait";
 import { failedRetryBody } from "../model";
+import { isPreannotating } from "../preannotation";
 import type { Edit } from "./edits";
 
 /** Under the head of the text while the layer is pre-annotated, and after that has failed (contracts/p20.md §2.5). */
 export function PreannotationNote({ layer, canRetry, onRetry }: { layer: Layer; canRetry: boolean; onRetry: (body?: object) => void }) {
-  const busy = layer.status === "preannotating" || layer.status === "created";
+  const busy = isPreannotating(layer);
   const job = useJob(busy ? layer.job_id : null, 2000).data;
   const failed = layer.progress.failed_sentences ?? [];
   const retry = (text: string, body?: object) =>
