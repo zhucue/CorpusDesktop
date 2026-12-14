@@ -34,6 +34,7 @@ from services.api.alignments import _sentence_length
 from services.api.annotations import load_layer
 from services.api.annotators import can_adjudicate, layer_annotators
 from services.api.auth import CurrentUser, Db
+from services.api.corpora import document_order
 from services.api.errors import ApiError, forbidden
 from services.api.label_sets import human_only
 from services.api.models import (
@@ -396,7 +397,12 @@ def _disagreements(db, layer, annotators):
             shown = [by[a].get("value") for a in annotators]
             if any(v != shown[0] for v in shown[1:]):
                 out.append((kind, key, info.get(key), dict(zip(annotators, shown))))
-    out.sort(key=lambda x: (str(x[2][0]) if x[2] else "", x[2][1] if x[2] else 0, x[1]))
+    ids = {where[0] for _, _, where, _ in out if where}
+    ordered = db.scalars(
+        select(Document.id).where(Document.id.in_(ids)).order_by(*document_order())
+    )
+    place = {d: i for i, d in enumerate(ordered)}
+    out.sort(key=lambda x: (place[x[2][0]], x[2][1], x[1]) if x[2] else (-1, 0, x[1]))
     return out
 
 

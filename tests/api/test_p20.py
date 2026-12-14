@@ -319,6 +319,32 @@ def test_batch_order(owner, project):
     ]
 
 
+def test_disagreement_order(owner, project, member):
+    corpus = _batch(
+        owner,
+        project,
+        {f"essay_{i}.txt": f"Yesterday I go to school {i} ." for i in range(12, 0, -1)},
+    )
+    table = ok(owner.get(f"/api/corpora/{corpus['id']}/documents"))["items"]
+    ann = member("annotator")
+    layer = span_layer(
+        owner,
+        project,
+        corpus,
+        preannotate=False,
+        mode="multi",
+        annotators=[owner.user_id, ann.user_id],
+    )
+    root = "/api/layers/" + layer["id"]
+    for row in reversed(table):
+        add(owner, root, row["id"], "go", label="时态")
+        add(ann, root, row["id"], "go", label="用词")
+        for client in (owner, ann):
+            ok(client.post(f"{root}/sentences/{row['id']}/0/confirm", json={}))
+    items = ok(owner.get(root + "/disagreements"))["items"]
+    assert [x["document_id"] for x in items] == [row["id"] for row in table]
+
+
 def test_batch_alignment_order(owner, project, monkeypatch):
     # The real parser qualifies sentence ids by file; the single-file fake repeats en0/zh0.
     monkeypatch.setattr("engine.parsers.parse", parse_files)
