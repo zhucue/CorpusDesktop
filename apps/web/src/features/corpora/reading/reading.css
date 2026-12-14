@@ -1,13 +1,15 @@
 /* the reading page (contracts/p20.md §2.2): the head stays, the text scrolls below it to the bottom of the window */
 .content.fill:has(> .rp) { padding: 0; background: var(--surface); }
-.rp { --rp-width: 760px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rp { --rp-no: 48px; --rp-width: 760px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rp.wide { --rp-width: 1208px; }
+/* room for numbers of five digits and more */
+.rp.long { --rp-no: 64px; }
 /* the same room for the scrollbar as the text has, so that all stand in one column */
 .rp-head, .rp-wait { flex-shrink: 0; overflow: hidden; scrollbar-gutter: stable; padding: 18px 28px 12px; }
 .rp-head { border-bottom: 1px solid var(--line-soft); }
-.rp-head > *, .rp-wait > * { width: 100%; max-width: var(--rp-width); margin-inline: auto; padding-left: 48px; }
+.rp-head > *, .rp-wait > * { width: 100%; max-width: var(--rp-width); margin-inline: auto; padding-left: var(--rp-no); }
 .rp-wait .col { margin: 0 -18px; }
-.rp .rd { padding: 0 28px; scrollbar-gutter: stable; }
+.rp .rd { --rd-no: var(--rp-no); padding: 0 28px; scrollbar-gutter: stable; }
 /* one line between head and text: in parallel text it runs under the names of the columns */
 .rp.wide .rp-head { border-bottom: 0; padding-bottom: 4px; }
 .rp-title { display: flex; align-items: flex-start; gap: 16px; }

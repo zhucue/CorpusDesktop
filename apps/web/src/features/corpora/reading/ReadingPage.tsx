@@ -186,7 +186,7 @@ export function Reading({ corpusId, documentId, projectId, back, frame }: { corp
     ),
     actions: projectId && !gone && <LayersMenu projectId={projectId} documentId={documentId} sentence={() => text.current?.inView() ?? s} />,
     children: (
-      <article className={`rp${beside ? " wide" : ""}`}>
+      <article className={`rp${beside ? " wide" : ""}${total >= 10_000 ? " long" : ""}`}>
         {!gone && (
           <header className="rp-head">
             <div className="rp-title">
