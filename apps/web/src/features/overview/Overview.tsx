@@ -13,7 +13,7 @@ import { changedAt } from "../../lib/corpusReady";
 import { canEdit, isActiveJob, useCorpora, useMe, useProject, useProjectId, useProjectJobs } from "../../lib/data";
 import { fmt, fmtCount } from "../../lib/format";
 import { useLayers } from "../annotate/data";
-import { layerDone } from "../annotate/model";
+import { CANCELLED, layerDone } from "../annotate/model";
 import { kindLabels } from "../annotate/NewLayerDialog";
 import { DemoGuard, useIsDemo } from "../demo/demo";
 import { useSaved } from "../results/data";
@@ -181,7 +181,7 @@ function CorpusTable({ projectId, corpora, inScope, jobs }: { projectId: string;
 /** Why a layer has no count to show yet, in the words of the annotation page; null when it has one. */
 function layerState(l: Layer): string | null {
   if (l.status === "created" || l.status === "preannotating") return "预标中";
-  if (l.status === "failed") return "预标失败";
+  if (l.status === "failed") return l.error === CANCELLED ? CANCELLED : "预标失败";
   return layerDone(l).total ? null : "没有文档";
 }
 

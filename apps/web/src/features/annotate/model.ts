@@ -270,6 +270,9 @@ export function nextPending(views: TokView[], from: number): number | null {
   return null;
 }
 
+/** What a layer says whose pre-annotation was cancelled: its state is "failed" too. */
+export const CANCELLED = "预标已取消";
+
 /** How far a layer is: the finished sentences of one that is coded in the text, the reviewed annotations of the others. */
 export function layerDone({ kind, meta, sentences, progress: p }: Pick<Layer, "kind" | "meta" | "sentences" | "progress">): { done: number; total: number; pct: number } {
   const coded = (kind === "span" || kind === "relation") && !meta?.sample;

@@ -103,6 +103,18 @@ describe("层的进度", () => {
     fireEvent.click(screen.getByRole("link", { name: "概览" }));
     await waitFor(() => expect(document.querySelector(".ov-layers .pc")?.textContent).toBe("18 / 93"), WAIT);
   }, SLOW);
+
+  it("取消的预标写“预标已取消”，不写失败；真的失败照写", async () => {
+    const over = { kind: "span", status: "failed", progress } as const;
+    mockShellApi({ [`/projects/${P}/layers`]: { items: [layer({ ...over, id: "l2", name: "取消的", error: "预标已取消" }), layer({ ...over, id: "l3", name: "失败的", error: "模型没有返回" })], total: 2 } });
+    renderApp(at("annotate"));
+    await waitFor(() => expect(document.querySelectorAll(".layer-item").length).toBe(2), WAIT);
+    const [cancelled, failed] = [...document.querySelectorAll(".layer-item")].map((x) => x.textContent!);
+    expect([cancelled.includes("预标已取消"), cancelled.includes("失败的") || cancelled.includes("预标失败")]).toEqual([true, false]);
+    expect([failed.includes("预标失败"), failed.includes("模型没有返回")]).toEqual([true, true]);
+    fireEvent.click(screen.getByRole("link", { name: "概览" }));
+    await waitFor(() => expect([...document.querySelectorAll(".ov-layers .pc")].map((x) => x.textContent)).toEqual(["预标已取消", "预标失败"]), WAIT);
+  }, SLOW);
 });
 
 describe("编码页", () => {

@@ -17,7 +17,7 @@ import { useExportJob } from "../../lib/exportJob";
 import { fmt } from "../../lib/format";
 import { JobWait } from "../../lib/jobWait";
 import { canWriteLayer, listOf, useLabelSets, useLayers } from "./data";
-import { failedRetryBody, layerDone, modelName } from "./model";
+import { CANCELLED, failedRetryBody, layerDone, modelName } from "./model";
 import NewLayerDialog, { kindLabels } from "./NewLayerDialog";
 import { AgreementTab, KappaGauge, meanKappa, useAgreement } from "./Agreement";
 import { scrollWithin } from "./Stream";
@@ -121,7 +121,7 @@ ${kindLabels[layer.kind]} · ${layer.corpus_name} · ${modelName(layer.source_mo
                   <span className="spin" style={{ width: 10, height: 10, color: "var(--accent)" }} />
                   预标中{jp?.total ? ` ${fmt(jp.done)} / ${fmt(jp.total)}${jp.unit ? ` ${jp.unit}` : ""}` : ""}
                 </span>
-              ) : layer.status === "failed" ? (
+              ) : layer.status === "failed" && layer.error !== CANCELLED ? (
                 <span className="err-text">预标失败</span>
               ) : (
                 <span className="li-meta">
