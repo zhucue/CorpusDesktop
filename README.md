@@ -28,20 +28,28 @@
 
 <table>
 <tr>
-<td width="50%"><img src="doc/screenshots/search.png" alt="检索：查询式、三项计数、分布条、例句与上下文"/><br/><sub>检索 — 查询式、计数、分布条、例句、上下文与对齐句</sub></td>
-<td width="50%"><img src="doc/screenshots/assistant.png" alt="助手：回答中的例句表与频次图"/><br/><sub>助手 — 回答里直接给出例句表与频次图</sub></td>
+<td width="50%"><img src="doc/screenshots/overview.png" alt="课题概览：顶部检索框，下面是保存的检索与统计、语料和标注进度"/><br/><sub>课题概览：直接检索，或从保存的检索与统计、标注进度接着做</sub></td>
+<td width="50%"><img src="doc/screenshots/search.png" alt="检索：play 的各词形、同句含 role，抽样 30 条的例句表"/><br/><sub>检索：筛选、排序、抽样排成一行，可逐项增删</sub></td>
 </tr>
 <tr>
-<td><img src="doc/screenshots/annotate-dep.png" alt="依存标注校对"/><br/><sub>标注 — 依存弧线拖拽改中心词，键盘流校对</sub></td>
-<td><img src="doc/screenshots/annotate-span.png" alt="片段标注"/><br/><sub>标注 — 学习者偏误片段标注，Agent 预标后人工确认</sub></td>
+<td><img src="doc/screenshots/word.png" alt="一词概览：water 的频次与分布、搭配、n-gram 三张卡和例句"/><br/><sub>一词概览：输入一个词，一屏看频次、分布、搭配、n-gram 和例句</sub></td>
+<td><img src="doc/screenshots/stats.png" alt="搭配：左侧为 play 右侧的搭配词表，选中 role，右侧列出它的例句"/><br/><sub>统计：点搭配表中的一行，旁边列出例句</sub></td>
 </tr>
 <tr>
-<td><img src="doc/screenshots/align.png" alt="双语对齐"/><br/><sub>标注 — 双语词级对齐连线编辑</sub></td>
-<td><img src="doc/screenshots/agreement.png" alt="多人一致性"/><br/><sub>标注 — 多人一致性 κ 矩阵、分歧与仲裁</sub></td>
+<td><img src="doc/screenshots/documents.png" alt="文档表：学习者作文的年级、母语、年份、体裁、分数，正在改一格体裁"/><br/><sub>文档表：在格里直接改元数据，可筛选、批量改、粘贴一列</sub></td>
+<td><img src="doc/screenshots/reading.png" alt="阅读页：英汉平行语料左右对照，第 14 句浅蓝底"/><br/><sub>阅读页：平行语料逐句对照，从例句的出处定位到句</sub></td>
 </tr>
 <tr>
-<td><img src="doc/screenshots/knowledge.png" alt="资料检索"/><br/><sub>资料 — 综合检索、片段高亮与出处</sub></td>
-<td><img src="doc/screenshots/dark.png" alt="深色模式"/><br/><sub>深色模式</sub></td>
+<td><img src="doc/screenshots/annotate-span.png" alt="阅读编码：作文正文上的偏误片段、关系弧线、标签条带和右侧片段卡片"/><br/><sub>阅读编码：在整篇作文上标片段、连关系，写改正和备注</sub></td>
+<td><img src="doc/screenshots/align.png" alt="双语词级对齐：英文词与中文词的连线，实线为已确认，虚线为建议"/><br/><sub>词级对齐：模型先连线，人工确认或改</sub></td>
+</tr>
+<tr>
+<td><img src="doc/screenshots/agreement.png" alt="一致性：两名标注者的 κ 矩阵、按标签的 κ 和分歧列表"/><br/><sub>一致性：κ、α、按标签的 κ，逐条仲裁分歧</sub></td>
+<td><img src="doc/screenshots/assistant.png" alt="助手：回答里有 water 搭配词的条形图和 water supply 的例句表"/><br/><sub>助手：回答里直接给出图和例句表，点开就是检索与统计的结果</sub></td>
+</tr>
+<tr>
+<td><img src="doc/screenshots/excerpts.png" alt="摘录：一条双语例句、一张搭配表和一张搭配网络图"/><br/><sub>摘录：例句、表和图带着出处收在一处，勾选后导出 Word</sub></td>
+<td><img src="doc/screenshots/dark.png" alt="深色模式：play 右侧搭配词的表与搭配网络图"/><br/><sub>深色模式：搭配表与搭配网络图</sub></td>
 </tr>
 </table>
 
