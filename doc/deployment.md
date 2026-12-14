@@ -472,6 +472,8 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 
 回退：做法同上面"回退到升级前的版本"，标签和备份换成 `pre-p17`，升级后新增的数据会丢失。摘录里的图存在卷 `data`，随备份一起备份和恢复。.qdpx 导出不需要另外配置。
 
+从 P19 之前的版本升级：迁移 `0020` 给标注片段加备注，`0021` 把术语中留空的领域和定义统一存为空值，都是秒级，`up -d --build` 即可，索引不重建。`0020` 可以降级，降级会删去已写的备注。
+
 ## 八 备份与恢复
 
 脚本：`scripts/backup.sh`、`scripts/restore.sh`。在仓库根目录用 Bash 执行（Windows 用 Git Bash）。
