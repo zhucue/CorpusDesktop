@@ -21,7 +21,8 @@ export type DemoAction =
   | "knowledge"
   | "terms"
   | "switchProject"
-  | "methods";
+  | "methods"
+  | "corpusText";
 
 /** Popover title and line per intercepted action (contracts/p12.md §1.2). */
 export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
@@ -37,6 +38,7 @@ export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   terms: { title: "登录后可编辑术语", body: "新建、抽取和确认术语。" },
   switchProject: { title: "登录后可使用自己的课题", body: "新建和切换自己的研究课题。" },
   methods: { title: "登录后可生成方法说明", body: "按当前结果生成方法说明和参考文献。" },
+  corpusText: { title: "登录后可下载语料文本", body: "下载自己课题的语料，在本机建库。" },
 };
 
 /** Shown when the admin left the 获取账号 text empty (the API returns it too; kept for a failed request). */

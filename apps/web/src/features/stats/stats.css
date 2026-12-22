@@ -61,7 +61,8 @@
 .stat-body { container-type: inline-size; display: flex; flex-direction: column; gap: inherit; min-height: calc(100vh - var(--top-h) - 42px - var(--banner-h) - 28px); }
 @media (min-width: 1400px) { .stat-body { min-height: calc(100vh - var(--top-h) - 42px - var(--banner-h) - 32px); } }
 .stat-body > * { flex-shrink: 0; }
-.stat-body > .res { flex: 1 1 0; min-height: 360px; }
+.stat-body > .insp-host { flex: 1 1 0; min-height: 360px; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.stat-body > .insp-host > .res { min-height: 360px; }
 .res { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
 @media (min-width: 1400px) { .res { gap: 14px; } }
 .res.res-two { grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); }
@@ -110,7 +111,7 @@
   .res.res-two { grid-template: 372px minmax(360px, 1fr) / minmax(0, 1fr); }
   .res.res-two > .beside-card { order: -1; }
   /* as high as its two rows: the page grows with them, and the sidebar stays */
-  .stat-body > .res.res-two { min-height: 746px; }
+  .stat-body > .insp-host > .res.res-two { min-height: 746px; }
 }
 /* the two side by side on a 1280 screen: tighter cells, so that every column shows */
 @container (min-width: 1000px) and (max-width: 1100px) {

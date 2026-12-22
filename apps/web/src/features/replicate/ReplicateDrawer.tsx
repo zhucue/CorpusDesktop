@@ -1,0 +1,290 @@
+import { App } from "antd";
+import { Fragment, useState } from "react";
+import { errorCode, errorText } from "../../api";
+import { ErrorAlert, Skeleton } from "../../components/common";
+import { Icon } from "../../components/Icon";
+import { COPIED, COPY_FAILED, copyText } from "../../lib/clipboard";
+import { downloadFile } from "../../lib/download";
+import { useExportJob } from "../../lib/exportJob";
+import { useFitViewport } from "../../lib/fitViewport";
+import { fmt } from "../../lib/format";
+import { DemoGuard } from "../demo/demo";
+import { packageUrl, useRecipe, type Recipe, type RecipeCorpus, type RecipeStep, type RecipeTarget, type RecipeValue } from "./api";
+import "./replicate.css";
+
+export const REPLICATE_LABEL = "在 AntConc 中复现";
+
+/** The entry at the end of the result card's basis line (frontend-design.md 4.16.1): opens the drawer, pressed while open. */
+export function ReplicateButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  return (
+    <button className={`btn xs ghost rp-entry ${open ? "on" : ""}`} type="button" aria-pressed={open} onClick={onClick}>
+      {REPLICATE_LABEL}
+    </button>
+  );
+}
+
+/** Errors that only say what happened: recomputing or searching again is done elsewhere, so no 重试 here. */
+const READ_ONLY = new Set(["RESULT_OUTDATED", "RESULT_INPUT_CHANGED", "SEARCH_EXPIRED", "SEARCH_INCOMPLETE", "CORPUS_CHANGED"]);
+
+/**
+ * 480 px drawer over the results area (frontend-design.md 4.16.9, contracts/p13-2.md §9.2): the five steps the
+ * server wrote, the files to download, what AntConc shows after Start, and the package of steps.
+ */
+export default function ReplicateDrawer({ projectId, target, onClose }: { projectId: string; target: RecipeTarget; onClose: () => void }) {
+  const recipe = useRecipe(target);
+  const r = recipe.data;
+  // as the context inspector: no taller than the window below its top, so the footer stays in view
+  const fit = useFitViewport(true);
+  return (
+    <aside ref={fit} className="inspector replicate" aria-label={REPLICATE_LABEL}>
+      <div className="card-head">
+        <h2 className="sec-title grow">{REPLICATE_LABEL}</h2>
+        {r?.supported && <span className="tag t-info">AntConc {r.antconc_versions.join(" / ")}</span>}
+        <button className="btn ghost icon xs" type="button" aria-label="关闭复现步骤" onClick={onClose}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      {/* steps from an earlier opening are not shown: the corpus may have changed since (contracts/p13-2.md §4.2) */}
+      {recipe.isPending || !recipe.isFetchedAfterMount ? (
+        <div className="insp-body">
+          <Skeleton rows={6} />
+        </div>
+      ) : recipe.error ? (
+        <div className="insp-body">
+          {READ_ONLY.has(errorCode(recipe.error) ?? "") ? (
+            <ErrorAlert error={recipe.error} />
+          ) : (
+            <ErrorAlert error={new Error(`无法生成复现步骤：${errorText(recipe.error)}`)}>
+              <button className="btn xs" type="button" onClick={() => void recipe.refetch()}>
+                重试
+              </button>
+            </ErrorAlert>
+          )}
+        </div>
+      ) : !r!.supported ? (
+        <div className="insp-body">
+          <p className="rp-reason">{r!.reason}</p>
+        </div>
+      ) : (
+        <>
+          <div className="insp-scroll">
+            <ol className="rp-steps">
+              {r!.steps.map((step, i) => (
+                <li key={step.id} className="rp-step">
+                  <div className="rp-step-head">
+                    <span className="rp-no">{i + 1}</span>
+                    <h3>{step.title}</h3>
+                  </div>
+                  <StepBody step={step} recipe={r!} projectId={projectId} />
+                </li>
+              ))}
+            </ol>
+          </div>
+          <Foot recipe={r!} target={target} />
+        </>
+      )}
+    </aside>
+  );
+}
+
+function StepBody({ step, recipe, projectId }: { step: RecipeStep; recipe: Recipe; projectId: string }) {
+  const downloads = recipe.corpora.filter((c) => c.get === "download");
+  return (
+    <div className="rp-step-body">
+      {step.lines.map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+      {step.id === "corpus" && downloads.length > 0 && (
+        <div className="rp-downloads">
+          {downloads.map((c) => (
+            <TextDownload key={c.role} corpus={c} role={recipe.corpora.length > 1 ? c.role : null} projectId={projectId} />
+          ))}
+        </div>
+      )}
+      {step.values.length > 0 && <Values values={step.values} />}
+      {step.id === "settings" && recipe.stoplist && <Stoplist stoplist={recipe.stoplist} />}
+      {step.id === "run" && recipe.expect && <Expect recipe={recipe} />}
+    </div>
+  );
+}
+
+/** One download per corpus to fetch: the text is prepared as an export job and downloaded when it is ready. */
+function TextDownload({ corpus, role, projectId }: { corpus: RecipeCorpus; role: RecipeCorpus["role"] | null; projectId: string }) {
+  const exporter = useExportJob(projectId);
+  const [refused, setRefused] = useState<string | null>(null);
+  const kind = corpus.text === "segmented" ? "分词文本" : "文本";
+  return (
+    <div className="rp-download">
+      {role && <span className="rp-role">{role === "target" ? "目标" : "参照"}</span>}
+      <DemoGuard action="corpusText">
+        <button
+          className="btn s"
+          type="button"
+          disabled={exporter.busy}
+          onClick={() => {
+            setRefused(null);
+            exporter.start({
+              url: `/projects/${projectId}/corpus-text`,
+              body: corpus.download!,
+              label: `${corpus.name} ${kind}`,
+              started: "已开始准备文本",
+              // the server's words stay beside the button (CORPUS_CHANGED: close and open the steps again)
+              onRefused: (e) => {
+                setRefused(errorText(e));
+                return true;
+              },
+            });
+          }}
+        >
+          {exporter.busy ? <span className="spin" /> : <Icon name="download" size={14} />}
+          {exporter.busy ? "准备中" : `下载${kind}（.zip · ${fmt(corpus.files)} 篇）`}
+        </button>
+      </DemoGuard>
+      {refused && <span className="rp-err">{refused}</span>}
+    </div>
+  );
+}
+
+/** The controls grouped by where they are in AntConc: English name with the Chinese one under it, then the value. */
+function Values({ values }: { values: RecipeValue[] }) {
+  const areas: [string, RecipeValue[]][] = [];
+  for (const v of values) {
+    const last = areas[areas.length - 1];
+    if (last && last[0] === v.area) last[1].push(v);
+    else areas.push([v.area, [v]]);
+  }
+  return (
+    <table className="rp-values">
+      <tbody>
+        {areas.map(([area, rows]) => (
+          <Fragment key={area}>
+            <tr className="rp-area">
+              <th colSpan={2}>{area}</th>
+            </tr>
+            {rows.map((v, i) => (
+              <tr key={i}>
+                <td>
+                  <span className="rp-control">{v.control}</span>
+                  {v.label !== v.control && <span className="rp-label">{v.label}</span>}
+                </td>
+                <td className="rp-value">{v.value}</td>
+              </tr>
+            ))}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The stoplist as the result was computed with it (later edits to the list do not change it). */
+function Stoplist({ stoplist }: { stoplist: NonNullable<Recipe["stoplist"]> }) {
+  const { message } = App.useApp();
+  const copy = async () => {
+    if (await copyText(stoplist.words.join("\n"))) message.success(COPIED);
+    else message.error(COPY_FAILED);
+  };
+  const save = () => {
+    const blob = new Blob([stoplist.words.join("\r\n") + "\r\n"], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "停用词表.txt";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="rp-stop">
+      <span className="grow">
+        停用词表「{stoplist.name}」 <span className="num">{fmt(stoplist.words.length)}</span> 词
+      </span>
+      <button className="btn xs" type="button" onClick={() => void copy()}>
+        复制词表
+      </button>
+      <button className="btn xs" type="button" onClick={save}>
+        下载 .txt
+      </button>
+    </div>
+  );
+}
+
+/** 运行后应看到: written the way AntConc shows the numbers (no thousands separators, 3 decimals). */
+function Expect({ recipe }: { recipe: Recipe }) {
+  const e = recipe.expect!;
+  return (
+    <div className="rp-expect">
+      <div className="rp-expect-title">运行后应看到</div>
+      {e.panel.map((p) => (
+        <div key={p.role} className="rp-panel">
+          {p.role === "target" ? "Target Corpus" : "Reference Corpus"}：Files <span className="num">{p.files}</span>，Tokens <span className="num">{p.tokens}</span>
+        </div>
+      ))}
+      {e.status.length > 0 && (
+        <div className="rp-status">
+          {e.status.map((s, i) => (
+            <span key={i}>
+              {s.label} <span className="num">{s.value}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {e.rows.length > 0 && (
+        <div className="rp-rows">
+          <table>
+            <thead>
+              <tr>
+                {e.columns.map((c) => (
+                  <th key={c}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {e.rows.map((row, i) => (
+                <tr key={i}>
+                  {row.map((cell, j) => (
+                    <td key={j}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Foot({ recipe, target }: { recipe: Recipe; target: RecipeTarget }) {
+  const { message } = App.useApp();
+  const [packing, setPacking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const copy = async () => {
+    if (await copyText(recipe.text ?? "")) message.success(COPIED);
+    else message.error(COPY_FAILED);
+  };
+  const pack = async () => {
+    setPacking(true);
+    setFailed(null);
+    try {
+      await downloadFile(packageUrl(target), "复现步骤.zip");
+    } catch (e) {
+      setFailed(errorText(e));
+    } finally {
+      setPacking(false);
+    }
+  };
+  return (
+    <div className="insp-foot">
+      <button className="btn s" type="button" onClick={() => void copy()}>
+        <Icon name="copy" size={14} />
+        复制步骤
+      </button>
+      <button className="btn s" type="button" disabled={packing} onClick={() => void pack()}>
+        {packing ? <span className="spin" /> : <Icon name="download" size={14} />}
+        {packing ? "打包中" : "下载复现包（.zip）"}
+      </button>
+      {failed && <span className="rp-err">{failed}</span>}
+    </div>
+  );
+}

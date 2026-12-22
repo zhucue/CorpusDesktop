@@ -24,8 +24,12 @@ export function filenameFrom(disposition: string | null): string | null {
  * downloads the URL itself (streamed, with its own progress); a non-2xx answer (410 EXPORT_EXPIRED, 404…) throws an
  * ApiError carrying the API's Chinese message instead of navigating to a JSON page.
  */
-export async function downloadJob(jobId: string, fallbackName = ""): Promise<void> {
-  const url = jobDownloadUrl(jobId);
+export function downloadJob(jobId: string, fallbackName = ""): Promise<void> {
+  return downloadFile(jobDownloadUrl(jobId), fallbackName);
+}
+
+/** downloadJob for any GET that answers with a file (a recipe package). */
+export async function downloadFile(url: string, fallbackName = ""): Promise<void> {
   const probe = new AbortController();
   let res: Response;
   try {

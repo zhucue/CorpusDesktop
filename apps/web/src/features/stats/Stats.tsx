@@ -34,6 +34,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { InsertFigure } from "../../components/global/InsertFigure";
 import { InsertTable, type TableSource } from "../../components/global/InsertTable";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
+import ReplicateDrawer, { ReplicateButton } from "../replicate/ReplicateDrawer";
 import { statIcon } from "../../components/iconSets";
 import { ChartExport } from "../../components/results/paper/ChartExport";
 import { SaveControl } from "../../components/results/SaveControl";
@@ -1033,6 +1034,7 @@ function ResultView({
   };
   const choose = (row: StatRow) => pick(row, { side: "examples" });
   const [appendix, setAppendix] = useState(false);
+  const [replicating, setReplicating] = useState(false);
   const exporter = useExportJob(projectId);
   const corpora = useCorpora(projectId);
   const allLayers = useLayers(projectId);
@@ -1308,6 +1310,8 @@ function ResultView({
             按此范围继续
           </button>
         )}
+        {/* how the numbers were counted, and where to count them again in AntConc (contracts/p13-2.md §9.1) */}
+        <ReplicateButton open={replicating} onClick={() => setReplicating((v) => !v)} />
       </div>
       {stoplist && (
         <div className="res-stop">
@@ -1577,7 +1581,11 @@ function ResultView({
   return (
     <>
       {stat.method === "compare" && <TestCard stat={stat} />}
-      <div className={`res ${beside ? "res-two" : ""}`}>{[table, beside]}</div>
+      {/* 在 AntConc 中复现 slides over the results only, not the parameter card (frontend-design.md 4.16.9) */}
+      <div className="insp-host">
+        <div className={`res ${beside ? "res-two" : ""}`}>{[table, beside]}</div>
+        {replicating && <ReplicateDrawer projectId={projectId} target={{ kind: "stat", statId: stat.id }} onClose={() => setReplicating(false)} />}
+      </div>
     </>
   );
 }

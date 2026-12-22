@@ -18,16 +18,21 @@ export function useExportJob(projectId: string) {
   const download = useJobDownload();
   const pending = useRef<string | null>(null);
   pending.current = jobId;
+  const alive = useRef(true);
 
   const start = useMutation({
     /** onRefused: the caller shows the error itself when it returns true. */
-    mutationFn: (req: { url: string; body: object; label: string; onStarted?: () => void; onRefused?: (e: unknown) => boolean }) => api.post<Job>(req.url, req.body),
+    /** started: the toast when the job is queued, instead of 已开始导出 {label}. */
+    mutationFn: (req: { url: string; body: object; label: string; started?: string; onStarted?: () => void; onRefused?: (e: unknown) => boolean }) => api.post<Job>(req.url, req.body),
     onSuccess: (j, req) => {
-      quietJobs.add(j.id);
-      setJobId(j.id);
+      // closed before the job was created: the task tray announces it instead
+      if (alive.current) {
+        quietJobs.add(j.id);
+        setJobId(j.id);
+      }
       jobCreated(projectId);
       req.onStarted?.();
-      message.info({ key: queueNoticeKey(j.id), content: `已开始导出 ${req.label}` });
+      message.info({ key: queueNoticeKey(j.id), content: req.started ?? `已开始导出 ${req.label}` });
     },
     onError: (e, req) => {
       if (!req.onRefused?.(e)) message.error(errorText(e));
@@ -57,12 +62,13 @@ export function useExportJob(projectId: string) {
     } else notification.error({ message: "导出失败", description: j.error?.message ?? "任务已取消", placement: "top", duration: 6 });
   }, [job.data, jobId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (pending.current) quietJobs.delete(pending.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   return { start: start.mutate, busy: start.isPending || !!jobId };
 }
