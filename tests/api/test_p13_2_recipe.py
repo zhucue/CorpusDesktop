@@ -630,3 +630,26 @@ def test_membership_and_subcorpus(owner, project):
     assert (
         owner.get(f"/api/jobs/{job['id']}").json()["error"]["code"] == "CORPUS_CHANGED"
     )
+
+
+def test_empty_recipe_scope(owner, project):
+    corpus = owner.post(
+        f"/api/projects/{project['id']}/corpora",
+        json={"name": "分组", "language": "en"},
+    ).json()
+    upload(
+        owner, corpus["id"], {"a.txt": "one cat"}, metadata=json.dumps({"part": "x"})
+    )
+    drain()
+    selected = {**scope(corpus), "filter": {"part": "missing"}}
+    reason = "当前范围没有文档，无法在 AntConc 中建库。"
+    body = {"scope": selected, "query": "cat"}
+    data = _search_recipe(owner, body)
+    assert not data["supported"] and data["reason"] == reason
+    assert _search_recipe(owner, {**body, "sort": "position"})["reason"].startswith(
+        "按出处排序"
+    )
+    stat = run_stat(owner, "frequency", {"scope": selected})
+    assert stat["antconc_check"] == reason
+    assert recipe(owner, stat["id"])["reason"] == reason
+    error(owner.post(SEARCH + "/package", json=body), 409, "NOT_REPRODUCIBLE", reason)

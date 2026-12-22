@@ -14,11 +14,12 @@ import shutil
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import func, select
 
 from services.api.db import data_dir, session
-from services.api.models import Job
+from services.api.models import AntconcCheck, Job
 
 log = logging.getLogger("worker")
 INTERVAL = timedelta(hours=24)
@@ -102,6 +103,29 @@ def remove_uploads(cutoff) -> int:
     return removed
 
 
+def remove_orphan_checks():
+    removed = 0
+    root = data_dir() / "antconc-checks"
+    with session() as db:
+        for folder in root.glob("*"):
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            try:
+                cid = UUID(folder.name)
+            except ValueError:
+                continue
+            if db.get(AntconcCheck, cid) is not None:
+                continue
+            if not db.scalar(
+                select(func.pg_try_advisory_xact_lock(func.hashtext(f"check:{cid}")))
+            ):
+                continue
+            if db.get(AntconcCheck, cid) is None:
+                shutil.rmtree(folder, ignore_errors=True)
+                removed += 1
+    return removed
+
+
 def run():
     """One maintenance run; returns the counts it logged."""
     cutoff = datetime.now(UTC) - timedelta(days=retention_days())
@@ -110,6 +134,7 @@ def run():
         ("projects", purge_projects),
         ("exports", lambda: remove_exports(cutoff)),
         ("uploads", lambda: remove_uploads(cutoff)),
+        ("checks", remove_orphan_checks),
     ):
         try:
             counts[name] = step()

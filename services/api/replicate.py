@@ -45,6 +45,8 @@ PRE_RECIPE = "这条结果算于复现功能上线之前，请重新计算"
 
 class SearchRecipeInput(search.SearchDefinition, search.Order):
     project_id: UUID | None = None
+    index_version: str | None = None
+    doc_sig: str | None = None
 
 
 class CorpusTextInput(StrictInput):
@@ -159,26 +161,75 @@ def _side(db, project_id, role, snap, target_name):
     return _download_side(role, body, docs), docs
 
 
-def _download_side(role, body, docs):
+def corpus_text_kind(docs):
     sources = {
         antconc.word_source(d.language, d.import_settings, nlp.lang_code) for d in docs
     }
-    kind = (
+    return (
         "segmented"
         if "tokens" in sources
         else "conllu"
         if "conllu" in sources
         else "plain"
     )
+
+
+def _download_side(role, body, docs):
     return {
         "role": role,
         "name": body.name,
         "files": len(docs),
         "tokens": sum(d.word_count for d in docs),
         "get": "download",
-        "text": kind,
+        "text": corpus_text_kind(docs),
         "download": body.model_dump(mode="json", exclude_none=True),
     }
+
+
+def _unsupported_stat(db, stat):
+    p = stat.params
+    ids = [
+        side["corpus_id"]
+        for side in (
+            stat.scope,
+            p.get("reference") or {},
+            (p.get("snapshot") or {}).get("reference") or {},
+        )
+        if side.get("corpus_id")
+    ]
+    if "builtin_corpora" not in db.info:
+        db.info["builtin_corpora"] = {
+            str(cid)
+            for cid in db.scalars(select(Corpus.id).where(Corpus.project_id.is_(None)))
+        }
+    reason = replicate.unsupported(
+        stat.method, p, builtin=not db.info["builtin_corpora"].isdisjoint(ids)
+    )
+    if not reason and any(
+        (side or {}).get("doc_sig") == document_signature([])
+        for side in (
+            (p.get("snapshot") or {}).get("target"),
+            (p.get("snapshot") or {}).get("reference"),
+        )
+    ):
+        return replicate.EMPTY_SCOPE
+    return reason
+
+
+def stat_check_reason(db, stat):
+    try:
+        stats.check_current(stat)
+    except ApiError as exc:
+        return exc.message
+    reason = _unsupported_stat(db, stat)
+    if reason:
+        return reason
+    snapshot = stat.params.get("snapshot") or {}
+    for role in ("target", "reference") if stat.method == "keywords" else ("target",):
+        side = snapshot.get(role) or {}
+        if not side.get("wordlist") and not side.get("doc_sig"):
+            return PRE_RECIPE
+    return replicate.check_reason(stat.method, stat.params)
 
 
 def stat_recipe(db, user, stat_id):
@@ -196,15 +247,7 @@ def stat_recipe(db, user, stat_id):
         "created_at": stat.created_at,
         "name": stat.name or _stat_summary(db, {**p, "method": method}),
     }
-    ids = [
-        s["corpus_id"]
-        for s in (stat.scope, p.get("reference") or {})
-        if s.get("corpus_id")
-    ]
-    builtin = db.scalar(
-        select(Corpus.id).where(Corpus.id.in_(ids), Corpus.project_id.is_(None))
-    )
-    reason = replicate.unsupported(method, p, builtin=bool(builtin))
+    reason = _unsupported_stat(db, stat)
     if reason:
         return replicate.recipe_base(source, method, p, reason)
     snapshot = p.get("snapshot") or {}
@@ -234,7 +277,10 @@ def stat_recipe(db, user, stat_id):
 
 def check_search_current(source, plan: search.HitPlan, index_version):
     """The upload and its worker compare the scope, independent of cache lifetime."""
-    if source["index_version"] != index_version or source["doc_sig"] != plan.doc_sig:
+    if (
+        source.get("index_version") is not None
+        and source["index_version"] != index_version
+    ) or (source.get("doc_sig") is not None and source["doc_sig"] != plan.doc_sig):
         raise search.expired()
 
 
@@ -322,8 +368,21 @@ def _preview_hits(db, seq, docs, rows):
     return preview
 
 
+def recipe_plan(db, user, body):
+    try:
+        return search.plan_request(db, user, body)
+    except ApiError as exc:
+        # A document may have left a filtered scope since the drawer opened.
+        if (
+            body.doc_sig is not None
+            and (exc.details or {}).get("field") == "scope.document_id"
+        ):
+            raise search.expired() from None
+        raise
+
+
 def search_recipe(db, user, body: SearchRecipeInput):
-    corpus, plan = search.plan_request(db, user, body)
+    corpus, plan = recipe_plan(db, user, body)
     if body.project_id is not None:
         require_project(db, body.project_id, user)
         if corpus.project_id is not None and corpus.project_id != body.project_id:
@@ -331,6 +390,11 @@ def search_recipe(db, user, body: SearchRecipeInput):
     try:
         seq = plan.words()
         search.check_version(corpus.index_version, seq.version)
+        check_search_current(
+            {"index_version": body.index_version, "doc_sig": body.doc_sig},
+            plan,
+            seq.version,
+        )
         record = plan.record(seq.version)
         name = scope_text(db, body.scope)
         source = {
@@ -352,8 +416,10 @@ def search_recipe(db, user, body: SearchRecipeInput):
         reason = replicate.unsupported(
             "search", params, builtin=corpus.project_id is None
         )
-        if reason:
-            return replicate.recipe_base(source, "search", params, reason)
+        if reason or not plan.doc_ids:
+            return replicate.recipe_base(
+                source, "search", params, reason or replicate.EMPTY_SCOPE
+            )
         rows, total, source["created_at"] = _first_hits(db, plan, seq, body, record)
         try:
             docs = _scope_rows(db, corpus, body.scope, plan.doc_ids)

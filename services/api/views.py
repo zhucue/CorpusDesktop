@@ -180,6 +180,10 @@ def job_summary(db, j) -> str:
     from services.api.models import AnnotationLayer, Corpus, KbDocument, StatResult
 
     p = j.params or {}
+    if j.kind == "antconc_check":
+        from services.api.models import AntconcCheck
+
+        return f"核对 AntConc · {_name(db, AntconcCheck, p['check_id'])}"
     if j.kind == "import":
         files = p.get("files") or []
         if pairs := p.get("pairs"):
@@ -395,6 +399,7 @@ def stat_actions(s, user, role):
 
 def stat_view(s, rows=None, *, user, role, creator=None):
     from services.api.models import User
+    from services.api.replicate import stat_check_reason
 
     if creator is None:
         creator = object_session(s).get(User, s.created_by).display_name
@@ -418,6 +423,7 @@ def stat_view(s, rows=None, *, user, role, creator=None):
         "columns": s.columns,
         "row_count": s.row_count,
         "outdated": stat_outdated(s),
+        "antconc_check": stat_check_reason(object_session(s), s),
     }
     if (
         s.method == "distribution"

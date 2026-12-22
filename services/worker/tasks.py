@@ -72,7 +72,7 @@ from services.worker import annot_tasks, excerpt_export, kb_tasks, qdpx_tasks
 from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 from services.worker.reading import read
-from services.worker.replicate_tasks import run_corpus_text
+from services.worker.replicate_tasks import run_check, run_corpus_text
 from services.worker.stats_tasks import (
     run_export_stats,
     run_export_tidy,
@@ -1499,6 +1499,7 @@ def run_preannotate(run):
 
 
 HANDLERS = {
+    "antconc_check": run_check,
     "import": run_import,
     "index": run_index,
     "export": run_any_export,

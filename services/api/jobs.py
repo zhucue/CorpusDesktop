@@ -21,6 +21,7 @@ from services.api.errors import ApiError, forbidden, not_found
 from services.api.models import (
     JOB_STATES,
     AnnotationLayer,
+    AntconcCheck,
     Corpus,
     Document,
     Job,
@@ -319,7 +320,10 @@ def layer_uses_llm(layer) -> bool:
 
 def _owner_only():
     """These jobs are private to the browser session's user, even for project owners."""
-    return and_(Job.kind == "export", Job.params["source"].astext == "corpus_text")
+    return or_(
+        Job.kind == "antconc_check",
+        and_(Job.kind == "export", Job.params["source"].astext == "corpus_text"),
+    )
 
 
 def _load(db, job_id, user, manage=False) -> Job:
@@ -355,13 +359,14 @@ def _uuid(value):
 def _summary_refs(params) -> dict:
     """{model: ids} that job_summary looks up for one job's params."""
     refs = {Corpus: set(), Subcorpus: set(), AnnotationLayer: set()}
-    refs.update({KbDocument: set(), StatResult: set()})
+    refs.update({KbDocument: set(), StatResult: set(), AntconcCheck: set()})
     p = params or {}
     for key, model in (
         ("corpus_id", Corpus),
         ("layer_id", AnnotationLayer),
         ("document_id", KbDocument),
         ("stat_id", StatResult),
+        ("check_id", AntconcCheck),
     ):
         refs[model].add(_uuid(p.get(key)))
     request = p.get("request") or {}  # search exports
@@ -537,6 +542,10 @@ def stop(db, job):
 @router.post("/jobs/{job_id}/retry")
 def retry_job(job_id: UUID, user: CurrentUser, db: Db):
     job = _load(db, job_id, user, manage=True)
+    if job.kind == "antconc_check":
+        from services.api.antconc_checks import retry_check
+
+        return job_view(retry_check(db, user, UUID(job.params["check_id"]), job.id))
     if job.state not in ("failed", "cancelled"):
         raise ApiError(409, "JOB_NOT_RETRYABLE", "只能重试失败或已取消的任务")
     if uses_llm(db, job):

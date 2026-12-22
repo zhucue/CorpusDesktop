@@ -116,12 +116,12 @@ services:
       retries: 3
       start_period: 60s
 
-  # 只处理短任务：统计、导出、预标注、知识库，以及小文件导入和小语料建索引；大导入运行时它们不排队
+  # 只处理短任务：统计、导出、预标注、知识库、核对 AntConc，以及小文件导入和小语料建索引；大导入运行时它们不排队
   worker-light:
     <<: *worker
     environment:
       <<: *worker-env
-      WORKER_KINDS: export,stats,preannotate,kb_import,kb_summarize,kb_extract
+      WORKER_KINDS: export,stats,preannotate,kb_import,kb_summarize,kb_extract,antconc_check
       WORKER_SMALL_IMPORTS: "1"
       WORKER_MAINTENANCE: ${WORKER_MAINTENANCE:-1}
 

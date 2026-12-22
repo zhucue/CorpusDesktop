@@ -1,12 +1,16 @@
 """Reproduction instructions, result previews and corpus files (contracts/p13-2.md)."""
 
+import io
+import math
 import re
+from collections import Counter, defaultdict
 
-from engine import query
+from engine import antconc, query
 from engine.methods import METHODS, local_time
 
 VERSIONS = ["4.4.1", "4.4.2"]
 ONLINE = "2006_BE06"
+EMPTY_SCOPE = "当前范围没有文档，无法在 AntConc 中建库。"
 TOOLS = {
     "frequency": "Word",
     "keywords": "Keyword",
@@ -303,18 +307,26 @@ def _settings(tool, p, text):
         ("AI Search", "AI 检索", "不勾"),
     )
     if tool == "KWIC":
-        return values + _values(
-            tool,
-            ("Results Set", "结果集", "All hits"),
-            ("Context Size", "语境词数", 10),
-            ("Sort Options", "排序预设", "Sort to right（Sort 1–3 为 1R、2R、3R）"),
-            ("Order by freq", "按模式频次", "勾"),
-            ("Order by value", "按值", "不勾"),
-            ("Invert Order", "倒序", "不勾"),
-            ("Group KPF singletons", "合并单例", "不勾"),
-            ("Fold KPF groups", "折叠分组", "不勾"),
-            ("Hide file names", "隐藏文件名", "不勾"),
-            ("Hide search term", "隐藏检索词", "不勾"),
+        return (
+            values
+            + _values(
+                tool,
+                ("Results Set", "结果集", "All hits"),
+                ("Context Size", "语境词数", 10),
+                ("Sort Options", "排序预设", "Sort to right（Sort 1–3 为 1R、2R、3R）"),
+                (
+                    "Order by freq / Order by value",
+                    "按模式频次 / 按值",
+                    "选 Order by freq",
+                ),
+                ("Group KPF singletons", "合并单例", "不勾"),
+                ("Fold KPF groups", "折叠分组", "不勾"),
+            )
+            + _values(
+                TOOL_SETTINGS + "KWIC Settings（Display Options）",
+                ("Hide file names in display", "隐藏文件名", "不勾"),
+                ("Hide search term in display", "隐藏检索词", "不勾"),
+            )
         )
     if tool == "N-Gram":
         values += _values(
@@ -407,6 +419,9 @@ def steps(corpora, tool, settings):
             role = "目标" if c["role"] == "target" else "参照"
             prepare.append(f"{role}「{c['name']}」：{PREPARE[c['text']]}")
         build.extend(_build(c))
+    run = ["点 Start。"]
+    if tool == "KWIC":
+        run.append("AntConc 的 KPF 显示为“总分: 行数”时，只比冒号前的总分。")
     return [
         _step("corpus", "准备语料文件", prepare),
         _step(
@@ -419,7 +434,7 @@ def steps(corpora, tool, settings):
             build,
         ),
         _step("settings", "选工具与设置", [f"选择 {tool}。"], settings),
-        _step("run", "运行并核对数字", ["点 Start。"]),
+        _step("run", "运行并核对数字", run),
         _step("export", "导出全部行", [PLOT_EXPORT if tool == "Plot" else EXPORT]),
     ]
 
@@ -556,8 +571,16 @@ def search_recipe(source, query_text, corpus, total, rows):
     return recipe
 
 
+def check_reason(method, p):
+    if method == "breakdown" and p["by"] in ("left1", "right1"):
+        return "暂不支持核对 Cluster 导出。"
+    return None
+
+
 def stat_recipe(source, method, p, corpora, totals, rows, filenames):
     recipe = recipe_base(source, method, p, None)
+    if reason := check_reason(method, p):
+        recipe.update(checkable=False, check_reason=reason)
     text = rewrite(p.get("search", {}).get("definition", {}).get("query", ""))
     if method == "breakdown":
         tool = (
@@ -580,3 +603,578 @@ def stat_recipe(source, method, p, corpora, totals, rows, filenames):
     )
     recipe["text"] = recipe_text(recipe)
     return recipe
+
+
+# Upload columns and their sources in stored result rows (§8.1–8.3).
+FREQUENCIES = {
+    "Rank": "rank",
+    "Freq": "freq",
+    "Range": "range",
+    "NormFreq": "per_million",
+    "NormRange": "norm_range",
+}
+LL = "Keyness (Likelihood)"
+FIELDS = {
+    "Word": {"Type": "item", **FREQUENCIES},
+    "N-Gram": {"Type": "ngram", **FREQUENCIES},
+    "Keyword": {
+        "Type": "word",
+        "Rank": "rank",
+        "Freq_Tar": "target_freq",
+        "Freq_Ref": "ref_freq",
+        "Range_Tar": "target_range",
+        "Range_Ref": "ref_range",
+        "NormFreq_Tar": "target_pm",
+        "NormFreq_Ref": "ref_pm",
+        "NormRange_Tar": "target_norm_range",
+        "NormRange_Ref": "ref_norm_range",
+        LL: "likelihood",
+        "Keyness (Effect)": "effect",
+    },
+    "Collocate": {
+        "Collocate": "collocate",
+        "Rank": "rank",
+        "Freq(Scaled)": "freq_scaled",
+        "FreqLR": "freq",
+        "FreqL": "freq_left",
+        "FreqR": "freq_right",
+        "Range": "range",
+        "Likelihood": "likelihood",
+        "Effect": "effect",
+    },
+    "Plot": {
+        "FilePath": "document",
+        "FileTokens": "tokens",
+        "Freq": "hits",
+        "NormFreq": "per_million",
+        "Dispersion": "dispersion",
+    },
+    "Cluster": {"Cluster": "item", "Rank": "rank", "Freq": "freq", "Range": "range"},
+}
+REQUIRED = {tool: set(fields) for tool, fields in FIELDS.items()}
+REQUIRED["Word"].add("Headword")
+REQUIRED["KWIC"] = {"File", "Left Context", "Hit", "Right Context"}
+EXCLUSIVE = {
+    "Keyword": "Freq_Tar",
+    "Word": "Headword",
+    "Collocate": "FreqLR",
+    "Plot": "FilePath",
+    "KWIC": "Hit",
+    "Cluster": "Cluster",
+}
+INTEGERS = {
+    "Rank",
+    "FileTokens",
+    "Range",
+    "Range_Tar",
+    "Range_Ref",
+    "Freq",
+    "Freq_Tar",
+    "Freq_Ref",
+    "Freq(Scaled)",
+    "FreqLR",
+    "FreqL",
+    "FreqR",
+}
+UNRECOGNIZED = (
+    "无法识别：请上传 AntConc 用 File › Save Current Tab Results 保存的 .txt 文件"
+)
+TOLERANCE = 0.0005 + 1e-9
+
+
+class CheckError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def identify_tool(header):
+    names = set(header)
+    candidates = [
+        tool
+        for tool, needed in REQUIRED.items()
+        if needed <= names
+        and all(other == tool or name not in names for other, name in EXCLUSIVE.items())
+    ]
+    if len(names) != len(header) or len(candidates) != 1:
+        raise CheckError("CHECK_UNRECOGNIZED", UNRECOGNIZED)
+    return candidates[0]
+
+
+def _cell(name, value):
+    if name in INTEGERS:
+        if not re.fullmatch(r"[+-]?[0-9]+", value.strip()):
+            raise ValueError
+        return int(value)
+    if name == "KPF":
+        if not value.strip():
+            return None
+        match = re.match(r"\s*(\d+)", value)
+        if not match:
+            raise ValueError
+        return int(match[1])
+    if name.startswith("Norm") or name in {
+        LL,
+        "Keyness (Effect)",
+        "Likelihood",
+        "Effect",
+        "Dispersion",
+    }:
+        try:
+            number = float(value)
+            if math.isfinite(number):
+                return number
+        except ValueError:
+            pass
+    return value
+
+
+def parse_upload(raw, expected, target_name):
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise CheckError(
+            "CHECK_ENCODING",
+            "文件不是 UTF-8 文本，请用 AntConc 的 File › Save Current Tab Results 重新导出",
+        ) from None
+    if not text.strip():
+        raise CheckError("CHECK_EMPTY", "文件为空")
+    stream = io.StringIO(text)
+    header = stream.readline().rstrip("\r\n").split("\t")
+    tool = identify_tool(header)
+    if tool != expected:
+        raise CheckError(
+            "CHECK_TOOL_MISMATCH",
+            f"上传的是 {tool} 结果，当前核对对象是{target_name}结果",
+        )
+    keep = REQUIRED[tool] | (
+        {"KPF"} if tool == "KWIC" else {"Row"} if tool == "Plot" else set()
+    )
+    columns = [(i, k) for i, k in enumerate(header) if k in keep]
+    seen = set()
+    for line, content in enumerate(stream, 2):
+        cells = content.rstrip("\r\n").split("\t")
+        try:
+            if len(cells) != len(header):
+                raise ValueError
+            values = {k: _cell(k, cells[i]) for i, k in columns}
+        except ValueError:
+            raise CheckError("CHECK_PARSE", f"第 {line} 行无法解析") from None
+        if tool not in {"KWIC", "Plot"}:
+            item = values[next(iter(FIELDS[tool]))]
+            key = item.lower()
+            if key in seen:
+                raise CheckError("CHECK_DUPLICATE", f"文件中有重复的词：{item}")
+            seen.add(key)
+        yield line, values
+
+
+def comparison_fields(tool, method):
+    if method == "breakdown":
+        return {"Type": "item", "Rank": "rank", "Freq": "freq", "Range": "range"}
+    return FIELDS[tool]
+
+
+def file_lookup(documents):
+    """documents is {generated filename: original title}, including files without hits."""
+    titles = {}
+    for name, title in documents.items():
+        key = title.casefold()
+        titles[key] = None if key in titles else name
+
+    def resolve(path):
+        base = path.replace("\\", "/").rsplit("/", 1)[-1]
+        if base in documents:
+            return base
+        return titles.get(base.rsplit(".", 1)[0].casefold())
+
+    return resolve
+
+
+def _same(a, b):
+    if isinstance(a, (int, float)) and isinstance(b, float):
+        return abs(a - b) <= TOLERANCE
+    return a == b
+
+
+def _row(status, key, a, p, line, *, diff=None, cause=None):
+    return {
+        "status": status,
+        "cause": cause,
+        "key": key,
+        "antconc": a,
+        "platform": p,
+        "diff": diff or {},
+        "line": line,
+    }
+
+
+def _other_likelihood(tool, p, totals, other):
+    if tool == "Keyword":
+        return antconc.log_likelihood(
+            p["Freq_Tar"],
+            p["Freq_Ref"],
+            totals["target_tokens"],
+            totals["ref_tokens"],
+            other,
+        )
+    freq = p["FreqLR"]
+    scale = totals["scale"]
+    return antconc.log_likelihood(
+        freq,
+        p["Freq(Scaled)"] - freq,
+        totals["node_hits"] * scale,
+        (totals["tokens"] - totals["node_hits"]) * scale,
+        other,
+    )
+
+
+def _boundary(tool, a, cut):
+    if "freq" in cut:
+        value, limit = a["Freq"], cut["freq"]
+    else:
+        value, limit = a[LL if tool == "Keyword" else "Likelihood"], cut["likelihood"]
+        if not isinstance(value, (int, float)):
+            return "undecided"
+        if tool == "Collocate":
+            value = round(value, 3)
+        if abs(value - limit) <= TOLERANCE:
+            return "undecided"
+    if value == limit:
+        return "undecided"
+    return "skip" if value < limit else "antconc_only"
+
+
+def _below_limits(a, params, totals):
+    freq = a.get("Freq_Tar", a.get("FreqLR", a.get("Freq")))
+    docs = a.get("Range_Tar", a.get("Range"))
+    ll = a.get(LL, a.get("Likelihood"))
+    return (
+        freq < params.get("min_freq", 1)
+        or docs < params.get("min_range", 1)
+        or (
+            isinstance(ll, (int, float))
+            and totals.get("critical") is not None
+            and ll < totals["critical"]
+        )
+    )
+
+
+def _summarize(
+    rows,
+    uploaded,
+    visible,
+    text,
+    *,
+    kwic=False,
+    stop=None,
+    truncated=None,
+    unmapped=0,
+    other=None,
+    case_only=0,
+):
+    counts = Counter(row["status"] for row in rows)
+    page_only = bool(
+        uploaded
+        and not (truncated and truncated["not_compared"])
+        and uploaded < visible
+        and all(r["platform"] is not None for r in rows if r["antconc"] is not None)
+    )
+    causes = Counter()
+    for row in rows:
+        status = row["status"]
+        if status == "same":
+            continue
+        if not row["cause"]:
+            if page_only and status == "platform_only":
+                row["cause"] = "page_only"
+            elif status in {"antconc_only", "platform_only"} and text in {
+                "conllu",
+                "segmented",
+            }:
+                row["cause"] = "segmentation"
+            elif status in {"kpf", "order"}:
+                row["cause"] = "sort"
+            else:
+                row["cause"] = "unknown"
+        causes[row["cause"]] += 1
+    details = []
+    for code, n in causes.most_common():
+        detail = {"code": code, "rows": n, "conclusive": code == "likelihood_formula"}
+        if code.startswith("likelihood_formula"):
+            detail["other"] = other
+        details.append(detail)
+    kinds = {k: counts[k] for k in ("kpf", "context", "order")} if kwic else None
+    return {
+        "antconc_rows": uploaded,
+        "platform_rows": visible,
+        "same": counts["same"],
+        "case_only": case_only,
+        "diff": counts["diff"] + sum((kinds or {}).values()),
+        "antconc_only": counts["antconc_only"],
+        "platform_only": counts["platform_only"],
+        "undecided": counts["undecided"],
+        "kwic": kinds,
+        "range": {"stoplist": stop, "truncated": truncated, "unmapped_files": unmapped},
+        "causes": details,
+    }
+
+
+def compare_stat(
+    tool, method, params, totals, platform, uploaded, *, documents=None, text="plain"
+):
+    """Match visible rows before using the stored cutoff to classify the unmatched tail."""
+    fields = comparison_fields(tool, method)
+    identifier = next(iter(fields))
+    resolve = file_lookup(documents or {})
+    visible, hidden = {}, set()
+    ranks = defaultdict(set)
+    rank_key = (
+        LL if tool == "Keyword" else "Likelihood" if tool == "Collocate" else "Freq"
+    )
+
+    def group(values):
+        value = values[rank_key]
+        return round(value, 3) if tool == "Collocate" else value
+
+    kept = 0
+    for raw in platform:
+        kept += 1
+        values = {label: raw["values"][field] for label, field in fields.items()}
+        if tool == "Plot":
+            key = raw["file"]
+            values[identifier] = key
+        else:
+            key = values[identifier].lower()
+            if raw.get("hidden"):
+                hidden.add(key)
+                continue
+            ranks[group(values)].add(values["Rank"])
+        visible[key] = values
+    n = len(visible)
+    stop = params.get("stoplist")
+    stopwords = set(stop["words"]) if stop else set()
+    cut = totals.get("truncated_at") if totals.get("truncated") else None
+    truncated = {"kept": kept, "not_compared": 0, "boundary": 0} if cut else None
+    other = (
+        "ll2"
+        if totals.get("likelihood", params.get("likelihood", "ll4")) == "ll4"
+        else "ll4"
+    )
+    different = False
+    evidence = []
+    distinguishable = case_only = unmapped = received = 0
+    rows = []
+    for line, a in uploaded:
+        received += 1
+        name = a[identifier]
+        key = resolve(name) if tool == "Plot" else name.lower()
+        label = documents[key] if tool == "Plot" and key else name
+        p = visible.pop(key, None)
+        if key is None:
+            unmapped += 1
+            rows.append(_row("undecided", name, a, None, line))
+            continue
+        if p is None:
+            hide = key in hidden or (
+                cut
+                and stopwords
+                and (
+                    antconc._has_stop_word(key, stopwords)
+                    if tool == "N-Gram"
+                    else key in stopwords
+                )
+            )
+            cause = "stoplist" if hide else None
+            rows.append(_row("antconc_only", label, a, None, line, cause=cause))
+            continue
+        diffs, changed = {}, set()
+        for column in fields:
+            if column == identifier or _same(a[column], p[column]):
+                continue
+            if column == "Rank" and a[column] in ranks[group(p)]:
+                continue
+            changed.add(column)
+            if isinstance(a[column], (int, float)) and isinstance(
+                p[column], (int, float)
+            ):
+                diffs[column] = p[column] - a[column]
+        row = _row("diff" if changed else "same", label, a, p, line, diff=diffs)
+        rows.append(row)
+        if not changed and tool != "Plot" and name != p[identifier]:
+            case_only += 1
+        freq_changed = any(k.startswith("Freq") for k in changed)
+        different |= freq_changed or bool(changed & {LL, "Likelihood"})
+        if tool in ("Keyword", "Collocate") and not freq_changed:
+            ll = LL if tool == "Keyword" else "Likelihood"
+            alt = _other_likelihood(tool, p, totals, other)
+            if not _same(alt, p[ll]):
+                distinguishable += 1
+                if ll in changed and _same(a[ll], alt):
+                    evidence.append(row)
+
+    for row in evidence:
+        row["cause"] = (
+            "likelihood_formula"
+            if len(evidence) == distinguishable
+            else "likelihood_formula_partial"
+        )
+    for row in rows:
+        if row["status"] != "antconc_only" or row["cause"] or tool == "Plot":
+            continue
+        a = row["antconc"]
+        if cut:
+            status = "undecided" if different else _boundary(tool, a, cut)
+            row["status"] = status
+            if status == "skip":
+                truncated["not_compared"] += 1
+            if status == "undecided" and not different:
+                truncated["boundary"] += 1
+        if row["status"] == "antconc_only" and _below_limits(a, params, totals):
+            row["cause"] = "thresholds"
+    rows = [r for r in rows if r["status"] != "skip"]
+    for key, p in visible.items():
+        label = documents[key] if tool == "Plot" else p[identifier]
+        rows.append(_row("platform_only", label, None, p, None))
+    summary = _summarize(
+        rows,
+        received,
+        n,
+        text,
+        stop={"name": stop["name"], "hidden": totals.get("hidden", 0)}
+        if stop
+        else None,
+        truncated=truncated,
+        unmapped=unmapped,
+        other=other,
+        case_only=case_only,
+    )
+    return rows, summary
+
+
+def _kwic_key(row, filename, case_sensitive, *, stored=False):
+    def words(field):
+        if stored:
+            # Platform values have already been joined at document_words boundaries.
+            return (
+                row[field] if case_sensitive and field == "Hit" else row[field].lower()
+            )
+        values = antconc.words(row[field])
+        if field == "Hit" and case_sensitive:
+            return " ".join(values)
+        return " ".join(w.lower() for w in values)
+
+    return filename, words("Hit"), words("Left Context"), words("Right Context")
+
+
+def compare_kwic(
+    platform,
+    uploaded,
+    documents,
+    *,
+    text="plain",
+    case_sensitive=False,
+    sort="right3",
+    sort_mode="freq",
+):
+    """Pair exact hits as multisets first. Only a unique remainder can diagnose context."""
+    resolve = file_lookup(documents)
+    use_kpf = sort in {"left3", "right3"} and sort_mode == "freq"
+    by_score = defaultdict(list)
+    keys = [_kwic_key(p, p["File"], case_sensitive, stored=True) for p in platform]
+    if use_kpf:
+        for i in reversed(range(len(keys))):
+            by_score[keys[i], platform[i].get("KPF")].append(i)
+    rows, pending, paired = [], [], {}
+    used = set()
+    unmapped = 0
+
+    def pair(index, i, *, context_changed=False):
+        paired[index] = i
+        used.add(i)
+        row, p = rows[index], platform[i]
+        row["platform"] = p
+        a = row["antconc"]
+        if context_changed:
+            row["status"] = "context"
+        elif (
+            use_kpf
+            and a.get("KPF") is not None
+            and p.get("KPF") is not None
+            and a["KPF"] != p["KPF"]
+        ):
+            row["status"] = "kpf"
+            row["diff"] = {"KPF": p["KPF"] - a["KPF"]}
+        else:
+            row["status"] = "same"
+
+    for index, (line, a) in enumerate(uploaded):
+        filename = resolve(a["File"])
+        rows.append(
+            _row("undecided", documents.get(filename, a["File"]), a, None, line)
+        )
+        if filename is None:
+            unmapped += 1
+            continue
+        key = _kwic_key(a, filename, case_sensitive)
+        exact = by_score.get((key, a.get("KPF"))) if use_kpf else None
+        if exact:
+            pair(index, exact.pop())
+        else:
+            pending.append((index, key))
+    del by_score
+    by_context = defaultdict(list)
+    for i in reversed(range(len(keys))):
+        if i not in used:
+            by_context[keys[i]].append(i)
+    left = defaultdict(list)
+    right = defaultdict(list)
+    for index, key in pending:
+        candidates = by_context.get(key)
+        if candidates:
+            pair(index, candidates.pop())
+        else:
+            left[key[:2]].append(index)
+    del by_context, pending
+    for i, key in enumerate(keys):
+        if i not in used:
+            right[key[:2]].append(i)
+    for key, indices in left.items():
+        candidates = right.get(key)
+        if not candidates:
+            for index in indices:
+                rows[index]["status"] = "antconc_only"
+        elif len(indices) == len(candidates) == 1:
+            pair(indices[0], candidates[0], context_changed=True)
+
+    def order_key(i):
+        _, hit, before, after = keys[i]
+        return (
+            tuple(reversed(before.split()[-3:]))
+            if sort == "left3"
+            else tuple((*hit.lower().split()[1:], *after.split())[:3])
+        )
+
+    previous = {}
+    for index, row in enumerate(rows):
+        if index not in paired:
+            continue
+        i = paired[index]
+        group = keys[i][0] if sort == "position" else None
+        last = previous.get(group)
+        if (
+            last is not None
+            and i < last
+            and row["status"] == "same"
+            and (sort == "position" or order_key(i) != order_key(last))
+        ):
+            row["status"] = "order"
+        previous[group] = i
+    received = len(rows)
+    for i, p in enumerate(platform):
+        if i not in used:
+            status = "undecided" if keys[i][:2] in left else "platform_only"
+            rows.append(_row(status, documents[p["File"]], None, p, None))
+    return rows, _summarize(
+        rows, received, len(platform), text, kwic=True, unmapped=unmapped
+    )

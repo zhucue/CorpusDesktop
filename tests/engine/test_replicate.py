@@ -292,7 +292,18 @@ def test_kwic_settings_and_check_limit():
     assert data["checkable"] and data["tool"] == "KWIC"
     controls = {v["control"]: v["value"] for v in data["steps"][2]["values"]}
     assert controls["Search Query"] == "The st*e|th?? *"
-    assert controls["Words"] == controls["Order by freq"] == "勾"
+    assert controls["Words"] == "勾"
+    assert controls["Order by freq / Order by value"] == "选 Order by freq"
+    assert "Invert Order" not in controls
+    assert (
+        data["steps"][3]["lines"][-1]
+        == "AntConc 的 KPF 显示为“总分: 行数”时，只比冒号前的总分。"
+    )
+    assert {
+        v["control"]: v["value"]
+        for v in data["steps"][2]["values"]
+        if v["area"] == "Settings › Tool Settings › KWIC Settings（Display Options）"
+    } == {"Hide file names in display": "不勾", "Hide search term in display": "不勾"}
     assert controls["Context Size"] == "10"
     assert controls["Results Set"] == "All hits"
     assert controls["Sort Options"] == "Sort to right（Sort 1–3 为 1R、2R、3R）"
@@ -302,12 +313,8 @@ def test_kwic_settings_and_check_limit():
         "Full Regex",
         "Adv Search",
         "AI Search",
-        "Invert Order",
-        "Order by value",
         "Group KPF singletons",
         "Fold KPF groups",
-        "Hide file names",
-        "Hide search term",
     ):
         assert controls[name] == "不勾"
     assert "Min. Freq" not in controls and "Min. Range" not in controls
@@ -380,7 +387,12 @@ def example(method, **params):
         "run",
         "export",
     ]
-    assert data["supported"] and data["checkable"]
+    assert data["supported"]
+    if data["tool"] == "Cluster":
+        assert not data["checkable"]
+        assert data["check_reason"] == "暂不支持核对 Cluster 导出。"
+    else:
+        assert data["checkable"]
     assert data["expect"]["panel"] == [{"role": "target", "files": 3, "tokens": 10000}]
     assert "Character Classes" in data["text"] and "Letters" in data["text"]
     assert "simple_word_indexer" in data["text"] and "UTF-8" in data["text"]
@@ -552,3 +564,306 @@ def test_names_and_decimals():
     assert r.clean_name("com9") == "com9_"
     assert r.clean_name("a" * 61) == "a" * 60
     assert r.decimal(-0.00001) == "0.000" and r.decimal(-1.5) == "-1.500"
+
+
+@pytest.mark.parametrize(
+    "tool", ["Word", "N-Gram", "Keyword", "Collocate", "KWIC", "Plot", "Cluster"]
+)
+def test_check_headers(tool):
+    header = sorted(r.REQUIRED[tool], reverse=True)
+    assert r.identify_tool(header) == tool
+    raw = ("\ufeff" + "\t".join([*header, "extra"]) + "\r\n").encode()
+    assert list(r.parse_upload(raw, tool, "测试")) == []
+    for extra in ([header[0]], ["Hit"] if tool != "KWIC" else ["Cluster"]):
+        with pytest.raises(r.CheckError) as error:
+            r.identify_tool(header + extra)
+        assert error.value.code == "CHECK_UNRECOGNIZED"
+    if tool == "KWIC":
+        assert r.identify_tool(header + ["KPF"]) == "KWIC"
+        with pytest.raises(r.CheckError):
+            r.identify_tool(header + list(r.REQUIRED["Plot"]))
+
+
+def _word(key, freq=3, rank=1):
+    return {
+        "Type": key,
+        "Rank": rank,
+        "Freq": freq,
+        "Range": 1,
+        "NormFreq": 12.1234,
+        "NormRange": 0.5,
+    }
+
+
+def _stored(tool, a, hidden=False):
+    return {"hidden": hidden, "values": {v: a[k] for k, v in r.FIELDS[tool].items()}}
+
+
+@pytest.mark.parametrize("size", [0, 100, 250, 300])
+def test_check_page_only_and_case(size):
+    values = [_word(f"word{i}", 300 - i, i + 1) for i in range(300)]
+    platform = [_stored("Word", v) for v in values]
+    values[0]["Type"] = "WORD0"
+    values[0]["NormFreq"] = 12.123
+    rows, summary = r.compare_stat(
+        "Word", "frequency", {}, {}, platform, enumerate(values[:size], 2)
+    )
+    assert (
+        len(rows) == 300
+        and summary["same"] == size
+        and summary["case_only"] == int(size > 0)
+    )
+    assert summary["platform_only"] == 300 - size
+    assert all(
+        row["cause"] == ("page_only" if size else "unknown") for row in rows[size:]
+    )
+    if size == 300:
+        assert summary["causes"] == []
+
+
+def test_check_hidden_limits_and_cutoff():
+    stop = {"name": "常用", "words": ["the"]}
+    platform = [_stored("Word", _word("the"), True), _stored("Word", _word("go"))]
+    params = {"stoplist": stop, "min_freq": 3}
+    uploaded = [_word("the"), _word("go"), _word("at", 1)]
+    rows, summary = r.compare_stat(
+        "Word",
+        "frequency",
+        params,
+        {"hidden": 1},
+        platform,
+        enumerate(uploaded, 2),
+        text="segmented",
+    )
+    assert [row["cause"] for row in rows] == ["stoplist", None, "thresholds"]
+    assert summary["range"]["stoplist"] == {"name": "常用", "hidden": 1}
+    cut = {"truncated": True, "truncated_at": {"freq": 3, "key": "how far"}}
+    values = [
+        _word("the end", 1),
+        _word("go up", 3),
+        _word("past it", 2),
+        _word("now go", 4),
+    ]
+    rows, summary = r.compare_stat(
+        "N-Gram", "ngrams", params, cut, [], enumerate(values, 2), text="segmented"
+    )
+    assert [(row["status"], row["cause"]) for row in rows] == [
+        ("antconc_only", "stoplist"),
+        ("undecided", "unknown"),
+        ("antconc_only", "segmentation"),
+    ]
+    assert summary["range"]["truncated"] == {
+        "kept": 0,
+        "boundary": 1,
+        "not_compared": 1,
+    }
+    row = _word("hello")
+    raw = b"Type\tHeadword\tRank\tFreq\tRange\tNormFreq\tNormRange\nhello\t\t1\t3\t1\tbad\t0.5"
+    rows, _ = r.compare_stat(
+        "Word",
+        "frequency",
+        {},
+        {},
+        [_stored("Word", row)],
+        r.parse_upload(raw, "Word", "频次"),
+    )
+    assert rows[0]["status"] == "diff" and rows[0]["antconc"]["NormFreq"] == "bad"
+    assert rows[0]["diff"] == {}
+
+
+def _keyword(key, a, b):
+    from engine.antconc import log_likelihood
+
+    return {
+        "Type": key,
+        "Rank": 1,
+        "Freq_Tar": a,
+        "Freq_Ref": b,
+        "Range_Tar": 1,
+        "Range_Ref": 1,
+        "NormFreq_Tar": a * 10000.0,
+        "NormFreq_Ref": b * 10000.0,
+        "NormRange_Tar": 1.0,
+        "NormRange_Ref": 1.0,
+        r.LL: log_likelihood(a, b, 100, 100, "ll4"),
+        "Keyness (Effect)": 0.1,
+    }
+
+
+@pytest.mark.parametrize(
+    "count,changed,cause",
+    [
+        (4, 4, "likelihood_formula"),
+        (4, 2, "likelihood_formula_partial"),
+        (1, 1, "likelihood_formula"),
+        (0, 0, None),
+    ],
+)
+def test_check_likelihood(count, changed, cause):
+    from engine.antconc import log_likelihood
+
+    values = [_keyword(str(i), 10 + i, 1) for i in range(count)]
+    values.append(_keyword("equal", 1, 1))
+    platform = [_stored("Keyword", v) for v in values]
+    for v in values[:changed]:
+        v[r.LL] = round(log_likelihood(v["Freq_Tar"], 1, 100, 100, "ll2"), 3)
+    totals = {
+        "target_tokens": 100,
+        "ref_tokens": 100,
+        "likelihood": "ll4",
+        "threshold": "all",
+    }
+    rows, summary = r.compare_stat(
+        "Keyword", "keywords", {}, totals, platform, enumerate(values, 2)
+    )
+    assert summary["same"] == len(values) - changed
+    assert [row["cause"] for row in rows] == [cause] * changed + [None] * (
+        len(values) - changed
+    )
+    if changed:
+        assert summary["causes"] == [
+            {
+                "code": cause,
+                "rows": changed,
+                "conclusive": count == changed,
+                "other": "ll2",
+            }
+        ]
+    else:
+        assert not summary["causes"]
+
+
+def test_check_formula_cutoff_and_collocate():
+    from engine.antconc import log_likelihood
+
+    totals = {
+        "target_tokens": 100,
+        "ref_tokens": 100,
+        "truncated": True,
+        "truncated_at": {"likelihood": 7.50041, "key": "x"},
+    }
+    values = [_keyword("a", 20, 2), _keyword("b", 10, 1), _keyword("c", 8, 2)]
+    platform = [_stored("Keyword", values[0])]
+    values[1][r.LL], values[2][r.LL] = 7.500, 6.99
+    rows, summary = r.compare_stat(
+        "Keyword", "keywords", {}, totals, platform, enumerate(values, 2)
+    )
+    assert [v["status"] for v in rows] == ["same", "undecided"]
+    assert summary["range"]["truncated"] == {
+        "kept": 1,
+        "boundary": 1,
+        "not_compared": 1,
+    }
+    values[0][r.LL] = log_likelihood(20, 2, 100, 100, "ll2")
+    rows, summary = r.compare_stat(
+        "Keyword", "keywords", {}, totals, platform, enumerate(values, 2)
+    )
+    assert [v["status"] for v in rows] == ["diff", "undecided", "undecided"]
+    assert summary["range"]["truncated"]["not_compared"] == 0
+    values[0]["Freq_Tar"] += 1
+    rows, _ = r.compare_stat(
+        "Keyword", "keywords", {}, totals, platform, enumerate(values, 2)
+    )
+    assert rows[0]["cause"] == "unknown" and rows[-1]["status"] == "undecided"
+    a = {
+        "Collocate": "word",
+        "Rank": 1,
+        "Freq(Scaled)": 20,
+        "FreqLR": 7,
+        "FreqL": 3,
+        "FreqR": 4,
+        "Range": 1,
+        "Likelihood": log_likelihood(7, 13, 20, 180, "ll4"),
+        "Effect": 0.3,
+    }
+    platform = [_stored("Collocate", a)]
+    a["Likelihood"] = log_likelihood(7, 13, 20, 180, "ll2")
+    rows, _ = r.compare_stat(
+        "Collocate",
+        "collocations",
+        {},
+        {"node_hits": 10, "scale": 2, "tokens": 100},
+        platform,
+        [(2, a)],
+    )
+    assert rows[0]["cause"] == "likelihood_formula"
+
+
+FILES = {
+    "0001_a.txt": "a",
+    "0002_b.txt": "b",
+    "0003_同名.txt": "同名",
+    "0004_同名.txt": "同名",
+}
+
+
+def test_check_plot_and_file_identity():
+    find = r.file_lookup(FILES)
+    assert find("path/0003_同名.txt") == "0003_同名.txt"
+    assert find("C:\\data\\A.txt") == "0001_a.txt"
+    assert find("同名.txt") is find("2024_讲义.txt") is find("0001_b.txt") is None
+    items = [
+        {
+            "FilePath": f,
+            "FileTokens": 10,
+            "Freq": 1,
+            "NormFreq": 100000.0,
+            "Dispersion": 0.1,
+        }
+        for f in ("a.txt", "b.txt")
+    ]
+    platform = [{**_stored("Plot", v), "file": name} for v, name in zip(items, FILES)]
+    rows, summary = r.compare_stat(
+        "Plot",
+        "distribution",
+        {},
+        {},
+        platform,
+        enumerate(items[::-1], 2),
+        documents=FILES,
+    )
+    assert summary["same"] == 2 and [r["key"] for r in rows] == ["b", "a"]
+
+
+def _hit(right="go", kpf=3, hit="the", file="0001_a.txt"):
+    return {
+        "File": file,
+        "Left Context": "this",
+        "Hit": hit,
+        "Right Context": right,
+        "KPF": kpf,
+    }
+
+
+def _kwic(platform, uploaded, **options):
+    return r.compare_kwic(platform, enumerate(uploaded, 2), FILES, **options)
+
+
+def test_check_kwic_multiset_and_order():
+    platform = [_hit("go", 9), _hit("go", 8), _hit("yes", 6)]
+    rows, summary = _kwic(platform, [_hit("GO!", 8), _hit("go", 9), _hit("yes", 5)])
+    assert [r["status"] for r in rows] == ["same", "same", "kpf"]
+    assert summary["kwic"] == {"kpf": 1, "order": 0, "context": 0}
+    assert rows[-1]["diff"] == {"KPF": 1}
+    rows, summary = _kwic([_hit("go"), _hit("now")], [_hit("now"), _hit("go")])
+    assert [r["status"] for r in rows] == ["same", "order"]
+    assert summary["diff"] == 1 and rows[1]["cause"] == "sort"
+    rows, _ = _kwic(
+        [_hit(), _hit(file="0002_b.txt")],
+        [_hit(file="b.txt"), _hit(file="a.txt")],
+        sort="position",
+    )
+    assert [r["status"] for r in rows] == ["same", "same"]
+    rows, summary = _kwic([_hit("go")], [_hit("now")])
+    assert rows[0]["status"] == "context" and summary["kwic"]["context"] == 1
+
+
+def test_check_kwic_ambiguous_unmatched_and_case():
+    rows, summary = _kwic([_hit("a"), _hit("b")], [_hit("c")])
+    assert summary["undecided"] == 3
+    rows, summary = _kwic([_hit(hit="The")], [_hit(hit="the")], case_sensitive=True)
+    assert [r["status"] for r in rows] == ["antconc_only", "platform_only"]
+    rows, summary = _kwic([], [_hit(file="同名.txt"), _hit(file="2024_讲义.txt")])
+    assert summary["range"]["unmapped_files"] == summary["undecided"] == 2
+    rows, summary = _kwic([_hit()], [_hit(kpf=None)])
+    assert summary["same"] == 1

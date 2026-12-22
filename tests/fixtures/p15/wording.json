@@ -37,6 +37,11 @@
     "AntConc": [
       "engine/replicate.py",
       "services/api/replicate.py",
+      "services/api/antconc_checks.py",
+      "services/worker/replicate_tasks.py",
+      "services/api/views.py",
+      "apps/web/src/features/replicate/CheckPage.tsx",
+      "apps/web/src/components/global/TaskTray.tsx",
       "apps/web/src/features/replicate/ReplicateDrawer.tsx",
       "apps/web/src/features/search/SearchTools.tsx",
       "README.md",

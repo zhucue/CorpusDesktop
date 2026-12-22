@@ -23,6 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 ROLES = ("owner", "editor", "annotator", "viewer")
 CORPUS_STATUSES = ("empty", "importing", "indexing", "ready", "stale", "failed")
 JOB_KINDS = (
+    "antconc_check",
     "import",
     "index",
     "export",
@@ -314,6 +315,35 @@ class StatResult(Base):
     row_count: Mapped[int] = mapped_column(Integer)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created()
+
+
+class AntconcCheck(Base):
+    __tablename__ = "antconc_checks"
+    __table_args__ = (
+        CheckConstraint(
+            "(stat_id IS NULL) <> (search IS NULL)", name="ck_check_target"
+        ),
+        Index("ix_checks_stat", "stat_id", "created_by"),
+        Index("ix_checks_search", "search_key", "created_by"),
+    )
+    id: Mapped[uuid.UUID] = _id()
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE")
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = _created()
+    stat_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stat_results.id", ondelete="CASCADE")
+    )
+    search: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    search_key: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    file_name: Mapped[str] = mapped_column(Text)
+    tool: Mapped[str] = mapped_column(Text)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    summary: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class Excerpt(Base):
