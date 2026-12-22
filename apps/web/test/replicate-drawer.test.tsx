@@ -63,7 +63,7 @@ const RECIPE: Recipe = {
   ],
   stoplist: { name: "环保署 57 词", words: ["the", "of"] },
   steps: [
-    { id: "corpus", title: "准备语料文件", lines: ["AntConc 不含中文分词。请下载平台本次使用的空格分词文本再建库。"], values: [] },
+    { id: "corpus", title: "准备语料文件", lines: ["AntConc 不会给中文、日文分词。请下载平台本次使用的空格分词文本再建库。"], values: [] },
     { id: "build", title: "建库与载入", lines: [], values: [{ area: "Corpus Builder (Files)", control: "Add Directory", label: "添加文件夹", value: "EEB 英文" }] },
     {
       id: "settings",

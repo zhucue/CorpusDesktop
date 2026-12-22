@@ -67,7 +67,7 @@ STATUS = {
 }
 ROLES = {"target": "Target", "reference": "Reference"}
 PREPARE = {
-    "segmented": "AntConc 不含中文分词。请下载平台本次使用的空格分词文本再建库，确保两边词界一致。",
+    "segmented": "AntConc 不会给中文、日文分词。请下载平台本次使用的空格分词文本再建库，确保两边词界一致。",
     "conllu": "AntConc 不读取 CoNLL-U。请下载平台按词整理的文本（每句一行，词间空格）再建库。",
     "plain": "下载平台保存的文本再建库。",
 }
