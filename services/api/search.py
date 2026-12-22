@@ -1645,6 +1645,7 @@ def search(body: SearchInput, user: CurrentUser, db: Db):
         "search_id": entry["sid"],
         "definition": record["definition"],
         "index_version": seq.version,
+        "doc_sig": record["doc_sig"],
         "parse": parse_view(
             corpus, ParseInput(query=body.query, match=body.match, aligned=body.aligned)
         )[0],

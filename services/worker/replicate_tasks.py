@@ -272,7 +272,7 @@ def _compare_search(db, user, check, uploaded, run):
         hits = plan.rows(
             db,
             seq,
-            timeout=search.COUNT_TIMEOUT,
+            timeout=search.FULL_TIMEOUT,
             sort=body.sort,
             sort_mode=body.sort_mode,
             max_hits=200_000,
@@ -312,7 +312,7 @@ def _compare_search(db, user, check, uploaded, run):
         raise search.expired() from None
     except subprocess.TimeoutExpired:
         raise JobFailed(
-            "SEARCH_INCOMPLETE", search.timeout_message(search.COUNT_TIMEOUT)
+            "SEARCH_INCOMPLETE", search.timeout_message(search.FULL_TIMEOUT)
         ) from None
     except cwb.TooManyHits:
         raise JobFailed(

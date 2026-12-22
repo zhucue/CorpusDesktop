@@ -466,10 +466,15 @@ def test_check_document_left_scope(owner, project, listing):
         doc_id = db.scalar(
             select(Document.id).where(Document.corpus_id == UUID(corpus["id"]))
         )
-    body = {
-        "scope": {**scope(corpus), "filter": {"part": "x"}, "document_id": str(doc_id)},
-        "query": "cat",
+    filtered = {"scope": {**scope(corpus), "filter": {"part": "x"}}, "query": "cat"}
+    page = owner.post("/api/search", json=filtered).json()
+    original = {
+        **filtered,
+        "index_version": page["index_version"],
+        "doc_sig": page["doc_sig"],
     }
+    assert _search_recipe(owner, original)["source"]["doc_sig"] == page["doc_sig"]
+    body = {**filtered, "scope": {**filtered["scope"], "document_id": str(doc_id)}}
     source = _search_recipe(owner, body)["source"]
     versioned = {
         **body,
@@ -477,6 +482,10 @@ def test_check_document_left_scope(owner, project, listing):
     }
     with transaction() as db:
         db.get(Document, doc_id).meta = {"part": "y"}
+    current = owner.post("/api/search", json=filtered).json()
+    assert current["index_version"] == page["index_version"]
+    assert current["doc_sig"] != page["doc_sig"]
+    error(owner.post(SEARCH, json=original), 409, "SEARCH_EXPIRED")
     error(owner.post(SEARCH, json=body), 422, "VALIDATION_ERROR")
     error(
         owner.post(SEARCH + "/package", json={**body, "doc_sig": source["doc_sig"]}),
@@ -488,6 +497,39 @@ def test_check_document_left_scope(owner, project, listing):
         409,
         "SEARCH_EXPIRED",
     )
+
+
+def test_check_background_timeout(owner, ca, listing, monkeypatch):  # noqa: F811
+    import subprocess
+
+    from services.api import search
+
+    body = {"scope": scope(ca), "query": "cat"}
+    page = owner.post("/api/search", json=body).json()
+    source = _search_recipe(owner, body)["source"]
+    request = {
+        **body,
+        "index_version": page["index_version"],
+        "doc_sig": page["doc_sig"],
+        "created_at": source["created_at"],
+    }
+    path = queued(upload(owner, listing, {"search": json.dumps(request)}, KWIC))
+    monkeypatch.setattr(search, "FULL_TIMEOUT", 317)
+    calls = []
+
+    def timeout(*args, **options):
+        calls.append((options["timeout"], options["sort"], options["sort_mode"]))
+        raise subprocess.TimeoutExpired("search", options["timeout"])
+
+    with monkeypatch.context() as patch:
+        patch.setattr(search.HitPlan, "rows", timeout)
+        drain()
+    assert calls == [(317, "right3", "freq")]
+    failed = owner.get(path).json()
+    assert failed["error"]["code"] == "SEARCH_INCOMPLETE"
+    assert failed["error"]["message"] == search.timeout_message(317)
+    assert owner.post(path + "/retry").status_code == 200
+    assert finish(owner, path)["summary"]["platform_rows"] == page["counts"]["hits"]
 
 
 def test_check_search_limit_and_changed(owner, ca, listing, monkeypatch):  # noqa: F811
