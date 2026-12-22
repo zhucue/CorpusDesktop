@@ -317,11 +317,22 @@ def layer_uses_llm(layer) -> bool:
     )
 
 
+def _owner_only():
+    """These jobs are private to the browser session's user, even for project owners."""
+    return and_(Job.kind == "export", Job.params["source"].astext == "corpus_text")
+
+
 def _load(db, job_id, user, manage=False) -> Job:
-    job = db.get(Job, job_id)
-    if not job:
+    row = db.execute(select(Job, _owner_only()).where(Job.id == job_id)).one_or_none()
+    if not row:
         raise not_found("任务")
+    job, private = row
     check_token_project(user, job.project_id)
+    if private:
+        if token_project(user):
+            raise forbidden()
+        if job.owner_id != user.id:
+            raise not_found("任务")
     role = project_role(db, job.project_id, user) if job.project_id else None
     if job.project_id is not None and role is None:
         raise not_found("任务")  # also for its creator once removed from the project
@@ -464,7 +475,10 @@ def list_jobs(
     mine: bool = False,
 ):
     require_project(db, project_id, user)
-    stmt = _listed(Job.project_id == project_id)
+    visible = _owner_only().is_not(True)
+    if not token_project(user):
+        visible = or_(visible, Job.owner_id == user.id)
+    stmt = _listed(Job.project_id == project_id).where(visible)
     page = page_of_jobs(db, paging, _filtered(stmt, user, state, mine))
     return {**page, "counts": job_counts(db, stmt)}
 

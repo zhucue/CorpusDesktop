@@ -1,0 +1,523 @@
+"""Reproduction instructions, result previews and corpus files (contracts/p13-2.md)."""
+
+import re
+
+from engine import query
+from engine.methods import METHODS, local_time
+
+VERSIONS = ["4.4.1", "4.4.2"]
+ONLINE = "2006_BE06"
+TOOLS = {
+    "frequency": "Word",
+    "keywords": "Keyword",
+    "ngrams": "N-Gram",
+    "collocations": "Collocate",
+    "distribution": "Plot",
+}
+LIKELIHOOD = {"ll4": "Log-Likelihood (4-term)", "ll2": "Log-Likelihood (2-term)"}
+EFFECT = {
+    "dice": "Dice",
+    "log_ratio": "LogRatio",
+    "mi": "MI",
+    "mi3": "MI3",
+    "t": "T-Score",
+    "z": "Z-Score",
+    "logdice": "LogDice",
+}
+THRESHOLD = {"all": "All values"}
+for digits, critical in (
+    ("05", "3.84"),
+    ("01", "6.63"),
+    ("001", "10.83"),
+    ("0001", "15.13"),
+):
+    THRESHOLD["p" + digits] = f"p<0.{digits} ({critical})"
+    THRESHOLD[f"p{digits}_bonf"] = f"p<0.{digits} ({critical} with Bonferroni)"
+
+COLUMNS = {
+    "Word": ["Type", "Rank", "Freq", "Range"],
+    "N-Gram": ["Type", "Rank", "Freq", "Range"],
+    "Cluster": ["Cluster", "Rank", "Freq", "Range"],
+    "Keyword": [
+        "Type",
+        "Rank",
+        "Freq_Tar",
+        "Freq_Ref",
+        "Keyness (Likelihood)",
+        "Keyness (Effect)",
+    ],
+    "Collocate": [
+        "Collocate",
+        "Rank",
+        "FreqLR",
+        "FreqL",
+        "FreqR",
+        "Likelihood",
+        "Effect",
+    ],
+    "Plot": ["FilePath", "FileTokens", "Freq", "Dispersion"],
+}
+STATUS = {
+    "Word": ("Entries", "Total Freq"),
+    "N-Gram": ("N-Gram Types", "N-Gram Tokens"),
+    "Cluster": ("Cluster Types", "Cluster Tokens"),
+    "Keyword": ("Keyword Types",),
+    "Collocate": ("Collocate Types",),
+    "Plot": ("Total Hits:", "Total Files With Hits:"),
+}
+ROLES = {"target": "Target", "reference": "Reference"}
+PREPARE = {
+    "segmented": "AntConc 不含中文分词。请下载平台本次使用的空格分词文本再建库，确保两边词界一致。",
+    "conllu": "AntConc 不读取 CoNLL-U。请下载平台按词整理的文本（每句一行，词间空格）再建库。",
+    "plain": "下载平台保存的文本再建库。",
+}
+BUILDER = "Corpus Builder (Files)"
+LIBRARY = "Corpus Library"
+GLOBAL = "Settings › Global Settings › "
+TOOL_SETTINGS = "Settings › Tool Settings › "
+EXPORT = "把表格上方的 Page Size 改为 All hits，再用 File › Save Current Tab Results…（Ctrl+S）保存为 .txt。"
+PLOT_EXPORT = "在 Table view 下用 File › Save Current Tab Results… 保存为 .txt。"
+
+
+def clean_name(name: str) -> str:
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f-\x9f]', "_", name)
+    name = re.sub(r"\s+", " ", name)[:60].lstrip().rstrip(". ") or "文档"
+    stem, dot, ext = name.partition(".")
+    if re.fullmatch(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]", stem, re.IGNORECASE):
+        name = stem + "_" + dot + ext
+    return name[:60].rstrip(". ")
+
+
+def document_filename(index: int, total: int, title: str) -> str:
+    return f"{index:0{max(4, len(str(total)))}d}_{clean_name(title)}.txt"
+
+
+def corpus_text(doc, source: str) -> str:
+    if source == "text":
+        return doc.text
+    if source == "conllu":
+        return "\n".join(" ".join(t.form for t in s.tokens) for s in doc.sentences)
+    if source != "tokens":
+        raise ValueError(source)
+    pieces, start, end = [], 0, None
+    for sentence in doc.sentences:
+        for t in sentence.tokens:
+            if end == t.start:
+                pieces.append(doc.text[start:end])
+                start = end
+            end = t.end
+    return " ".join([*pieces, doc.text[start:]])
+
+
+def rewrite(text: str) -> str:
+    """Only called for reproducible word queries, with quotes around individual words."""
+    return re.sub(r"\s*\|\s*", "|", " ".join(text.replace('"', "").split()))
+
+
+def unsupported(method, p, *, builtin=False):
+    """First applicable reason in §3. Search references carry the resolved no_cross."""
+    if method not in (*TOOLS, "breakdown", "search"):
+        return f"AntConc 4.4 没有{METHODS[method]}，无法在 AntConc 中复现。"
+    by = p.get("by")
+    if method == "distribution" and by != "document":
+        label = "文档位置" if by == "position" else "字段"
+        return f"按{label}的分布在 AntConc 中没有对应工具，无法复现。"
+    if method == "breakdown" and by not in ("word", "left1", "right1"):
+        label = {"lemma": "词元", "pos": "词性"}.get(by, "字段")
+        return f"按{label}分解在 AntConc 中没有对应工具，无法复现。"
+    if builtin:
+        return "内置语料不提供文本下载，无法在 AntConc 中建同样的库。"
+    d = p.get("search", p).get("definition", {})
+    if any(
+        (side or {}).get("position")
+        for side in (
+            d.get("scope"),
+            p.get("scope"),
+            p.get("target"),
+            p.get("reference"),
+        )
+    ):
+        return "文档位置在 AntConc 中没有对应设置，无法复现。"
+    text = d.get("query", "")
+    if text:
+        ast = query.parse(text, "mixed")
+        sequences = [ast.anchor, *(c.query for c in ast.conditions)]
+        if any(
+            a.pos or a.attrs or a.span
+            for s in sequences
+            for slot in s.slots
+            for a in slot
+        ):
+            return "查询式中的词性、词元或标注条件在 AntConc 中没有对应写法，无法复现。"
+        if any(isinstance(i, query.Gap) for s in sequences for i in s.items):
+            return "间隔写法 $N 在 AntConc 中没有对应写法，无法复现。"
+        if ast.conditions:
+            return "同句含、同句不含在 AntConc 中没有对应设置，无法复现。"
+    if d.get("collocate"):
+        return "左右窗口筛选暂不支持在 AntConc 中复现。"
+    if d.get("aligned"):
+        return "译文条件在 AntConc 中没有对应设置，无法复现。"
+    if d.get("script_variants"):
+        return "简繁通查在 AntConc 中没有对应设置，无法复现。"
+    if d.get("match") == "substring":
+        return "按字符匹配暂不支持在 AntConc 中复现。"
+    if d.get("no_cross"):
+        return "不跨句、不跨标点在 AntConc 中没有对应设置，无法复现。"
+    if method == "search" and p.get("sort") == "random":
+        return "随机排序在 AntConc 中没有对应设置，无法复现。"
+    if method == "search" and p.get("sample"):
+        return "抽样的结果在 AntConc 中抽不到同样的行，无法复现。"
+    if (
+        method in ("search", "breakdown", "distribution")
+        and text
+        and len(ast.anchor.slots) > 10
+    ):
+        return "查询式超过 10 个词，暂不支持在 AntConc 中复现。"
+    if (
+        p.get("unit", "word") != "word"
+        or p.get("pos")
+        or (method == "frequency" and p.get("layers"))
+        or any(p.get("pos_pattern") or ())
+    ):
+        return "按词元、词性或标注统计在 AntConc 中没有对应设置，无法复现。"
+    if method in ("frequency", "ngrams", "keywords") and p.get("case_sensitive"):
+        return "区分大小写的词表暂不支持在 AntConc 中复现。"
+    if method in ("collocations", "breakdown", "distribution") and d.get(
+        "case_sensitive"
+    ):
+        return "区分大小写的搭配、分解与分布暂不支持在 AntConc 中复现。"
+    if p.get("dispersion"):
+        return "离散度在 AntConc 的 Word 中没有对应设置，无法复现。"
+    if p.get("contains"):
+        return '"包含词"暂不支持在 AntConc 中复现。'
+    if p.get("items"):
+        return "指定词在 AntConc 中没有对应设置，无法复现。"
+    effect = p.get("effect")
+    if effect in ("pct_diff", "odds_ratio"):
+        label = "%DIFF" if effect == "pct_diff" else "Odds Ratio"
+        return f"效应量 {label} 在 AntConc 中没有对应设置，无法复现。"
+    if effect in ("delta_p_node", "delta_p_coll"):
+        return "效应量 ΔP 在 AntConc 中没有对应设置，无法复现。"
+    if p.get("window_left") == 0 or p.get("window_right") == 0:
+        return "单侧窗口暂不支持在 AntConc 中复现。"
+    if by in ("left1", "right1") and re.search(r"[?*|]", text):
+        return '带通配符或"|"的查询按邻词分解时，AntConc 按整个短语分行，无法复现。'
+    if method == "ngrams" and p.get("stoplist"):
+        return "带停用词表的 n-gram 暂不支持在 AntConc 中复现。"
+    if method == "keywords" and p.get("min_freq", 1) > 1:
+        return "关键词的最低频次暂不支持在 AntConc 中复现。"
+    return None
+
+
+def _values(area, *rows):
+    return [
+        {"area": area, "control": c, "label": label, "value": str(v)}
+        for c, label, v in rows
+    ]
+
+
+def _build(c):
+    if c["get"] == "online":
+        return _values(
+            LIBRARY,
+            ("Show online corpora", "显示在线语料库", "勾选"),
+            (f"{ONLINE} · Download from cloud", "下载", "点击"),
+            ("Ref", "设为参照", "点击"),
+        )
+    name = c["name"]
+    role = ROLES[c["role"]]
+    area = f"{BUILDER} · {role}"
+    return [
+        *_values(
+            area,
+            ("库名", "库名", name),
+            (
+                "Add Directory",
+                "添加文件夹",
+                f"解压出的「{name}」文件夹（{c['files']} 个 .txt）",
+            ),
+            ("Indexer", "索引方式", "simple_word_indexer"),
+            ("File Encoding", "编码", "UTF-8"),
+        ),
+        *_values(
+            f"{area} › Show Token Definition Settings",
+            ("Character Classes", "按字符类", "选中，只勾 Letters，点 Apply"),
+        ),
+        *_values(
+            area,
+            (
+                "Ignore header / Ignore footer / Ignore non-embedded tags / Ignore embedded tags",
+                "忽略头、尾、标签",
+                "都不勾",
+            ),
+            ("One text per file", "每个文件一篇", "选中"),
+            ("Create", "创建", f"点击，完成对话框中选 {role}"),
+        ),
+    ]
+
+
+def _settings(tool, p, text):
+    stop = (
+        "先清空原有的词，再粘贴词表或拖入复现包里的「停用词表.txt」，然后启用"
+        if p.get("stoplist")
+        else "不启用"
+    )
+    values = _values(
+        GLOBAL + "Stoplist/Allowlist",
+        ("Hide punctuation", "隐藏标点", "勾选"),
+        ("Stoplist 一组的勾选框", "停用词表", stop),
+        ("Allowlist", "保留词表", "不启用"),
+    )
+    values += _values(
+        GLOBAL + "Statistics",
+        ("Normalized frequency multiplier", "标准化倍数", 1000000),
+        ("Floating-point precision", "小数位数", 3),
+    )
+    if tool == "Keyword":
+        values += _values(tool, ("Source", "来源", "Word"))
+    values += _values(tool, ("Search Query", "检索框", text or "空"))
+    if tool == "Plot":
+        # Full Regex forces Regex on and disables Words.
+        values += _values(tool, ("Full Regex", "全文正则", "不勾"))
+    if tool in ("Word", "Cluster", "Collocate", "Plot") or (tool == "N-Gram" and text):
+        values += _values(tool, ("Words", "整词", "勾"), ("Case", "区分大小写", "不勾"))
+    values += _values(
+        tool,
+        ("Regex", "正则", "不勾"),
+        ("Adv Search", "高级检索", "不勾"),
+        ("AI Search", "AI 检索", "不勾"),
+    )
+    if tool == "N-Gram":
+        values += _values(
+            tool,
+            ("N-Gram Size", "n", p.get("n", len(text.split()))),
+            ("Open Slots", "空槽", 0),
+        )
+    if tool == "Cluster":
+        position = "On Left" if p["by"] == "right1" else "On Right"
+        values += _values(
+            tool,
+            ("Cluster Size", "词数", f"两格都设为 {len(text.split()) + 1}"),
+            ("Search Term Position", "检索词位置", position),
+        )
+    if tool == "Collocate":
+        values += _values(
+            tool,
+            ("Window Span From", "左窗口", f"{p['window_left']}L"),
+            ("To", "右窗口", f"{p['window_right']}R"),
+        )
+    if tool == "Plot":
+        values += _values(tool, ("Overlay", "叠加", "不勾"))
+    else:
+        values += _values(
+            tool,
+            ("Min. Freq", "最低频次", p["min_freq"]),
+            ("Min. Range", "最低文档数", p["min_range"]),
+        )
+    order = {
+        "Keyword": "Likelihood",
+        "Collocate": "Likelihood",
+        "Plot": "Dispersion",
+    }.get(tool, "Frequency")
+    values += _values(
+        tool, ("Sort by", "排序", order), ("Invert Order", "倒序", "不勾")
+    )
+    area = TOOL_SETTINGS + ("Keyword List" if tool == "Keyword" else tool) + " Settings"
+    if tool in ("N-Gram", "Collocate"):
+        values += _values(area, ("视为小写的勾选框", "视为小写", "勾"))
+    if tool in ("Keyword", "Collocate"):
+        values += _values(
+            area,
+            ("Likelihood Measure", "似然公式", LIKELIHOOD[p["likelihood"]]),
+            ("Likelihood Measure", "显著性", THRESHOLD[p["threshold"]]),
+            ("Effect Size Measure", "效应量", EFFECT[p["effect"]]),
+            ("Effect Size Measure", "效应量门槛", "All values"),
+        )
+        if tool == "Keyword":
+            values += _values(
+                area,
+                (
+                    "Show negative keywords",
+                    "显示负关键词",
+                    "勾" if p["show_negative"] else "不勾",
+                ),
+            )
+    if tool in ("Cluster", "N-Gram"):
+        kind = "ngrams" if tool == "N-Gram" else "clusters"
+        values += _values(
+            area,
+            (
+                f"Only include {kind} with whitespace separators",
+                f"只计空格分隔的 {tool}",
+                "不勾",
+            ),
+        )
+    if tool == "Plot":
+        values += _values(
+            area,
+            ("View Style", "显示方式", "Table view"),
+            ("Dispersion measure", "离散度", "Juilland's D"),
+            ("Dispersion bin size", "分段数", 10),
+            ("Show files with no hits", "显示无命中的文件", "不勾"),
+        )
+    return values
+
+
+def _step(key, title, lines, values=None):
+    return {"id": key, "title": title, "lines": lines, "values": values or []}
+
+
+def steps(corpora, tool, settings):
+    prepare, build = [], []
+    for c in corpora:
+        if c["get"] == "online":
+            prepare.append(
+                f"参照 BE06 不用下载，在 AntConc 中从在线语料库取 {ONLINE}（下一步）。"
+            )
+        else:
+            role = "目标" if c["role"] == "target" else "参照"
+            prepare.append(f"{role}「{c['name']}」：{PREPARE[c['text']]}")
+        build.extend(_build(c))
+    return [
+        _step("corpus", "准备语料文件", prepare),
+        _step(
+            "build",
+            "建库与载入",
+            [
+                f"打开 File › Open Corpus Manager… › {BUILDER}，库名不要与已有的库重名。",
+                f"库中已有用同一个 ZIP 建的库时，在 {LIBRARY} 中选中后点 Tar（参照点 Ref）。载入后面板的 Files、Tokens 与第四步不同就删掉重建。",
+            ],
+            build,
+        ),
+        _step("settings", "选工具与设置", [f"选择 {tool}。"], settings),
+        _step("run", "运行并核对数字", ["点 Start。"]),
+        _step("export", "导出全部行", [PLOT_EXPORT if tool == "Plot" else EXPORT]),
+    ]
+
+
+def decimal(value):
+    text = f"{value:.3f}"
+    return "0.000" if text == "-0.000" else text
+
+
+def preview_row(tool, p, text, row, filenames):
+    v = row["values"]
+    if tool == "Plot":
+        cells = [
+            filenames[row["key"]],
+            v["tokens"],
+            v["hits"],
+            decimal(v["dispersion"]),
+        ]
+    elif tool == "Keyword":
+        cells = [
+            v["word"].lower(),
+            v["rank"],
+            v["target_freq"],
+            v["ref_freq"],
+            decimal(v["likelihood"]),
+            decimal(v["effect"]),
+        ]
+    elif tool == "Collocate":
+        cells = [
+            v["collocate"].lower(),
+            v["rank"],
+            v["freq"],
+            v["freq_left"],
+            v["freq_right"],
+            decimal(v["likelihood"]),
+            decimal(v["effect"]),
+        ]
+    else:
+        item = v["ngram"] if "ngram" in v else v["item"]
+        if tool == "Cluster":
+            item = f"{text} {item}" if p["by"] == "right1" else f"{item} {text}"
+        cells = [item.lower(), v["rank"], v["freq"], v["range"]]
+    return list(map(str, cells))
+
+
+def _status(method, tool, p, totals):
+    if p.get("stoplist"):
+        return []
+    if tool == "Plot":
+        counts = [totals["hits"], totals["documents_hit"]]
+    else:
+        counts = [totals["rows_total"]]
+        if len(STATUS[tool]) > 1 and p["min_freq"] == p["min_range"] == 1:
+            key = {
+                "frequency": "tokens",
+                "ngrams": "ngram_tokens",
+                "breakdown": "counted",
+            }[method]
+            counts.append(totals[key])
+    return [{"label": label, "value": str(n)} for label, n in zip(STATUS[tool], counts)]
+
+
+def recipe_text(recipe):
+    source = recipe["source"]
+    lines = [
+        f"在 AntConc 中复现：{source['name']}",
+        f"平台结果计算于 {local_time(source['created_at'])} · 适用 AntConc {' / '.join(VERSIONS)}",
+    ]
+    for i, step in enumerate(recipe["steps"], 1):
+        lines.extend(["", f"{i}. {step['title']}", *step["lines"]])
+        for v in step["values"]:
+            label = f"（{v['label']}）" if v["control"] != v["label"] else ""
+            lines.append(f"{v['area']} · {v['control']}{label}：{v['value']}")
+        if step["id"] == "run":
+            expect = recipe["expect"]
+            for panel in expect["panel"]:
+                lines.append(
+                    f"{ROLES[panel['role']]} Corpus\tFiles\t{panel['files']}\tTokens\t{panel['tokens']}"
+                )
+            lines.extend(f"{s['label']}\t{s['value']}" for s in expect["status"])
+            lines.extend("\t".join(r) for r in [expect["columns"], *expect["rows"]])
+    return "\r\n".join(lines) + "\r\n"
+
+
+def recipe_base(source, method, p, reason):
+    stoplist = p.get("stoplist")
+    return {
+        "version": 1,
+        "source": source,
+        "method": method,
+        "tool": None,
+        "antconc_versions": VERSIONS,
+        "supported": not reason,
+        "reason": reason,
+        "checkable": not reason,
+        "check_reason": reason,
+        "corpora": [],
+        "steps": [],
+        "expect": None,
+        "text": None,
+        "stoplist": {"name": stoplist["name"], "words": stoplist["words"]}
+        if stoplist
+        else None,
+    }
+
+
+def stat_recipe(source, method, p, corpora, totals, rows, filenames):
+    recipe = recipe_base(source, method, p, None)
+    text = rewrite(p.get("search", {}).get("definition", {}).get("query", ""))
+    if method == "breakdown":
+        tool = (
+            "Cluster"
+            if p["by"] != "word"
+            else ("Word" if len(text.split()) == 1 else "N-Gram")
+        )
+    else:
+        tool = TOOLS[method]
+    recipe.update(
+        tool=tool,
+        corpora=corpora,
+        steps=steps(corpora, tool, _settings(tool, p, text)),
+        expect={
+            "panel": [{k: c[k] for k in ("role", "files", "tokens")} for c in corpora],
+            "status": _status(method, tool, p, totals),
+            "columns": COLUMNS[tool],
+            "rows": [preview_row(tool, p, text, r, filenames) for r in rows[:3]],
+        },
+    )
+    recipe["text"] = recipe_text(recipe)
+    return recipe

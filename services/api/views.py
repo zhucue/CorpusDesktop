@@ -214,6 +214,8 @@ def job_summary(db, j) -> str:
         if source == "search":
             request = p.get("request") or p  # jobs queued before: one flat dict
             what = f"检索 {request.get('query', '')} · {_scope_name(db, request.get('scope'))}"
+        elif source == "corpus_text":
+            what = f"语料文本 · {p['name']}"
         elif source == "stats":
             stat = db.get(StatResult, UUID(p["stat_id"])) if p.get("stat_id") else None
             what = (

@@ -40,6 +40,7 @@ from services.api.search import (
     LayersInput,
     Scope,
     condition_text,
+    document_signature,
     resolve_scope,
     scope_filter,
 )
@@ -130,7 +131,11 @@ class Side:
 
     @property
     def snapshot(self) -> dict:
-        out = {**self.info, "index_version": self.seq.version}
+        out = {
+            **self.info,
+            "index_version": self.seq.version,
+            "doc_sig": document_signature(self.docs),
+        }
         if self.scope.subcorpus_id:
             out["subcorpus_filter"] = self.filter
         return out

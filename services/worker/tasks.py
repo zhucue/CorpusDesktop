@@ -72,6 +72,7 @@ from services.worker import annot_tasks, excerpt_export, kb_tasks, qdpx_tasks
 from services.worker.errors import system_failure
 from services.worker.main import Cancelled, JobFailed, log
 from services.worker.reading import read
+from services.worker.replicate_tasks import run_corpus_text
 from services.worker.stats_tasks import (
     run_export_stats,
     run_export_tidy,
@@ -613,7 +614,7 @@ def _load_batches(docs):
         yield batch
 
 
-def _load_documents(docs, run):
+def _load_documents(docs, run, stage="建索引"):
     """Stream (document id, engine Document) from the database in the given order, one load round at a time;
     each Document carries its protected import settings as `import_settings`.
     Rows are read as plain tuples; ORM objects for millions of tokens would not fit in memory. A document
@@ -621,7 +622,7 @@ def _load_documents(docs, run):
     total, last = len(docs), time.monotonic()
     done = 0
     for batch in _load_batches(docs):
-        run.progress(done, total, "建索引", "篇")
+        run.progress(done, total, stage, "篇")
         with session() as db:
             rows = {
                 r.id: r
@@ -673,7 +674,7 @@ def _load_documents(docs, run):
         del sentences
         for n, doc_id in enumerate(batch):
             if time.monotonic() - last >= PROGRESS_SECONDS:
-                run.progress(done + n, total, "建索引", "篇")
+                run.progress(done + n, total, stage, "篇")
                 last = time.monotonic()
             d = rows.get(doc_id)
             try:
@@ -1291,6 +1292,7 @@ def run_export_layer(run):
 
 
 EXPORTS = {
+    "corpus_text": run_corpus_text,
     "search": run_export,
     "stats": run_export_stats,
     "tidy": run_export_tidy,
