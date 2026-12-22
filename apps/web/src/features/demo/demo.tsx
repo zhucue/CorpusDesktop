@@ -22,7 +22,8 @@ export type DemoAction =
   | "terms"
   | "switchProject"
   | "methods"
-  | "corpusText";
+  | "corpusText"
+  | "antconcCheck";
 
 /** Popover title and line per intercepted action (contracts/p12.md §1.2). */
 export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
@@ -39,6 +40,7 @@ export const DEMO_TEXT: Record<DemoAction, { title: string; body: string }> = {
   switchProject: { title: "登录后可使用自己的课题", body: "新建和切换自己的研究课题。" },
   methods: { title: "登录后可生成方法说明", body: "按当前结果生成方法说明和参考文献。" },
   corpusText: { title: "登录后可下载语料文本", body: "下载自己课题的语料，在本机建库。" },
+  antconcCheck: { title: "登录后可核对结果", body: "上传本机导出的结果，与平台逐行对照。" },
 };
 
 /** Shown when the admin left the 获取账号 text empty (the API returns it too; kept for a failed request). */

@@ -23,7 +23,7 @@ export type RecipeExpect = {
 };
 export type Recipe = {
   version: number;
-  source: { kind: "stat" | "search"; name: string; created_at?: string; stat_id?: string; search_key?: string };
+  source: { kind: "stat" | "search"; name: string; created_at?: string; stat_id?: string; search_key?: string; index_version?: string; doc_sig?: string; sort?: string; sort_mode?: string };
   method: string;
   tool: string | null;
   antconc_versions: string[];
@@ -38,16 +38,28 @@ export type Recipe = {
   text: string | null;
 };
 
-/** What the drawer reproduces: a statistic (S1), or the search on the page (S2). */
-export type RecipeTarget = { kind: "stat"; statId: string };
+/**
+ * What the drawer reproduces: a statistic (S1), or the search on the page (S2). A search is sent as the export takes
+ * it, without its format and search_id (contracts/p13-2.md §4.2); `key` tells two searches apart.
+ */
+export type RecipeTarget = { kind: "stat"; statId: string } | { kind: "search"; body: Record<string, unknown>; key: string };
 
-export function useRecipe(target: RecipeTarget) {
+export function useRecipe(target: RecipeTarget, enabled = true) {
   return useQuery({
-    queryKey: ["recipe", target.statId],
-    queryFn: () => api.get<Recipe>(`/stats/${target.statId}/recipe`),
+    enabled,
+    queryKey: ["recipe", target.kind === "stat" ? target.statId : target.key],
+    queryFn: () => (target.kind === "stat" ? api.get<Recipe>(`/stats/${target.statId}/recipe`) : api.post<Recipe>("/search/recipe", target.body)),
     retry: false,
     gcTime: 0,
   });
 }
 
-export const packageUrl = (target: RecipeTarget) => `/api/stats/${target.statId}/recipe/package`;
+/**
+ * The package of steps: a GET for a statistic, a POST with the search for a search. The search carries the version
+ * and documents of the steps on screen, so the package is of the same hits or refused (SEARCH_EXPIRED).
+ */
+export function packageRequest(target: RecipeTarget, source?: Recipe["source"]): { url: string; init?: RequestInit } {
+  if (target.kind === "stat") return { url: `/api/stats/${target.statId}/recipe/package` };
+  const body = { ...target.body, ...(source?.index_version ? { index_version: source.index_version, doc_sig: source.doc_sig } : {}) };
+  return { url: "/api/search/recipe/package", init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } };
+}

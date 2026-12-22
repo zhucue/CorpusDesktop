@@ -34,7 +34,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { InsertFigure } from "../../components/global/InsertFigure";
 import { InsertTable, type TableSource } from "../../components/global/InsertTable";
 import { MethodAppendix } from "../../components/global/MethodAppendix";
-import ReplicateDrawer, { ReplicateButton } from "../replicate/ReplicateDrawer";
+import ReplicateDrawer, { CheckButton, ReplicateButton } from "../replicate/ReplicateDrawer";
 import { statIcon } from "../../components/iconSets";
 import { ChartExport } from "../../components/results/paper/ChartExport";
 import { SaveControl } from "../../components/results/SaveControl";
@@ -1312,6 +1312,7 @@ function ResultView({
         )}
         {/* how the numbers were counted, and where to count them again in AntConc (contracts/p13-2.md §9.1) */}
         <ReplicateButton open={replicating} onClick={() => setReplicating((v) => !v)} />
+        <CheckButton projectId={projectId} statId={stat.id} off={stat.antconc_check ?? null} />
       </div>
       {stoplist && (
         <div className="res-stop">

@@ -358,6 +358,8 @@ export interface SearchResult {
   /** The search as run: defaults filled in, only the annotation layers it reads. */
   definition: SearchDefinition;
   index_version: string;
+  /** The documents searched (contracts/p13-2.md §4.2): the steps of 在 AntConc 中复现 are of these. */
+  doc_sig?: string;
   parse: ParseResult;
   /** The query as searched: with 简繁通查, each Han word in both spellings. */
   searched_query?: string;
@@ -429,7 +431,8 @@ export type JobKind =
   | "kb_import"
   | "kb_summarize"
   | "kb_extract"
-  | "embed_corpus";
+  | "embed_corpus"
+  | "antconc_check";
 
 export interface Job {
   id: string;
@@ -824,6 +827,8 @@ export interface StatResult {
   params: Record<string, unknown>;
   scope: { corpus_id: string; subcorpus_id: string | null; name: string };
   index_version: number | string | null;
+  /** 核对 AntConc: null when it can be checked, else why not (contracts/p13-2.md §9.1). */
+  antconc_check?: string | null;
   /** tokens: the words of the range, without punctuation and digits. */
   totals: Omit<Partial<Stats>, "tokens"> & {
     tokens?: number;

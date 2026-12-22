@@ -114,7 +114,8 @@ describe("复现抽屉", () => {
     expect(screen.getByText("1064.271")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /复制步骤/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(RECIPE.text));
-    expect(screen.queryByText(/去核对/)).toBeNull();
+    // S3: the check page is one step away (contracts/p13-2.md §9.2)
+    expect(screen.getByRole("button", { name: "已有导出？去核对" })).toBeTruthy();
   });
 
   it("a result AntConc cannot reproduce: only the reason, no steps and no buttons", async () => {

@@ -492,9 +492,9 @@ describe("P13 slice 1 — frequency, pagination, empty scope & index states", ()
     expect(document.querySelector(".res-basis")?.textContent).toContain("已保存前 200,000 行（共 210,500 行）");
     const headers = Array.from(tbl.querySelectorAll("thead th")).map((th) => th.textContent?.trim()).filter(Boolean);
     expect(headers).toEqual(["名次", "词", "频次", "文档数", "每百万", "NormRange"]);
-    // P13 phase 2 S1: reproducing is on the card, checking comes with S3 (contracts/p13-2.md §11)
+    // P13 phase 2: reproducing and checking are at the end of the basis line (contracts/p13-2.md §9.1)
     expect(screen.getByText("在 AntConc 中复现")).toBeTruthy();
-    expect(screen.queryByText("核对 AntConc")).toBeNull();
+    expect(screen.getByRole("button", { name: "核对 AntConc" })).toBeTruthy();
 
     fireEvent.click(screen.getByTitle("2"));
     await waitFor(() => expect(container.querySelector(".stat-tbl")?.textContent).toContain("1,186.407"), WAIT);

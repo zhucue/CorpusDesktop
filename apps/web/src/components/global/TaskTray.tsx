@@ -25,6 +25,7 @@ export const jobKindLabels: Record<string, string> = {
   kb_summarize: "文献摘要",
   kb_extract: "术语抽取",
   embed_corpus: "语义索引",
+  antconc_check: "核对 AntConc",
 };
 
 /** Jobs with a file to download (exports; knowledge-base exports may use their own kind). */
@@ -76,6 +77,9 @@ export function jobDuration(j: Job): string {
 export function jobLink(j: Job, projectId: string): { to?: string; href?: string } {
   if (hasDownload(j)) return { href: jobDownloadUrl(j.id) };
   if (j.kind === "stats" && j.result?.stat_id) return { to: `/p/${projectId}/stats?stat=${j.result.stat_id}` };
+  // a check opens on its page, also when it failed (重试 is there)
+  const checkId = j.kind === "antconc_check" ? j.result?.check_id : null;
+  if (typeof checkId === "string") return { to: `/p/${projectId}/check?check=${checkId}` };
   return { to: `/p/${projectId}/jobs?job=${j.id}` };
 }
 

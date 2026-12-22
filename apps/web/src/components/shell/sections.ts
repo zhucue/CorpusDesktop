@@ -101,7 +101,7 @@ export function useSections(): Section[] {
   return [
     { key: "overview", label: "概览", icon: pageIcon.overview, to: routes.overview(projectId), on: page === "overview" },
     { key: "corpora", label: "语料", icon: pageIcon.corpora, to: routes.corpora(projectId), count: corpora.data?.items.filter((c) => c.project_id !== null).length, on: page === "corpora" },
-    { key: "work", label: "检索与统计", icon: pageIcon.work, to: workspaceHref(projectId), on: inWork || page === "results", items: work },
+    { key: "work", label: "检索与统计", icon: pageIcon.work, to: workspaceHref(projectId), on: inWork || page === "results" || page === "check", items: work },
     { key: "annotate", label: "标注", icon: pageIcon.annotate, to: routes.annotate(projectId), count: layers.data?.length, on: page === "annotate", items: layerItems },
     {
       key: "knowledge",

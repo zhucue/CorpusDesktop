@@ -28,23 +28,31 @@ export function downloadJob(jobId: string, fallbackName = ""): Promise<void> {
   return downloadFile(jobDownloadUrl(jobId), fallbackName);
 }
 
-/** downloadJob for any GET that answers with a file (a recipe package). */
-export async function downloadFile(url: string, fallbackName = ""): Promise<void> {
+/**
+ * downloadJob for any request that answers with a file (a recipe package). A GET is checked and then downloaded by
+ * the browser itself; another method (a POST carrying the search) is read here and saved from memory.
+ */
+export async function downloadFile(url: string, fallbackName = "", init?: RequestInit): Promise<void> {
+  const method = init?.method ?? "GET";
   const probe = new AbortController();
   let res: Response;
   try {
-    res = await fetch(url, { method: "GET", credentials: "include", signal: probe.signal });
+    res = await fetch(url, { credentials: "include", ...init, method, signal: probe.signal });
   } catch {
-    throw new ApiError(0, "UNAVAILABLE", unavailableText("GET"));
+    throw new ApiError(0, "UNAVAILABLE", unavailableText(method, url.replace(/^\/api/, "")));
   }
-  if (!res.ok) throw await errorFromResponse(res, "GET");
-  probe.abort();
+  if (!res.ok) throw await errorFromResponse(res, method, url.replace(/^\/api/, ""));
+  const name = filenameFrom(res.headers.get("Content-Disposition")) || fallbackName;
   const a = document.createElement("a");
-  a.href = url;
-  a.download = filenameFrom(res.headers.get("Content-Disposition")) || fallbackName;
+  if (method === "GET") {
+    probe.abort();
+    a.href = url;
+  } else a.href = URL.createObjectURL(await res.blob());
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  if (method !== "GET") URL.revokeObjectURL(a.href);
 }
 
 /** downloadJob with the failure shown as an error message. */

@@ -26,6 +26,8 @@ import { useJob, useJobCreated } from "../../lib/data";
 import { useQueueNotice } from "../../lib/jobWait";
 import { fmt } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
+import { DemoGuard, promptDemo, useIsDemo } from "../demo/demo";
+import { REPLICATE_LABEL } from "../replicate/ReplicateDrawer";
 import { useLabelSets } from "../annotate/data";
 import { useSearchText } from "./definition";
 import { fieldLabel } from "./fields";
@@ -258,7 +260,10 @@ export function OffTip({ why, children }: { why: string | null | undefined; chil
   );
 }
 
-/** 导出 ▾ on the result bar: the hits (CSV / XLSX) and the tidy data, both of the search on screen. */
+/**
+ * 导出 ▾ on the result bar: the hits (CSV / XLSX) and the tidy data, both of the search on screen; after a divider,
+ * 在 AntConc 中复现 (contracts/p13-2.md §9.1). A demo visitor opens the menu; the exports ask to sign in (§9.4).
+ */
 export function ExportMenu({
   busy,
   off,
@@ -266,6 +271,8 @@ export function ExportMenu({
   itemsOff,
   onHits,
   onTidy,
+  replicate,
+  check,
 }: {
   busy: boolean;
   /** no search yet */
@@ -276,13 +283,23 @@ export function ExportMenu({
   itemsOff?: string | null;
   onHits: (format: "csv" | "xlsx") => void;
   onTidy: (format: "csv" | "xlsx") => void;
+  /** 在 AntConc 中复现: why it is off (the count is running or failed), else null */
+  replicate: { off: string | null; onOpen: () => void };
+  /** 核对 AntConc: the same wait for the count */
+  check: { off: string | null; onOpen: () => void };
 }) {
+  const isDemo = useIsDemo();
+  const replicateOff = itemsOff ?? replicate.off;
+  const checkOff = itemsOff ?? check.off;
   const items: MenuItem[] = [
     entry("hits:csv", "命中 CSV", "download", !!itemsOff, itemsOff ?? exportTip("导出 CSV")),
     entry("hits:xlsx", "命中 XLSX", "download", !!itemsOff, itemsOff ?? exportTip("导出 XLSX")),
     { type: "divider" },
     entry("tidy:csv", "整洁数据 CSV", "table", !!itemsOff, itemsOff ?? undefined),
     entry("tidy:xlsx", "整洁数据 XLSX", "table", !!itemsOff, itemsOff ?? undefined),
+    { type: "divider" },
+    entry("replicate", REPLICATE_LABEL, "listordered", !!replicateOff, replicateOff ?? undefined),
+    entry("check", "核对 AntConc", "diff", !!checkOff, checkOff ?? undefined),
   ];
   const disabled = off || busy || !!offTip;
   return (
@@ -293,6 +310,10 @@ export function ExportMenu({
       menu={{
         items,
         onClick: ({ key }) => {
+          if (key === "replicate") return replicate.onOpen();
+          // the visitor's sign-in prompt opens by the button once the menu has closed
+          if (isDemo) return void setTimeout(() => promptDemo(key === "check" ? CHECK_DEMO_KEY : EXPORT_DEMO_KEY));
+          if (key === "check") return check.onOpen();
           const [what, format] = key.split(":") as ["hits" | "tidy", "csv" | "xlsx"];
           (what === "hits" ? onHits : onTidy)(format);
         },
@@ -306,6 +327,23 @@ export function ExportMenu({
         </button>
       </BarLabel>
     </Dropdown>
+  );
+}
+
+const EXPORT_DEMO_KEY = "search-export";
+const CHECK_DEMO_KEY = "search-check";
+
+/** Where a demo visitor's sign-in prompts for the search exports and 核对 AntConc open: beside 导出 ▾, nothing else. */
+export function ExportDemoAnchor() {
+  return (
+    <>
+      <DemoGuard action="export">
+        <span className="demo-anchor" data-demo-key={EXPORT_DEMO_KEY} aria-hidden="true" />
+      </DemoGuard>
+      <DemoGuard action="antconcCheck">
+        <span className="demo-anchor" data-demo-key={CHECK_DEMO_KEY} aria-hidden="true" />
+      </DemoGuard>
+    </>
   );
 }
 

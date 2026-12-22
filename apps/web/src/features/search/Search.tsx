@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Checkbox, Popover, Segmented, Select } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigationType, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import {
   ApiError,
   api,
@@ -54,6 +54,9 @@ import { ToolTabs } from "../stats/ToolTabs";
 import { useAllRows, useStatJob } from "../stats/useStatJob";
 import { defaultLayer, useLabelSets, useLayers } from "../annotate/data";
 import ContextInspector, { CROSS_SENTENCE_OFF, hitExcerpt, sentenceNumbers } from "./ContextInspector";
+import ReplicateDrawer from "../replicate/ReplicateDrawer";
+import type { RecipeTarget } from "../replicate/api";
+import { checkHref, splitSearch, type CheckLinkState } from "../replicate/checks";
 import SentenceTree from "./SentenceTree";
 import TermExampleButton from "../knowledge/TermExampleButton";
 import { useDebounced } from "../../lib/useDebounced";
@@ -69,6 +72,7 @@ import { pendingNote, useCountPoll, type SearchCounts, type SearchPage } from ".
 import {
   AlignedInput,
   AnalyzeMenu,
+  ExportDemoAnchor,
   ExportMenu,
   isExpired,
   OffTip,
@@ -828,6 +832,12 @@ export default function Search() {
   // why the link that was opened is not searched
   const [linkNote, setLinkNote] = useState<string | null>(restored?.linkNote ?? null);
   const [selected, setSelected] = useState<string | null>(restored?.selected ?? null);
+  // 在 AntConc 中复现 of the search it was opened on; it shares the place of the context inspector
+  const [replicating, setReplicating] = useState<{ searchId: string; target: RecipeTarget } | null>(null);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (selected) setReplicating(null);
+  }, [selected]);
   const [scrolled] = useState<Scrolled>(restored?.scrolled ?? {});
   usePageScroll(scrolled);
   // the saved search this one comes from, also in the history entry: a reload still knows it
@@ -1659,6 +1669,30 @@ export default function Search() {
   const sampleOff = editorsOnly ?? (!resultFresh ? PENDING_OFF : counts?.failed ? COUNT_FAILED : !counts?.complete ? "计数完成后可抽样" : !counts.hits ? "没有命中" : null);
   // the hits export is bound to the page on screen (it carries its search_id)
   const exportOff = !resultFresh ? PENDING_OFF : null;
+  // 在 AntConc 中复现 counts every hit: it waits for the count (contracts/p13-2.md §9.1)
+  const replicateOff = counts?.failed ? counts.message || COUNT_FAILED : !counts?.complete ? "计数完成后可用" : null;
+  // another search on screen: the steps were for the one before
+  useEffect(() => {
+    if (replicating && (!resultFresh || result?.search_id !== replicating.searchId)) setReplicating(null);
+  }, [result?.search_id, resultFresh, replicating]);
+  const openReplicate = () => {
+    const body = recipeBody();
+    if (!body || !result) return;
+    setSelected(null);
+    setReplicating({ searchId: result.search_id, target: { kind: "search", body, key: JSON.stringify(body) } });
+  };
+  /** The search on screen as POST /search/recipe takes it, bound to its index version (contracts/p13-2.md §4.2). */
+  function recipeBody() {
+    if (!req || !result || !resultFresh) return null;
+    const activeSeed = result.seed ?? req.seed;
+    return { ...exportConditions(req), ...(activeSeed != null ? { seed: activeSeed } : {}), index_version: result.index_version, ...(result.doc_sig ? { doc_sig: result.doc_sig } : {}), project_id: projectId };
+  }
+  const openCheck = () => {
+    const body = recipeBody();
+    if (!body) return;
+    const { definition, order } = splitSearch(body);
+    navigate(checkHref.search(projectId, definition, order), { state: { recipe: body } satisfies CheckLinkState });
+  };
   const otherScriptHint = otherScript && (
     <>
       <span className="grow">
@@ -2016,16 +2050,17 @@ export default function Search() {
                     />
                   </DemoGuard>
                   <InsertTable source={result && req ? { result, request: req } : null} off={rowsOff} />
-                  <DemoGuard action="export">
-                    <ExportMenu
-                      busy={exporter.busy}
-                      off={!req}
-                      offTip={resultsOff}
-                      itemsOff={exportOff}
-                      onHits={exportAs}
-                      onTidy={tidyExport}
-                    />
-                  </DemoGuard>
+                  <ExportMenu
+                    busy={exporter.busy}
+                    off={!req}
+                    offTip={resultsOff}
+                    itemsOff={exportOff}
+                    onHits={exportAs}
+                    onTidy={tidyExport}
+                    replicate={{ off: replicateOff, onOpen: openReplicate }}
+                    check={{ off: replicateOff, onOpen: openCheck }}
+                  />
+                  <ExportDemoAnchor />
                 </div>
               </div>
               {result && req && (
@@ -2174,6 +2209,7 @@ export default function Search() {
                 </div>
               )}
             </div>
+            {replicating && <ReplicateDrawer projectId={projectId} target={replicating.target} onClose={() => setReplicating(null)} onExpired={(e) => expire(e, replicating.searchId)} />}
             <ContextInspector
               hit={selectedHit}
               terms={terms}

@@ -19,6 +19,7 @@ const ReadingPage = lazy(() => import("./features/corpora/reading/ReadingPage"))
 const Word = lazy(() => import("./features/word/Word"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
+const CheckPage = lazy(() => import("./features/replicate/CheckPage"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
 const Knowledge = lazy(() => import("./features/knowledge/Knowledge"));
 const Excerpts = lazy(() => import("./features/excerpts/Excerpts"));
@@ -208,6 +209,7 @@ function AppRoutes() {
         <Route path="word" element={<Word />} />
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
+        <Route path="check" element={<CheckPage />} />
         <Route path="results" element={<Results />} />
         <Route path="annotate" element={<Annotate />} />
         <Route path="knowledge" element={<Knowledge />} />

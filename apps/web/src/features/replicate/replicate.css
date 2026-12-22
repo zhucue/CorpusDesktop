@@ -39,3 +39,4 @@
 .rp-entry { flex-shrink: 0; }
 .rp-err { min-width: 0; font-size: 12px; color: var(--error); white-space: normal; }
 .inspector.replicate .insp-foot { align-items: center; flex-wrap: wrap; }
+.rp-check { margin-left: auto; }

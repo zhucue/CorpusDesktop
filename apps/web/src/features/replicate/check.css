@@ -1,0 +1,63 @@
+/* 核对 AntConc (frontend-design.md 4.16.10) */
+.content.check-page { position: relative; }
+.check-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.check-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.check-object { padding: 12px 18px; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.check-object b { font-weight: 600; }
+.check-hits { margin-left: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.check-reason { margin: 0; color: var(--text-2); }
+
+.check-drop { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 112px; border: 1.5px dashed var(--line); border-radius: var(--radius-lg); background: var(--fill); color: var(--text-2); font-size: 14px; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
+.check-drop:hover:not(:disabled), .check-drop.over { border-color: var(--accent); background: var(--info-soft); color: var(--text); }
+.check-drop:disabled { cursor: progress; }
+.check-page .demo-guard:has(> .check-drop) { display: flex; }
+.check-hint { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.check-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.check-running { flex-direction: row; align-items: center; color: var(--text-2); }
+.check-file { margin-left: auto; color: var(--text-3); font-size: 12.5px; }
+.check-file-line { font-size: 12.5px; color: var(--text-3); }
+.check-ok { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--success-soft); color: var(--success); font-weight: 500; }
+.check-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.check-metric { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius); min-width: 0; }
+.check-metric-label { font-size: 12px; color: var(--text-3); }
+.check-metric b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.check-metric.warn b { color: var(--warning); }
+.check-metric-note { font-size: 12px; color: var(--text-3); }
+.check-notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
+
+.check-causes { display: flex; flex-direction: column; gap: 8px; }
+.check-cause { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.check-cause.on { border-color: var(--accent); background: var(--info-soft); }
+.check-cause-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 6px; border: 0; background: none; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.check-cause-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check-cause-rows { color: var(--text-2); white-space: nowrap; }
+.check-cause .rp-download { flex-shrink: 0; }
+
+.check-rows { padding: 12px 0 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.check-rows-bar { display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.check-rows .ant-pagination { padding: 0 16px; align-self: flex-end; }
+.check-none { margin: 0; padding: 12px 16px; color: var(--text-3); }
+.check-table-wrap { overflow-x: auto; }
+.check-table { width: max-content; min-width: 100%; }
+.check-table th, .check-table td { white-space: nowrap; }
+.check-table .check-col { text-align: center; border-bottom: 1px solid var(--line-soft); }
+.check-table .check-side { font-weight: 400; font-size: 11.5px; color: var(--text-3); }
+.check-table tr[data-status="same"] .check-status { color: var(--success); }
+.check-table tr:not([data-status="same"]) .check-status { color: var(--warning); }
+.check-key { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.check-off { color: var(--warning); font-weight: 500; }
+.check-diff { color: var(--text-3); }
+.kwic-check .check-ctx { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
+.kwic-check .check-ctx.left { text-align: right; }
+.kwic-check .check-hit { font-weight: 600; }
+.check-platform { font-size: 11.5px; color: var(--warning); }
+.check-none-side { color: var(--text-4); }
+
+.check-history { padding: 12px 0 4px; }
+.check-history .sec-title { padding: 0 16px 6px; }
+.check-history tr.on td { background: var(--info-soft); }
+.check-acts { text-align: right; }
+@media (max-width: 1100px) {
+  .check-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

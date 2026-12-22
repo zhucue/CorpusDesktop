@@ -1,6 +1,7 @@
 /* Demo project (contracts/p12.md §一): guard popover, 获取账号 text, /demo entry page. */
 .demo-guard { display: inline-flex; }
 .demo-guard:has(> .grow) { flex: 1; min-width: 0; }
+.demo-anchor { display: inline-block; width: 0; height: 28px; align-self: center; }
 .demo-pop-in { display: flex; flex-direction: column; gap: 4px; width: 252px; }
 .demo-pop-in b { font-size: 14px; font-weight: 600; color: var(--text); }
 .demo-pop-in p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }

@@ -33,6 +33,7 @@ export const jobKindIcon: Record<JobKind, IconName> = {
   kb_summarize: "sparkles",
   kb_extract: "booka",
   embed_corpus: "sparkles",
+  antconc_check: "diff",
 };
 
 export const jobStateIcon: Record<JobState, IconName> = {
