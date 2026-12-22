@@ -1,6 +1,7 @@
-"""Reproduction of statistics and browser-only corpus downloads (contracts/p13-2.md)."""
+"""Reproduction of statistics and searches, and corpus downloads (contracts/p13-2.md)."""
 
 import io
+import subprocess
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -10,14 +11,21 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 from sqlalchemy import select
 
-from engine import antconc, cwb, nlp, replicate
-from services.api import stats
+from engine import antconc, cwb, model, nlp, replicate
+from services.api import search, stats
 from services.api.access import human_only, require_project
 from services.api.auth import CurrentUser, Db
-from services.api.errors import ApiError
+from services.api.errors import ApiError, not_found
 from services.api.jobs import enqueue
 from services.api.metadata import field_types, validate_filter
-from services.api.models import Corpus, Document, ReferenceWordlist, Subcorpus
+from services.api.models import (
+    Corpus,
+    Document,
+    ReferenceWordlist,
+    Sentence,
+    Subcorpus,
+    Token,
+)
 from services.api.search import (
     Scope,
     StrictInput,
@@ -33,6 +41,10 @@ router = APIRouter(prefix="/api")
 CHANGED = "语料已更新，请关闭后重新打开复现步骤"
 INPUT_CHANGED = "语料、子库或范围内的文档已变化，请重新计算"
 PRE_RECIPE = "这条结果算于复现功能上线之前，请重新计算"
+
+
+class SearchRecipeInput(search.SearchDefinition, search.Order):
+    project_id: UUID | None = None
 
 
 class CorpusTextInput(StrictInput):
@@ -75,21 +87,26 @@ def checked_documents(db, project_id, body: CorpusTextInput):
         raise _changed()
     if scope.filter:
         validate_filter(scope.filter, field_types(db, cid))
+    try:
+        return _scope_rows(db, corpus, scope, ids)
+    except KeyError:
+        raise _changed() from None
+
+
+def _scope_rows(db, corpus, scope, ids):
     rows = db.execute(
         select(
             Document.id,
             Document.title,
             Document.language,
             Document.import_settings,
+            Document.text_path,
             Document.word_count,
             Document.token_count,
         ).where(*scope_where(db, corpus, scope))
     )
     docs = {str(row.id): row for row in rows}
-    try:
-        return [docs[i] for i in ids]
-    except KeyError:
-        raise _changed() from None
+    return [docs[i] for i in ids]
 
 
 def _side(db, project_id, role, snap, target_name):
@@ -139,6 +156,10 @@ def _side(db, project_id, role, snap, target_name):
     if target_name and target_name.casefold() == name.casefold():
         name = name[:56] + "（参照）"
     body.name = name
+    return _download_side(role, body, docs), docs
+
+
+def _download_side(role, body, docs):
     sources = {
         antconc.word_source(d.language, d.import_settings, nlp.lang_code) for d in docs
     }
@@ -151,13 +172,13 @@ def _side(db, project_id, role, snap, target_name):
     )
     return {
         "role": role,
-        "name": name,
+        "name": body.name,
         "files": len(docs),
         "tokens": sum(d.word_count for d in docs),
         "get": "download",
         "text": kind,
         "download": body.model_dump(mode="json", exclude_none=True),
-    }, docs
+    }
 
 
 def stat_recipe(db, user, stat_id):
@@ -211,6 +232,147 @@ def stat_recipe(db, user, stat_id):
     )
 
 
+def check_search_current(source, plan: search.HitPlan, index_version):
+    """The upload and its worker compare the scope, independent of cache lifetime."""
+    if source["index_version"] != index_version or source["doc_sig"] != plan.doc_sig:
+        raise search.expired()
+
+
+def _first_hits(db, plan, seq, body, record):
+    cache = search.searches
+    key = record["key"]
+    entry = cache.done_entry(key, body)
+    if entry:
+        try:
+            rows = cwb.read_rows(entry["dir"], 0, 3)
+            return rows, entry["counts"]["hits"], entry["record"]["searched_at"]
+        except FileNotFoundError:
+            pass  # Evicted after lookup. Recount from the definition.
+    with cache.lock:
+        for item in reversed(cache.entries.values()):
+            if item["key"] != key or item["order"] != search.row_order(body):
+                continue
+            if item["state"] != "done":
+                raise ApiError(
+                    409,
+                    "SEARCH_INCOMPLETE",
+                    item["message"] or "检索计数未完成，计数完成后可用",
+                )
+            break
+    try:
+        rows, counts = plan.counted(db, seq, body, None, search.COUNT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise ApiError(
+            409, "SEARCH_INCOMPLETE", search.timeout_message(search.COUNT_TIMEOUT)
+        ) from None
+    except cwb.TooManyHits as exc:
+        raise ApiError(409, "SEARCH_INCOMPLETE", search.too_many_text(exc)) from None
+    return rows[:3], counts["hits"], record["searched_at"]
+
+
+def _document_words(db, doc):
+    source = antconc.word_source(doc.language, doc.import_settings, nlp.lang_code)
+    try:
+        text = Path(doc.text_path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise search.expired() from None
+    sentences = []
+    if source != "text":
+        tokens = db.execute(
+            select(
+                Sentence.idx,
+                Sentence.start_cp,
+                Sentence.end_cp,
+                Token.start_cp,
+                Token.end_cp,
+                Token.form,
+            )
+            .join(Token, Token.sentence_id == Sentence.id)
+            .where(Sentence.document_id == doc.id)
+            .order_by(Sentence.idx, Token.idx)
+        )
+        previous = None
+        for idx, a, b, start, end, form in tokens:
+            if idx != previous:
+                sentences.append(model.Sentence(a, b, []))
+                previous = idx
+            sentences[-1].tokens.append(model.Token(start, end, form))
+    stored = model.Document(doc.title, doc.language, text, {}, sentences)
+    return [word.lower() for word, _, _ in antconc.document_words(stored, source)]
+
+
+def _preview_hits(db, seq, docs, rows):
+    needed = {row.doc_id for row in rows}
+    files = {}
+    for i, doc in enumerate(docs, 1):
+        if str(doc.id) in needed:
+            words = _document_words(db, doc)
+            if len(words) != doc.word_count:
+                raise search.expired()
+            files[str(doc.id)] = (
+                replicate.document_filename(i, len(docs), doc.title),
+                words,
+            )
+    preview = []
+    for row in rows:
+        name, words = files[row.doc_id]
+        start = seq.word_index(row.match, row.matchend, seq.number(row.doc_id))
+        _, hit, _ = replicate.kwic_context(words, start, row.matchend - row.match + 1)
+        preview.append([name, str(row.kpf), " ".join(hit)])
+    return preview
+
+
+def search_recipe(db, user, body: SearchRecipeInput):
+    corpus, plan = search.plan_request(db, user, body)
+    if body.project_id is not None:
+        require_project(db, body.project_id, user)
+        if corpus.project_id is not None and corpus.project_id != body.project_id:
+            raise not_found("语料库")
+    try:
+        seq = plan.words()
+        search.check_version(corpus.index_version, seq.version)
+        record = plan.record(seq.version)
+        name = scope_text(db, body.scope)
+        source = {
+            "kind": "search",
+            "search_key": record["key"],
+            "name": f"KWIC · 「{body.query}」· {name}",
+            "sort": body.sort,
+            "sort_mode": body.sort_mode,
+            "index_version": record["index_version"],
+            "doc_sig": record["doc_sig"],
+            "created_at": record["searched_at"],
+        }
+        params = {
+            "definition": record["definition"],
+            "sort": body.sort,
+            "sort_mode": body.sort_mode,
+            "sample": body.sample,
+        }
+        reason = replicate.unsupported(
+            "search", params, builtin=corpus.project_id is None
+        )
+        if reason:
+            return replicate.recipe_base(source, "search", params, reason)
+        rows, total, source["created_at"] = _first_hits(db, plan, seq, body, record)
+        try:
+            docs = _scope_rows(db, corpus, body.scope, plan.doc_ids)
+        except KeyError:
+            raise search.expired() from None
+        download = CorpusTextInput(
+            scope=body.scope,
+            index_version=seq.version,
+            doc_sig=record["doc_sig"],
+            name=replicate.clean_name(name),
+        )
+        side = _download_side("target", download, docs)
+        preview = _preview_hits(db, seq, docs, rows)
+        seq.verify_unchanged()
+        return replicate.search_recipe(source, body.query, side, total, preview)
+    except antconc.IndexChanged:
+        raise ApiError(409, "SEARCH_EXPIRED", search.UPDATED) from None
+
+
 def package(recipe):
     if not recipe["supported"]:
         raise ApiError(409, "NOT_REPRODUCIBLE", recipe["reason"])
@@ -238,6 +400,16 @@ def get_recipe(stat_id: UUID, user: CurrentUser, db: Db):
 @router.get("/stats/{stat_id}/recipe/package")
 def get_package(stat_id: UUID, user: CurrentUser, db: Db):
     return package(stat_recipe(db, user, stat_id))
+
+
+@router.post("/search/recipe")
+def get_search_recipe(body: SearchRecipeInput, user: CurrentUser, db: Db):
+    return search_recipe(db, user, body)
+
+
+@router.post("/search/recipe/package")
+def get_search_package(body: SearchRecipeInput, user: CurrentUser, db: Db):
+    return package(search_recipe(db, user, body))
 
 
 @router.post("/projects/{project_id}/corpus-text")

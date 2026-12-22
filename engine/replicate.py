@@ -13,6 +13,7 @@ TOOLS = {
     "ngrams": "N-Gram",
     "collocations": "Collocate",
     "distribution": "Plot",
+    "search": "KWIC",
 }
 LIKELIHOOD = {"ll4": "Log-Likelihood (4-term)", "ll2": "Log-Likelihood (2-term)"}
 EFFECT = {
@@ -56,6 +57,7 @@ COLUMNS = {
         "Effect",
     ],
     "Plot": ["FilePath", "FileTokens", "Freq", "Dispersion"],
+    "KWIC": ["File", "KPF", "Hit"],
 }
 STATUS = {
     "Word": ("Entries", "Total Freq"),
@@ -64,6 +66,7 @@ STATUS = {
     "Keyword": ("Keyword Types",),
     "Collocate": ("Collocate Types",),
     "Plot": ("Total Hits:", "Total Files With Hits:"),
+    "KWIC": ("Total Hits:",),
 }
 ROLES = {"target": "Target", "reference": "Reference"}
 PREPARE = {
@@ -116,7 +119,7 @@ def rewrite(text: str) -> str:
 
 def unsupported(method, p, *, builtin=False):
     """First applicable reason in §3. Search references carry the resolved no_cross."""
-    if method not in (*TOOLS, "breakdown", "search"):
+    if method not in (*TOOLS, "breakdown"):
         return f"AntConc 4.4 没有{METHODS[method]}，无法在 AntConc 中复现。"
     by = p.get("by")
     if method == "distribution" and by != "document":
@@ -173,6 +176,16 @@ def unsupported(method, p, *, builtin=False):
         and len(ast.anchor.slots) > 10
     ):
         return "查询式超过 10 个词，暂不支持在 AntConc 中复现。"
+    if method == "search":
+        if d.get("case_sensitive"):
+            return "区分大小写的检索暂不支持在 AntConc 中复现。"
+        if p.get("sort") == "position":
+            return "按出处排序暂不支持在 AntConc 中复现。"
+        if p.get("sort") == "left3":
+            return "按左 3 词排序暂不支持在 AntConc 中复现。"
+        if p.get("sort_mode") == "alpha":
+            return "按字母排序暂不支持在 AntConc 中复现。"
+        return None
     if (
         p.get("unit", "word") != "word"
         or p.get("pos")
@@ -276,10 +289,12 @@ def _settings(tool, p, text):
     if tool == "Keyword":
         values += _values(tool, ("Source", "来源", "Word"))
     values += _values(tool, ("Search Query", "检索框", text or "空"))
-    if tool == "Plot":
+    if tool in ("Plot", "KWIC"):
         # Full Regex forces Regex on and disables Words.
         values += _values(tool, ("Full Regex", "全文正则", "不勾"))
-    if tool in ("Word", "Cluster", "Collocate", "Plot") or (tool == "N-Gram" and text):
+    if tool in ("Word", "Cluster", "Collocate", "Plot", "KWIC") or (
+        tool == "N-Gram" and text
+    ):
         values += _values(tool, ("Words", "整词", "勾"), ("Case", "区分大小写", "不勾"))
     values += _values(
         tool,
@@ -287,6 +302,20 @@ def _settings(tool, p, text):
         ("Adv Search", "高级检索", "不勾"),
         ("AI Search", "AI 检索", "不勾"),
     )
+    if tool == "KWIC":
+        return values + _values(
+            tool,
+            ("Results Set", "结果集", "All hits"),
+            ("Context Size", "语境词数", 10),
+            ("Sort Options", "排序预设", "Sort to right（Sort 1–3 为 1R、2R、3R）"),
+            ("Order by freq", "按模式频次", "勾"),
+            ("Order by value", "按值", "不勾"),
+            ("Invert Order", "倒序", "不勾"),
+            ("Group KPF singletons", "合并单例", "不勾"),
+            ("Fold KPF groups", "折叠分组", "不勾"),
+            ("Hide file names", "隐藏文件名", "不勾"),
+            ("Hide search term", "隐藏检索词", "不勾"),
+        )
     if tool == "N-Gram":
         values += _values(
             tool,
@@ -495,6 +524,36 @@ def recipe_base(source, method, p, reason):
         if stoplist
         else None,
     }
+
+
+def kwic_context(words, start, size):
+    """Word offsets within one document, shared with the comparison in §8.3."""
+    end = start + size
+    return (
+        words[max(0, start - 10) : start],
+        words[start:end],
+        words[end : end + max(0, 10 - size)],
+    )
+
+
+def search_recipe(source, query_text, corpus, total, rows):
+    tool = TOOLS["search"]
+    recipe = recipe_base(source, "search", {}, None)
+    recipe.update(
+        tool=tool,
+        corpora=[corpus],
+        steps=steps([corpus], tool, _settings(tool, {}, rewrite(query_text))),
+        expect={
+            "panel": [{k: corpus[k] for k in ("role", "files", "tokens")}],
+            "status": [{"label": STATUS[tool][0], "value": str(total)}],
+            "columns": COLUMNS[tool],
+            "rows": rows,
+        },
+    )
+    if total > 200_000:
+        recipe.update(checkable=False, check_reason="命中超过 200,000 条，不能核对")
+    recipe["text"] = recipe_text(recipe)
+    return recipe
 
 
 def stat_recipe(source, method, p, corpora, totals, rows, filenames):

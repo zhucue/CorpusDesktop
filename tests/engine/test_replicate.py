@@ -205,11 +205,122 @@ def test_priority():
     assert r.unsupported("collocations", definition("a/n"), builtin=True).startswith(
         "内置语料"
     )
-    assert not r.unsupported(
-        "search", definition(case_sensitive=True, layers={"pos": "layer"})
+    assert not r.unsupported("search", definition(layers={"pos": "layer"}))
+    assert (
+        r.unsupported(
+            "search", definition(case_sensitive=True, layers={"pos": "layer"})
+        )
+        == "区分大小写的检索暂不支持在 AntConc 中复现。"
     )
     assert not r.unsupported("ngrams", {"pos_pattern": [None, None]})
     assert not r.unsupported("breakdown", {"by": "word", **definition("a|b " * 10)})
+
+
+@pytest.mark.parametrize(
+    "fields,order,reason",
+    [
+        ({"query": "cat/n"}, {}, POS),
+        ({"query": "cat[名词]"}, {}, POS),
+        ({"query": "{lemma=go}"}, {}, POS),
+        (
+            {"query": "a $2-4 b"},
+            {},
+            "间隔写法 $N 在 AntConc 中没有对应写法，无法复现。",
+        ),
+        (
+            {"query": "a +b", "no_cross": True},
+            {},
+            "同句含、同句不含在 AntConc 中没有对应设置，无法复现。",
+        ),
+        ({"collocate": {"word": "go"}}, {}, "左右窗口筛选暂不支持在 AntConc 中复现。"),
+        (
+            {"aligned": {"op": "+", "query": "去"}, "no_cross": True},
+            {},
+            "译文条件在 AntConc 中没有对应设置，无法复现。",
+        ),
+        (
+            {"script_variants": True},
+            {},
+            "简繁通查在 AntConc 中没有对应设置，无法复现。",
+        ),
+        ({"match": "substring"}, {}, "按字符匹配暂不支持在 AntConc 中复现。"),
+        (
+            {"no_cross": True},
+            {"sort": "random"},
+            "不跨句、不跨标点在 AntConc 中没有对应设置，无法复现。",
+        ),
+        ({"query": "a " * 11}, {"sort": "left3"}, LONG),
+        (
+            {"case_sensitive": True},
+            {"sort": "position"},
+            "区分大小写的检索暂不支持在 AntConc 中复现。",
+        ),
+        ({}, {"sort": "position"}, "按出处排序暂不支持在 AntConc 中复现。"),
+        (
+            {},
+            {"sort": "left3", "sort_mode": "freq"},
+            "按左 3 词排序暂不支持在 AntConc 中复现。",
+        ),
+        (
+            {},
+            {"sort": "left3", "sort_mode": "alpha"},
+            "按左 3 词排序暂不支持在 AntConc 中复现。",
+        ),
+        (
+            {},
+            {"sort": "right3", "sort_mode": "alpha"},
+            "按字母排序暂不支持在 AntConc 中复现。",
+        ),
+    ],
+)
+def test_kwic_reasons(fields, order, reason):
+    params = {"definition": {"query": "cat", **fields}, **order}
+    assert r.unsupported("search", params) == reason
+
+
+def test_kwic_settings_and_check_limit():
+    corpus = {
+        "role": "target",
+        "name": "英语",
+        "files": 1,
+        "tokens": 300000,
+        "get": "download",
+        "text": "plain",
+    }
+    source = {"name": "KWIC", "created_at": "2026-12-22T00:00:00Z"}
+    data = r.search_recipe(source, '"The" st*e|th?? *', corpus, 200_000, [])
+    assert data["checkable"] and data["tool"] == "KWIC"
+    controls = {v["control"]: v["value"] for v in data["steps"][2]["values"]}
+    assert controls["Search Query"] == "The st*e|th?? *"
+    assert controls["Words"] == controls["Order by freq"] == "勾"
+    assert controls["Context Size"] == "10"
+    assert controls["Results Set"] == "All hits"
+    assert controls["Sort Options"] == "Sort to right（Sort 1–3 为 1R、2R、3R）"
+    for name in (
+        "Case",
+        "Regex",
+        "Full Regex",
+        "Adv Search",
+        "AI Search",
+        "Invert Order",
+        "Order by value",
+        "Group KPF singletons",
+        "Fold KPF groups",
+        "Hide file names",
+        "Hide search term",
+    ):
+        assert controls[name] == "不勾"
+    assert "Min. Freq" not in controls and "Min. Range" not in controls
+    data = r.search_recipe(source, "a", corpus, 200_001, [])
+    assert data["supported"] and not data["checkable"]
+    assert data["check_reason"] == "命中超过 200,000 条，不能核对"
+
+
+def test_kwic_context():
+    words = list("abcdefghijklmnopqrstuvwxyz")
+    assert r.kwic_context(words, 11, 2) == (words[1:11], words[11:13], words[13:21])
+    assert r.kwic_context(words, 0, 10) == ([], words[:10], [])
+    assert r.kwic_context(words, 25, 1) == (words[15:25], ["z"], [])
 
 
 @pytest.mark.parametrize(

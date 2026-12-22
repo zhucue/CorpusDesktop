@@ -38,6 +38,7 @@
       "engine/replicate.py",
       "services/api/replicate.py",
       "apps/web/src/features/replicate/ReplicateDrawer.tsx",
+      "apps/web/src/features/search/SearchTools.tsx",
       "README.md",
       "apps/web/src/features/help/content.ts",
       "apps/web/src/features/stats/Stats.tsx",

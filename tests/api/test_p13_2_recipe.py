@@ -1,7 +1,8 @@
-"""P13-2 S1. Read the actual result page and compare the preview to the original exports."""
+"""P13-2. Compare statistics and search previews to result pages and original exports."""
 
 import io
 import json
+import subprocess
 import zipfile
 from urllib.parse import unquote
 from uuid import UUID
@@ -9,10 +10,16 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from engine import antconc, cwb
+from services.api import replicate, search
 from services.api.db import transaction
-from services.api.models import Document, StatResult, Subcorpus
+from services.api.errors import ApiError
+from services.api.models import Document, StatResult, Subcorpus, User
 from tests.api.conftest import drain, upload
+from tests.api.test_operations import bearer
+from tests.api.test_p12_demo_invites import demo_account, visitor  # noqa: F401
 from tests.api.test_p13_acceptance_api import (  # noqa: F401
+    _api_kwic,
     _be06,
     _corpus,
     _item,
@@ -27,6 +34,7 @@ from tests.api.test_p13_antconc_api import (  # noqa: F401
     error,
     import_be06,
     job_of,
+    make_corpus,
     real,
     rebuild,
     run_stat,
@@ -42,6 +50,273 @@ def recipe(client, stat_id):
     r = client.get(f"/api/stats/{stat_id}/recipe")
     assert r.status_code == 200, r.text
     return r.json()
+
+
+SEARCH = "/api/search/recipe"
+
+
+def _search_recipe(client, body):
+    response = client.post(SEARCH, json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _preview(client, body):
+    response = client.post("/api/search", json=body)
+    assert response.status_code == 200, response.text
+    page = response.json()
+    data = _search_recipe(client, body)
+    record = search.searches.entries[page["search_id"]]["record"]
+    assert data["source"]["created_at"] == record["searched_at"]
+    assert data["source"]["search_key"] == record["key"]
+    assert data["supported"] and data["checkable"]
+    assert data["tool"] == "KWIC" and data["method"] == "search"
+    expect = data["expect"]
+    assert expect["status"] == [
+        {"label": "Total Hits:", "value": str(page["counts"]["hits"])}
+    ]
+    assert expect["columns"] == ["File", "KPF", "Hit"]
+    with transaction() as db:
+        docs = db.scalars(
+            select(Document)
+            .where(Document.corpus_id == UUID(body["scope"]["corpus_id"]))
+            .order_by(Document.created_at, Document.id)
+        ).all()
+    names = {str(d.id): f"{i:04d}_{d.title}.txt" for i, d in enumerate(docs, 1)}
+    assert expect["rows"] == [
+        [
+            names[h["document_id"]],
+            str(h["kpf"]),
+            " ".join(antconc.words(h["match"])).lower(),
+        ]
+        for h in page["items"][:3]
+    ]
+    return data
+
+
+def test_search_recipe(owner, project, ca):  # noqa: F811
+    body = {"scope": scope(ca), "query": "cat"}
+    data = _preview(owner, body)
+    source = data["source"]
+    assert source["kind"] == "search"
+    assert source["name"] == "KWIC · 「cat」· 语料甲"
+    assert (source["sort"], source["sort_mode"]) == ("right3", "freq")
+    assert len(data["expect"]["rows"]) == 3
+    assert data["expect"]["panel"] == [{"role": "target", "files": 2, "tokens": 12}]
+    download = data["corpora"][0]["download"]
+    assert download == {
+        "name": "语料甲",
+        "scope": scope(ca),
+        "doc_sig": source["doc_sig"],
+        "index_version": source["index_version"],
+    }
+    assert (
+        owner.post(
+            f"/api/projects/{project['id']}/corpus-text", json=download
+        ).status_code
+        == 200
+    )
+    package = owner.post(
+        SEARCH + "/package", json={**body, "project_id": project["id"]}
+    )
+    assert package.status_code == 200
+    assert "filename*=UTF-8''复现步骤-KWIC · 「cat」· 语料甲-" in unquote(
+        package.headers["content-disposition"]
+    )
+    with zipfile.ZipFile(io.BytesIO(package.content)) as z:
+        assert z.namelist() == ["复现步骤.txt"]
+        assert z.read("复现步骤.txt") == data["text"].encode()
+    assert "File\tKPF\tHit\r\n" in data["text"]
+    assert source["doc_sig"] not in data["text"]
+    search.searches.clear()
+    fresh = _search_recipe(owner, body)
+    assert fresh["source"].pop("created_at") != source.pop("created_at")
+    for result in (fresh, data):
+        lines = result["text"].split("\r\n")
+        result["text"] = [lines[0], *lines[2:]]
+    assert fresh == data
+    assert not _search_recipe(owner, {**body, "query": "nothing"})["expect"]["rows"]
+
+
+def test_search_unsupported(owner, ca):  # noqa: F811
+    body = {"scope": scope(ca), "query": "cat"}
+    default = _search_recipe(owner, body)
+    for options, reason in [
+        ({"sort": "random", "seed": 4, "sample": {"size": 1}}, "随机排序"),
+        ({"sample": {"size": 1}}, "抽样"),
+        ({"sort": "left3", "sort_mode": "alpha"}, "按左 3 词排序"),
+        ({"sort": "right3", "sort_mode": "alpha"}, "按字母排序"),
+        ({"sort": "position"}, "按出处排序"),
+        ({"case_sensitive": True}, "区分大小写的检索"),
+        ({"query": "cat +sat"}, "同句含"),
+        ({"query": "cat $2 ran"}, "间隔写法"),
+        (
+            {"collocate": {"word": "sat", "window_left": 0, "window_right": 1}},
+            "左右窗口筛选",
+        ),
+        ({"no_cross": True}, "不跨句"),
+        ({"query": "猫", "match": "substring"}, "按字符匹配"),
+        ({"query": "cat " * 11}, "查询式超过 10 个词"),
+    ]:
+        data = _search_recipe(owner, {**body, **options})
+        assert not data["supported"] and not data["checkable"]
+        assert data["reason"] == data["check_reason"] and data["reason"].startswith(
+            reason
+        )
+        assert data["steps"] == data["corpora"] == []
+        assert data["expect"] is data["text"] is data["tool"] is None
+        if "sort" in options:
+            assert data["source"]["search_key"] == default["source"]["search_key"]
+    invalid = {**body, "sort": "position"}
+    error(
+        owner.post(SEARCH + "/package", json=invalid),
+        409,
+        "NOT_REPRODUCIBLE",
+        "按出处排序",
+    )
+    for field in ("context", "search_id", "format"):
+        error(owner.post(SEARCH, json={**body, field: None}), 422, "VALIDATION_ERROR")
+
+
+def test_search_incomplete(owner, ca, monkeypatch):  # noqa: F811
+    body = {"scope": scope(ca), "query": "cat"}
+    sid = owner.post("/api/search", json=body).json()["search_id"]
+    entry = search.searches.entries[sid]
+    entry["state"] = "running"
+    error(
+        owner.post(SEARCH, json=body),
+        409,
+        "SEARCH_INCOMPLETE",
+        "检索计数未完成，计数完成后可用",
+    )
+    search.searches.fail(entry, search.timeout_message(search.FULL_TIMEOUT))
+    error(owner.post(SEARCH, json=body), 409, "SEARCH_INCOMPLETE", entry["message"])
+    search.searches.clear()
+    for exc, message in (
+        (
+            subprocess.TimeoutExpired("search", search.COUNT_TIMEOUT),
+            search.timeout_message(search.COUNT_TIMEOUT),
+        ),
+        (cwb.TooManyHits(search.MAX_HITS), search.too_many_message()),
+    ):
+
+        def failed(*args, failure=exc):
+            raise failure
+
+        monkeypatch.setattr(search.HitPlan, "counted", failed)
+        error(
+            owner.post(SEARCH + "/package", json=body),
+            409,
+            "SEARCH_INCOMPLETE",
+            message,
+        )
+
+
+def test_search_expired(owner, ca):  # noqa: F811
+    body = {"scope": scope(ca), "query": "cat"}
+    source = _search_recipe(owner, body)["source"]
+    with transaction() as db:
+        request = replicate.SearchRecipeInput.model_validate(body)
+        corpus, plan = search.plan_request(
+            db, db.get(User, UUID(owner.user_id)), request
+        )
+        replicate.check_search_current(
+            {**source, "created_at": "older"}, plan, corpus.index_version
+        )
+        for key in ("index_version", "doc_sig"):
+            with pytest.raises(ApiError) as caught:
+                replicate.check_search_current(
+                    {**source, key: "old"}, plan, corpus.index_version
+                )
+            assert (caught.value.status, caught.value.code) == (409, "SEARCH_EXPIRED")
+
+
+def test_search_demo(make_user):
+    admin = make_user("admin@example.edu", admin=True)
+    project = admin.post("/api/projects", json={"name": "示例课题"}).json()
+    assert (
+        admin.put("/api/admin/demo", json={"project_id": project["id"]}).status_code
+        == 200
+    )
+    corpus = make_corpus(admin, project, "示例", {"example.txt": "one example"})
+    body = {"scope": scope(corpus), "query": "example", "project_id": project["id"]}
+    guest = visitor()
+    assert _search_recipe(guest, body)["supported"]
+    assert guest.post(SEARCH + "/package", json=body).status_code == 200
+    error(
+        guest.post("/api/search/export", json={**body, "format": "csv"}),
+        403,
+        "DEMO_READ_ONLY",
+    )
+
+
+def test_search_access(project, owner, ca, member, make_user):  # noqa: F811
+    body = {"scope": scope(ca), "query": "cat", "project_id": project["id"]}
+    viewer = member("viewer")
+    token = bearer(viewer, project["id"])
+    other = owner.post("/api/projects", json={"name": "另一课题"}).json()
+    wrong_token = bearer(owner, other["id"])
+    outsider = make_user("outsider@example.edu")
+    for url in (SEARCH, SEARCH + "/package"):
+        for client in (viewer, token):
+            assert client.post(url, json=body).status_code == 200
+        error(outsider.post(url, json=body), 404, "NOT_FOUND")
+        error(wrong_token.post(url, json=body), 403, "FORBIDDEN")
+
+
+@pytest.mark.usefixtures("real", "real_parser")
+def test_search_conllu(owner, project):
+    from tests.api.test_p13_2_corpus_text import CONLLU
+
+    corpus = make_corpus(owner, project, "多词", {"test.conllu": CONLLU})
+    data = _search_recipe(owner, {"scope": scope(corpus), "query": "ca n t"})
+    assert data["corpora"][0]["text"] == "conllu"
+    assert data["expect"]["rows"] == [["0001_test.txt", "3", "ca n t"]]
+
+
+@pytest.mark.usefixtures("real", "real_chinese", "real_parser")
+@pytest.mark.parametrize("key", ["lcq_en", "luxun_trans_v1"])
+def test_search_carriers(owner, project, key):
+    ids = (
+        ["lcq.12a_en_must", "lcq.12b_en_should"]
+        if key == "lcq_en"
+        else [
+            it["id"]
+            for it in loader.items(tool="KWIC")
+            if it["id"].startswith("luxun442.kwic_")
+        ]
+    )
+    assert key == "lcq_en" or "luxun442.kwic_duiyu" in ids
+    items = [_item(i) for i in ids]
+    selected = _corpus(owner, project, key)
+    for it in items:
+        assert it["corpus"]["target"] == key
+        query = acc._setting(it, "search_query", "")
+        entry = next(
+            e for e in it["expected"] if e["format"] in ("screen_json", "ui_json")
+        )
+        original = loader.read_expected(entry)
+        body = {"scope": selected, "query": query}
+        if key == "lcq_en":
+            expect = _preview(owner, body)["expect"]
+            total = {"must": 11, "should": 9}[query]
+            assert len(original.rows) == total
+            assert any(f"of {total} hits" in line for line in original.meta["summary"])
+            # §8.3: the two "must be fully equipped" hits have identical sort keys.
+            page = _api_kwic(owner, selected, query)
+            acc.check_kwic_carrier(it, page, entry, exact_tie_order=False)
+            assert [
+                [name.split("_", 1)[1], kpf, hit] for name, kpf, hit in expect["rows"]
+            ] == [
+                [row["file"], str(row["kpf"]), row["match"].strip().lower()]
+                for row in page.rows[:3]
+            ]
+        else:
+            expect = _search_recipe(owner, body)["expect"]
+            total = int(acc.number(original.meta["counts"]["Total Hits:"]))
+        assert expect["status"] == [{"label": "Total Hits:", "value": str(total)}], it[
+            "id"
+        ]
 
 
 def test_package(owner, project, ca, cb):  # noqa: F811

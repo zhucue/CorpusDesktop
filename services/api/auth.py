@@ -31,7 +31,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PASSWORD_CHANGE_PATHS = {"/api/auth/me", "/api/auth/password", "/api/auth/logout"}
 # the demo visitor reads; of the other methods only these read-only POSTs answer (contracts/p12.md §一.4)
 DEMO_POSTS = re.compile(
-    r"/api/(search|search/parse|search/span-marks|search/semantic|auth/logout"
+    r"/api/(search|search/parse|search/span-marks|search/semantic|search/recipe(?:/package)?|auth/logout"
     r"|projects/[0-9a-fA-F-]{36}/(excerpts/lookup|kb/search))"
 )
 # ...and of the reads, not the project's export files: snapshots from before deletions or edits (§7.1)
