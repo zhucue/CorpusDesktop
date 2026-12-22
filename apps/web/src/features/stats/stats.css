@@ -132,7 +132,8 @@
 .res-head h2 { min-width: 60px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--text); white-space: nowrap; }
 .res-head > :not(h2, .grow) { flex-shrink: 0; }
 .res-count { font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.res-basis { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--text-3); white-space: nowrap; }
+/* one line; in a narrow card the actions at the end wrap onto a second line instead of running past the edge */
+.res-basis { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 32px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .res-basis > .clip-text { flex: 1 1 0; min-width: 0; }
 .res-basis b { font-weight: 500; color: var(--text-2); }
 .res-basis .sep { font-style: normal; color: var(--text-4); }
