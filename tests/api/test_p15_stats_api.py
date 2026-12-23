@@ -228,14 +228,19 @@ def test_rows_of_layers_and_collocates_reopen_their_hits(owner, project, english
             assert hits == r["values"]["freq"], r
             layered = "layers" in body
             assert r["search"].get("layers") == (layers if layered else None), body
-    # collocates of a part of speech, five words to either side of `really`
-    stat = run_stat(
-        owner,
-        "collocations",
-        {**at, "node": "really", "unit": "lemma", "pos": "ADJ", "threshold": "all"},
-    )
+    # Before `really` there are only four words. The five on its right span three sentences.
+    params = {**at, "node": "really", "unit": "lemma", "pos": "ADJ", "threshold": "all"}
+    stat = run_stat(owner, "collocations", params)
     found = {r["key"]: (r["values"]["freq"], hits) for r, hits in reopened(stat)}
-    assert found == {"well": (1, 1), "known": (1, 1), "fine": (1, 1)}
+    assert found == {"fine": (1, 1)}
+    assert stat["totals"]["r1"] == 5
+    both = run_stat(owner, "collocations", {**params, "window_left": 4})
+    assert both["totals"]["r1"] == 9
+    assert {r["key"]: (r["values"]["freq"], hits) for r, hits in reopened(both)} == {
+        "well": (1, 1),
+        "known": (1, 1),
+        "fine": (1, 1),
+    }
     assert stat["rows"][0]["search"]["collocate"] == {
         "word": stat["rows"][0]["key"],
         "window_left": 5,

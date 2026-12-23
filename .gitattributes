@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.docx binary
 *.png binary
+tests/engine/fixtures/*.txt -text

@@ -234,7 +234,7 @@ def test_retry_preserves_origin(owner, corpus):  # noqa: F811
 
 
 def test_summaries():
-    from services.api.views import query_summary, stat_summary
+    from services.api.views import SCHEMA, query_summary, stat_summary
 
     def summary(method, n, **params):
         return stat_summary(
@@ -242,13 +242,23 @@ def test_summaries():
                 method=method,
                 row_count=n,
                 params=params,
-                totals={"hits": 86, "documents_hit": 5},
+                totals={"r1": 90}
+                if method == "collocations"
+                else {"hits": 86, "documents_hit": 5},
             )
         )
 
     assert summary("frequency", 48205, unit="lemma") == "48,205 个词元"
     assert summary("ngrams", 1204) == "1,204 个 n-gram"
-    assert summary("collocations", 820) == "820 个搭配词"
+    assert (
+        summary(
+            "collocations",
+            820,
+            schema=SCHEMA,
+            search={"definition": {"query": "water"}},
+        )
+        == "820 个搭配词"
+    )
     assert summary("keywords", 312) == "312 个关键词"
     assert summary("distribution", 10, by="position") == "命中 86 · 10 段"
     assert summary("distribution", 4, by="meta:year") == "命中 86 · 4 组"

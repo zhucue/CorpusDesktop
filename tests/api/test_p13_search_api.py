@@ -217,6 +217,42 @@ def test_substring_hits_prompt_and_substring_matching(owner, project, fake_engin
     assert done["sort_applied"] is True
 
 
+def test_collocate_drilldown_ignores_incomplete_sides(owner, project):
+    c = make_corpus(
+        owner,
+        project,
+        "搭配边界",
+        {"short.txt": "x node z", "full.txt": "a x node y z"},
+    )
+    stat = run_stat(
+        owner,
+        "collocations",
+        {
+            "scope": scope(c),
+            "node": "node",
+            "window_left": 2,
+            "window_right": 2,
+            "threshold": "all",
+        },
+    )
+    for word in ("x", "z"):
+        row = next(r for r in stat["rows"] if r["key"] == word)
+        assert row["values"]["freq"] == row["values"]["range"] == 1
+        result = owner.post("/api/search", json=row["search"]).json()
+        assert result["counts"] == counts(1, 1, 1)
+        [hit] = result["items"]
+        assert hit["document_title"] == "full"
+        body = {**row["search"], "search_id": result["search_id"], "format": "csv"}
+        export = owner.post("/api/search/export", json=body).json()
+        drain()
+        url = f"/api/jobs/{export['id']}"
+        assert owner.get(url).json()["result"]["hits"] == 1
+        data = owner.get(f"{url}/download").content.decode("utf-8-sig")
+        lines = csv.reader(io.StringIO(data))
+        next(line for line in lines if line and line[0] == "命中 ID")
+        assert [line[0] for line in lines] == [hit["hit_id"]]
+
+
 def test_collocate_drilldown_dedup_cache_isolation_and_export(
     owner, project, fake_engine
 ):

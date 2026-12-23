@@ -423,6 +423,8 @@ class HitPlan:
             self.doc_sig,
             self.aligned and self.aligned[1].doc_sig,
         ]
+        if self.collocate:
+            data.append("complete-window-sides")
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     def words(self) -> antconc.CwbWordSequence:

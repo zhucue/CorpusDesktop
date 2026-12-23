@@ -39,7 +39,8 @@ Keyword tool (4.3)
     odds_ratio = (a/(R1 − a)) / (b/(R2 − b))
   Rows sort by the likelihood desc, then type code points; rank = row number.
 
-Collocate tool (4.5), p15 §6.2: the table of a collocate scaled by S = window_left + window_right, R1 = node hits · S,
+Collocate tool (4.5), p15 §6.2: the table of a collocate scaled by S = window_left + window_right, R1 = the number
+  of word positions on complete sides of each hit's window (counting overlaps),
   C1 = its occurrences in the scope · S, N·S; mi3 = log2(O11³/E11) (Oakes 1998), z = (O11 − E11)/√E11,
     delta_p_coll = O11/R1 − O21/R2 (the node predicts the collocate), delta_p_node = O11/C1 − O12/C2 (the collocate
     predicts the node) (Gries 2013)
@@ -908,6 +909,14 @@ class WordSequence:
         m, me, d, *_ = hit
         return self.word_index(m, me, d) * parts // max(self.entries[d][2], 1) == k
 
+    def _collocate_windows(self, m, me, d, left, right) -> tuple[range, range]:
+        """Each side must fit in the hit's document, independently of the other side."""
+        _, first, n = self.entries[d]
+        return (
+            range(m - left, m) if m - left >= first else range(0),
+            range(me + 1, me + 1 + right) if me + right < first + n else range(0),
+        )
+
     def _with_collocate(self, near: CollocateFilter, hits, case_sensitive):
         word = near.word if case_sensitive else near.word.lower()
         with self._items(
@@ -915,12 +924,10 @@ class WordSequence:
         ) as at:
             for hit in hits:
                 m, me, d, *_ = hit
-                _, first, n = self.entries[d]
-                window = (
-                    *range(max(first, m - near.window_left), m),
-                    *range(me + 1, min(first + n, me + 1 + near.window_right)),
+                windows = self._collocate_windows(
+                    m, me, d, near.window_left, near.window_right
                 )
-                if any(at(p) == word for p in window):
+                if any(at(p) == word for side in windows for p in side):
                     yield hit
 
     def _condition_sentences(self, c: Criteria, run: _Run) -> list[set]:
@@ -1187,8 +1194,9 @@ class WordSequence:
             yield row.match, row.matchend, self._number[row.doc_id]
 
     def window_counts(self, hits, window_left, window_right, unit):
-        """Hits, and per item its occurrences left and right of them and the documents it occurs near them in."""
+        """Hits, complete window positions before filtering by unit, and per-item left, right and document counts."""
         total, left, right, documents = 0, Counter(), Counter(), Counter()
+        r1 = 0
         seen: set[str] = set()
         current = None
         with self._items(unit) as at:
@@ -1198,17 +1206,15 @@ class WordSequence:
                     documents.update(seen)
                     seen.clear()
                     current = d
-                _, first, n = self.entries[d]
-                for p in range(max(first, m - window_left), m):
-                    if (w := at(p)) is not None:
-                        left[w] += 1
-                        seen.add(w)
-                for p in range(me + 1, min(first + n, me + 1 + window_right)):
-                    if (w := at(p)) is not None:
-                        right[w] += 1
-                        seen.add(w)
+                windows = self._collocate_windows(m, me, d, window_left, window_right)
+                for side, counts in zip(windows, (left, right)):
+                    r1 += len(side)
+                    for p in side:
+                        if (w := at(p)) is not None:
+                            counts[w] += 1
+                            seen.add(w)
         documents.update(seen)
-        return total, left, right, documents
+        return total, r1, left, right, documents
 
     def breakdown_counts(self, rows, kind, doc_meta, field, unit, *, no_cross, layers):
         """Hits, and per key the hits and the documents with them. Keys: the items of the hit's words (kind item), of
@@ -2665,7 +2671,7 @@ def collocations(
         near["pos"] = unit.pos
 
     def _compute() -> stats.Table:
-        node_hits, freq_l, freq_r, cooc_range = seq.window_counts(
+        node_hits, r1, freq_l, freq_r, cooc_range = seq.window_counts(
             hits, window_left, window_right, unit
         )
         qualifying = {
@@ -2675,7 +2681,6 @@ def collocations(
         }
         corpus_freqs, forms = seq.freqs_and_forms(qualifying, unit)
         n = seq.tokens * scale
-        r1 = node_hits * scale
         r2 = n - r1
         candidates = []
         excluded = 0
@@ -2736,6 +2741,7 @@ def collocations(
         totals = {
             "tokens": seq.tokens,
             "node_hits": node_hits,
+            "r1": r1,
             "window_left": window_left,
             "window_right": window_right,
             "scale": scale,

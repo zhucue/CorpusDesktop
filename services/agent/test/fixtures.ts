@@ -427,9 +427,10 @@ export async function fakeApi(options: { statJobState?: 'succeeded' | 'running' 
     }
     if (path === `/projects/${PROJECT}/stats` || path === '/stats/stat-saved') {
       const stat = { id: 'stat-saved', method: 'collocations', name: body?.name ?? '搭配', scope: { corpus_id: CORPUS },
-        created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词', actions: ['save'] };
+        created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词', outdated: false, actions: ['save'] };
       if (path === '/stats/stat-saved') return json(response, 200, stat);
-      return json(response, 200, { total: 23, items: Array(23).fill(stat) });
+      const old = { ...stat, id: 'stat-old', outdated: true, summary: '搭配结果已过时，请重算', actions: [], row_count: 819 };
+      return json(response, 200, { total: 23, items: [stat, old, ...Array(21).fill(stat)] });
     }
     if (path === `/projects/${PROJECT}/queries` && request.method === 'POST') return json(response, 201, { ...body, id: 'q1' });
     if (path === '/stats/stat-1') {

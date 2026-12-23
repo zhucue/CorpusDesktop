@@ -2047,7 +2047,8 @@ test('P16: list at most 20 results and save by id only after confirmation', asyn
   assert.equal(listed.items.length, 20);
   assert.equal(listed.total, 23);
   assert.deepEqual(listed.items[0], { stat_id: 'stat-saved', method: 'collocations', name: '搭配', scope: { corpus_id: CORPUS },
-    created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词' });
+    created_at: '2026-12-13T01:00:00Z', summary: '左5右5　820 个搭配词', outdated: false });
+  assert.deepEqual(listed.items[1], { ...listed.items[0], stat_id: 'stat-old', outdated: true, summary: '搭配结果已过时，请重算' });
   assert.equal((await pending(call, id))[0].confirm.title, '保存为「water 搭配」');
   assert.ok(!api.requests.some(r => r.method === 'PATCH'));
   const done = await confirmAll(call, id);

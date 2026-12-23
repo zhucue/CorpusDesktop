@@ -1707,8 +1707,12 @@ def test_chain_saved_and_export(owner, project):
     ref, page = reference(owner, body, **order, sample={"size": 2, "seed": None})
     sample = page["sample"]
     assert 0 <= sample["seed"] < 2**31
-    assert page["counts"]["hits"] == sum(
-        "supply" in h["right"].split()[:5] for h in all_rows["items"]
+    # The final "water supply again" lacks a full five-word right window.
+    windows = [h["right"].split()[:5] for h in all_rows["items"]]
+    assert (
+        page["counts"]["hits"]
+        == sum(len(words) == 5 and "supply" in words for words in windows)
+        == 4
     )
     ids = [h["hit_id"] for h in page["items"]]
     assert len(ids) == 2

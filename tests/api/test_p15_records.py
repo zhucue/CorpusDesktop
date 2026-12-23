@@ -3,6 +3,7 @@ and that pinning a hit again brings its evidence up to date. An older record is 
 
 import pytest
 
+from tests.api.conftest import drain
 from tests.api.test_annotations import label_set
 from tests.api.test_p13_antconc_api import error, make_corpus, run_stat, scope
 from tests.api.test_p15_stats_api import sql
@@ -24,6 +25,56 @@ def base(project):
 def age(table, column, path="{schema}"):
     """Every record of a table as one stored before."""
     sql(f"UPDATE {table} SET {column} = {column} #- '{path}'")
+
+
+def test_collocations_outdated_without_complete_window_counts(owner, corpus, base):
+    body = {
+        "scope": scope(corpus),
+        "node": "energy",
+        "origin": "overview",
+        "threshold": "all",
+    }
+    stat = run_stat(owner, "collocations", body)
+    freq = run_stat(owner, "frequency", {"scope": scope(corpus)})
+    assert stat["rows"] and stat["outdated"] is False
+    url = f"/api/stats/{stat['id']}"
+    assert owner.patch(url, json={"name": "能源搭配"}).status_code == 200
+    assert run_stat(owner, "collocations", body)["id"] == stat["id"]
+    age("stat_results", "totals", "{r1}")
+    old = owner.get(url).json()
+    assert old["outdated"] is True and old["rows"] == []
+    [listed] = owner.get(f"{base}/stats?saved=1&method=collocations").json()["items"]
+    assert listed["outdated"] is True
+    assert listed["summary"] == old["summary"] == "搭配结果已过时，请重算"
+    error(owner.post(f"{url}/export", json={"format": "csv"}), 409, "RESULT_OUTDATED")
+    assert owner.get(f"/api/stats/{freq['id']}").json()["outdated"] is False
+    fresh = run_stat(owner, "collocations", body)
+    assert fresh["id"] != stat["id"] and fresh["outdated"] is False
+    empty = run_stat(owner, "collocations", {**body, "node": "want", "window_right": 6})
+    assert empty["totals"]["r1"] == 0 and empty["outdated"] is False
+
+
+def test_collocations_export_rechecks_queued_and_retried_results(owner, corpus):
+    stat = run_stat(
+        owner,
+        "collocations",
+        {"scope": scope(corpus), "node": "energy", "threshold": "all"},
+    )
+    export = owner.post(
+        f"/api/stats/{stat['id']}/export", json={"format": "csv"}
+    ).json()
+    cancelled = f"/api/jobs/{export['id']}"
+    assert owner.post(f"{cancelled}/cancel").json()["state"] == "cancelled"
+    retry = owner.post(f"{cancelled}/retry")
+    assert retry.status_code == 200
+    queued = f"/api/jobs/{retry.json()['id']}"
+    age("stat_results", "totals", "{r1}")
+    drain()
+    failed = owner.get(queued).json()
+    assert failed["state"] == "failed"
+    assert failed["error"] == {"code": "RESULT_OUTDATED", "message": NOTICE}
+    for job in (cancelled, queued):
+        assert error(owner.post(f"{job}/retry"), 409, "RESULT_OUTDATED") == NOTICE
 
 
 def test_statistics(owner, base, corpus):

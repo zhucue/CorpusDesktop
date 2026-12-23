@@ -1111,7 +1111,7 @@ def test_ngrams_stoplist_export_and_truncation(owner, project, ca, monkeypatch):
     assert f"结果共 {tstat['totals']['rows_total']} 行，只保存并导出前 3 行" in tcsv
 
 
-def test_collocations_measures_negative_cells_and_stoplist(owner, project):
+def test_collocations_measures_zero_denominator_and_stoplist(owner, project):
     from services.worker.stats_tasks import number_text
 
     assert number_text(-0.0004) == "0.000" and number_text(-0.001) == "-0.001"
@@ -1211,20 +1211,21 @@ def test_collocations_measures_negative_cells_and_stoplist(owner, project):
     assert len(tbl) - 1 == stopped["totals"]["rows_visible"]
     assert not ({row[1].lower() for row in tbl[1:]} & {"the", "a", "and"})
 
-    # §9.3 负数格样本: "a a a", node "a", window_left=1, window_right=1 -> 0 rows, excluded=1, m=0
-    aaa = make_corpus(owner, project, "负数格", {"a.txt": "a a a"})
+    # §9.3: R1=4 instead of 6. The table is valid, but ΔP predicting the node divides by C2=0.
+    aaa = make_corpus(owner, project, "零分母", {"a.txt": "a a a"})
     neg = run_stat(
         owner,
         "collocations",
         {
             "scope": scope(aaa),
             "node": "a",
+            "effect": "delta_p_node",
             "window_left": 1,
             "window_right": 1,
             "threshold": "all",
         },
     )
-    assert neg["rows"] == []
+    assert neg["totals"]["r1"] == 4 and neg["rows"] == []
     assert (
         neg["totals"]["excluded"],
         neg["totals"]["m"],
@@ -1367,6 +1368,7 @@ def test_method_appendix_and_permissions(owner, member, project, ca, make_user):
     md, cites = out["markdown"], out["citations"]
     assert "连续的字母（含汉字）为一个词" in md and "口径" not in md
     assert "左 2、右 3 词窗口" in md and "2×2 列联表按窗口宽度 S = 5 放大" in md
+    assert "不足指定词数的一侧整侧不计" in md and "窗口词位总数 R₁ 7" in md
     assert "四项式对数似然比" in md and "LogDice" in md
     assert "上尾概率为 α/m 的临界值（即 1 − α/m 分位数）" in md
     assert "停用词表「停用表」，共 2 词" in md
@@ -1494,7 +1496,11 @@ def test_real_index_ngrams_collocations_breakdown_and_stoplist(real, owner, proj
     ng = run_stat(owner, "ngrams", stopped)
     assert ng["totals"]["hidden"] > 0
     assert all(("the" in r["key"].split(" ")) == r["hidden"] for r in ng["rows"])
-    co = run_stat(owner, "collocations", {**stopped, "node": "cat", "threshold": "all"})
+    co = run_stat(
+        owner,
+        "collocations",
+        {**stopped, "node": "cat", "window_left": 1, "threshold": "all"},
+    )
     assert co["totals"]["hidden"] == 1
     assert [r["key"] for r in co["rows"] if r["hidden"]] == ["the"]
 
@@ -1707,7 +1713,7 @@ def test_an_index_replaced_between_two_files_of_one_reading(
 
         return switch
 
-    body = {"scope": scope(c), "node": "cat", "threshold": "all"}
+    body = {"scope": scope(c), "node": "cat", "window_right": 1, "threshold": "all"}
     monkeypatch.setattr(
         engine_stats._Attr, "__enter__", once("d2", "the cat jumped", enter)
     )

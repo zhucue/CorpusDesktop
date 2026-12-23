@@ -675,6 +675,7 @@ TOTALS = {
     "parts": "部分数",
     "hits": "命中数",
     "node_hits": "节点命中数",
+    "r1": "窗口词位总数 R₁",
     "hit_sentences": "命中句数",
     "aligned_sentences": "有对齐的命中句数",
     "unaligned": "无对齐的命中句数",
@@ -1179,9 +1180,9 @@ def _counting_lines(method, s, p, totals, refs) -> list[str]:
     if method == "collocations":
         lines.append(
             f"- 窗口：文档内跨句、跨标点。节点每次命中各开左 {p['window_left']}、右 {p['window_right']} 词窗口"
-            "（不越过文档首尾，不含命中本身，重叠窗口分别计数，节点自身可作搭配词）；"
+            "（文档首尾不足指定词数的一侧整侧不计，不含命中本身，重叠窗口分别计数，节点自身可作搭配词）；"
             f"2×2 列联表按窗口宽度 S = {totals['scale']} 放大"
-            f"（R₁ = f(节点)·S，C₁ = f(搭配词)·S，N = 总词数·S；{refs.cite('evert2004')}），"
+            f"（R₁ = 各次命中左右完整窗口的词位总数，C₁ = f(搭配词)·S，N = 总词数·S；{refs.cite('evert2004')}），"
             "出现负数格或分母为 0 的行不列出"
         )
     stoplist = p.get("stoplist")

@@ -429,29 +429,35 @@ def collocations(
     """One window for every hit of the node, running over sentences and punctuation to the ends of the document."""
     tags = tags_of(pos)
     near = Counter(), Counter()
-    docs_with, hits = defaultdict(set), 0
+    docs_with, hits, r1 = defaultdict(set), 0, 0
     for d, doc in enumerate(docs):
         words, _, found = document_hits(node, doc)
         hits += len(found)
         for i, j in found:
-            for side, places in enumerate(
-                (range(max(0, i - window_left), i), range(j, j + window_right))
-            ):
-                for w in words[places.start : places.stop]:
+            windows = words[max(0, i - window_left) : i], words[j : j + window_right]
+            for side, window in enumerate(windows):
+                if len(window) != (window_left, window_right)[side]:
+                    continue
+                r1 += len(window)
+                for w in window:
                     value = spelled(w, unit, tags)
                     if value is not None:
                         near[side][value.lower()] += 1
                         docs_with[value.lower()].add(d)
     c = Counts(docs, unit, pos)
     scale = window_left + window_right
-    n, r1 = c.n * scale, hits * scale
+    n = c.n * scale
     table, excluded = [], 0
     for k, with_k in docs_with.items():
         o11 = near[0][k] + near[1][k]
         if o11 < min_freq or len(with_k) < min_range:
             continue
         c1 = c.freq[k] * scale
-        if min(r1 - o11, c1 - o11, n - r1 - c1 + o11) < 0 or n in (r1, c1):
+        if (
+            min(r1 - o11, c1 - o11, n - r1 - c1 + o11) < 0
+            or n == r1
+            or (n == c1 and effect == "delta_p_node")
+        ):
             excluded += 1
             continue
         ll = likelihood(likelihood_kind, o11, c1 - o11, r1, n - r1)
@@ -481,6 +487,7 @@ def collocations(
     return rows, {
         "tokens": c.n,
         "node_hits": hits,
+        "r1": r1,
         "scale": scale,
         "critical": limit,
         "excluded": excluded,

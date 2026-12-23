@@ -2,8 +2,10 @@
 thresholds and stop words, searches on the words of the corpus index and in memory; platform keywords with likelihood
 and threshold."""
 
+import csv
 import json
 import math
+from pathlib import Path
 
 import pytest
 
@@ -551,7 +553,73 @@ def test_ngrams_200k_row_limit_direct():
 # ---------------------------------------------------------------- Collocate (§4.5)
 
 
-def test_collocations_measures_stop_words_and_negative_cells():
+@pytest.mark.parametrize(
+    "texts, left, right, r1",
+    [
+        (["x 42! node x y"], 0, 1, 2),
+        (["x y node. x 42"], 1, 0, 2),
+        (["x node x", "x y node x y"], 1, 1, 4),
+        (["x y. node x y"], 1, 1, 4),
+        (["a b node x node c d"], 1, 1, 8),
+    ],
+    ids=["short-left", "short-right", "short-both", "full", "overlap"],
+)
+def test_collocations_complete_sides(texts, left, right, r1):
+    seq = seq_of({str(i): text for i, text in enumerate(texts)})
+    table = hit_inputs.collocations(seq, "node", 2, 2, threshold="all")
+    assert table.totals["r1"] == r1
+    x = next(row["values"] for row in table.rows if row["key"] == "x")
+    assert (x["freq_left"], x["freq_right"], x["range"]) == (left, right, 1)
+    count = sum(text.count("x") for text in texts)
+    assert x["effect"] == pytest.approx(
+        math.log2((left + right) * seq.tokens / (r1 * count))
+    )
+
+
+def test_collocations_protection_antconc_export():
+    # Legislative Council replies, Words, Case off. The 66 non-overlapping 4L/3R
+    # snippets are grouped by document. Only frequencies survive outside them.
+    fixtures = Path(__file__).with_name("fixtures")
+    sample = json.loads(
+        (fixtures / "protection-windows.json").read_text(encoding="utf8")
+    )
+    docs = {f"{i:04}": text.split() for i, text in enumerate(sample["windows"], 1)}
+    for word, count in sample["background"].items():
+        docs["0001"].extend([word] * count)
+    seq = antconc.WordSequence.from_words(docs)
+    table = hit_inputs.collocations(seq, "protection", 4, 3, threshold="all")
+    assert (seq.docs, seq.tokens, table.totals["node_hits"], table.totals["r1"]) == (
+        50,
+        51743,
+        66,
+        450,
+    )
+    with (fixtures / "collocate-protection-442.txt").open(encoding="utf8") as f:
+        expected = list(csv.DictReader(f, delimiter="\t"))
+    assert table.row_count == len(table.rows) == len(expected) == 135
+    environmental = next(r for r in table.rows if r["key"] == "environmental")
+    near = antconc.CollocateFilter(**environmental["search_collocate"])
+    hits = seq.search_rows(query.parse(environmental["search_query"]), collocate=near)
+    assert len(hits) == environmental["values"]["freq"] == 61
+    assert {"0004", "0013", "0021"}.isdisjoint(hit.doc_id for hit in hits)
+    actual = {row["key"]: row["values"] for row in table.rows}
+    for row in expected:
+        word = row["Collocate"]
+        values = actual[word]
+        assert values == {
+            "collocate": word,
+            "rank": int(row["Rank"]),
+            "freq_scaled": int(row["Freq(Scaled)"]),
+            "freq": int(row["FreqLR"]),
+            "freq_left": int(row["FreqL"]),
+            "freq_right": int(row["FreqR"]),
+            "range": int(row["Range"]),
+            "likelihood": pytest.approx(float(row["Likelihood"]), abs=0.0005),
+            "effect": pytest.approx(float(row["Effect"]), abs=0.0005),
+        }
+
+
+def test_collocations_measures_stop_words_and_zero_denominator():
     # Overlapping windows counted separately; node itself can be a collocate; positive & negative kept
     s = seq_of(
         {
@@ -563,20 +631,21 @@ def test_collocations_measures_stop_words_and_negative_cells():
         s, "node", window_left=2, window_right=2, threshold="all", effect="mi"
     )
     by_k = {r["key"]: r["values"] for r in t.rows}
-    # d1: hit at 1 (L: x; R: y, node), hit at 3 (L: node, y; R: z)
-    # d2: hit at 50 (L: from, target; R: y)
+    # d1: only R (y, node) at 1, only L (node, y) at 3. d2: only L (from, target).
+    assert t.totals["r1"] == 6
+    assert set(by_k) == {"y", "node", "from", "target"}
     assert (
         by_k["y"]["freq_left"] == 1
-        and by_k["y"]["freq_right"] == 2
-        and by_k["y"]["freq"] == 3
+        and by_k["y"]["freq_right"] == 1
+        and by_k["y"]["freq"] == 2
     )
-    assert by_k["y"]["range"] == 2
+    assert by_k["y"]["range"] == 1
     assert (
         by_k["node"]["freq_left"] == 1
         and by_k["node"]["freq_right"] == 1
         and by_k["node"]["freq"] == 2
     )
-    assert by_k["y"]["freq_scaled"] == 2 * 4  # corpus f(y)=2 (co-occurs 3 times), S=4
+    assert by_k["y"]["freq_scaled"] == 2 * 4
     assert (
         t.totals["scale"] == 4
         and t.totals["node_hits"] == 3
@@ -611,26 +680,29 @@ def test_collocations_measures_stop_words_and_negative_cells():
     assert [r["values"] for r in stopped.rows] == [r["values"] for r in t.rows]
     assert next(r for r in stopped.rows if r["key"] == "y")["hidden"] is True
 
-    # §9.3 负数格: "a a a", node "a", L=1, R=1 -> O11=4, O12=2, O21=2, O22=-2, R2=0 -> 0 rows, excluded=1, m=0
-    neg = hit_inputs.collocations(
-        seq_of({"d1": "a a a"}), "a", window_left=1, window_right=1
-    )
-    assert neg.rows == []
-    assert (
-        neg.totals["excluded"] == 1
-        and neg.totals["m"] == 0
-        and neg.totals["rows_total"] == 0
+    # §9.3: R1=4, R2=2, C2=0. MI is defined, ΔP predicting the node is not.
+    aaa = seq_of({"d1": "a a a"})
+    mi = hit_inputs.collocations(aaa, "a", 1, 1, threshold="all")
+    assert (mi.totals["r1"], mi.totals["excluded"], mi.totals["m"]) == (4, 0, 1)
+    item = mi.rows[0]["values"]
+    assert (item["freq"], item["likelihood"], item["effect"]) == (4, 0, 0)
+    zero = hit_inputs.collocations(aaa, "a", 1, 1, effect="delta_p_node")
+    assert zero.rows == []
+    assert (zero.totals["excluded"], zero.totals["m"], zero.totals["rows_total"]) == (
+        1,
+        0,
+        0,
     )
 
-    # Zero denominator R2=0 without negative cell ("a b", node "a|b", L=1, R=0) -> excluded
-    zero_r2 = hit_inputs.collocations(
-        seq_of({"d1": "a b"}), "a|b", window_left=1, window_right=0
+    single = hit_inputs.collocations(
+        seq_of({"d1": "a b"}), "a|b", 1, 0, threshold="all"
     )
-    assert (
-        zero_r2.rows == []
-        and zero_r2.totals["excluded"] == 1
-        and zero_r2.totals["m"] == 0
+    assert (single.totals["r1"], single.totals["excluded"], single.totals["m"]) == (
+        1,
+        0,
+        1,
     )
+    assert [(r["key"], r["values"]["effect"]) for r in single.rows] == [("a", 1)]
 
     with pytest.raises(ValueError, match="不能都为 0"):
         hit_inputs.collocations(s, "node", window_left=0, window_right=0)

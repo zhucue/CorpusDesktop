@@ -47,6 +47,7 @@ from services.api.search import (
 from services.api.stats import (
     LABEL_UNITS,
     PAGED,
+    check_current,
     compact_row,
     expand_row,
     iter_visible_rows,
@@ -1052,6 +1053,7 @@ def run_export_stats(run):
         stat = db.get(StatResult, uuid.UUID(run.params["stat_id"]))
         if not stat:
             raise JobFailed("STAT_DELETED", "统计结果已删除")
+        check_current(stat)
         method, params = stat.method, stat.params
         columns, path = stat.columns, Path(stat.rows_path)
         reference = params.get("reference") or {}

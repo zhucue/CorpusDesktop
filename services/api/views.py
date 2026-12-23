@@ -338,6 +338,8 @@ def saved_query_view(q):
 
 def stat_outdated(stat):
     p = stat.params or {}
+    if stat.method == "collocations" and "r1" not in (stat.totals or {}):
+        return True  # Older results counted partial windows at document boundaries.
     if stat.method == "translations" and "top" in p:  # pre-pagination result file
         return True
     if stat.method == "compare" and (
@@ -355,6 +357,8 @@ def stat_outdated(stat):
 
 
 def stat_summary(s):
+    if s.method == "collocations" and stat_outdated(s):
+        return "搭配结果已过时，请重算"
     n = s.row_count
     if s.method == "frequency":
         unit = {

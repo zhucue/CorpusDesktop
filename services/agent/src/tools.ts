@@ -376,7 +376,7 @@ export function toolSpecs(ctx: ToolContext): Spec[] {
     label === null || label === undefined ? '' : kind === 'dep' ? `${label}→${head ?? ''}` : String(label);
 
   const statItem = (s: any) => ({
-    stat_id: s.id, name: s.name, method: s.method, scope: s.scope, summary: s.summary, created_at: s.created_at,
+    stat_id: s.id, name: s.name, method: s.method, scope: s.scope, summary: s.summary, outdated: s.outdated, created_at: s.created_at,
   });
   function resultName(value: string) {
     const name = value.trim();

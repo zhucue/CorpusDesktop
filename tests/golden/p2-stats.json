@@ -2311,10 +2311,11 @@
     "threshold": "p05",
     "effect": "mi"
    },
-   "row_count": 38,
+   "row_count": 45,
    "totals": {
     "tokens": 3931,
     "node_hits": 254,
+    "r1": 2470,
     "scale": 10,
     "critical": 3.841458820694126,
     "excluded": 0
@@ -2325,41 +2326,41 @@
      "values": {
       "rank": 1,
       "collocate": "of",
-      "freq": 116,
+      "freq": 115,
       "freq_left": 61,
-      "freq_right": 55,
+      "freq_right": 54,
       "range": 12,
       "freq_scaled": 1090,
-      "likelihood": 27.593338744854293,
-      "effect": 0.7198645371152113
-     }
-    },
-    {
-     "key": "government",
-     "values": {
-      "rank": 2,
-      "collocate": "government",
-      "freq": 13,
-      "freq_left": 5,
-      "freq_right": 8,
-      "range": 3,
-      "freq_scaled": 80,
-      "likelihood": 9.192057047677366,
-      "effect": 1.330507584905658
+      "likelihood": 29.2953141382509,
+      "effect": 0.7476910481195027
      }
     },
     {
      "key": "fallujah",
      "values": {
-      "rank": 3,
+      "rank": 2,
       "collocate": "Fallujah",
       "freq": 19,
       "freq_left": 10,
       "freq_right": 9,
       "range": 3,
       "freq_scaled": 140,
-      "likelihood": 9.110770621216805,
-      "effect": 1.0706404581505469
+      "likelihood": 9.715742392280706,
+      "effect": 1.110957913338035
+     }
+    },
+    {
+     "key": "government",
+     "values": {
+      "rank": 3,
+      "collocate": "government",
+      "freq": 13,
+      "freq_left": 5,
+      "freq_right": 8,
+      "range": 3,
+      "freq_scaled": 80,
+      "likelihood": 9.66545440075084,
+      "effect": 1.370825040093146
      }
     },
     {
@@ -2372,8 +2373,8 @@
       "freq_right": 5,
       "range": 1,
       "freq_scaled": 30,
-      "likelihood": 8.837484816555797,
-      "effect": 1.8524602881010137
+      "likelihood": 9.141760093828763,
+      "effect": 1.892777743288502
      }
     },
     {
@@ -2386,8 +2387,8 @@
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 20,
-      "likelihood": 6.909433804411021,
-      "effect": 1.951995961651928
+      "likelihood": 7.132103305549692,
+      "effect": 1.992313416839416
      }
     },
     {
@@ -2395,209 +2396,209 @@
      "values": {
       "rank": 6,
       "collocate": "on",
-      "freq": 40,
-      "freq_left": 25,
+      "freq": 39,
+      "freq_left": 24,
       "freq_right": 15,
       "range": 10,
       "freq_scaled": 410,
-      "likelihood": 6.5061536463362835,
-      "effect": 0.5944439570338451
-     }
-    },
-    {
-     "key": "end",
-     "values": {
-      "rank": 7,
-      "collocate": "end",
-      "freq": 6,
-      "freq_left": 3,
-      "freq_right": 3,
-      "range": 2,
-      "freq_scaled": 30,
-      "likelihood": 6.060823797363501,
-      "effect": 1.6300678667645656
-     }
-    },
-    {
-     "key": "the",
-     "values": {
-      "rank": 8,
-      "collocate": "the",
-      "freq": 136,
-      "freq_left": 68,
-      "freq_right": 68,
-      "range": 11,
-      "freq_scaled": 2540,
-      "likelihood": 5.805956364848306,
-      "effect": -0.271153978757261
-     }
-    },
-    {
-     "key": "s",
-     "values": {
-      "rank": 9,
-      "collocate": "s",
-      "freq": 13,
-      "freq_left": 6,
-      "freq_right": 7,
-      "range": 6,
-      "freq_scaled": 360,
-      "likelihood": 5.748906067564686,
-      "effect": -0.8394174165366546
+      "likelihood": 6.405732179710906,
+      "effect": 0.5982355361962188
      }
     },
     {
      "key": "americans",
      "values": {
-      "rank": 10,
+      "rank": 7,
       "collocate": "Americans",
       "freq": 7,
       "freq_left": 3,
       "freq_right": 4,
       "range": 3,
       "freq_scaled": 40,
-      "likelihood": 5.669089904013401,
-      "effect": 1.43742278882217
+      "likelihood": 5.935297899256419,
+      "effect": 1.477740244009658
      }
     },
     {
      "key": "city",
      "values": {
-      "rank": 10,
+      "rank": 7,
       "collocate": "city",
       "freq": 7,
       "freq_left": 3,
       "freq_right": 4,
       "range": 2,
       "freq_scaled": 40,
-      "likelihood": 5.669089904013401,
-      "effect": 1.43742278882217
+      "likelihood": 5.935297899256419,
+      "effect": 1.477740244009658
      }
     },
     {
      "key": "threat",
      "values": {
-      "rank": 10,
+      "rank": 7,
       "collocate": "threat",
       "freq": 7,
       "freq_left": 3,
       "freq_right": 4,
       "range": 1,
       "freq_scaled": 40,
-      "likelihood": 5.669089904013401,
-      "effect": 1.43742278882217
-     }
-    },
-    {
-     "key": "he",
-     "values": {
-      "rank": 13,
-      "collocate": "he",
-      "freq": 8,
-      "freq_left": 2,
-      "freq_right": 6,
-      "range": 4,
-      "freq_scaled": 250,
-      "likelihood": 5.37321166803903,
-      "effect": -1.013788323010159
+      "likelihood": 5.935297899256419,
+      "effect": 1.477740244009658
      }
     },
     {
      "key": "condemning",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "condemning",
       "freq": 3,
       "freq_left": 2,
       "freq_right": 1,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "demonstrates",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "demonstrates",
       "freq": 3,
       "freq_left": 2,
       "freq_right": 1,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "gunning",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "gunning",
       "freq": 3,
       "freq_left": 2,
       "freq_right": 1,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "iip",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "IIP",
       "freq": 3,
       "freq_left": 1,
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "internationals",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "internationals",
       "freq": 3,
       "freq_left": 1,
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "obvious",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "obvious",
       "freq": 3,
       "freq_left": 1,
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     },
     {
      "key": "offing",
      "values": {
-      "rank": 14,
+      "rank": 10,
       "collocate": "offing",
       "freq": 3,
       "freq_left": 1,
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 5.156089424904254,
-      "effect": 2.215030367485722
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
+     }
+    },
+    {
+     "key": "sidestep",
+     "values": {
+      "rank": 10,
+      "collocate": "sidestep",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
+     }
+    },
+    {
+     "key": "st",
+     "values": {
+      "rank": 10,
+      "collocate": "st",
+      "freq": 3,
+      "freq_left": 1,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
+     }
+    },
+    {
+     "key": "watched",
+     "values": {
+      "rank": 10,
+      "collocate": "watched",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
+     }
+    },
+    {
+     "key": "weakness",
+     "values": {
+      "rank": 10,
+      "collocate": "weakness",
+      "freq": 3,
+      "freq_left": 2,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.297236147652069,
+      "effect": 2.25534782267321
      }
     }
    ]
@@ -2611,10 +2612,11 @@
     "threshold": "all",
     "effect": "logdice"
    },
-   "row_count": 339,
+   "row_count": 333,
    "totals": {
     "tokens": 3931,
     "node_hits": 432,
+    "r1": 4210,
     "scale": 10,
     "critical": null,
     "excluded": 0
@@ -2630,8 +2632,8 @@
       "freq_right": 97,
       "range": 14,
       "freq_scaled": 900,
-      "likelihood": 55.17077646273188,
-      "effect": 10.09310940439148
+      "likelihood": 59.729466694043566,
+      "effect": 10.123835920023744
      }
     },
     {
@@ -2644,78 +2646,78 @@
       "freq_right": 20,
       "range": 5,
       "freq_scaled": 250,
-      "likelihood": 14.577191780357154,
-      "effect": 8.426984050775722
+      "likelihood": 15.795583079809155,
+      "effect": 8.462134505913488
+     }
+    },
+    {
+     "key": "is",
+     "values": {
+      "rank": 3,
+      "collocate": "is",
+      "freq": 29,
+      "freq_left": 15,
+      "freq_right": 14,
+      "range": 10,
+      "freq_scaled": 460,
+      "likelihood": 10.888758102770687,
+      "effect": 7.668774160530548
      }
     },
     {
      "key": "tremendous",
      "values": {
-      "rank": 3,
+      "rank": 4,
       "collocate": "tremendous",
       "freq": 5,
       "freq_left": 2,
       "freq_right": 3,
       "range": 1,
       "freq_scaled": 10,
-      "likelihood": 9.387417788293568,
-      "effect": 5.241776785273274
-     }
-    },
-    {
-     "key": "is",
-     "values": {
-      "rank": 4,
-      "collocate": "is",
-      "freq": 32,
-      "freq_left": 18,
-      "freq_right": 14,
-      "range": 11,
-      "freq_scaled": 460,
-      "likelihood": 8.757579397549435,
-      "effect": 7.777205097131889
-     }
-    },
-    {
-     "key": "of",
-     "values": {
-      "rank": 5,
-      "collocate": "of",
-      "freq": 92,
-      "freq_left": 40,
-      "freq_right": 52,
-      "range": 13,
-      "freq_scaled": 1090,
-      "likelihood": 8.005598337184779,
-      "effect": 9.122149077342835
+      "likelihood": 9.614106177173007,
+      "effect": 5.278900811292814
      }
     },
     {
      "key": "you",
      "values": {
-      "rank": 6,
+      "rank": 5,
       "collocate": "you",
       "freq": 38,
       "freq_left": 24,
       "freq_right": 14,
       "range": 7,
       "freq_scaled": 220,
-      "likelihood": 7.76952268289401,
-      "effect": 8.099450931265308
+      "likelihood": 8.593048823490353,
+      "effect": 8.134836530001204
      }
     },
     {
      "key": "nuclear",
      "values": {
-      "rank": 7,
+      "rank": 6,
       "collocate": "nuclear",
       "freq": 12,
       "freq_left": 3,
       "freq_right": 9,
       "range": 1,
       "freq_scaled": 50,
-      "likelihood": 6.748060287794106,
-      "effect": 6.491544936333193
+      "likelihood": 7.1292789194372705,
+      "effect": 6.528324785607953
+     }
+    },
+    {
+     "key": "of",
+     "values": {
+      "rank": 7,
+      "collocate": "of",
+      "freq": 91,
+      "freq_left": 40,
+      "freq_right": 51,
+      "range": 13,
+      "freq_scaled": 1090,
+      "likelihood": 6.999509860883336,
+      "effect": 9.136017995860772
      }
     },
     {
@@ -2728,22 +2730,22 @@
       "freq_right": 15,
       "range": 1,
       "freq_scaled": 90,
-      "likelihood": 6.2047571157655845,
-      "effect": 7.063362060997429
+      "likelihood": 6.682805817262555,
+      "effect": 7.099804056965489
      }
     },
     {
-     "key": "iraqis",
+     "key": "we",
      "values": {
       "rank": 9,
-      "collocate": "Iraqis",
-      "freq": 8,
-      "freq_left": 5,
-      "freq_right": 3,
-      "range": 1,
-      "freq_scaled": 30,
-      "likelihood": 5.664756791843045,
-      "effect": 5.913200314376548
+      "collocate": "we",
+      "freq": 29,
+      "freq_left": 16,
+      "freq_right": 13,
+      "range": 8,
+      "freq_scaled": 170,
+      "likelihood": 6.230414662647501,
+      "effect": 7.761265840639037
      }
     },
     {
@@ -2756,78 +2758,78 @@
       "freq_right": 3,
       "range": 5,
       "freq_scaled": 60,
-      "likelihood": 5.648879762366832,
-      "effect": 6.6037245636525554
-     }
-    },
-    {
-     "key": "we",
-     "values": {
-      "rank": 11,
-      "collocate": "we",
-      "freq": 29,
-      "freq_left": 16,
-      "freq_right": 13,
-      "range": 8,
-      "freq_scaled": 170,
-      "likelihood": 5.616259014103605,
-      "effect": 7.725481265499063
-     }
-    },
-    {
-     "key": "education",
-     "values": {
-      "rank": 12,
-      "collocate": "education",
-      "freq": 4,
-      "freq_left": 3,
-      "freq_right": 1,
-      "range": 1,
-      "freq_scaled": 10,
-      "likelihood": 5.6047442277368305,
-      "effect": 4.919848690385912
-     }
-    },
-    {
-     "key": "here",
-     "values": {
-      "rank": 12,
-      "collocate": "here",
-      "freq": 4,
-      "freq_left": 2,
-      "freq_right": 2,
-      "range": 1,
-      "freq_scaled": 10,
-      "likelihood": 5.6047442277368305,
-      "effect": 4.919848690385912
+      "likelihood": 6.0252681182403816,
+      "effect": 6.640419363633239
      }
     },
     {
      "key": "n",
      "values": {
-      "rank": 14,
+      "rank": 11,
       "collocate": "n",
       "freq": 26,
       "freq_left": 19,
       "freq_right": 7,
       "range": 6,
       "freq_scaled": 150,
-      "likelihood": 5.382862315735451,
-      "effect": 7.574380602070411
+      "likelihood": 5.9483820442810185,
+      "effect": 7.610327298476802
+     }
+    },
+    {
+     "key": "iraqis",
+     "values": {
+      "rank": 12,
+      "collocate": "Iraqis",
+      "freq": 8,
+      "freq_left": 5,
+      "freq_right": 3,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 5.9396768070669275,
+      "effect": 5.950151450549438
      }
     },
     {
      "key": "which",
      "values": {
-      "rank": 15,
+      "rank": 13,
       "collocate": "which",
       "freq": 30,
       "freq_left": 15,
       "freq_right": 15,
       "range": 9,
       "freq_scaled": 180,
-      "likelihood": 5.243667286749542,
-      "effect": 7.7711813095041204
+      "likelihood": 5.853033390394355,
+      "effect": 7.8068853711858
+     }
+    },
+    {
+     "key": "education",
+     "values": {
+      "rank": 14,
+      "collocate": "education",
+      "freq": 4,
+      "freq_left": 3,
+      "freq_right": 1,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.773513982301769,
+      "effect": 4.956972716405453
+     }
+    },
+    {
+     "key": "here",
+     "values": {
+      "rank": 14,
+      "collocate": "here",
+      "freq": 4,
+      "freq_left": 2,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 10,
+      "likelihood": 5.773513982301769,
+      "effect": 4.956972716405453
      }
     },
     {
@@ -2840,64 +2842,64 @@
       "freq_right": 5,
       "range": 3,
       "freq_scaled": 40,
-      "likelihood": 4.318267874642144,
-      "effect": 6.0798125817780235
-     }
-    },
-    {
-     "key": "al",
-     "values": {
-      "rank": 17,
-      "collocate": "al",
-      "freq": 17,
-      "freq_left": 8,
-      "freq_right": 9,
-      "range": 3,
-      "freq_scaled": 240,
-      "likelihood": 4.245581696635675,
-      "effect": 6.932644732198234
+      "likelihood": 4.5883348350253605,
+      "effect": 6.116677875529886
      }
     },
     {
      "key": "would",
      "values": {
-      "rank": 18,
+      "rank": 17,
       "collocate": "would",
       "freq": 19,
       "freq_left": 13,
       "freq_right": 6,
       "range": 7,
       "freq_scaled": 110,
-      "likelihood": 3.8722159692586615,
-      "effect": 7.134836530001204
+      "likelihood": 4.282521589020655,
+      "effect": 7.1711119163927535
      }
     },
     {
-     "key": "it",
+     "key": "t",
      "values": {
-      "rank": 19,
-      "collocate": "it",
-      "freq": 54,
-      "freq_left": 28,
-      "freq_right": 26,
-      "range": 14,
-      "freq_scaled": 380,
-      "likelihood": 3.7683769918820396,
-      "effect": 8.556442460711107
+      "rank": 18,
+      "collocate": "t",
+      "freq": 24,
+      "freq_left": 21,
+      "freq_right": 3,
+      "range": 6,
+      "freq_scaled": 150,
+      "likelihood": 3.8946509016323922,
+      "effect": 7.494850081056866
      }
     },
     {
      "key": "alito",
      "values": {
-      "rank": 20,
+      "rank": 19,
       "collocate": "ALITO",
       "freq": 7,
       "freq_left": 6,
       "freq_right": 1,
       "range": 1,
       "freq_scaled": 30,
-      "likelihood": 3.6774976396726258,
-      "effect": 5.720555236434153
+      "likelihood": 3.894459581312894,
+      "effect": 5.757506372607043
+     }
+    },
+    {
+     "key": "thomas",
+     "values": {
+      "rank": 19,
+      "collocate": "THOMAS",
+      "freq": 7,
+      "freq_left": 5,
+      "freq_right": 2,
+      "range": 1,
+      "freq_scaled": 30,
+      "likelihood": 3.894459581312894,
+      "effect": 5.757506372607043
      }
     }
    ]
@@ -2919,6 +2921,7 @@
    "totals": {
     "tokens": 3931,
     "node_hits": 109,
+    "r1": 321,
     "scale": 3,
     "critical": 3.841458820694126,
     "excluded": 0
@@ -2934,8 +2937,8 @@
       "freq_right": 4,
       "range": 3,
       "freq_scaled": 12,
-      "likelihood": 13.855989916412497,
-      "effect": 1.8336301195624523
+      "likelihood": 13.99577190861322,
+      "effect": 1.8366827779191046
      }
     },
     {
@@ -2948,8 +2951,8 @@
       "freq_right": 2,
       "range": 2,
       "freq_scaled": 6,
-      "likelihood": 6.9279949582062486,
-      "effect": 1.2965722917305098
+      "likelihood": 6.99788595430661,
+      "effect": 1.2987308471551444
      }
     },
     {
@@ -2962,8 +2965,8 @@
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 6,
-      "likelihood": 6.9279949582062486,
-      "effect": 1.2965722917305098
+      "likelihood": 6.99788595430661,
+      "effect": 1.2987308471551444
      }
     },
     {
@@ -2976,8 +2979,8 @@
       "freq_right": 2,
       "range": 2,
       "freq_scaled": 6,
-      "likelihood": 6.9279949582062486,
-      "effect": 1.2965722917305098
+      "likelihood": 6.99788595430661,
+      "effect": 1.2987308471551444
      }
     },
     {
@@ -2990,8 +2993,8 @@
       "freq_right": 5,
       "range": 3,
       "freq_scaled": 48,
-      "likelihood": 6.19362451221822,
-      "effect": 1.640844998192799
+      "likelihood": 6.333824143978269,
+      "effect": 1.6517665207488907
      }
     },
     {
@@ -3004,8 +3007,8 @@
       "freq_right": 6,
       "range": 3,
       "freq_scaled": 72,
-      "likelihood": 5.4310734402822085,
-      "effect": 1.6344471115035049
+      "likelihood": 5.584246296507354,
+      "effect": 1.6494020221691867
      }
     },
     {
@@ -3018,8 +3021,8 @@
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 9,
-      "likelihood": 5.200173398436073,
-      "effect": 1.2377516564092172
+      "likelihood": 5.266925498309993,
+      "effect": 1.240989489546169
      }
     },
     {
@@ -3032,8 +3035,8 @@
       "freq_right": 4,
       "range": 2,
       "freq_scaled": 42,
-      "likelihood": 4.402185085148025,
-      "effect": 1.4177054184685831
+      "likelihood": 4.510578115084335,
+      "effect": 1.428389722716866
      }
     },
     {
@@ -3046,8 +3049,8 @@
       "freq_right": 2,
       "range": 1,
       "freq_scaled": 12,
-      "likelihood": 4.090135972412394,
-      "effect": 1.1789310210879247
+      "likelihood": 4.153749176059874,
+      "effect": 1.183248131937194
      }
     }
    ]
