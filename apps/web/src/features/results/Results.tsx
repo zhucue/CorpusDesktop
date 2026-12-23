@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Pagination, Segmented, Select } from "antd";
+import { App, Checkbox, Pagination, Segmented, Select } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { MAX_PAGE_SIZE, api, errorText, type Page, type ResultAction, type SavedItem, type StatListItem, type StatOrigin } from "../../api";
@@ -13,6 +13,8 @@ import { isActiveJob, useMe, useProjectId, useProjectJobs } from "../../lib/data
 import { fitColumns, useWidth, type Fit } from "../../lib/columns";
 import { fmtShortTime, fmtTime } from "../../lib/format";
 import { useIsDemo } from "../demo/demo";
+import type { BatchItemInput } from "../helper/api";
+import { RunDialog } from "../helper/RunDialog";
 import { useDocumentTitles, type DocumentTitles } from "../search/definition";
 import "../settings/settings.css";
 import { statRanges } from "../stats/conditions";
@@ -82,13 +84,14 @@ const savedRow = (projectId: string, s: SavedItem): Row => ({
 const path = (r: Row) => (r.kind === "query" ? `/queries/${r.id}` : `/stats/${r.id}`);
 
 interface Column extends Fit {
-  key: "time" | "name" | "scope" | "summary" | "person" | "origin" | "actions";
+  key: "select" | "time" | "name" | "scope" | "summary" | "person" | "origin" | "actions";
   title?: string;
   /** None: the name takes the rest. */
   width?: number | string;
 }
 
 const RECENT: Column[] = [
+  { key: "select", width: 44, min: 44 },
   { key: "time", title: "时间", width: 120, min: 120 },
   { key: "name", title: "名称", min: 200 },
   { key: "scope", title: "范围", width: "19%", min: 150, drop: 3 },
@@ -99,11 +102,32 @@ const RECENT: Column[] = [
 ];
 const SAVED: Column[] = RECENT.flatMap((c) => (c.key === "origin" ? [] : c.key === "person" ? [{ ...c, title: "保存人", width: 110, min: 110 }] : [c]));
 
-function Table({ rows, columns, onName, onDelete }: { rows: Row[]; columns: Column[]; onName: (r: Row) => void; onDelete: (r: Row) => void }) {
+/** What is ticked for 用桌面助手运行 (contracts/p13-3.md 6.2), across both lists; at most a batch of 50. */
+export const BATCH_MAX = 50;
+const rowKey = (r: Pick<Row, "kind" | "id">) => `${r.kind}:${r.id}`;
+interface Selection {
+  picked: Map<string, Row>;
+  toggle: (r: Row) => void;
+}
+
+function Table({ rows, columns, onName, onDelete, select }: { rows: Row[]; columns: Column[]; onName: (r: Row) => void; onDelete: (r: Row) => void; select?: Selection }) {
   const [ref, width] = useWidth();
-  const shown = fitColumns(columns, width);
+  const shown = fitColumns(select ? columns : columns.filter((c) => c.key !== "select"), width);
   const cell = (r: Row, key: Column["key"]) => {
     switch (key) {
+      case "select": {
+        const on = !!select?.picked.has(rowKey(r));
+        const full = (select?.picked.size ?? 0) >= BATCH_MAX;
+        return (
+          <td key={key}>
+            {!r.outdated && (
+              <span className="rs-sel">
+                <Checkbox checked={on} disabled={!on && full} aria-label={`选择「${r.name}」`} onChange={() => select?.toggle(r)} />
+              </span>
+            )}
+          </td>
+        );
+      }
       case "time":
         return (
           <td key={key} title={fmtTime(r.time)}>
@@ -180,6 +204,7 @@ function List({
   empty,
   page,
   onPage,
+  select,
 }: {
   list: { data?: Page<unknown>; error: unknown; isFetching: boolean; refetch: () => unknown };
   rows: Row[];
@@ -187,6 +212,7 @@ function List({
   empty: string;
   page: number;
   onPage: (page: number) => void;
+  select?: Selection;
 }) {
   const projectId = useProjectId();
   const qc = useQueryClient();
@@ -219,6 +245,7 @@ function List({
         <Table
           rows={rows}
           columns={columns}
+          select={select}
           onName={setNaming}
           onDelete={(r) =>
             modal.confirm({
@@ -280,7 +307,7 @@ function Unfinished({ mine }: { mine: boolean }) {
   );
 }
 
-function Recent({ mine }: { mine: boolean }) {
+function Recent({ mine, select }: { mine: boolean; select?: Selection }) {
   const projectId = useProjectId();
   const [page, setPage] = useState(1);
   const list = useQuery({
@@ -301,6 +328,7 @@ function Recent({ mine }: { mine: boolean }) {
         empty={mine ? "你还没有统计结果" : "还没有统计结果"}
         page={page}
         onPage={setPage}
+        select={select}
       />
     </>
   );
@@ -311,7 +339,7 @@ interface Filter {
   user?: string;
 }
 
-function Saved({ filter }: { filter: Filter }) {
+function Saved({ filter, select }: { filter: Filter; select?: Selection }) {
   const projectId = useProjectId();
   const [page, setPage] = useState(1);
   const list = useSaved(projectId, { page, page_size: PAGE_SIZE, ...filter });
@@ -323,6 +351,7 @@ function Saved({ filter }: { filter: Filter }) {
       empty={filter.kind || filter.user ? "没有符合条件的检索与统计" : "还没有保存的检索与统计"}
       page={page}
       onPage={setPage}
+      select={select}
     />
   );
 }
@@ -371,6 +400,23 @@ export default function Results() {
   const tab = params.get("tab") === "saved" ? "saved" : "recent";
   const [mine, setMine] = useState(false);
   const [filter, setFilter] = useState<Filter>({});
+  const projectId = useProjectId();
+  const [picked, setPicked] = useState<Map<string, Row>>(new Map());
+  const [running, setRunning] = useState<BatchItemInput[] | null>(null);
+  // demo visitors cannot run the desktop helper (contracts/p13-3.md 6.2)
+  const select: Selection | undefined = isDemo
+    ? undefined
+    : {
+        picked,
+        toggle: (r) =>
+          setPicked((m) => {
+            const next = new Map(m);
+            if (next.has(rowKey(r))) next.delete(rowKey(r));
+            else if (next.size < BATCH_MAX) next.set(rowKey(r), r);
+            return next;
+          }),
+      };
+  const run = () => setRunning([...picked.values()].map((r): BatchItemInput => (r.kind === "query" ? { saved_query_id: r.id } : { stat_id: r.id })));
   return (
     <>
       <PageHeader title="最近结果" />
@@ -399,9 +445,30 @@ export default function Results() {
               />
             ))}
         </div>
+        {picked.size > 0 && (
+          <div className="rs-picked" role="region" aria-label="已选">
+            <span className="tnum">已选 {picked.size} 项</span>
+            <button className="btn s p" type="button" onClick={run}>
+              <Icon name="monitor" size={14} />
+              用桌面助手运行
+            </button>
+            <button className="btn s ghost" type="button" onClick={() => setPicked(new Map())}>
+              清除
+            </button>
+          </div>
+        )}
         {/* another filter starts from the first page */}
-        {tab === "saved" ? <Saved key={`${filter.kind}:${filter.user}`} filter={filter} /> : <Recent key={String(mine)} mine={mine} />}
+        {tab === "saved" ? <Saved key={`${filter.kind}:${filter.user}`} filter={filter} select={select} /> : <Recent key={String(mine)} mine={mine} select={select} />}
       </div>
+      {running && (
+        <RunDialog
+          projectId={projectId}
+          items={running}
+          onClose={() => {
+            setRunning(null);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -20,6 +20,7 @@ const Word = lazy(() => import("./features/word/Word"));
 const Search = lazy(() => import("./features/search/Search"));
 const Stats = lazy(() => import("./features/stats/Stats"));
 const CheckPage = lazy(() => import("./features/replicate/CheckPage"));
+const BatchPage = lazy(() => import("./features/helper/BatchPage"));
 const Annotate = lazy(() => import("./features/annotate/Annotate"));
 const Knowledge = lazy(() => import("./features/knowledge/Knowledge"));
 const Excerpts = lazy(() => import("./features/excerpts/Excerpts"));
@@ -162,6 +163,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/account/helper"
+        element={
+          <Member>
+            <Account helper />
+          </Member>
+        }
+      />
+      <Route
         path="/admin/:section?"
         element={
           <Member>
@@ -210,6 +219,8 @@ function AppRoutes() {
         <Route path="search" element={<Search />} />
         <Route path="stats" element={<Stats />} />
         <Route path="check" element={<CheckPage />} />
+        <Route path="helper" element={<BatchPage />} />
+        <Route path="helper/:batchId" element={<BatchPage />} />
         <Route path="results" element={<Results />} />
         <Route path="annotate" element={<Annotate />} />
         <Route path="knowledge" element={<Knowledge />} />

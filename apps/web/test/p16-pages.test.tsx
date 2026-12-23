@@ -67,7 +67,9 @@ describe("最近结果", () => {
     const name = await screen.findByRole("link", { name: "搭配 · water · 左 5 右 4" });
     expect(name.getAttribute("href")).toBe(at("stats?stat=s9"));
     const table = name.closest("table")!;
-    expect(rows(table).map((r) => r.slice(1, 6))).toEqual([
+    // the first cell ticks the row for 用桌面助手运行 (contracts/p13-3.md 6.2), the second is the time
+    expect(screen.getByRole("checkbox", { name: "选择「水 搭配」" })).toBeTruthy();
+    expect(rows(table).map((r) => r.slice(2, 7))).toEqual([
       ["搭配 · water · 左 5 右 4", "新闻英文", "12 个搭配词", "周敏", "助手"],
       ["水 搭配", "新闻英文", "12 个搭配词", "林青", "检索页分析"],
     ]);

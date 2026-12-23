@@ -36,6 +36,7 @@ export const routes = {
   onboardingStep: (projectId: string, step: 2 | 3) => `/onboarding?project=${projectId}&step=${step}`,
   account: "/account",
   privacy: "/account/privacy",
+  helper: "/account/helper",
   admin: (section: AdminSection = "users") => `/admin/${section}`,
   adminCorpus: (corpusId: string, table: Params = {}) => `/admin/corpora/${corpusId}${query(table)}`,
   adminDocument: (corpusId: string, documentId: string, at: Place = {}, table: Params = {}) => `/admin/corpora/${corpusId}/documents/${documentId}${query({ ...place(at), ...table })}`,

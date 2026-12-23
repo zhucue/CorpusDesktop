@@ -41,6 +41,8 @@ import {
   GitBranch,
   GitCompareArrows,
   HardDrive,
+  Image,
+  Monitor,
   Highlighter,
   Hourglass,
   Inbox,
@@ -166,5 +168,7 @@ export const lucideIcons = {
   server: Server,
   coins: Coins,
   harddrive: HardDrive,
+  monitor: Monitor,
+  image: Image,
   restore: ArchiveRestore,
 } satisfies Record<string, LucideIcon>;

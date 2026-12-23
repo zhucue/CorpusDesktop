@@ -3,6 +3,8 @@ import type { IconName } from "../Icon";
 import { useLayers } from "../../features/annotate/data";
 import { layerDone } from "../../features/annotate/model";
 import { useKbDocuments, useTerms } from "../../features/knowledge/data";
+import { helperRoutes, useBatches } from "../../features/helper/api";
+import { useIsDemo } from "../../features/demo/demo";
 import { SAVED_SHOWN, useSaved } from "../../features/results/data";
 import { useCorpora, useProjectId } from "../../lib/data";
 import { fmt } from "../../lib/format";
@@ -57,6 +59,8 @@ export function useSections(): Section[] {
   const docs = useKbDocuments(projectId);
   const terms = useTerms(projectId, { page: 1, page_size: 1 });
   const excerpts = useExcerpts();
+  // 桌面助手 shows once its user has a batch here; demo visitors have none (contracts/p13-3.md 6.3)
+  const batches = useBatches(projectId, !useIsDemo());
 
   const inWork = page === "word" || page === "search" || page === "stats";
   const shown = inWork ? (params.get("stat") ?? params.get("saved") ?? openSaved) : null;
@@ -72,6 +76,7 @@ export function useSections(): Section[] {
     })),
     ...(savedTotal > SAVED_SHOWN ? [{ key: "all", label: `全部 ${fmt(savedTotal)}`, icon: "listtree" as const, to: routes.results(projectId, "saved"), on: page === "results" && params.get("tab") === "saved" }] : []),
     { key: "recent", label: "最近结果", icon: pageIcon.results, to: routes.results(projectId), on: page === "results" && params.get("tab") !== "saved" },
+    ...(Array.isArray(batches.data) && batches.data.length > 0 ? [{ key: "helper", label: "桌面助手", icon: "monitor" as const, to: helperRoutes.list(projectId), on: page === "helper" }] : []),
   ];
 
   const all = [...(layers.data ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -101,7 +106,7 @@ export function useSections(): Section[] {
   return [
     { key: "overview", label: "概览", icon: pageIcon.overview, to: routes.overview(projectId), on: page === "overview" },
     { key: "corpora", label: "语料", icon: pageIcon.corpora, to: routes.corpora(projectId), count: corpora.data?.items.filter((c) => c.project_id !== null).length, on: page === "corpora" },
-    { key: "work", label: "检索与统计", icon: pageIcon.work, to: workspaceHref(projectId), on: inWork || page === "results" || page === "check", items: work },
+    { key: "work", label: "检索与统计", icon: pageIcon.work, to: workspaceHref(projectId), on: inWork || page === "results" || page === "check" || page === "helper", items: work },
     { key: "annotate", label: "标注", icon: pageIcon.annotate, to: routes.annotate(projectId), count: layers.data?.length, on: page === "annotate", items: layerItems },
     {
       key: "knowledge",

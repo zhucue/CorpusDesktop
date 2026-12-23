@@ -18,3 +18,8 @@
 .rs-act { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .rs-open { padding: 4px 10px; }
 .rs-foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+/* ticked rows for 用桌面助手运行 (contracts/p13-3.md 6.2) */
+.rs-picked { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius); background: var(--accent-tint); font-size: 13px; color: var(--accent-text); }
+.rs-picked .btn.ghost { color: var(--text-2); }
+.rs-sel { position: relative; z-index: 1; display: inline-flex; }
+.rs-tbl td:has(> .rs-sel) { padding-right: 0; }

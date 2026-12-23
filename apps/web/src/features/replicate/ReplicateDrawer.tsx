@@ -9,7 +9,9 @@ import { downloadFile } from "../../lib/download";
 import { useExportJob } from "../../lib/exportJob";
 import { useFitViewport } from "../../lib/fitViewport";
 import { fmt } from "../../lib/format";
-import { DemoGuard } from "../demo/demo";
+import { DemoGuard, useIsDemo } from "../demo/demo";
+import type { BatchItemInput } from "../helper/api";
+import { RunDialog } from "../helper/RunDialog";
 import { checkHref, splitSearch, type CheckLinkState } from "./checks";
 import { packageRequest, useRecipe, type Recipe, type RecipeCorpus, type RecipeStep, type RecipeTarget, type RecipeValue } from "./api";
 import "./replicate.css";
@@ -54,6 +56,7 @@ export default function ReplicateDrawer({
   onClose,
   onExpired,
   checkLink = true,
+  run = true,
 }: {
   projectId: string;
   target: RecipeTarget;
@@ -62,6 +65,8 @@ export default function ReplicateDrawer({
   onExpired?: (e: unknown) => void;
   /** 已有导出？去核对 (not on the check page itself) */
   checkLink?: boolean;
+  /** 用桌面助手运行 (not from a batch page: the item is already in a batch) */
+  run?: boolean;
 }) {
   const recipe = useRecipe(target);
   const r = recipe.data;
@@ -123,7 +128,7 @@ export default function ReplicateDrawer({
               ))}
             </ol>
           </div>
-          <Foot recipe={r!} target={target} projectId={projectId} checkLink={checkLink} />
+          <Foot recipe={r!} target={target} projectId={projectId} checkLink={checkLink} run={run} />
         </>
       )}
     </aside>
@@ -298,11 +303,13 @@ function Expect({ recipe }: { recipe: Recipe }) {
   );
 }
 
-function Foot({ recipe, target, projectId, checkLink }: { recipe: Recipe; target: RecipeTarget; projectId: string; checkLink: boolean }) {
+function Foot({ recipe, target, projectId, checkLink, run }: { recipe: Recipe; target: RecipeTarget; projectId: string; checkLink: boolean; run: boolean }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [packing, setPacking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const isDemo = useIsDemo();
   const copy = async () => {
     if (await copyText(recipe.text ?? "")) message.success(COPIED);
     else message.error(COPY_FAILED);
@@ -321,6 +328,13 @@ function Foot({ recipe, target, projectId, checkLink }: { recipe: Recipe; target
   };
   return (
     <div className="insp-foot">
+      {/* demo visitors cannot run the desktop helper (contracts/p13-3.md 6.2) */}
+      {run && !isDemo && (
+        <button className="btn s p" type="button" onClick={() => setRunning(true)}>
+          <Icon name="monitor" size={14} />
+          用桌面助手运行
+        </button>
+      )}
       <button className="btn s" type="button" onClick={() => void copy()}>
         <Icon name="copy" size={14} />
         复制步骤
@@ -341,6 +355,7 @@ function Foot({ recipe, target, projectId, checkLink }: { recipe: Recipe; target
         </Tip>
       )}
       {failed && <span className="rp-err">{failed}</span>}
+      {running && <RunDialog projectId={projectId} items={[helperItem(target, recipe)]} onClose={() => setRunning(false)} />}
     </div>
   );
 
@@ -349,4 +364,11 @@ function Foot({ recipe, target, projectId, checkLink }: { recipe: Recipe; target
     const { definition, order } = splitSearch(target.body);
     navigate(checkHref.search(projectId, definition, order), { state: { recipe: target.body } satisfies CheckLinkState });
   }
+}
+
+/** The drawer's result as one line of a batch: the statistic, or the search with the version and documents it was opened on. */
+export function helperItem(target: RecipeTarget, recipe: Recipe): BatchItemInput {
+  if (target.kind === "stat") return { stat_id: target.statId };
+  const { project_id: _p, created_at: _c, ...search } = target.body;
+  return { search: { ...search, index_version: recipe.source.index_version, doc_sig: recipe.source.doc_sig } };
 }
