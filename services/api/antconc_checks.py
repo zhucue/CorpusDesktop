@@ -135,6 +135,17 @@ def upload_check(
 ):
     _browser(user)
     require_project(db, project_id, user)
+    check, job = create_check(db, user, project_id, upload)
+    try:
+        db.commit()
+    except Exception:
+        shutil.rmtree(check_dir(check.id), ignore_errors=True)
+        raise
+    return _view(check, job)
+
+
+def create_check(db, user, project_id, upload):
+    """Validate, parse and enqueue. The caller commits the whole operation."""
     file = upload.file
     name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     if not name.lower().endswith(".txt"):
@@ -170,13 +181,13 @@ def upload_check(
                 out.write(json.dumps(record, ensure_ascii=False) + "\n")
         job = _enqueue(db, check)
         db.add(check)
-        db.commit()
+        db.flush()
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
         if isinstance(exc, replicate.CheckError):
             raise ApiError(422, exc.code, str(exc)) from None
         raise
-    return _view(check, job)
+    return check, job
 
 
 @router.get("/projects/{project_id}/antconc-checks")

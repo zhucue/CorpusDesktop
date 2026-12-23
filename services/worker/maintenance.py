@@ -19,7 +19,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 
 from services.api.db import data_dir, session
-from services.api.models import AntconcCheck, Job
+from services.api.models import AntconcCheck, HelperBatch, HelperDevice, HelperItem, Job
 
 log = logging.getLogger("worker")
 INTERVAL = timedelta(hours=24)
@@ -126,6 +126,47 @@ def remove_orphan_checks():
     return removed
 
 
+def remove_orphan_artifacts():
+    root = (data_dir() / "helper").resolve()
+    removed = 0
+    for folder in root.glob("*/*/*"):
+        if not folder.is_dir() or folder.resolve() != folder:
+            continue
+        try:
+            batch_id, item_id = (
+                UUID(folder.parent.parent.name),
+                UUID(folder.parent.name),
+            )
+            claim = int(folder.name)
+        except ValueError:
+            continue
+        with session() as db:
+            # Finish may still be publishing when a lease reaches its deadline.
+            db.scalar(
+                select(HelperDevice.id)
+                .join(HelperBatch)
+                .where(HelperBatch.id == batch_id)
+                .with_for_update(of=HelperDevice)
+            )
+            item = db.get(HelperItem, item_id)
+            if (
+                item
+                and item.batch_id == batch_id
+                and (
+                    item.success_claim == claim
+                    or (
+                        item.claim == claim
+                        and not item.released
+                        and item.lease_until > datetime.now(UTC)
+                    )
+                )
+            ):
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += 1
+    return removed
+
+
 def run():
     """One maintenance run; returns the counts it logged."""
     cutoff = datetime.now(UTC) - timedelta(days=retention_days())
@@ -135,6 +176,7 @@ def run():
         ("exports", lambda: remove_exports(cutoff)),
         ("uploads", lambda: remove_uploads(cutoff)),
         ("checks", remove_orphan_checks),
+        ("helper", remove_orphan_artifacts),
     ):
         try:
             counts[name] = step()

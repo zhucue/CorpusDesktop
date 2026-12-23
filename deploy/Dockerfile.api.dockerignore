@@ -5,4 +5,6 @@
 !services/api
 !services/worker
 !scripts
+!apps/helper/corpus_helper/**/*.py
+!deploy/build_helper.py
 **/__pycache__

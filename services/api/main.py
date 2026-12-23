@@ -19,6 +19,7 @@ from services.api import (
     errors,
     excerpts,
     feedback,
+    helper,
     invites,
     jobs,
     kb,
@@ -81,6 +82,8 @@ errors.install(app)
 
 @app.middleware("http")
 async def check_origin(request: Request, call_next):
+    if auth.misplaced_device_token(request):
+        return errors.error_response(401, "AUTH_REQUIRED", "令牌无效或已过期")
     if request.url.path.startswith("/api/") and auth.origin_rejected(request):
         return errors.error_response(403, "ORIGIN_REJECTED", "请求来源不被允许")
     return await call_next(request)
@@ -101,6 +104,7 @@ for module in (
     excerpts,
     replicate,
     antconc_checks,
+    helper,
     qdpx,
     jobs,
     label_sets,

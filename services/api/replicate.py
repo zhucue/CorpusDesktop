@@ -250,9 +250,27 @@ def stat_recipe(db, user, stat_id):
     reason = _unsupported_stat(db, stat)
     if reason:
         return replicate.recipe_base(source, method, p, reason)
-    snapshot = p.get("snapshot") or {}
-    corpora, filenames = [], {}
-    for role in ("target", "reference") if method == "keywords" else ("target",):
+    corpora, documents = stat_inputs(db, stat)
+    filenames = {}
+    if method == "distribution":
+        docs = documents["target"]
+        filenames = {
+            str(d.id): replicate.document_filename(i, len(docs), d.title)
+            for i, d in enumerate(docs, 1)
+        }
+    try:
+        rows, _ = stats.read_page(Path(stat.rows_path), 1, 3, False)
+    except FileNotFoundError:
+        raise ApiError(404, "NOT_FOUND", "统计结果不存在或已删除") from None
+    return replicate.stat_recipe(
+        source, method, p, corpora, stat.totals, rows, filenames
+    )
+
+
+def stat_inputs(db, stat):
+    snapshot = stat.params.get("snapshot") or {}
+    corpora, documents = [], {}
+    for role in ("target", "reference") if stat.method == "keywords" else ("target",):
         side, docs = _side(
             db,
             stat.project_id,
@@ -261,18 +279,8 @@ def stat_recipe(db, user, stat_id):
             corpora[0]["name"] if corpora else None,
         )
         corpora.append(side)
-        if method == "distribution":
-            filenames = {
-                str(d.id): replicate.document_filename(i, len(docs), d.title)
-                for i, d in enumerate(docs, 1)
-            }
-    try:
-        rows, _ = stats.read_page(Path(stat.rows_path), 1, 3, False)
-    except FileNotFoundError:
-        raise ApiError(404, "NOT_FOUND", "统计结果不存在或已删除") from None
-    return replicate.stat_recipe(
-        source, method, p, corpora, stat.totals, rows, filenames
-    )
+        documents[role] = docs
+    return corpora, documents
 
 
 def check_search_current(source, plan: search.HitPlan, index_version):
@@ -482,6 +490,12 @@ def get_search_package(body: SearchRecipeInput, user: CurrentUser, db: Db):
 def corpus_text(project_id: UUID, body: CorpusTextInput, user: CurrentUser, db: Db):
     human_only(user)
     require_project(db, project_id, user)
+    job = enqueue_corpus_text(db, project_id, user.id, body)
+    db.commit()
+    return job_view(job)
+
+
+def enqueue_corpus_text(db, project_id, owner_id, body, *, helper_item_id=None):
     checked_documents(db, project_id, body)
     body.name = replicate.clean_name(body.name)
     params = {
@@ -490,6 +504,6 @@ def corpus_text(project_id: UUID, body: CorpusTextInput, user: CurrentUser, db: 
         "project_id": str(project_id),
         **body.model_dump(mode="json", exclude_none=True),
     }
-    job = enqueue(db, "export", params, user.id, project_id)
-    db.commit()
-    return job_view(job)
+    if helper_item_id:
+        params["helper_item_id"] = str(helper_item_id)
+    return enqueue(db, "export", params, owner_id, project_id)

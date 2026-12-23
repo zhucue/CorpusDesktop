@@ -16,9 +16,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from services.api.access import MANAGE, human_only, require_project
-from services.api.db import get_db
+from services.api.db import get_db, session
 from services.api.errors import ApiError
-from services.api.models import AgentToken, LoginSession, User
+from services.api.models import AgentToken, HelperDevice, LoginSession, User
 from services.api.views import user_view
 
 router = APIRouter(prefix="/api/auth")
@@ -61,9 +61,54 @@ def origin_rejected(request: Request) -> bool:
     """Cookie requests need a known Origin (CSRF); bearer-token requests carry no cookie and are exempt."""
     return (
         request.method not in SAFE_METHODS
+        and not (
+            request.method == "POST"
+            and request.url.path in {"/api/helper/pair", "/api/helper/token"}
+        )
         and bearer(request) is None
         and request.headers.get("origin") not in allowed_origins()
     )
+
+
+def misplaced_device_token(request: Request):
+    if not (bearer(request) or "").startswith("hd_"):
+        return False
+    path = request.url.path
+    return not (
+        request.method == "POST"
+        and re.fullmatch(
+            r"/api/helper/(next|items/[^/]+/(renew|progress|corpus-text|finish))", path
+        )
+        or request.method == "GET"
+        and re.fullmatch(r"/api/helper/items/[^/]+/corpus-text/[^/]+", path)
+    )
+
+
+def _authenticated_device(request, db, *, lock):
+    raw = bearer(request)
+    if not raw or not raw.startswith("hd_"):
+        raise ApiError(401, "AUTH_REQUIRED", "请使用设备令牌")
+    stmt = select(HelperDevice).where(HelperDevice.token_hash == token_hash(raw))
+    device = db.scalar(stmt.with_for_update() if lock else stmt)
+    if not device or device.revoked_at:
+        raise ApiError(401, "DEVICE_REVOKED", "设备已断开，请重新配对")
+    _active(request, db.get(User, device.user_id), "设备已断开，请重新配对")
+    return device
+
+
+def verify_device_upload(request: Request):
+    # No connection or device lock is kept while the request body arrives.
+    with session() as db:
+        _authenticated_device(request, db, lock=False)
+
+
+def current_device(request: Request, db: Db) -> HelperDevice:
+    device = _authenticated_device(request, db, lock=True)
+    device.last_seen_at = datetime.now(UTC)
+    return device
+
+
+CurrentDevice = Annotated[HelperDevice, Depends(current_device)]
 
 
 def token_hash(token: str) -> str:

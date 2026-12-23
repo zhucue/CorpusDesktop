@@ -18,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ROLES = ("owner", "editor", "annotator", "viewer")
 CORPUS_STATUSES = ("empty", "importing", "indexing", "ready", "stale", "failed")
@@ -1002,3 +1002,102 @@ class ReferenceWordlistEntry(Base):
     type_lc: Mapped[str] = mapped_column(Text, primary_key=True)
     freq: Mapped[int] = mapped_column(Integer)
     range: Mapped[int] = mapped_column(Integer)
+
+
+class HelperDevice(Base):
+    __tablename__ = "helper_devices"
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    helper_version: Mapped[str] = mapped_column(Text)
+    windows: Mapped[str] = mapped_column(Text)
+    antconc: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    libraries: Mapped[list] = mapped_column(JSONB, server_default="[]")
+
+
+class HelperPair(Base):
+    __tablename__ = "helper_pairs"
+    device_code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    pair_code: Mapped[str] = mapped_column(Text, unique=True)
+    ip: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    device_name: Mapped[str] = mapped_column(Text)
+    helper_version: Mapped[str] = mapped_column(Text)
+    windows: Mapped[str] = mapped_column(Text)
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("helper_devices.id", ondelete="CASCADE")
+    )
+
+
+class HelperBatch(Base):
+    __tablename__ = "helper_batches"
+    __table_args__ = (
+        CheckConstraint(
+            _in(
+                "state", ("queued", "running", "paused", "stopping", "stopped", "done")
+            ),
+            name="ck_helper_batch_state",
+        ),
+        Index("ix_helper_queue", "device_id", "state", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = _id()
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("helper_devices.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, default="queued")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pause: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    items: Mapped[list["HelperItem"]] = relationship(
+        order_by="HelperItem.position",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class HelperItem(Base):
+    __tablename__ = "helper_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "position"),
+        CheckConstraint(
+            _in("state", ("queued", "running", "succeeded", "failed", "cancelled")),
+            name="ck_helper_item_state",
+        ),
+    )
+    id: Mapped[uuid.UUID] = _id()
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("helper_batches.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    recipe: Mapped[dict] = mapped_column(JSONB)
+    # Keep the source id in recipe.source even if the statistic is later deleted.
+    search: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    state: Mapped[str] = mapped_column(Text, default="queued")
+    step: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    claim: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released: Mapped[bool] = mapped_column(Boolean, default=True)
+    outcomes: Mapped[dict] = mapped_column(JSONB, default=dict)
+    corpus_jobs: Mapped[dict] = mapped_column(JSONB, default=dict)
+    success_claim: Mapped[int | None] = mapped_column(Integer)
+    manifest: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    check_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("antconc_checks.id", ondelete="SET NULL")
+    )
+    check_error: Mapped[str | None] = mapped_column(Text)

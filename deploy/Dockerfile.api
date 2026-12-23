@@ -17,7 +17,14 @@ FROM base AS test
 RUN uv sync --frozen --no-install-project
 USER corpus
 
+FROM base AS helper
+COPY deploy/build_helper.py .
+RUN python build_helper.py --runtime
+COPY apps/helper/corpus_helper desktop/corpus_helper
+RUN python build_helper.py
+
 FROM base AS api
+COPY --from=helper /app/helper.zip /opt/helper.zip
 COPY engine engine
 COPY services/api services/api
 COPY services/worker services/worker

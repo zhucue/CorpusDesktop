@@ -300,6 +300,8 @@ def _settings(tool, p, text):
         tool == "N-Gram" and text
     ):
         values += _values(tool, ("Words", "整词", "勾"), ("Case", "区分大小写", "不勾"))
+    elif tool == "N-Gram":
+        values += _values(tool, ("Case", "区分大小写", "不勾"))
     values += _values(
         tool,
         ("Regex", "正则", "不勾"),
@@ -338,7 +340,7 @@ def _settings(tool, p, text):
         position = "On Left" if p["by"] == "right1" else "On Right"
         values += _values(
             tool,
-            ("Cluster Size", "词数", f"两格都设为 {len(text.split()) + 1}"),
+            ("Cluster Size", "词数", len(text.split()) + 1),
             ("Search Term Position", "检索词位置", position),
         )
     if tool == "Collocate":
@@ -364,8 +366,6 @@ def _settings(tool, p, text):
         tool, ("Sort by", "排序", order), ("Invert Order", "倒序", "不勾")
     )
     area = TOOL_SETTINGS + ("Keyword List" if tool == "Keyword" else tool) + " Settings"
-    if tool in ("N-Gram", "Collocate"):
-        values += _values(area, ("视为小写的勾选框", "视为小写", "勾"))
     if tool in ("Keyword", "Collocate"):
         values += _values(
             area,
@@ -690,11 +690,14 @@ class CheckError(ValueError):
 
 def identify_tool(header):
     names = set(header)
+    markers = {tool for tool, name in EXCLUSIVE.items() if name in names}
+    # Keyword also exports POS and Headword. A full Word header is still ambiguous.
+    if "Keyword" in markers and not REQUIRED["Word"] <= names:
+        markers.discard("Word")
     candidates = [
         tool
         for tool, needed in REQUIRED.items()
-        if needed <= names
-        and all(other == tool or name not in names for other, name in EXCLUSIVE.items())
+        if needed <= names and markers <= {tool}
     ]
     if len(names) != len(header) or len(candidates) != 1:
         raise CheckError("CHECK_UNRECOGNIZED", UNRECOGNIZED)
@@ -819,12 +822,12 @@ def _other_likelihood(tool, p, totals, other):
             other,
         )
     freq = p["FreqLR"]
-    scale = totals["scale"]
+    r1 = totals["r1"]
     return antconc.log_likelihood(
         freq,
         p["Freq(Scaled)"] - freq,
-        totals["node_hits"] * scale,
-        (totals["tokens"] - totals["node_hits"]) * scale,
+        r1,
+        totals["tokens"] * totals["scale"] - r1,
         other,
     )
 

@@ -328,7 +328,7 @@ def _owner_only():
 
 def _load(db, job_id, user, manage=False) -> Job:
     row = db.execute(select(Job, _owner_only()).where(Job.id == job_id)).one_or_none()
-    if not row:
+    if not row or row[0].params.get("helper_item_id"):
         raise not_found("任务")
     job, private = row
     check_token_project(user, job.project_id)
@@ -453,10 +453,10 @@ def job_counts(db, stmt) -> dict:
 def _listed(of):
     """The jobs people started, those not finished first, then newest first: a long import stays in sight however many
     short jobs follow it. System jobs are in no list (contracts/p15.md §7.3)."""
-    stmt = select(Job).where(of, Job.owner_id.is_not(None))
-    return stmt.order_by(
-        Job.state.in_(ACTIVE).desc(), Job.created_at.desc(), Job.id
+    stmt = select(Job).where(
+        of, Job.owner_id.is_not(None), Job.params["helper_item_id"].astext.is_(None)
     )
+    return stmt.order_by(Job.state.in_(ACTIVE).desc(), Job.created_at.desc(), Job.id)
 
 
 def _filtered(stmt, user, state, mine):
@@ -548,6 +548,15 @@ def retry_job(job_id: UUID, user: CurrentUser, db: Db):
         return job_view(retry_check(db, user, UUID(job.params["check_id"]), job.id))
     if job.state not in ("failed", "cancelled"):
         raise ApiError(409, "JOB_NOT_RETRYABLE", "只能重试失败或已取消的任务")
+    if job.kind == "export" and job.params.get("source") == "stats":
+        from services.api.stats import ExportInput, export_stat
+
+        return export_stat(
+            UUID(job.params["stat_id"]),
+            ExportInput(format=job.params["format"]),
+            user,
+            db,
+        )
     if uses_llm(db, job):
         check_quota(db, user)
     if job.kind == "import" and db.scalar(

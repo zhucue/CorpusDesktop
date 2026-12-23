@@ -1,5 +1,7 @@
 """P13-2 §2–4, §6–7. No database or changes to counting."""
 
+from pathlib import Path
+
 import pytest
 
 from engine import replicate as r
@@ -451,19 +453,17 @@ def test_tools(method, params, tool, counts):
     assert data["tool"] == tool
     assert [s["value"] for s in data["expect"]["status"]] == counts
     values = data["steps"][2]["values"]
-    lowercase = [v for v in values if v["label"] == "视为小写"]
+    assert "视为小写" not in data["text"]
     if tool in ("N-Gram", "Collocate"):
-        assert lowercase == [
+        assert [v for v in values if v["control"] == "Case"] == [
             {
-                "area": f"Settings › Tool Settings › {tool} Settings",
-                "control": "视为小写的勾选框",
-                "label": "视为小写",
-                "value": "勾",
+                "area": tool,
+                "control": "Case",
+                "label": "区分大小写",
+                "value": "不勾",
             }
         ]
-        assert "视为小写的勾选框（视为小写）：勾" in data["text"]
-    else:
-        assert not lowercase
+        assert f"{tool} · Case（区分大小写）：不勾" in data["text"]
     if tool != "Plot":
         assert "Full Regex" not in controls
     if tool == "N-Gram":
@@ -472,7 +472,8 @@ def test_tools(method, params, tool, counts):
         assert controls["Only include ngrams with whitespace separators"] == "不勾"
     if tool == "Cluster":
         right = params["by"] == "right1"
-        assert controls["Cluster Size"] == "两格都设为 3"
+        assert controls["Cluster Size"] == "3"
+        assert "Cluster Size（词数）：3" in data["text"]
         assert controls["Search Term Position"] == ("On Left" if right else "On Right")
         assert controls["Only include clusters with whitespace separators"] == "不勾"
         row = {"values": {"item": "City", "rank": 1, "freq": 2, "range": 1}}
@@ -582,6 +583,15 @@ def test_check_headers(tool):
         assert r.identify_tool(header + ["KPF"]) == "KWIC"
         with pytest.raises(r.CheckError):
             r.identify_tool(header + list(r.REQUIRED["Plot"]))
+
+
+def test_keyword_with_headword_442():
+    raw = (Path(__file__).parent / "fixtures/keyword-442.txt").read_bytes()
+    rows = list(r.parse_upload(raw, "Keyword", "关键词"))
+    assert len(rows) == 12
+    assert rows[0][1]["Type"] == "in" and rows[0][1]["Freq_Tar"] == 1246
+    with pytest.raises(r.CheckError):
+        r.identify_tool(list(r.REQUIRED["Word"] | r.REQUIRED["Keyword"]))
 
 
 def _word(key, freq=3, rank=1):
@@ -782,7 +792,7 @@ def test_check_formula_cutoff_and_collocate():
         "Collocate",
         "collocations",
         {},
-        {"node_hits": 10, "scale": 2, "tokens": 100},
+        {"node_hits": 11, "r1": 20, "scale": 2, "tokens": 100},
         platform,
         [(2, a)],
     )
